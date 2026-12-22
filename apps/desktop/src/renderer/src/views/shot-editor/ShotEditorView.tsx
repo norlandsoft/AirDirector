@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  AudioWaveform,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
   Dices,
+  FileText,
   FolderOpen,
   ImagePlus,
   Layers,
@@ -989,8 +991,8 @@ export function ShotEditorView(): React.JSX.Element {
                         ? '选择尾帧参考图'
                         : 'Select End Frame'
                       : isZh
-                        ? '选择镜头参考图'
-                        : 'Select Reference Image'}
+                        ? '选择参考素材（图片 / 视频 / 音频）'
+                        : 'Select Reference Asset (Image / Video / Audio)'}
                 </h3>
                 <p className="mt-0.5 text-[11px] text-slate-400">
                   {isZh
@@ -1074,13 +1076,25 @@ export function ShotEditorView(): React.JSX.Element {
                         }`}
                         style={{ background: 'var(--bg-card)' }}
                       >
-                        <div className="relative aspect-video w-full overflow-hidden bg-black/30">
-                          {url && (
+                        <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-black/30">
+                          {url && asset.mimeType.startsWith('image/') ? (
                             <img
                               src={url}
                               alt={asset.title}
                               className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
                             />
+                          ) : url && asset.mimeType.startsWith('video/') ? (
+                            <video
+                              src={url}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : asset.mimeType.startsWith('audio/') ? (
+                            <AudioWaveform className="h-7 w-7 text-emerald-400" />
+                          ) : (
+                            <FileText className="h-7 w-7 text-slate-400" />
                           )}
                           {isAlreadySelected && (
                             <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-white">

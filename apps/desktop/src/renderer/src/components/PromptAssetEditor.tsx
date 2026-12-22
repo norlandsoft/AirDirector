@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AudioWaveform,
   FileText,
+  Film,
   Image as ImageIcon,
   Plus,
   Sparkles,
@@ -26,7 +27,7 @@ export interface PromptAssetEditorProps {
   isZh: boolean;
 }
 
-type TrayFilter = 'all' | 'image' | 'audio';
+type TrayFilter = 'all' | 'image' | 'video' | 'audio';
 
 interface MentionMenuState {
   query: string;
@@ -69,6 +70,11 @@ function buildMediaUrl(
 function isImagePath(relPath: string, mimeType?: string): boolean {
   if (mimeType?.startsWith('image/')) return true;
   return /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(relPath);
+}
+
+function isVideoPath(relPath: string, mimeType?: string): boolean {
+  if (mimeType?.startsWith('video/')) return true;
+  return /\.(mp4|mov|mkv|webm|avi)$/i.test(relPath);
 }
 
 function isAudioPath(relPath: string, mimeType?: string): boolean {
@@ -121,7 +127,7 @@ function createMentionChipElement(
   sha256: string,
   label: string,
   thumbUrl: string | null,
-  isAudio: boolean
+  mediaKind: 'image' | 'video' | 'audio' | 'other'
 ): HTMLSpanElement {
   const chip = document.createElement('span');
   chip.contentEditable = 'false';
@@ -130,7 +136,7 @@ function createMentionChipElement(
   chip.className =
     'prompt-mention-chip mx-0.5 inline-flex cursor-pointer select-none items-center gap-1.5 rounded-md border border-blue-500/35 bg-blue-500/15 px-1.5 py-0.5 align-middle text-[12px] font-medium text-blue-200 transition hover:border-blue-400/70 hover:bg-blue-500/25';
 
-  if (thumbUrl && !isAudio) {
+  if (thumbUrl && mediaKind === 'image') {
     const img = document.createElement('img');
     img.src = thumbUrl;
     img.alt = label;
@@ -138,8 +144,13 @@ function createMentionChipElement(
     chip.appendChild(img);
   } else {
     const dot = document.createElement('span');
-    dot.textContent = isAudio ? '♪' : '◈';
-    dot.className = 'text-[11px] text-blue-300 pointer-events-none';
+    dot.textContent = mediaKind === 'video' ? '▶' : mediaKind === 'audio' ? '♪' : '◈';
+    dot.className =
+      mediaKind === 'video'
+        ? 'text-[10px] text-violet-300 pointer-events-none'
+        : mediaKind === 'audio'
+          ? 'text-[11px] text-emerald-300 pointer-events-none'
+          : 'text-[11px] text-blue-300 pointer-events-none';
     chip.appendChild(dot);
   }
 
@@ -190,15 +201,23 @@ export function PromptAssetEditor({
       }
     >();
 
-    referenceAssets.forEach((ref, idx) => {
+    let imgSeq = 0;
+    let vidSeq = 0;
+    let audSeq = 0;
+    let otherSeq = 0;
+
+    referenceAssets.forEach((ref) => {
       const matchedProj = projectAssets.find((p) => p.sha256 === ref.sha256);
+      const isVid = isVideoPath(ref.relPath, matchedProj?.mimeType);
       const isAud = isAudioPath(ref.relPath, matchedProj?.mimeType);
       const isImg = isImagePath(ref.relPath, matchedProj?.mimeType);
       const shortLabel = isImg
-        ? `${isZh ? '图片' : 'Image'}${idx + 1}`
-        : isAud
-          ? `${isZh ? '音频' : 'Audio'}${idx + 1}`
-          : `${isZh ? '素材' : 'Asset'}${idx + 1}`;
+        ? `${isZh ? '图片' : 'Image'}${++imgSeq}`
+        : isVid
+          ? `${isZh ? '视频' : 'Video'}${++vidSeq}`
+          : isAud
+            ? `${isZh ? '音频' : 'Audio'}${++audSeq}`
+            : `${isZh ? '素材' : 'Asset'}${++otherSeq}`;
       bySha.set(ref.sha256, {
         sha256: ref.sha256,
         title: ref.title,
@@ -207,7 +226,13 @@ export function PromptAssetEditor({
         source: ref.source,
         mimeType:
           matchedProj?.mimeType ??
-          (isImg ? 'image/jpeg' : isAud ? 'audio/mpeg' : 'application/octet-stream'),
+          (isImg
+            ? 'image/jpeg'
+            : isVid
+              ? 'video/mp4'
+              : isAud
+                ? 'audio/mpeg'
+                : 'application/octet-stream'),
         tags: matchedProj?.tags ?? [],
         shortLabel,
       });
@@ -265,8 +290,16 @@ export function PromptAssetEditor({
         const label = match[2];
         const info = assetLookup.get(sha);
         const thumbUrl = info ? buildMediaUrl(info.relPath, info.source, projectId) : null;
-        const isAud = info ? isAudioPath(info.relPath, info.mimeType) : false;
-        frag.appendChild(createMentionChipElement(sha, label, thumbUrl, isAud));
+        const mediaKind: 'image' | 'video' | 'audio' | 'other' = !info
+          ? 'other'
+          : isImagePath(info.relPath, info.mimeType)
+            ? 'image'
+            : isVideoPath(info.relPath, info.mimeType)
+              ? 'video'
+              : isAudioPath(info.relPath, info.mimeType)
+                ? 'audio'
+                : 'other';
+        frag.appendChild(createMentionChipElement(sha, label, thumbUrl, mediaKind));
         cursor = match.index + match[0].length;
       }
 
@@ -296,7 +329,7 @@ export function PromptAssetEditor({
     }
   }, [assetLookup, renderValueIntoDom, value]);
 
-  // Combined selectable options for @ mention menu
+  // Selectable options for @ mention menu: strictly limited to already-added referenceAssets
   const mentionCandidates = useMemo(() => {
     const query = (mentionMenu?.query ?? '').trim().toLowerCase();
     const list: Array<{
@@ -308,7 +341,6 @@ export function PromptAssetEditor({
       relPath: string;
       mimeType: string;
       shortLabel: string;
-      inShot: boolean;
       tags: string[];
     }> = [];
     const seen = new Set<string>();
@@ -326,27 +358,9 @@ export function PromptAssetEditor({
         relPath: ref.relPath,
         mimeType: info?.mimeType ?? 'image/jpeg',
         shortLabel: info?.shortLabel ?? ref.title,
-        inShot: true,
         tags: info?.tags ?? [],
       });
     });
-
-    for (const p of projectAssets) {
-      if (seen.has(p.sha256)) continue;
-      seen.add(p.sha256);
-      list.push({
-        sha256: p.sha256,
-        assetId: p.id,
-        source: p.source,
-        title: p.title,
-        fileName: p.fileName,
-        relPath: p.relPath,
-        mimeType: p.mimeType,
-        shortLabel: p.title,
-        inShot: false,
-        tags: p.tags,
-      });
-    }
 
     if (!query) return list;
     return list.filter(
@@ -356,7 +370,7 @@ export function PromptAssetEditor({
         item.fileName.toLowerCase().includes(query) ||
         item.tags.some((t) => t.toLowerCase().includes(query))
     );
-  }, [assetLookup, mentionMenu?.query, projectAssets, referenceAssets]);
+  }, [assetLookup, mentionMenu?.query, referenceAssets]);
 
   useEffect(() => {
     setMentionActiveIdx(0);
@@ -444,14 +458,18 @@ export function PromptAssetEditor({
       }
 
       const isImg = isImagePath(candidate.relPath, candidate.mimeType);
+      const isVid = isVideoPath(candidate.relPath, candidate.mimeType);
       const isAud = isAudioPath(candidate.relPath, candidate.mimeType);
-      const chipLabel = isImg
-        ? `${isZh ? '图片' : 'Image'}${existingIndex + 1}`
-        : isAud
-          ? `${isZh ? '音频' : 'Audio'}${existingIndex + 1}`
-          : `${isZh ? '素材' : 'Asset'}${existingIndex + 1}`;
+      const mediaKind: 'image' | 'video' | 'audio' | 'other' = isImg
+        ? 'image'
+        : isVid
+          ? 'video'
+          : isAud
+            ? 'audio'
+            : 'other';
+      const chipLabel = candidate.shortLabel;
       const thumbUrl = buildMediaUrl(candidate.relPath, candidate.source, projectId);
-      const chip = createMentionChipElement(candidate.sha256, chipLabel, thumbUrl, isAud);
+      const chip = createMentionChipElement(candidate.sha256, chipLabel, thumbUrl, mediaKind);
       const trailingSpace = document.createTextNode(' ');
 
       el.focus();
@@ -501,19 +519,25 @@ export function PromptAssetEditor({
     return referenceAssets.map((ref, idx) => {
       const info = assetLookup.get(ref.sha256);
       const isImg = isImagePath(ref.relPath, info?.mimeType);
+      const isVid = isVideoPath(ref.relPath, info?.mimeType);
       const isAud = isAudioPath(ref.relPath, info?.mimeType);
-      const shortLabel = isImg
-        ? `${isZh ? '图片' : 'Image'}${idx + 1}`
-        : isAud
-          ? `${isZh ? '音频' : 'Audio'}${idx + 1}`
-          : `${isZh ? '素材' : 'Asset'}${idx + 1}`;
+      const shortLabel = info?.shortLabel ?? `${isZh ? '素材' : 'Asset'}${idx + 1}`;
       return {
         ref,
         idx,
         isImg,
+        isVid,
         isAud,
         shortLabel,
-        mimeType: info?.mimeType ?? (isImg ? 'image/jpeg' : isAud ? 'audio/mpeg' : 'application/octet-stream'),
+        mimeType:
+          info?.mimeType ??
+          (isImg
+            ? 'image/jpeg'
+            : isVid
+              ? 'video/mp4'
+              : isAud
+                ? 'audio/mpeg'
+                : 'application/octet-stream'),
         fileName: info?.fileName ?? ref.relPath.split('/').pop() ?? ref.relPath,
         tags: info?.tags ?? [],
         thumbUrl: buildMediaUrl(ref.relPath, ref.source, projectId),
@@ -522,9 +546,11 @@ export function PromptAssetEditor({
   }, [assetLookup, isZh, projectId, referenceAssets]);
 
   const imageCount = trayItems.filter((i) => i.isImg).length;
+  const videoCount = trayItems.filter((i) => i.isVid).length;
   const audioCount = trayItems.filter((i) => i.isAud).length;
   const visibleTrayItems = useMemo(() => {
     if (trayFilter === 'image') return trayItems.filter((i) => i.isImg);
+    if (trayFilter === 'video') return trayItems.filter((i) => i.isVid);
     if (trayFilter === 'audio') return trayItems.filter((i) => i.isAud);
     return trayItems;
   }, [trayFilter, trayItems]);
@@ -679,6 +705,7 @@ export function PromptAssetEditor({
               [
                 { id: 'all', label: `${isZh ? '全部' : 'All'} (${trayItems.length})` },
                 { id: 'image', label: `${isZh ? '图片' : 'Images'} (${imageCount})` },
+                { id: 'video', label: `${isZh ? '视频' : 'Videos'} (${videoCount})` },
                 { id: 'audio', label: `${isZh ? '音频' : 'Audio'} (${audioCount})` },
               ] as const
             ).map((tab) => (
@@ -718,7 +745,6 @@ export function PromptAssetEditor({
                       relPath: item.ref.relPath,
                       mimeType: item.mimeType,
                       shortLabel: item.shortLabel,
-                      inShot: true,
                       tags: item.tags,
                     })
                   }
@@ -733,6 +759,14 @@ export function PromptAssetEditor({
                     <img
                       src={item.thumbUrl}
                       alt={item.ref.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : item.thumbUrl && item.isVid ? (
+                    <video
+                      src={item.thumbUrl}
+                      muted
+                      playsInline
+                      preload="metadata"
                       className="h-full w-full object-cover"
                     />
                   ) : item.isAud ? (
@@ -839,13 +873,20 @@ export function PromptAssetEditor({
             </div>
             {mentionCandidates.length === 0 ? (
               <div className="px-2.5 py-4 text-center text-[11px] text-slate-500">
-                {isZh ? '没有匹配的素材，可先点击 + 添加' : 'No matching assets'}
+                {referenceAssets.length === 0
+                  ? isZh
+                    ? '尚未添加参考素材，请先点击上方 + 添加'
+                    : 'No added assets yet. Click + above first.'
+                  : isZh
+                    ? '没有匹配的已添加素材'
+                    : 'No matching added assets'}
               </div>
             ) : (
               mentionCandidates.map((cand, idx) => {
                 const active = idx === mentionActiveIdx;
                 const thumbUrl = buildMediaUrl(cand.relPath, cand.source, projectId);
                 const isImg = isImagePath(cand.relPath, cand.mimeType);
+                const isVid = isVideoPath(cand.relPath, cand.mimeType);
                 const isAud = isAudioPath(cand.relPath, cand.mimeType);
                 return (
                   <button
@@ -869,6 +910,16 @@ export function PromptAssetEditor({
                           alt={cand.title}
                           className="h-6 w-6 shrink-0 rounded object-cover"
                         />
+                      ) : thumbUrl && isVid ? (
+                        <video
+                          src={thumbUrl}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="h-6 w-6 shrink-0 rounded object-cover"
+                        />
+                      ) : isVid ? (
+                        <Film className="h-4 w-4 shrink-0 text-violet-400" />
                       ) : isAud ? (
                         <AudioWaveform className="h-4 w-4 shrink-0 text-emerald-400" />
                       ) : (
@@ -877,7 +928,7 @@ export function PromptAssetEditor({
                       <span className="truncate whitespace-nowrap font-medium">{cand.title}</span>
                     </span>
                     <span className="mono shrink-0 text-[10px] text-slate-400">
-                      {cand.inShot ? cand.shortLabel : isZh ? '资产库' : 'Library'}
+                      {cand.shortLabel}
                     </span>
                   </button>
                 );
@@ -908,6 +959,17 @@ export function PromptAssetEditor({
                 <img
                   src={hoverPreview.thumbUrl}
                   alt={hoverPreview.title}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+            ) : hoverPreview.thumbUrl && isVideoPath(hoverPreview.relPath, hoverPreview.mimeType) ? (
+              <div className="aspect-video w-full bg-black/40">
+                <video
+                  src={hoverPreview.thumbUrl}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
                   className="h-full w-full object-contain"
                 />
               </div>

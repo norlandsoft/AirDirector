@@ -24,6 +24,7 @@ import type {
   WorkstationServiceType,
 } from '@airdirector/shared';
 import { useAppStore } from '../stores/useAppStore';
+import { SelectMenu } from './SelectMenu';
 
 interface FormState {
   id?: string;
@@ -332,18 +333,21 @@ export function WorkstationsSection(): React.JSX.Element {
                 <label className="mb-1 block text-[11px] text-slate-400">
                   {zh ? '服务商' : 'Provider'}
                 </label>
-                <select
+                <SelectMenu
                   value={editing.provider}
-                  onChange={(e) =>
-                    setEditing({ ...editing, provider: e.target.value as WorkstationProvider })
+                  onChange={(val) =>
+                    setEditing({ ...editing, provider: val as WorkstationProvider })
                   }
-                  className="w-full rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-                >
-                  <option value="autodl">AutoDL</option>
-                  <option value="runpod">RunPod</option>
-                  <option value="local">Local GPU</option>
-                  <option value="custom">Custom</option>
-                </select>
+                  ariaLabel={zh ? '服务商' : 'Provider'}
+                  className="w-full"
+                  triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
+                  options={[
+                    { value: 'autodl', label: 'AutoDL' },
+                    { value: 'runpod', label: 'RunPod' },
+                    { value: 'local', label: zh ? '本地 GPU' : 'Local GPU' },
+                    { value: 'custom', label: zh ? '自定义' : 'Custom' },
+                  ]}
+                />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] text-slate-400">
@@ -393,14 +397,23 @@ export function WorkstationsSection(): React.JSX.Element {
               <label className="mb-1 block text-[11px] text-slate-400">
                 {zh ? 'Tela 接入模式' : 'Tela Engine Mode'}
               </label>
-              <select
+              <SelectMenu
                 value={editing.telaMode}
-                onChange={(e) => setEditing({ ...editing, telaMode: e.target.value as TelaMode })}
-                className="w-full rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-              >
-                <option value="embedded">{zh ? '模式 A：ComfyUI 内嵌节点' : 'Mode A: Embedded (:6006)'}</option>
-                <option value="standalone">{zh ? '模式 B：独立服务 (:6009)' : 'Mode B: Standalone (:6009)'}</option>
-              </select>
+                onChange={(val) => setEditing({ ...editing, telaMode: val as TelaMode })}
+                ariaLabel={zh ? 'Tela 接入模式' : 'Tela Engine Mode'}
+                className="w-full"
+                triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
+                options={[
+                  {
+                    value: 'embedded',
+                    label: zh ? '模式 A：ComfyUI 内嵌节点' : 'Mode A: Embedded (:6006)',
+                  },
+                  {
+                    value: 'standalone',
+                    label: zh ? '模式 B：独立服务 (:6009)' : 'Mode B: Standalone (:6009)',
+                  },
+                ]}
+              />
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-[11px] text-slate-400">

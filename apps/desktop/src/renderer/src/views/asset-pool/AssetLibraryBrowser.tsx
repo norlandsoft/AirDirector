@@ -48,6 +48,7 @@ import type {
   VerifyChecksumsResult,
 } from '@airdirector/shared';
 import { mapProjectToGlobalCategory } from '@airdirector/shared';
+import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
 
 export interface CategoryOption {
@@ -823,30 +824,35 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               </div>
             )}
 
-            <select
+            <SelectMenu
               value={format}
-              onChange={(e) => setFormat(e.target.value as AssetMediaFormat)}
-              aria-label={isZh ? '格式筛选' : 'Format Filter'}
-              className="rounded-lg border border-white/10 bg-[#12161f] px-2.5 py-1.5 text-xs text-slate-200 focus:border-blue-500/60 focus:outline-none"
-            >
-              <option value="all">{isZh ? '格式: 全部' : 'Format: All'}</option>
-              <option value="image">{isZh ? '图片' : 'Image'}</option>
-              <option value="video">{isZh ? '视频' : 'Video'}</option>
-              <option value="audio">{isZh ? '音频' : 'Audio'}</option>
-              <option value="rig">{isZh ? '3D / 机位' : '3D / Rig'}</option>
-              <option value="other">{isZh ? '文档 / 其他' : 'Docs / Other'}</option>
-            </select>
+              onChange={(val) => setFormat(val as AssetMediaFormat)}
+              ariaLabel={isZh ? '格式筛选' : 'Format Filter'}
+              minMenuWidth={136}
+              triggerClassName="rounded-lg border border-white/10 bg-[#12161f] px-2.5 py-1.5 text-xs text-slate-200 hover:border-blue-500/50"
+              options={[
+                { value: 'all', label: isZh ? '格式: 全部' : 'Format: All' },
+                { value: 'image', label: isZh ? '图片' : 'Image' },
+                { value: 'video', label: isZh ? '视频' : 'Video' },
+                { value: 'audio', label: isZh ? '音频' : 'Audio' },
+                { value: 'rig', label: isZh ? '3D / 机位' : '3D / Rig' },
+                { value: 'other', label: isZh ? '文档 / 其他' : 'Docs / Other' },
+              ]}
+            />
 
-            <select
+            <SelectMenu
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as AssetSortBy)}
-              aria-label={isZh ? '排序方式' : 'Sort By'}
-              className="rounded-lg border border-white/10 bg-[#12161f] px-2.5 py-1.5 text-xs text-slate-200 focus:border-blue-500/60 focus:outline-none"
-            >
-              <option value="updated_at">{isZh ? '排序: 最近修改' : 'Sort: Date Modified'}</option>
-              <option value="title">{isZh ? '排序: 名称' : 'Sort: Name'}</option>
-              <option value="size">{isZh ? '排序: 文件大小' : 'Sort: Size'}</option>
-            </select>
+              onChange={(val) => setSortBy(val as AssetSortBy)}
+              ariaLabel={isZh ? '排序方式' : 'Sort By'}
+              align="right"
+              minMenuWidth={152}
+              triggerClassName="rounded-lg border border-white/10 bg-[#12161f] px-2.5 py-1.5 text-xs text-slate-200 hover:border-blue-500/50"
+              options={[
+                { value: 'updated_at', label: isZh ? '排序: 最近修改' : 'Sort: Date Modified' },
+                { value: 'title', label: isZh ? '排序: 名称' : 'Sort: Name' },
+                { value: 'size', label: isZh ? '排序: 文件大小' : 'Sort: Size' },
+              ]}
+            />
 
             <div className="inline-flex items-center rounded-lg border border-white/10 bg-[#12161f] p-0.5">
               <button
@@ -1365,17 +1371,17 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 <label className="mb-1 block text-xs font-medium text-slate-300">
                   {isZh ? '资产分类' : 'Category'}
                 </label>
-                <select
+                <SelectMenu
                   value={importCategory}
-                  onChange={(e) => setImportCategory(e.target.value)}
-                  className="w-full rounded-lg border border-white/10 bg-[#12161f] px-3 py-2 text-xs text-slate-100 focus:border-blue-500/60 focus:outline-none"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {isZh ? cat.zh : cat.en}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setImportCategory}
+                  ariaLabel={isZh ? '资产分类' : 'Category'}
+                  className="w-full"
+                  triggerClassName="rounded-lg border border-white/10 bg-[#12161f] px-3 py-2 text-xs text-slate-100 hover:border-blue-500/50"
+                  options={categories.map((cat) => ({
+                    value: cat.id,
+                    label: isZh ? cat.zh : cat.en,
+                  }))}
+                />
               </div>
 
               <div>
@@ -1553,17 +1559,17 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                       <label className="mb-1 block text-xs font-medium text-slate-300">
                         {isZh ? '分类' : 'Category'}
                       </label>
-                      <select
+                      <SelectMenu
                         value={editCategory}
-                        onChange={(e) => setEditCategory(e.target.value)}
-                        className="w-full rounded-lg border border-white/10 bg-[#12161f] px-3 py-1.5 text-xs text-slate-100 focus:border-blue-500/60 focus:outline-none"
-                      >
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            {isZh ? cat.zh : cat.en}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setEditCategory}
+                        ariaLabel={isZh ? '分类' : 'Category'}
+                        className="w-full"
+                        triggerClassName="rounded-lg border border-white/10 bg-[#12161f] px-3 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
+                        options={categories.map((cat) => ({
+                          value: cat.id,
+                          label: isZh ? cat.zh : cat.en,
+                        }))}
+                      />
                     </div>
 
                     <div>

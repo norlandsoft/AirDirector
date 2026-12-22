@@ -20,6 +20,7 @@ import directorDark from '../../assets/wordmark-director-dark.svg';
 import directorLight from '../../assets/wordmark-director-light.svg';
 import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
 import { ImportStoryboardModal } from '../../components/ImportStoryboardModal';
+import { SelectMenu } from '../../components/SelectMenu';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -51,6 +52,23 @@ function formatUpdatedAt(iso: string, isZh: boolean): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+const FRAMING_OPTIONS: Array<{ value: string; zh: string; en: string }> = [
+  { value: 'EWS', zh: '大远景', en: 'Extreme Wide' },
+  { value: 'WS', zh: '全景', en: 'Wide Shot' },
+  { value: 'MS', zh: '中景', en: 'Medium Shot' },
+  { value: 'MCU', zh: '中近景', en: 'Medium Close-Up' },
+  { value: 'CU', zh: '特写', en: 'Close-Up' },
+  { value: 'ECU', zh: '大特写', en: 'Extreme Close-Up' },
+  { value: 'OTS', zh: '过肩镜头', en: 'Over-the-Shoulder' },
+];
+
+function formatFramingLabel(raw: string, isZh: boolean): string {
+  const upper = raw.trim().toUpperCase();
+  const matched = FRAMING_OPTIONS.find((item) => item.value === upper);
+  if (!matched) return raw;
+  return isZh ? matched.zh : matched.value;
 }
 
 function formatDisplayGroupCode(index: number, preset: PresetId): string {
@@ -981,8 +999,8 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                             Shot {String(shotIndex + 1).padStart(3, '0')}
                           </span>
                           {brief?.framing && (
-                            <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400">
-                              {brief.framing}
+                            <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
+                              {formatFramingLabel(brief.framing, isZh)}
                             </span>
                           )}
                           {brief?.durationSec && (
@@ -1053,21 +1071,23 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     Shot {String(chapterShots.length + 1).padStart(3, '0')}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <select
+                    <SelectMenu
                       value={newShotFraming}
-                      onChange={(e) => setNewShotFraming(e.target.value)}
-                      aria-label={isZh ? '景别' : 'Framing'}
-                      className="mono rounded border border-white/10 bg-[#12161f] px-1.5 py-0.5 text-[10px] text-slate-200 focus:border-blue-500/60 focus:outline-none"
-                    >
-                      <option value="">{isZh ? '景别' : 'Framing'}</option>
-                      <option value="EWS">EWS</option>
-                      <option value="WS">WS</option>
-                      <option value="MS">MS</option>
-                      <option value="MCU">MCU</option>
-                      <option value="CU">CU</option>
-                      <option value="ECU">ECU</option>
-                      <option value="OTS">OTS</option>
-                    </select>
+                      onChange={setNewShotFraming}
+                      options={[
+                        { value: '', label: isZh ? '不限景别' : 'Any Framing' },
+                        ...FRAMING_OPTIONS.map((opt) => ({
+                          value: opt.value,
+                          label: isZh ? opt.zh : opt.en,
+                          description: isZh ? opt.value : undefined,
+                        })),
+                      ]}
+                      placeholder={isZh ? '景别' : 'Framing'}
+                      ariaLabel={isZh ? '景别' : 'Framing'}
+                      align="right"
+                      minMenuWidth={136}
+                      triggerClassName="rounded border border-white/10 bg-[#12161f] px-2 py-0.5 text-[11px] text-slate-200 hover:border-blue-500/50"
+                    />
                     <div className="flex items-center gap-0.5 rounded border border-white/10 bg-[#12161f] px-1.5 py-0.5">
                       <input
                         type="number"

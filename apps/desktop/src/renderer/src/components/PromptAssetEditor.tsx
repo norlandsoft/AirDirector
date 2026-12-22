@@ -8,11 +8,13 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type { ProjectAssetRecord, ShotReferenceAsset } from '@airdirector/shared';
+import type { ProjectAssetRecord, ShootMode, ShotReferenceAsset } from '@airdirector/shared';
 
 const MENTION_REGEX = /@\{\{([^|}]+)\|([^}]+)\}\}/g;
 
 export interface PromptAssetEditorProps {
+  mode: ShootMode;
+  onChangeMode: (nextMode: ShootMode) => void;
   value: string;
   onChange: (nextValue: string) => void;
   referenceAssets: ShotReferenceAsset[];
@@ -20,6 +22,7 @@ export interface PromptAssetEditorProps {
   projectAssets: ProjectAssetRecord[];
   projectId: string | null;
   onOpenAssetPicker: () => void;
+  framesContent: React.ReactNode;
   isZh: boolean;
 }
 
@@ -149,6 +152,8 @@ function createMentionChipElement(
 }
 
 export function PromptAssetEditor({
+  mode,
+  onChangeMode,
   value,
   onChange,
   referenceAssets,
@@ -156,8 +161,10 @@ export function PromptAssetEditor({
   projectAssets,
   projectId,
   onOpenAssetPicker,
+  framesContent,
   isZh,
 }: PromptAssetEditorProps): React.JSX.Element {
+  const isIngredientsMode = mode === 'ingredients';
   const editorRef = useRef<HTMLDivElement | null>(null);
   const lastSerializedRef = useRef<string>(value);
   const isComposingRef = useRef(false);
@@ -364,6 +371,10 @@ export function PromptAssetEditor({
   }, [onChange]);
 
   const detectAtTrigger = useCallback(() => {
+    if (!isIngredientsMode) {
+      setMentionMenu(null);
+      return;
+    }
     const el = editorRef.current;
     const sel = window.getSelection();
     if (!el || !sel || sel.rangeCount === 0 || !sel.isCollapsed) {
@@ -402,7 +413,13 @@ export function PromptAssetEditor({
     const top = Math.min(rect.bottom + 6, window.innerHeight - 280);
 
     setMentionMenu({ query, left, top, range: triggerRange });
-  }, []);
+  }, [isIngredientsMode]);
+
+  useEffect(() => {
+    if (!isIngredientsMode && mentionMenu) {
+      setMentionMenu(null);
+    }
+  }, [isIngredientsMode, mentionMenu]);
 
   const insertMentionChip = useCallback(
     (candidate: (typeof mentionCandidates)[number], replaceRange?: Range) => {
@@ -600,27 +617,29 @@ export function PromptAssetEditor({
 
   return (
     <section
-      className="rounded-xl border p-4 space-y-3.5"
+      className="rounded-xl border p-4 space-y-4"
       style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
     >
-      {/* Top Bar: Asset Filter Tabs + Clear All */}
+      {/* Top Bar: Mode Switcher + Context Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+        <div
+          className="inline-flex items-center rounded-lg border p-0.5 text-[11px]"
+          style={{ background: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+        >
           {(
             [
-              { id: 'all', label: `${isZh ? '全部' : 'All'} (${trayItems.length})` },
-              { id: 'image', label: `${isZh ? '图片' : 'Images'} (${imageCount})` },
-              { id: 'audio', label: `${isZh ? '音频' : 'Audio'} (${audioCount})` },
+              { id: 'frames', label: isZh ? '首尾帧模式' : 'Start / End Frames' },
+              { id: 'ingredients', label: isZh ? '参考图模式' : 'Reference Assets' },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setTrayFilter(tab.id)}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                trayFilter === tab.id
-                  ? 'bg-white/12 text-slate-100'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+              onClick={() => onChangeMode(tab.id)}
+              className={`rounded-md px-3 py-1 font-medium transition ${
+                mode === tab.id
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               {tab.label}
@@ -628,103 +647,144 @@ export function PromptAssetEditor({
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="hidden items-center gap-1 text-[11px] text-slate-500 sm:inline-flex">
-            <Sparkles className="h-3 w-3 text-blue-400" />
-            <span>{isZh ? '输入 @ 引用素材' : 'Type @ to embed asset'}</span>
+        {isIngredientsMode ? (
+          <div className="flex items-center gap-2.5">
+            <span className="hidden items-center gap-1 text-[11px] text-slate-500 sm:inline-flex">
+              <Sparkles className="h-3 w-3 text-blue-400" />
+              <span>{isZh ? '输入 @ 引用素材' : 'Type @ to embed asset'}</span>
+            </span>
+            {referenceAssets.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onChangeReferenceAssets([])}
+                className="text-[11px] text-slate-400 transition hover:text-rose-400"
+              >
+                {isZh ? '清空全部素材' : 'Clear All'}
+              </button>
+            )}
+          </div>
+        ) : (
+          <span className="text-[11px] text-slate-500">
+            {isZh ? '通过首帧与尾帧控制镜头起止画面' : 'Guide motion with start & end keyframes'}
           </span>
-          {referenceAssets.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onChangeReferenceAssets([])}
-              className="text-[11px] text-slate-400 transition hover:text-rose-400"
-            >
-              {isZh ? '清空全部素材' : 'Clear All'}
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
-      {/* Asset Thumbnail Tray */}
-      <div className="flex flex-wrap items-center gap-2">
-        {visibleTrayItems.map((item) => (
-          <div
-            key={`${item.ref.sha256}-${item.idx}`}
-            onMouseEnter={(e) => showPreviewForSha(item.ref.sha256, e.currentTarget)}
-            onMouseLeave={() => setHoverPreview(null)}
-            className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-white/12 bg-[#11141b] transition hover:border-blue-500/60"
-          >
+      {/* Mode-Specific Visual Input Area */}
+      {isIngredientsMode ? (
+        <div className="space-y-3">
+          {/* Asset Filter Tabs */}
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { id: 'all', label: `${isZh ? '全部' : 'All'} (${trayItems.length})` },
+                { id: 'image', label: `${isZh ? '图片' : 'Images'} (${imageCount})` },
+                { id: 'audio', label: `${isZh ? '音频' : 'Audio'} (${audioCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setTrayFilter(tab.id)}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                  trayFilter === tab.id
+                    ? 'bg-white/12 text-slate-100'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Asset Thumbnail Tray */}
+          <div className="flex flex-wrap items-center gap-2">
+            {visibleTrayItems.map((item) => (
+              <div
+                key={`${item.ref.sha256}-${item.idx}`}
+                onMouseEnter={(e) => showPreviewForSha(item.ref.sha256, e.currentTarget)}
+                onMouseLeave={() => setHoverPreview(null)}
+                className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-white/12 bg-[#11141b] transition hover:border-blue-500/60"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    insertMentionChip({
+                      sha256: item.ref.sha256,
+                      assetId: item.ref.assetId,
+                      source: item.ref.source,
+                      title: item.ref.title,
+                      fileName: item.fileName,
+                      relPath: item.ref.relPath,
+                      mimeType: item.mimeType,
+                      shortLabel: item.shortLabel,
+                      inShot: true,
+                      tags: item.tags,
+                    })
+                  }
+                  title={
+                    isZh
+                      ? `点击插入 ${item.shortLabel}（${item.ref.title}）`
+                      : `Click to insert ${item.shortLabel}`
+                  }
+                  className="flex h-full w-full items-center justify-center"
+                >
+                  {item.thumbUrl && item.isImg ? (
+                    <img
+                      src={item.thumbUrl}
+                      alt={item.ref.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : item.isAud ? (
+                    <AudioWaveform className="h-5 w-5 text-emerald-400" />
+                  ) : (
+                    <FileText className="h-5 w-5 text-slate-400" />
+                  )}
+                </button>
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/70 px-1 py-0.5 text-center text-[9px] font-medium text-slate-200">
+                  {item.shortLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHoverPreview(null);
+                    onChangeReferenceAssets(referenceAssets.filter((_, i) => i !== item.idx));
+                  }}
+                  title={isZh ? '移除素材' : 'Remove asset'}
+                  className="absolute right-0.5 top-0.5 hidden h-4 w-4 items-center justify-center rounded-full bg-black/75 text-slate-200 hover:bg-rose-500 group-hover:flex"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            ))}
+
+            {/* Add Asset Square Button */}
             <button
               type="button"
-              onClick={() =>
-                insertMentionChip({
-                  sha256: item.ref.sha256,
-                  assetId: item.ref.assetId,
-                  source: item.ref.source,
-                  title: item.ref.title,
-                  fileName: item.fileName,
-                  relPath: item.ref.relPath,
-                  mimeType: item.mimeType,
-                  shortLabel: item.shortLabel,
-                  inShot: true,
-                  tags: item.tags,
-                })
-              }
-              title={
-                isZh
-                  ? `点击插入 ${item.shortLabel}（${item.ref.title}）`
-                  : `Click to insert ${item.shortLabel}`
-              }
-              className="flex h-full w-full items-center justify-center"
+              onClick={onOpenAssetPicker}
+              title={isZh ? '从项目资产库添加素材' : 'Add asset from Project Library'}
+              className="flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/15 bg-black/15 text-slate-400 transition hover:border-blue-500/60 hover:bg-blue-500/10 hover:text-blue-300"
             >
-              {item.thumbUrl && item.isImg ? (
-                <img
-                  src={item.thumbUrl}
-                  alt={item.ref.title}
-                  className="h-full w-full object-cover"
-                />
-              ) : item.isAud ? (
-                <AudioWaveform className="h-5 w-5 text-emerald-400" />
-              ) : (
-                <FileText className="h-5 w-5 text-slate-400" />
-              )}
-            </button>
-            <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/70 px-1 py-0.5 text-center text-[9px] font-medium text-slate-200">
-              {item.shortLabel}
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setHoverPreview(null);
-                onChangeReferenceAssets(referenceAssets.filter((_, i) => i !== item.idx));
-              }}
-              title={isZh ? '移除素材' : 'Remove asset'}
-              className="absolute right-0.5 top-0.5 hidden h-4 w-4 items-center justify-center rounded-full bg-black/75 text-slate-200 hover:bg-rose-500 group-hover:flex"
-            >
-              <X className="h-2.5 w-2.5" />
+              <Plus className="h-4 w-4" />
             </button>
           </div>
-        ))}
+        </div>
+      ) : (
+        framesContent
+      )}
 
-        {/* Add Asset Square Button */}
-        <button
-          type="button"
-          onClick={onOpenAssetPicker}
-          title={isZh ? '从项目资产库添加素材' : 'Add asset from Project Library'}
-          className="flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/15 bg-black/15 text-slate-400 transition hover:border-blue-500/60 hover:bg-blue-500/10 hover:text-blue-300"
-        >
-          <Plus className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* Unified Rich Prompt Editor */}
+      {/* Unified Rich Prompt Editor (Always Below) */}
       <div className="relative">
         {!value.trim() && (
           <div className="pointer-events-none absolute left-3.5 top-3 text-xs leading-relaxed text-slate-500">
-            {isZh
-              ? '输入完整分镜提示词、动作描述、台词与音效… 输入 @ 可随时嵌入参考素材'
-              : 'Write full shot prompt, action, dialogue, and sound cues... Type @ to embed assets'}
+            {isIngredientsMode
+              ? isZh
+                ? '输入完整分镜提示词、动作描述、台词与音效… 输入 @ 可随时嵌入参考素材'
+                : 'Write full shot prompt, action, dialogue, and sound cues... Type @ to embed assets'
+              : isZh
+                ? '输入首尾帧之间的过渡动作、运镜节奏、台词与音效提示词…'
+                : 'Describe transition motion, camera pacing, dialogue, and sound between start & end frames...'}
           </div>
         )}
         <div

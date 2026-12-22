@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Clapperboard,
   Dices,
-  Film,
   FolderOpen,
   ImagePlus,
   Layers,
@@ -520,8 +519,13 @@ export function ShotEditorView(): React.JSX.Element {
       <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_340px]">
         {/* Left: Visual Inputs (Start/End Frames + Reference Images) & Script/Prompt */}
         <div className="overflow-y-auto p-5 space-y-5">
-          {/* Card 1: Unified Prompt & Embedded Asset Editor */}
+          {/* Card 1: Unified Generation Input (Frames OR Reference Assets) + Prompt Editor Below */}
           <PromptAssetEditor
+            mode={shootMode}
+            onChangeMode={(nextMode) => {
+              setShootMode(nextMode);
+              setDirty(true);
+            }}
             value={prompt}
             onChange={(next) => {
               setPrompt(next);
@@ -536,166 +540,122 @@ export function ShotEditorView(): React.JSX.Element {
             projectId={activeProject?.projectId ?? null}
             onOpenAssetPicker={() => void openAssetPicker('reference')}
             isZh={isZh}
+            framesContent={
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {/* Start Frame */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-slate-300">
+                      {isZh ? '首帧参考图 (Start Frame)' : 'Start Frame'}
+                    </span>
+                    {startFrameRelPath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStartFrameRelPath(null);
+                          setDirty(true);
+                        }}
+                        className="text-rose-400 hover:underline"
+                      >
+                        {isZh ? '清除' : 'Clear'}
+                      </button>
+                    )}
+                  </div>
+                  {startPreviewUrl ? (
+                    <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
+                      <img
+                        src={startPreviewUrl}
+                        alt="Start Frame"
+                        className="h-full w-full object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 py-2">
+                        <span className="mono truncate text-[10px] text-slate-200">
+                          {startFrameRelPath?.split('/').pop()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void openAssetPicker('start')}
+                          className="shrink-0 rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
+                        >
+                          {isZh ? '更换' : 'Replace'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void openAssetPicker('start')}
+                      className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 bg-black/15 text-slate-400 transition hover:border-blue-500/50 hover:bg-blue-500/5 hover:text-blue-300"
+                    >
+                      <ImagePlus className="h-5 w-5" />
+                      <span className="text-xs font-medium">
+                        {isZh ? '从项目资产库选择首帧' : 'Select Start Frame'}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        {isZh ? '定妆照 / 空白场景 / 关键帧' : 'Makeup / Blank Scene / Keyframe'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* End Frame */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-slate-300">
+                      {isZh ? '尾帧参考图 (End Frame)' : 'End Frame'}
+                    </span>
+                    {endFrameRelPath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEndFrameRelPath(null);
+                          setDirty(true);
+                        }}
+                        className="text-rose-400 hover:underline"
+                      >
+                        {isZh ? '清除' : 'Clear'}
+                      </button>
+                    )}
+                  </div>
+                  {endPreviewUrl ? (
+                    <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
+                      <img
+                        src={endPreviewUrl}
+                        alt="End Frame"
+                        className="h-full w-full object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 py-2">
+                        <span className="mono truncate text-[10px] text-slate-200">
+                          {endFrameRelPath?.split('/').pop()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void openAssetPicker('end')}
+                          className="shrink-0 rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
+                        >
+                          {isZh ? '更换' : 'Replace'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void openAssetPicker('end')}
+                      className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 bg-black/15 text-slate-400 transition hover:border-blue-500/50 hover:bg-blue-500/5 hover:text-blue-300"
+                    >
+                      <ImagePlus className="h-5 w-5" />
+                      <span className="text-xs font-medium">
+                        {isZh ? '从项目资产库选择尾帧' : 'Select End Frame'}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        {isZh ? '可选 · 用于首尾帧过渡控制' : 'Optional · End-state guidance'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            }
           />
-
-          {/* Card 2: Start & End Keyframes */}
-          <section
-            className="rounded-xl border p-4 space-y-4"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Film className="h-4 w-4 text-blue-400" />
-                <h2 className="text-xs font-semibold text-slate-100">
-                  {isZh ? '首尾帧设定' : 'Start & End Keyframes'}
-                </h2>
-              </div>
-
-              {/* Shoot Mode Switch */}
-              <div
-                className="inline-flex items-center rounded-lg border p-0.5 text-[11px]"
-                style={{ background: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
-              >
-                {(
-                  [
-                    { id: 'frames', label: isZh ? '首尾帧模式' : 'Start/End Frames' },
-                    { id: 'ingredients', label: isZh ? '参考图模式' : 'Ingredients Mode' },
-                  ] as const
-                ).map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => {
-                      setShootMode(mode.id);
-                      setDirty(true);
-                    }}
-                    className={`rounded-md px-2.5 py-1 font-medium transition ${
-                      shootMode === mode.id
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Start Frame & End Frame Slots */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {/* Start Frame */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-slate-300">
-                    {isZh ? '首帧参考图 (Start Frame)' : 'Start Frame'}
-                  </span>
-                  {startFrameRelPath && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStartFrameRelPath(null);
-                        setDirty(true);
-                      }}
-                      className="text-rose-400 hover:underline"
-                    >
-                      {isZh ? '清除' : 'Clear'}
-                    </button>
-                  )}
-                </div>
-                {startPreviewUrl ? (
-                  <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
-                    <img
-                      src={startPreviewUrl}
-                      alt="Start Frame"
-                      className="h-full w-full object-cover"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 py-2">
-                      <span className="mono truncate text-[10px] text-slate-200">
-                        {startFrameRelPath?.split('/').pop()}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void openAssetPicker('start')}
-                        className="shrink-0 rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
-                      >
-                        {isZh ? '更换' : 'Replace'}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void openAssetPicker('start')}
-                    className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 bg-black/15 text-slate-400 transition hover:border-blue-500/50 hover:bg-blue-500/5 hover:text-blue-300"
-                  >
-                    <ImagePlus className="h-5 w-5" />
-                    <span className="text-xs font-medium">
-                      {isZh ? '从项目资产库选择首帧' : 'Select Start Frame'}
-                    </span>
-                    <span className="text-[10px] text-slate-500">
-                      {isZh ? '定妆照 / 空白场景 / 关键帧' : 'Makeup / Blank Scene / Keyframe'}
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {/* End Frame */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-slate-300">
-                    {isZh ? '尾帧参考图 (End Frame)' : 'End Frame'}
-                  </span>
-                  {endFrameRelPath && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEndFrameRelPath(null);
-                        setDirty(true);
-                      }}
-                      className="text-rose-400 hover:underline"
-                    >
-                      {isZh ? '清除' : 'Clear'}
-                    </button>
-                  )}
-                </div>
-                {endPreviewUrl ? (
-                  <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
-                    <img
-                      src={endPreviewUrl}
-                      alt="End Frame"
-                      className="h-full w-full object-cover"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 py-2">
-                      <span className="mono truncate text-[10px] text-slate-200">
-                        {endFrameRelPath?.split('/').pop()}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void openAssetPicker('end')}
-                        className="shrink-0 rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
-                      >
-                        {isZh ? '更换' : 'Replace'}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void openAssetPicker('end')}
-                    className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 bg-black/15 text-slate-400 transition hover:border-blue-500/50 hover:bg-blue-500/5 hover:text-blue-300"
-                  >
-                    <ImagePlus className="h-5 w-5" />
-                    <span className="text-xs font-medium">
-                      {isZh ? '从项目资产库选择尾帧' : 'Select End Frame'}
-                    </span>
-                    <span className="text-[10px] text-slate-500">
-                      {isZh ? '可选 · 用于首尾帧过渡控制' : 'Optional · End-state guidance'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
 
           {/* Card 3: Cast, Location & Props */}
           <section

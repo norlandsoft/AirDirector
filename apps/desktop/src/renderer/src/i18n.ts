@@ -2,10 +2,11 @@ export type AppLanguage = 'zh' | 'en';
 
 export interface UiMessages {
   nav: {
+    script: string;
     storyboard: string;
-    shotStudio: string;
+    edit: string;
+    deliver: string;
     assetPool: string;
-    assembly: string;
   };
   topbar: {
     noProject: string;
@@ -73,10 +74,11 @@ export interface UiMessages {
 export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
   zh: {
     nav: {
-      storyboard: '分镜画布',
-      shotStudio: '镜头精修',
-      assetPool: '公共素材库',
-      assembly: '合成与归档',
+      script: '剧本',
+      storyboard: '分镜',
+      edit: '剪辑',
+      deliver: '交付',
+      assetPool: '素材库',
     },
     topbar: {
       noProject: '未打开项目',
@@ -143,10 +145,11 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
   },
   en: {
     nav: {
+      script: 'Script',
       storyboard: 'Storyboard',
-      shotStudio: 'Shot Studio',
-      assetPool: 'Asset Pool',
-      assembly: 'Sequence & Export',
+      edit: 'Edit',
+      deliver: 'Deliver',
+      assetPool: 'Library',
     },
     topbar: {
       noProject: 'No Project Open',

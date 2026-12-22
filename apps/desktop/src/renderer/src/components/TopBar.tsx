@@ -1,13 +1,12 @@
 import {
-  Archive,
-  Film,
+  FileText,
   FolderPlus,
-  HardDriveDownload,
   Home,
   Layers,
   Library,
+  Scissors,
+  Send,
   Settings,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { UI_MESSAGES } from '../i18n';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
@@ -27,6 +26,15 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
   const resetProjectState = useAppStore((s) => s.resetProjectState);
 
   const t = UI_MESSAGES[language];
+  const isZh = language === 'zh';
+
+  // DaVinci-style 4-step project workflow (strictly inside a project)
+  const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
+    { id: 'script', label: t.nav.script, icon: FileText },
+    { id: 'workbench', label: t.nav.storyboard, icon: Layers },
+    { id: 'assembly', label: t.nav.edit, icon: Scissors },
+    { id: 'deliver', label: t.nav.deliver, icon: Send },
+  ];
 
   const handleCloseProject = async (): Promise<void> => {
     await window.airDirector?.closeProject();
@@ -34,21 +42,51 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
     setActiveRoute('workbench');
   };
 
+  const handleSelectProject = async (projectId: string): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !projectId) return;
+    await bridge.openProject(projectId);
+    setActiveRoute('workbench');
+  };
+
+  const globalPillStyle = {
+    background: 'var(--bg-card)',
+    borderColor: 'var(--border-subtle)',
+    color: 'var(--text-secondary)',
+  };
+
+  const activeLibrary = activeRoute === 'asset-pool';
+
   // Minimal draggable titlebar on the initial home screen (no project open)
+  // Exposes ONLY global, project-independent modules: Library + Settings
   if (!activeProject) {
     return (
       <header className="titlebar-drag flex h-11 shrink-0 items-center justify-end bg-transparent px-4 pl-24">
         <div className="titlebar-no-drag flex items-center gap-2">
           <button
             type="button"
+            onClick={() => setActiveRoute(activeLibrary ? 'workbench' : 'asset-pool')}
+            style={
+              activeLibrary
+                ? {
+                    background: 'var(--accent-blue-soft)',
+                    borderColor: 'var(--border-accent)',
+                    color: 'var(--accent-blue)',
+                  }
+                : globalPillStyle
+            }
+            className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium shadow-sm backdrop-blur-md transition hover:brightness-95"
+          >
+            <Library className="h-3.5 w-3.5" />
+            <span>{t.nav.assetPool}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenSettings}
             title={t.topbar.settings}
             aria-label={t.topbar.settings}
-            style={{
-              background: 'var(--bg-card)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
+            style={globalPillStyle}
             className="flex items-center justify-center rounded-full border p-1.5 shadow-sm backdrop-blur-md transition hover:brightness-95"
           >
             <Settings className="h-3.5 w-3.5" />
@@ -57,18 +95,6 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
       </header>
     );
   }
-  const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
-    { id: 'workbench', label: t.nav.storyboard, icon: Layers },
-    { id: 'shot-studio', label: t.nav.shotStudio, icon: SlidersHorizontal },
-    { id: 'asset-pool', label: t.nav.assetPool, icon: Library },
-    { id: 'assembly', label: t.nav.assembly, icon: Film },
-  ];
-
-  const handleSelectProject = async (projectId: string): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !projectId) return;
-    await bridge.openProject(projectId);
-  };
 
   const projectOptions = projects.map((p) => ({
     value: p.projectId,
@@ -77,7 +103,7 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
     leading: (
       <span
         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-          activeProject?.projectId === p.projectId ? 'bg-emerald-400' : 'bg-slate-500'
+          activeProject.projectId === p.projectId ? 'bg-emerald-400' : 'bg-slate-500'
         }`}
       />
     ),
@@ -91,25 +117,28 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
         borderColor: 'var(--border-subtle)',
       }}
     >
+      {/* Left: Home + 4-step Project Workflow */}
       <div className="titlebar-no-drag flex items-center gap-2">
         <button
           type="button"
           onClick={() => void handleCloseProject()}
-          title={language === 'zh' ? '返回项目首页' : 'Back to Home'}
-          aria-label={language === 'zh' ? '返回项目首页' : 'Back to Home'}
+          title={isZh ? '返回项目首页' : 'Back to Home'}
+          aria-label={isZh ? '返回项目首页' : 'Back to Home'}
           className="flex items-center justify-center rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 transition hover:bg-[#242a38]"
         >
           <Home className="h-3.5 w-3.5" />
         </button>
+
         <nav className="flex items-center gap-1">
           {navItems.map(({ id, label, icon: Icon }) => {
-            const active = activeRoute === id;
+            const active =
+              activeRoute === id || (id === 'workbench' && activeRoute === 'shot-studio');
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setActiveRoute(id)}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
                   active
                     ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
                     : 'text-slate-400 hover:bg-white/5 hover:text-slate-200 border border-transparent'
@@ -123,22 +152,19 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
         </nav>
       </div>
 
+      {/* Right: Project Switcher | Divider | Global Modules (Library + Settings) */}
       <div className="titlebar-no-drag flex items-center gap-2">
         <div className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#1d222e] py-0.5 pl-2.5 pr-1 text-[11px] text-slate-300 md:flex">
-          <span
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-              activeProject ? 'bg-emerald-400' : 'bg-slate-500'
-            }`}
-          />
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
           <SelectMenu
-            value={activeProject?.projectId ?? ''}
+            value={activeProject.projectId}
             onChange={(id) => void handleSelectProject(id)}
             options={projectOptions}
-            placeholder={projects.length === 0 ? t.topbar.noProject : t.topbar.selectProject}
+            placeholder={t.topbar.selectProject}
             ariaLabel={t.topbar.selectProject}
             minMenuWidth={200}
             align="right"
-            triggerClassName="max-w-40 py-0.5 text-[11px] text-slate-200"
+            triggerClassName="max-w-44 py-0.5 text-[11px] text-slate-200"
           />
           <button
             type="button"
@@ -150,30 +176,23 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
           </button>
         </div>
 
-        <button
-          type="button"
-          className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-200 hover:bg-[#242a38]"
-          title={t.topbar.buildProxy}
-        >
-          <HardDriveDownload className="h-3.5 w-3.5 text-slate-400" />
-          <span className="hidden lg:inline">{t.topbar.buildProxy}</span>
-        </button>
+        <span
+          aria-hidden="true"
+          className="mx-0.5 h-4 w-px"
+          style={{ background: 'var(--border-subtle)' }}
+        />
 
         <button
           type="button"
-          onClick={() => setActiveRoute('assembly')}
-          className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-200 hover:bg-[#242a38]"
+          onClick={() => setActiveRoute(activeLibrary ? 'workbench' : 'asset-pool')}
+          className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+            activeLibrary
+              ? 'border-blue-500/40 bg-blue-500/20 text-blue-300'
+              : 'border-white/10 bg-[#1d222e] text-slate-200 hover:bg-[#242a38]'
+          }`}
         >
-          <Archive className="h-3.5 w-3.5 text-slate-400" />
-          <span className="hidden lg:inline">{t.topbar.archive}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveRoute('assembly')}
-          className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-500"
-        >
-          {t.topbar.export}
+          <Library className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">{t.nav.assetPool}</span>
         </button>
 
         <button

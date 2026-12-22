@@ -2,7 +2,13 @@ import { create } from 'zustand';
 import type { ChapterRecord, ProjectSummary } from '@airdirector/shared';
 import type { AppLanguage } from '../i18n';
 
-export type WorkbenchRoute = 'workbench' | 'shot-studio' | 'asset-pool' | 'assembly';
+export type WorkbenchRoute =
+  | 'script'
+  | 'workbench'
+  | 'shot-studio'
+  | 'assembly'
+  | 'deliver'
+  | 'asset-pool';
 export type AppThemeMode = 'dark' | 'light' | 'system';
 
 const STORAGE_KEYS = {

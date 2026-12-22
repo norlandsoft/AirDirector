@@ -1,6 +1,31 @@
+import { ArrowLeft } from 'lucide-react';
+import { useAppStore } from '../../stores/useAppStore';
+
 export function ShotStudioView(): React.JSX.Element {
+  const language = useAppStore((s) => s.language);
+  const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const isZh = language === 'zh';
+
   return (
-    <div className="grid h-full grid-cols-1 lg:grid-cols-[1fr_300px]">
+    <div className="flex h-full min-h-0 flex-col">
+      <div
+        className="flex h-10 shrink-0 items-center justify-between border-b px-4"
+        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+      >
+        <button
+          type="button"
+          onClick={() => setActiveRoute('workbench')}
+          className="flex items-center gap-1.5 text-xs font-medium text-slate-300 transition hover:text-blue-400"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>{isZh ? '返回分镜' : 'Back to Storyboard'}</span>
+        </button>
+        <span className="text-[11px] font-medium text-slate-400">
+          {isZh ? '镜头精修与预演对比台' : 'Shot Studio & Previz Comparison'}
+        </span>
+        <div className="w-20" />
+      </div>
+      <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_300px]">
       <div className="flex flex-col border-r border-white/8 p-4 gap-4">
         <div className="flex-1 rounded-lg border border-white/8 bg-[#12151c] grid grid-cols-2 overflow-hidden">
           <div className="flex flex-col items-center justify-center border-r border-white/10 p-6 text-center">
@@ -45,6 +70,7 @@ export function ShotStudioView(): React.JSX.Element {
           </button>
         </div>
       </aside>
+      </div>
     </div>
   );
 }

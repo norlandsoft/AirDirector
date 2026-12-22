@@ -5,9 +5,11 @@ import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import { useAppStore } from './stores/useAppStore';
 import { WorkbenchView } from './views/workbench/WorkbenchView';
+import { ScriptView } from './views/script/ScriptView';
 import { ShotStudioView } from './views/shot-studio/ShotStudioView';
 import { AssetPoolView } from './views/asset-pool/AssetPoolView';
 import { AssemblyView } from './views/assembly/AssemblyView';
+import { DeliverView } from './views/deliver/DeliverView';
 
 export function App(): React.JSX.Element {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -81,14 +83,20 @@ export function App(): React.JSX.Element {
         onOpenSettings={() => setSettingsOpen(true)}
       />
       <main className="flex-1 min-h-0 overflow-hidden">
-        {!activeProject || activeRoute === 'workbench' ? (
+        {activeRoute === 'asset-pool' ? (
+          <AssetPoolView />
+        ) : !activeProject ? (
           <WorkbenchView onOpenNewProject={openNewProject} />
+        ) : activeRoute === 'script' ? (
+          <ScriptView />
         ) : activeRoute === 'shot-studio' ? (
           <ShotStudioView />
-        ) : activeRoute === 'asset-pool' ? (
-          <AssetPoolView />
-        ) : (
+        ) : activeRoute === 'assembly' ? (
           <AssemblyView />
+        ) : activeRoute === 'deliver' ? (
+          <DeliverView />
+        ) : (
+          <WorkbenchView onOpenNewProject={openNewProject} />
         )}
       </main>
       <NewProjectModal

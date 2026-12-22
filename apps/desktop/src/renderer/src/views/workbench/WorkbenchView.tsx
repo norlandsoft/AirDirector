@@ -64,9 +64,26 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const [importOpen, setImportOpen] = useState(false);
   const t = UI_MESSAGES[language].workbench;
 
-  const chapterShots = selectedChapterId
-    ? shots.filter((s) => s.chapterId === selectedChapterId)
-    : shots;
+  const preset = activeProject?.preset ?? 'film';
+  const showGroupSidebar = preset !== 'nature' && preset !== 'ad';
+  const groupLabel =
+    preset === 'film'
+      ? isZh
+        ? '场景列表'
+        : 'SCENES'
+      : preset === 'tutorial'
+        ? isZh
+          ? '章节目录'
+          : 'SECTIONS'
+        : isZh
+          ? '段落目录'
+          : 'SEGMENTS';
+  const groupUnit = preset === 'film' ? 'SC' : preset === 'tutorial' ? 'SEC' : 'SEG';
+
+  const chapterShots =
+    showGroupSidebar && selectedChapterId
+      ? shots.filter((s) => s.chapterId === selectedChapterId)
+      : shots;
 
   const handleSendToShoot = (shotId: string, chapterId: string): void => {
     setSelectedChapterId(chapterId);
@@ -359,68 +376,73 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   // Active Project Workbench
   return (
     <div className="flex h-full min-h-0">
-      {/* M1.1: Left Chapter Tree, Power Bins & Storage Volume */}
-      <aside
-        className="flex w-60 shrink-0 flex-col border-r"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="flex items-center justify-between border-b border-white/8 px-3 py-2.5">
-          <span className="text-[11px] font-semibold tracking-wider text-slate-400">
-            {t.chapterTree}
-          </span>
-          <span className="mono text-[10px] text-slate-500">{chapters.length} CH</span>
-        </div>
+      {/* Preset-adaptive group sidebar (hidden for flat reel types: nature / ad) */}
+      {showGroupSidebar && (
+        <aside
+          className="flex w-60 shrink-0 flex-col border-r"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center justify-between border-b border-white/8 px-3 py-2.5">
+            <span className="text-[11px] font-semibold tracking-wider text-slate-400">
+              {groupLabel}
+            </span>
+            <span className="mono text-[10px] text-slate-500">
+              {chapters.length} {groupUnit}
+            </span>
+          </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {chapters.length === 0 ? (
-            <div className="rounded-md border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
-              {t.emptyChapters}
+          <div className="flex-1 space-y-1 overflow-y-auto p-2">
+            {chapters.length === 0 ? (
+              <div className="rounded-md border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
+                {t.emptyChapters}
+              </div>
+            ) : (
+              chapters.map((ch) => {
+                const count = shots.filter((s) => s.chapterId === ch.id).length;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => setSelectedChapterId(ch.id)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition ${
+                      selectedChapterId === ch.id
+                        ? 'border-blue-500/35 bg-blue-500/15 text-blue-300'
+                        : 'border-transparent text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    <span className="truncate">
+                      <span className="mono mr-1.5 text-[10px] text-slate-400">{ch.code}</span>
+                      {ch.title}
+                    </span>
+                    <span className="mono shrink-0 text-[10px] text-slate-500">
+                      {isZh ? `${count} 镜` : count}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="space-y-2 border-t border-white/8 p-3">
+            <div className="text-[10px] font-semibold tracking-wider text-slate-400">
+              {t.powerBins}
             </div>
-          ) : (
-            chapters.map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setSelectedChapterId(ch.id)}
-                className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition ${
-                  selectedChapterId === ch.id
-                    ? 'bg-blue-500/15 text-blue-300 border border-blue-500/35'
-                    : 'text-slate-300 hover:bg-white/5 border border-transparent'
-                }`}
-              >
-                <span className="truncate">
-                  <span className="mono mr-1.5 text-[10px] text-slate-400">{ch.code}</span>
-                  {ch.title}
-                </span>
+            <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
+              {['角色设定', 'Godot 机位', 'LUT', '音频'].map((tag) => (
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    ch.cacheStatus === 'cached' ? 'bg-emerald-400' : 'bg-amber-400'
-                  }`}
-                />
-              </button>
-            ))
-          )}
-        </div>
-
-        <div className="border-t border-white/8 p-3 space-y-2">
-          <div className="text-[10px] font-semibold tracking-wider text-slate-400">
-            {t.powerBins}
+                  key={tag}
+                  className="rounded border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px]"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+            <div className="mono rounded-md border border-white/8 bg-[#11141b] px-2.5 py-2 text-[10px] text-slate-400">
+              Volume: Local SSD · Ready
+            </div>
           </div>
-          <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
-            {['角色设定', 'Godot 机位', 'LUT', '音频'].map((tag) => (
-              <span
-                key={tag}
-                className="rounded border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px]"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-          <div className="mono rounded-md border border-white/8 bg-[#11141b] px-2.5 py-2 text-[10px] text-slate-400">
-            Volume: Local SSD · Ready
-          </div>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       {/* Main Canvas */}
       <section className="relative flex flex-1 flex-col min-w-0">

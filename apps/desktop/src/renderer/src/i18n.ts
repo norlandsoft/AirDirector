@@ -11,7 +11,6 @@ export interface UiMessages {
     noProject: string;
     selectProject: string;
     newProject: string;
-    today: string;
     buildProxy: string;
     archive: string;
     export: string;
@@ -83,7 +82,6 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
       noProject: '未打开项目',
       selectProject: '切换项目...',
       newProject: '新建独立项目',
-      today: '今日',
       buildProxy: '构建 720p 代理',
       archive: '归档',
       export: '导出 (FFmpeg)',
@@ -140,7 +138,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         '每个项目拥有独立的 5 目录骨架、project.json 与 project.db（SQLite WAL + 纯相对路径），彻底隔离工作与资源。',
       newProjectBtn: '新建独立项目',
       generate: '生成',
-      promptPlaceholder: '输入一句镜头描述，提交前自动执行：成本预估 → Recipe Hash 去重 → 预算检查...',
+      promptPlaceholder: '输入一句镜头描述，提交前自动执行 Recipe Hash 去重...',
     },
   },
   en: {
@@ -154,7 +152,6 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
       noProject: 'No Project Open',
       selectProject: 'Switch Project...',
       newProject: 'New Isolated Project',
-      today: 'Today',
       buildProxy: 'Build 720p Proxy',
       archive: 'Archive',
       export: 'Export (FFmpeg)',
@@ -211,7 +208,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         'Each project keeps its own 5-directory skeleton, project.json, and project.db (SQLite WAL + relative paths).',
       newProjectBtn: 'New Project',
       generate: 'Generate',
-      promptPlaceholder: 'Describe a shot — cost check, Recipe Hash dedup, and budget guard run before submit...',
+      promptPlaceholder: 'Describe a shot — Recipe Hash dedup runs before submit...',
     },
   },
 };

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { UI_MESSAGES, type AppLanguage } from '../i18n';
+import { SelectMenu } from './SelectMenu';
 import { WorkstationsSection } from './WorkstationsSection';
 import {
   DEFAULT_FONT_FAMILY,
@@ -213,14 +214,18 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
                           {t.display.languageDesc}
                         </div>
                       </div>
-                      <select
+                      <SelectMenu
                         value={language}
-                        onChange={(e) => setLanguage(e.target.value as AppLanguage)}
-                        className="rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-                      >
-                        <option value="zh">中文 (简体)</option>
-                        <option value="en">English</option>
-                      </select>
+                        onChange={(val) => setLanguage(val as AppLanguage)}
+                        ariaLabel={t.display.languageLabel}
+                        align="right"
+                        minMenuWidth={140}
+                        options={[
+                          { value: 'zh', label: '中文 (简体)' },
+                          { value: 'en', label: 'English' },
+                        ]}
+                        triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                      />
                     </div>
 
                     {/* Appearance 3-way selector */}
@@ -275,22 +280,25 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
                             {t.display.fontFamilyDesc}
                           </div>
                         </div>
-                        <select
+                        <SelectMenu
                           value={isPresetFont ? fontFamily : '__custom__'}
-                          onChange={(e) => {
-                            if (e.target.value !== '__custom__') {
-                              setFontFamily(e.target.value);
+                          onChange={(val) => {
+                            if (val !== '__custom__') {
+                              setFontFamily(val);
                             }
                           }}
-                          className="max-w-56 rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-                        >
-                          {FONT_PRESETS.map((preset) => (
-                            <option key={preset.label} value={preset.value}>
-                              {preset.label}
-                            </option>
-                          ))}
-                          <option value="__custom__">Custom Font...</option>
-                        </select>
+                          ariaLabel={t.display.fontFamilyLabel}
+                          align="right"
+                          minMenuWidth={220}
+                          options={[
+                            ...FONT_PRESETS.map((preset) => ({
+                              value: preset.value,
+                              label: preset.label,
+                            })),
+                            { value: '__custom__', label: 'Custom Font...' },
+                          ]}
+                          triggerClassName="max-w-56 rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                        />
                       </div>
                       <input
                         type="text"
@@ -319,20 +327,23 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
                         >
                           -
                         </button>
-                        <select
-                          value={fontSize}
-                          onChange={(e) => setFontSize(Number(e.target.value))}
-                          className="mono rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1 text-xs text-slate-100 outline-none focus:border-blue-500"
-                        >
-                          {!FONT_SIZES.includes(fontSize) && (
-                            <option value={fontSize}>{fontSize} px</option>
-                          )}
-                          {FONT_SIZES.map((size) => (
-                            <option key={size} value={size}>
-                              {size} px
-                            </option>
-                          ))}
-                        </select>
+                        <SelectMenu
+                          value={String(fontSize)}
+                          onChange={(val) => setFontSize(Number(val))}
+                          ariaLabel={t.display.fontSizeLabel}
+                          align="right"
+                          minMenuWidth={92}
+                          options={[
+                            ...(!FONT_SIZES.includes(fontSize)
+                              ? [{ value: String(fontSize), label: `${fontSize} px` }]
+                              : []),
+                            ...FONT_SIZES.map((size) => ({
+                              value: String(size),
+                              label: `${size} px`,
+                            })),
+                          ]}
+                          triggerClassName="mono rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                        />
                         <button
                           type="button"
                           onClick={() => setFontSize(fontSize + 1)}

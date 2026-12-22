@@ -7,6 +7,7 @@ import type {
   WorkstationServiceType,
 } from '@airdirector/shared';
 import { useAppStore } from '../stores/useAppStore';
+import { SelectMenu } from './SelectMenu';
 
 interface FormState {
   id?: string;
@@ -245,37 +246,45 @@ export function WorkstationsSection(): React.JSX.Element {
                 <label className="mb-1 block text-[11px] text-slate-400">
                   {zh ? '服务商' : 'Provider'}
                 </label>
-                <select
+                <SelectMenu
+                  className="w-full"
                   value={editing.provider}
-                  onChange={(e) =>
-                    setEditing({ ...editing, provider: e.target.value as WorkstationProvider })
+                  onChange={(val) =>
+                    setEditing({ ...editing, provider: val as WorkstationProvider })
                   }
-                  className="w-full rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-                >
-                  <option value="autodl">AutoDL</option>
-                  <option value="runpod">RunPod</option>
-                  <option value="local">Local GPU</option>
-                  <option value="custom">Custom</option>
-                </select>
+                  ariaLabel={zh ? '服务商' : 'Provider'}
+                  minMenuWidth={130}
+                  options={[
+                    { value: 'autodl', label: 'AutoDL' },
+                    { value: 'runpod', label: 'RunPod' },
+                    { value: 'local', label: 'Local GPU' },
+                    { value: 'custom', label: 'Custom' },
+                  ]}
+                  triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] text-slate-400">
                   {zh ? '服务类型' : 'Service'}
                 </label>
-                <select
+                <SelectMenu
+                  className="w-full"
                   value={editing.serviceType}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setEditing({
                       ...editing,
-                      serviceType: e.target.value as WorkstationServiceType,
+                      serviceType: val as WorkstationServiceType,
                     })
                   }
-                  className="w-full rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-                >
-                  <option value="comfyui">ComfyUI</option>
-                  <option value="tela">Tela</option>
-                  <option value="custom">Custom</option>
-                </select>
+                  ariaLabel={zh ? '服务类型' : 'Service'}
+                  minMenuWidth={130}
+                  options={[
+                    { value: 'comfyui', label: 'ComfyUI' },
+                    { value: 'tela', label: 'Tela' },
+                    { value: 'custom', label: 'Custom' },
+                  ]}
+                  triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                />
               </div>
             </div>
           </div>

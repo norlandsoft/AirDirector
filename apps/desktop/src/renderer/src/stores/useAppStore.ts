@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BudgetSummary, ChapterRecord, ProjectSummary } from '@airdirector/shared';
+import type { ChapterRecord, ProjectSummary } from '@airdirector/shared';
 import type { AppLanguage } from '../i18n';
 
 export type WorkbenchRoute = 'workbench' | 'shot-studio' | 'asset-pool' | 'assembly';
@@ -65,7 +65,6 @@ interface AppState {
   activeProject: ProjectSummary | null;
   chapters: ChapterRecord[];
   selectedChapterId: string | null;
-  budget: BudgetSummary | null;
   hydrateDisplaySettings: (settings: {
     themeMode: AppThemeMode;
     language: AppLanguage;
@@ -82,7 +81,6 @@ interface AppState {
   setActiveProject: (project: ProjectSummary | null) => void;
   setChapters: (chapters: ChapterRecord[]) => void;
   setSelectedChapterId: (chapterId: string | null) => void;
-  setBudget: (budget: BudgetSummary | null) => void;
   resetProjectState: () => void;
 }
 
@@ -96,7 +94,6 @@ export const useAppStore = create<AppState>((set) => ({
   activeProject: null,
   chapters: [],
   selectedChapterId: null,
-  budget: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
   hydrateDisplaySettings: (settings) => {
     safeSet(STORAGE_KEYS.themeMode, settings.themeMode);
@@ -152,12 +149,10 @@ export const useAppStore = create<AppState>((set) => ({
           : (chapters[0]?.id ?? null),
     })),
   setSelectedChapterId: (selectedChapterId) => set({ selectedChapterId }),
-  setBudget: (budget) => set({ budget }),
   resetProjectState: () =>
     set({
       activeProject: null,
       chapters: [],
       selectedChapterId: null,
-      budget: null,
     }),
 }));

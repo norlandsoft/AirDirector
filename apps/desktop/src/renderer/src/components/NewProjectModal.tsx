@@ -25,8 +25,6 @@ export function NewProjectModal({
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [preset, setPreset] = useState<PresetId>('film');
-  const [dailyLimitCny, setDailyLimitCny] = useState('50');
-  const [sessionLimitCny, setSessionLimitCny] = useState('30');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,13 +45,6 @@ export function NewProjectModal({
       return;
     }
 
-    const daily = Number(dailyLimitCny);
-    const session = Number(sessionLimitCny);
-    if (Number.isNaN(daily) || daily < 0 || Number.isNaN(session) || session < 0) {
-      setError('预算上限必须为非负数字');
-      return;
-    }
-
     setSubmitting(true);
     try {
       const bridge = window.airDirector;
@@ -64,8 +55,6 @@ export function NewProjectModal({
         title: title.trim(),
         preset,
         slug: effectiveSlug,
-        dailyLimitCny: daily,
-        sessionLimitCny: session,
       });
       setTitle('');
       setSlug('');
@@ -152,35 +141,6 @@ export function NewProjectModal({
                   </button>
                 );
               })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                每日预算上限 (CNY)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={dailyLimitCny}
-                onChange={(e) => setDailyLimitCny(e.target.value)}
-                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                单次会话预算上限 (CNY)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={sessionLimitCny}
-                onChange={(e) => setSessionLimitCny(e.target.value)}
-                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-              />
             </div>
           </div>
 

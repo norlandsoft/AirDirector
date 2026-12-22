@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { FolderPlus, Sparkles } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
+import { SelectMenu } from '../../components/SelectMenu';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -13,6 +15,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const chapters = useAppStore((s) => s.chapters);
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
+  const [selectedTier, setSelectedTier] = useState('h3_draft');
   const t = UI_MESSAGES[language].workbench;
 
   return (
@@ -168,7 +171,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
         >
           <div className="flex-1 min-w-0">
             <div className="mono mb-1 text-[10px] text-blue-300">
-              Target: {activeProject ? activeProject.projectId : 'Unbound'} ·Tier 1–4 Guardrails Enabled
+              Target: {activeProject ? activeProject.projectId : 'Unbound'} · Tier 1–4 Recipe Hash Dedup
             </div>
             <input
               type="text"
@@ -176,15 +179,21 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 outline-none"
             />
           </div>
-          <select
-            defaultValue="h3_draft"
-            className="rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-[11px] text-slate-200 outline-none"
-          >
-            <option value="godot_previz">Tier 1: Godot Previz</option>
-            <option value="gemini_keyframe">Tier 2: Gemini Keyframe</option>
-            <option value="h3_draft">Tier 3: H3 Draft</option>
-            <option value="h3_master">Tier 4: H3 Master</option>
-          </select>
+          <SelectMenu
+            value={selectedTier}
+            onChange={setSelectedTier}
+            placement="top"
+            align="right"
+            minMenuWidth={185}
+            ariaLabel="Generation tier"
+            options={[
+              { value: 'godot_previz', label: 'Tier 1: Godot Previz' },
+              { value: 'gemini_keyframe', label: 'Tier 2: Gemini Keyframe' },
+              { value: 'h3_draft', label: 'Tier 3: H3 Draft' },
+              { value: 'h3_master', label: 'Tier 4: H3 Master' },
+            ]}
+            triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-[11px] text-slate-200 hover:border-white/20"
+          />
           <button
             type="button"
             className="flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"

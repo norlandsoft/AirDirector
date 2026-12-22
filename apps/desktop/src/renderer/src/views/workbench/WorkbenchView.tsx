@@ -81,22 +81,22 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
       <div className="home-ambient-bg h-full overflow-y-auto px-6 pb-12 pt-4 md:px-10">
         <div className="mx-auto max-w-5xl space-y-10">
           {/* Top: AirDirector Brand Lockup — Air [tilted icon] Director */}
-          <header className="flex flex-col items-center py-6 text-center">
-            <div className="group flex items-center justify-center gap-1.5 sm:gap-2.5">
+          <header className="flex flex-col items-center pb-4 pt-12 text-center md:pt-16">
+            <div className="group flex items-center justify-center gap-2 sm:gap-3">
               <img
                 src={airDark}
                 alt="Air"
-                className="wordmark-dark h-11 w-auto select-none sm:h-12"
+                className="wordmark-dark h-14 w-auto select-none sm:h-[68px]"
                 draggable={false}
               />
               <img
                 src={airLight}
                 alt="Air"
-                className="wordmark-light h-11 w-auto select-none sm:h-12"
+                className="wordmark-light h-14 w-auto select-none sm:h-[68px]"
                 draggable={false}
               />
 
-              <div className="relative mx-0.5 flex h-12 w-12 shrink-0 -rotate-12 items-center justify-center overflow-hidden rounded-[14px] border border-white/20 bg-[#151820]/90 shadow-[0_10px_28px_rgba(37,99,235,0.28)] ring-1 ring-blue-400/25 transition-transform duration-300 ease-out group-hover:-rotate-3 group-hover:scale-105 sm:h-14 sm:w-14 sm:rounded-2xl">
+              <div className="relative mx-1 flex h-16 w-16 shrink-0 -rotate-12 items-center justify-center overflow-hidden rounded-[18px] border border-white/20 bg-[#151820]/90 shadow-[0_14px_34px_rgba(37,99,235,0.32)] ring-1 ring-blue-400/25 transition-transform duration-300 ease-out group-hover:-rotate-3 group-hover:scale-105 sm:h-[74px] sm:w-[74px] sm:rounded-[20px]">
                 <img
                   src={appIcon}
                   alt="AirDirector Icon"
@@ -108,22 +108,16 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               <img
                 src={directorDark}
                 alt="Director"
-                className="wordmark-dark h-11 w-auto select-none sm:h-12"
+                className="wordmark-dark h-14 w-auto select-none sm:h-[68px]"
                 draggable={false}
               />
               <img
                 src={directorLight}
                 alt="Director"
-                className="wordmark-light h-11 w-auto select-none sm:h-12"
+                className="wordmark-light h-14 w-auto select-none sm:h-[68px]"
                 draggable={false}
               />
             </div>
-
-            <p className="mt-3 text-xs tracking-wide text-slate-400">
-              {isZh
-                ? '本地优先 · 独立隔离的 AI 导演创作工作台'
-                : 'Local-first, isolated AI director workbench'}
-            </p>
           </header>
 
           {/* Middle: Project Creation */}

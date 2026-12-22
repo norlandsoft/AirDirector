@@ -17,9 +17,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@airdirector/shared": "workspace:*"
+    "@airdirector/shared": "workspace:*",
+    "better-sqlite3": "^11.10.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.13.0",
     "vitest": "^3.0.7"
   }

@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
 import type {
   AssetCategory,
   CacheStatus,
@@ -10,6 +10,49 @@ import type {
   TakeRecord,
 } from '@airdirector/shared';
 import { RelativePathGuard } from './path-guard.js';
+
+interface SqliteStatement {
+  run(...params: unknown[]): unknown;
+  get(...params: unknown[]): unknown;
+  all(...params: unknown[]): unknown[];
+}
+
+interface SqliteConnection {
+  exec(sql: string): void;
+  prepare(sql: string): SqliteStatement;
+  close(): void;
+}
+
+const require = createRequire(import.meta.url);
+
+function openSqlite(dbPath: string): SqliteConnection {
+  try {
+    const BetterSqlite3 = require('better-sqlite3') as new (path: string) => {
+      exec(sql: string): void;
+      pragma(source: string): unknown;
+      prepare(sql: string): SqliteStatement;
+      close(): void;
+    };
+    const conn = new BetterSqlite3(dbPath);
+    return {
+      exec: (sql) => conn.exec(sql),
+      prepare: (sql) => conn.prepare(sql),
+      close: () => conn.close(),
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    // When unit tests run under Node 22+/26 while better-sqlite3 is compiled for Electron ABI 132,
+    // fall back to built-in `node:sqlite` via runtime require (never a static ESM import,
+    // so Electron 34 / Node 20 does not throw ERR_UNKNOWN_BUILTIN_MODULE).
+    if (msg.includes('NODE_MODULE_VERSION') || msg.includes('MODULE_NOT_FOUND')) {
+      const nodeSqlite = require('node:sqlite') as {
+        DatabaseSync: new (path: string) => SqliteConnection;
+      };
+      return new nodeSqlite.DatabaseSync(dbPath);
+    }
+    throw err;
+  }
+}
 
 /**
  * Serializes all async write operations for a single SQLite database
@@ -178,11 +221,11 @@ export interface CheckpointResult {
 }
 
 export class ProjectDB {
-  private readonly db: DatabaseSync;
+  private readonly db: SqliteConnection;
   private readonly writeQueue = new SerialWriteQueue();
 
   constructor(readonly dbPath: string) {
-    this.db = new DatabaseSync(dbPath);
+    this.db = openSqlite(dbPath);
     this.db.exec(PROJECT_SCHEMA_V1);
     const now = new Date().toISOString();
     this.db
@@ -374,7 +417,9 @@ export class ProjectDB {
     });
   }
 
-  findTakeByRecipeHash(recipeHash: string): { id: string; fileRelPath: string; fileSha256: string } | null {
+  findTakeByRecipeHash(
+    recipeHash: string
+  ): { id: string; fileRelPath: string; fileSha256: string } | null {
     const row = this.db
       .prepare(
         `SELECT id, file_rel_path, file_sha256
@@ -463,11 +508,11 @@ export class ProjectDB {
 }
 
 export class LibraryDB {
-  private readonly db: DatabaseSync;
+  private readonly db: SqliteConnection;
   private readonly writeQueue = new SerialWriteQueue();
 
   constructor(readonly dbPath: string) {
-    this.db = new DatabaseSync(dbPath);
+    this.db = openSqlite(dbPath);
     this.db.exec(LIBRARY_SCHEMA_V1);
     const now = new Date().toISOString();
     this.db

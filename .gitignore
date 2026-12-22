@@ -16,6 +16,7 @@ release/
 *.sqlite-wal
 *.sqlite-shm
 projects/
+workspace/
 library/
 config/
 

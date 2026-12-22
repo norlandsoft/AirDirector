@@ -858,17 +858,23 @@ export class ProjectDB {
     id: string;
     title?: string;
     category?: ProjectAssetCategory;
+    relPath?: string;
     tags?: string[];
   }): Promise<StoredProjectAsset | null> {
+    const safeRel =
+      input.relPath !== undefined ? RelativePathGuard.assertValidRelPath(input.relPath) : undefined;
     return this.writeQueue.enqueue(() => {
       const current = this.getProjectAsset(input.id);
       if (!current) return null;
       const now = new Date().toISOString();
       const nextTitle = input.title !== undefined ? input.title.trim() || current.title : current.title;
       const nextCategory = input.category ?? current.category;
+      const nextRelPath = safeRel ?? current.relPath;
       this.db
-        .prepare('UPDATE project_assets SET title = ?, category = ?, updated_at = ? WHERE id = ?')
-        .run(nextTitle, nextCategory, now, input.id);
+        .prepare(
+          'UPDATE project_assets SET title = ?, category = ?, rel_path = ?, updated_at = ? WHERE id = ?'
+        )
+        .run(nextTitle, nextCategory, nextRelPath, now, input.id);
 
       if (input.tags !== undefined) {
         const normalized = normalizeTags(input.tags);
@@ -1089,17 +1095,23 @@ export class LibraryDB {
     sha256: string;
     title?: string;
     category?: GlobalAssetCategory;
+    relPath?: string;
     tags?: string[];
   }): Promise<GlobalAssetRecord | null> {
+    const safeRel =
+      input.relPath !== undefined ? RelativePathGuard.assertValidRelPath(input.relPath) : undefined;
     return this.writeQueue.enqueue(() => {
       const current = this.getAsset(input.sha256);
       if (!current) return null;
       const now = new Date().toISOString();
       const nextTitle = input.title !== undefined ? input.title.trim() || current.title : current.title;
       const nextCategory = input.category ?? current.category;
+      const nextRelPath = safeRel ?? current.relPath;
       this.db
-        .prepare('UPDATE assets SET title = ?, category = ?, updated_at = ? WHERE sha256 = ?')
-        .run(nextTitle, nextCategory, now, input.sha256);
+        .prepare(
+          'UPDATE assets SET title = ?, category = ?, rel_path = ?, updated_at = ? WHERE sha256 = ?'
+        )
+        .run(nextTitle, nextCategory, nextRelPath, now, input.sha256);
 
       if (input.tags !== undefined) {
         const normalized = normalizeTags(input.tags);

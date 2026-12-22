@@ -319,11 +319,12 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         });
       }
       setImportOpen(false);
+      const firstError = res.errors[0] ? ` (${res.errors[0]})` : '';
       setStatusBanner({
         tone: res.errors.length > 0 ? 'warn' : 'ok',
         text: isZh
-          ? `导入完成：新增 ${res.imported} 项，SHA-256 去重复用 ${res.deduplicated} 项${res.skipped > 0 ? `，跳过 ${res.skipped} 项` : ''}。`
-          : `Imported ${res.imported}, deduplicated ${res.deduplicated}${res.skipped > 0 ? `, skipped ${res.skipped}` : ''}.`,
+          ? `导入完成：新增 ${res.imported} 项，SHA-256 去重复用 ${res.deduplicated} 项${res.skipped > 0 ? `，跳过 ${res.skipped} 项` : ''}。${firstError}`
+          : `Imported ${res.imported}, deduplicated ${res.deduplicated}${res.skipped > 0 ? `, skipped ${res.skipped}` : ''}.${firstError}`,
       });
       await loadAssets();
     } catch (err) {
@@ -1624,11 +1625,11 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   ) : (
                     <button
                       type="button"
-                      onClick={() => void handleDeleteAsset(selectedAsset, false)}
+                      onClick={() => void handleDeleteAsset(selectedAsset, true)}
                       className="flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      <span>{isZh ? '移除记录' : 'Remove'}</span>
+                      <span>{isZh ? '删除资产（含文件）' : 'Delete Asset & File'}</span>
                     </button>
                   )}
 

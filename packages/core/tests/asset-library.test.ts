@@ -6,6 +6,9 @@ import {
   LibraryDB,
   ProjectDB,
   createProjectScaffold,
+  deleteGlobalAsset,
+  deleteProjectAsset,
+  ensurePlatformWorkspaceScaffold,
   importGlobalAssets,
   importProjectAssets,
   linkGlobalAssetToProject,
@@ -14,6 +17,8 @@ import {
   queryProjectAssets,
   relinkGlobalOffline,
   unlinkProjectAsset,
+  updateGlobalAsset,
+  updateProjectAsset,
   verifyGlobalChecksums,
   verifyProjectAssetChecksums,
 } from '../src/index.js';
@@ -235,6 +240,178 @@ describe('Global & Project Asset Library Services', () => {
     const projCheck = await verifyProjectAssetChecksums(created.projectRoot, projDb);
     expect(projCheck.total).toBe(1);
     expect(projCheck.ok).toBe(1);
+
+    await projDb.closeSafely();
+    await libDb.closeSafely();
+  });
+
+  it('keeps disk files and SQLite metadata consistent across category move, delete, and missing-file re-import', async () => {
+    const root = makeTempDir('airdirector-consistency-');
+    const workspaceDir = path.join(root, 'workspace');
+    const layout = ensurePlatformWorkspaceScaffold(workspaceDir, workspaceDir);
+    const created = await createProjectScaffold(layout.projectsDir, {
+      preset: 'film',
+      slug: 'consistency-check',
+      title: 'Consistency Check',
+    });
+
+    const incomingDir = path.join(root, 'incoming');
+    fs.mkdirSync(incomingDir, { recursive: true });
+    const globalSrc = path.join(incomingDir, 'hero_face.png');
+    const projectSrc = path.join(incomingDir, 'scene_makeup.png');
+    fs.writeFileSync(globalSrc, 'hero-face-binary-data');
+    fs.writeFileSync(projectSrc, 'scene-makeup-binary-data');
+
+    const libDb = new LibraryDB(layout.libraryDbPath);
+    const projDb = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+
+    // 1. Import into platform workspace library/ and project 01_brief/assets/
+    await importGlobalAssets(layout.libraryDir, libDb, {
+      filePaths: [globalSrc],
+      category: 'characters',
+      tags: ['主角'],
+    });
+    await importProjectAssets(created.projectRoot, projDb, {
+      filePaths: [projectSrc],
+      category: 'makeup',
+      tags: ['定妆照'],
+    });
+
+    const globalInitial = queryGlobalAssets(libDb).assets[0];
+    const projInitial = queryProjectAssets(projDb, libDb).assets[0];
+    expect(globalInitial.relPath.startsWith('characters/')).toBe(true);
+    expect(projInitial.relPath.startsWith('01_brief/assets/makeup/')).toBe(true);
+    const oldGlobalAbs = path.join(layout.libraryDir, globalInitial.relPath);
+    const oldProjAbs = path.join(created.projectRoot, projInitial.relPath);
+    expect(fs.existsSync(oldGlobalAbs)).toBe(true);
+    expect(fs.existsSync(oldProjAbs)).toBe(true);
+
+    // 2. Move category -> physical file must move in sync with SQLite rel_path
+    const movedGlobal = await updateGlobalAsset(layout.libraryDir, libDb, {
+      sha256: globalInitial.sha256,
+      category: 'wardrobe',
+      title: 'Hero Wardrobe',
+      tags: ['主角', '服装'],
+    });
+    expect(movedGlobal?.category).toBe('wardrobe');
+    expect(movedGlobal?.relPath.startsWith('wardrobe/')).toBe(true);
+    expect(fs.existsSync(oldGlobalAbs)).toBe(false);
+    expect(fs.existsSync(path.join(layout.libraryDir, movedGlobal!.relPath))).toBe(true);
+    expect((await verifyGlobalChecksums(layout.libraryDir, libDb)).ok).toBe(1);
+
+    const movedProj = await updateProjectAsset(created.projectRoot, projDb, {
+      id: projInitial.id,
+      category: 'props_wardrobe',
+      title: 'Scene Wardrobe',
+      tags: ['服装'],
+    });
+    expect(movedProj?.category).toBe('props_wardrobe');
+    expect(movedProj?.relPath.startsWith('01_brief/assets/props_wardrobe/')).toBe(true);
+    expect(fs.existsSync(oldProjAbs)).toBe(false);
+    expect(fs.existsSync(path.join(created.projectRoot, movedProj!.relPath))).toBe(true);
+    expect((await verifyProjectAssetChecksums(created.projectRoot, projDb)).ok).toBe(1);
+
+    // 3. Missing disk file self-heals when re-importing same content
+    const movedGlobalAbs = path.join(layout.libraryDir, movedGlobal!.relPath);
+    fs.unlinkSync(movedGlobalAbs);
+    expect((await verifyGlobalChecksums(layout.libraryDir, libDb)).missing).toBe(1);
+    const healGlobal = await importGlobalAssets(layout.libraryDir, libDb, {
+      filePaths: [globalSrc],
+      category: 'wardrobe',
+      tags: ['修复'],
+    });
+    expect(healGlobal.deduplicated).toBe(1);
+    expect((await verifyGlobalChecksums(layout.libraryDir, libDb)).ok).toBe(1);
+
+    const movedProjAbs = path.join(created.projectRoot, movedProj!.relPath);
+    fs.unlinkSync(movedProjAbs);
+    expect((await verifyProjectAssetChecksums(created.projectRoot, projDb)).missing).toBe(1);
+    const healProj = await importProjectAssets(created.projectRoot, projDb, {
+      filePaths: [projectSrc],
+      category: 'props_wardrobe',
+      tags: ['修复'],
+    });
+    expect(healProj.deduplicated).toBe(1);
+    expect((await verifyProjectAssetChecksums(created.projectRoot, projDb)).ok).toBe(1);
+
+    // 4. Delete with deleteFile=true removes both SQLite row and disk file
+    const latestGlobal = queryGlobalAssets(libDb).assets[0];
+    const latestProj = queryProjectAssets(projDb, libDb).assets[0];
+    const deletedGlobal = await deleteGlobalAsset(layout.libraryDir, libDb, latestGlobal.sha256, true);
+    const deletedProj = await deleteProjectAsset(created.projectRoot, projDb, latestProj.id, true);
+    expect(deletedGlobal).toBe(true);
+    expect(deletedProj).toBe(true);
+    expect(fs.existsSync(path.join(layout.libraryDir, latestGlobal.relPath))).toBe(false);
+    expect(fs.existsSync(path.join(created.projectRoot, latestProj.relPath))).toBe(false);
+    expect(queryGlobalAssets(libDb).totalCount).toBe(0);
+    expect(queryProjectAssets(projDb, libDb).totalCount).toBe(0);
+
+    await projDb.closeSafely();
+    await libDb.closeSafely();
+  });
+
+  it('strictly separates shot video outputs (02_takes / 04_out) from asset libraries', async () => {
+    const root = makeTempDir('airdirector-takes-sep-');
+    const workspaceDir = path.join(root, 'workspace');
+    const layout = ensurePlatformWorkspaceScaffold(workspaceDir, workspaceDir);
+    const created = await createProjectScaffold(layout.projectsDir, {
+      preset: 'film',
+      slug: 'takes-isolation',
+      title: 'Takes Isolation',
+    });
+
+    const libDb = new LibraryDB(layout.libraryDbPath);
+    const projDb = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+
+    const chapter = projDb.listChapters()[0];
+    const shot = await projDb.createShot({
+      id: `${chapter.id}-s001`,
+      chapterId: chapter.id,
+      shotNo: 1,
+      title: 'Opening Shot',
+      sortOrder: 1,
+    });
+
+    // Create actual shot take video in 02_takes/ and final export in 04_out/
+    const takeDir = path.join(created.projectRoot, '02_takes', 'ch01');
+    fs.mkdirSync(takeDir, { recursive: true });
+    const takeVideoPath = path.join(takeDir, 'shot_001_v01.mp4');
+    fs.writeFileSync(takeVideoPath, 'shot-take-mp4-bytes');
+
+    const exportVideoPath = path.join(created.projectRoot, '04_out', 'final_cut.mp4');
+    fs.writeFileSync(exportVideoPath, 'final-export-mp4-bytes');
+
+    await projDb.addTake({
+      id: 'take-001',
+      shotId: shot.id,
+      version: 'v01',
+      engine: 'minimax-h3',
+      tier: 'draft',
+      fileRelPath: '02_takes/ch01/shot_001_v01.mp4',
+      fileSha256: 'a'.repeat(64),
+    });
+
+    // Project assets must not include shot takes
+    expect(queryProjectAssets(projDb, libDb).totalCount).toBe(0);
+
+    // Attempting to import shot takes or exported videos as assets must be rejected
+    const projImport = await importProjectAssets(created.projectRoot, projDb, {
+      filePaths: [takeVideoPath, exportVideoPath],
+      category: 'other',
+      tags: [],
+    });
+    expect(projImport.imported).toBe(0);
+    expect(projImport.skipped).toBe(2);
+    expect(projImport.errors).toHaveLength(2);
+
+    const globalImport = await importGlobalAssets(layout.libraryDir, libDb, {
+      filePaths: [takeVideoPath, exportVideoPath],
+      category: 'broll_archive',
+      tags: [],
+    });
+    expect(globalImport.imported).toBe(0);
+    expect(globalImport.skipped).toBe(2);
+    expect(globalImport.errors).toHaveLength(2);
 
     await projDb.closeSafely();
     await libDb.closeSafely();

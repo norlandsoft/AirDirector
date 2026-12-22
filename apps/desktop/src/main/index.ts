@@ -56,6 +56,8 @@ import {
   scanProjects,
   toProjectSummary,
   unlinkProjectAsset,
+  updateGlobalAsset,
+  updateProjectAsset,
   validateWorkspaceDirCandidate,
   verifyGlobalChecksums,
   verifyProjectAssetChecksums,
@@ -651,7 +653,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.LIBRARY_UPDATE, async (_event, rawInput: unknown) => {
     const input = UpdateGlobalAssetInputSchema.parse(rawInput);
-    return getLibraryDb().updateAsset(input);
+    return updateGlobalAsset(getWorkspaceLayout().libraryDir, getLibraryDb(), input);
   });
 
   ipcMain.handle(
@@ -730,11 +732,11 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_UPDATE, async (_event, rawInput: unknown) => {
-    if (!activeProjectDb || !activeProjectId) {
+    if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
       throw new Error('No active project.');
     }
     const input = UpdateProjectAssetInputSchema.parse(rawInput);
-    const updated = await activeProjectDb.updateProjectAsset(input);
+    const updated = await updateProjectAsset(activeProjectRoot, activeProjectDb, input);
     if (!updated) return null;
     mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
     return {

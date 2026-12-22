@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  Clapperboard,
   Clock,
+  ImagePlus,
   LayoutGrid,
   List,
-  Sparkles,
 } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
 import appIcon from '../../assets/icon.png';
@@ -13,7 +14,6 @@ import airLight from '../../assets/wordmark-air-light.svg';
 import directorDark from '../../assets/wordmark-director-dark.svg';
 import directorLight from '../../assets/wordmark-director-light.svg';
 import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
-import { SelectMenu } from '../../components/SelectMenu';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -55,7 +55,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const chapters = useAppStore((s) => s.chapters);
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
-  const [selectedTier, setSelectedTier] = useState('h3_draft');
+  const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
   const t = UI_MESSAGES[language].workbench;
 
@@ -428,55 +428,67 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           </div>
         </div>
 
-        {/* M1.3: Storyboard Canvas */}
-        <div className="flex-1 overflow-y-auto p-5 pb-28">
-          <div className="rounded-lg border border-dashed border-amber-500/35 bg-amber-500/5 p-6 text-center text-xs text-amber-200/90">
-            当前项目：<span className="font-semibold">{activeProject.title}</span>（
-            <span className="mono">{activeProject.projectId}</span>）— 分镜画布已就绪，待添加镜头槽位。
-          </div>
-        </div>
-
-        {/* M1.4: Floating Creation Dock */}
-        <div
-          className="absolute bottom-4 left-1/2 flex w-[min(780px,calc(100%-32px))] -translate-x-1/2 items-center gap-3 rounded-xl border px-3.5 py-2.5 backdrop-blur-md"
-          style={{
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-strong)',
-            boxShadow: 'var(--shadow-float)',
-          }}
-        >
-          <div className="flex-1 min-w-0">
-            <div className="mono mb-1 text-[10px] text-blue-300">
-              Target: {activeProject.projectId} · Tier 1–4 Recipe Hash Dedup
+        {/* M1.3: Storyboard Shot Sheet (Keyframes & Binding -> Send to Shoot) */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#151820] px-4 py-3">
+            <div>
+              <div className="text-xs font-semibold text-slate-100">
+                {activeProject.title}
+                <span className="mono ml-2 text-[10px] font-normal text-slate-500">
+                  {activeProject.projectId}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-400">
+                {isZh
+                  ? '每张分镜卡是一份「开拍单」：绑定定妆照/场景图并预设首尾帧，点击「送到拍摄」交由 H3 / Tela 出片。'
+                  : 'Each card is a shot sheet binding cast, set, and keyframes before sending to Shoot.'}
+              </div>
             </div>
-            <input
-              type="text"
-              placeholder={t.promptPlaceholder}
-              className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 outline-none"
-            />
+            <button
+              type="button"
+              onClick={() => setActiveRoute('shoot')}
+              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+            >
+              <Clapperboard className="h-3.5 w-3.5" />
+              <span>{isZh ? '进入拍摄' : 'Go to Shoot'}</span>
+            </button>
           </div>
-          <SelectMenu
-            value={selectedTier}
-            onChange={setSelectedTier}
-            placement="top"
-            align="right"
-            minMenuWidth={185}
-            ariaLabel="Generation tier"
-            options={[
-              { value: 'godot_previz', label: 'Tier 1: Godot Previz' },
-              { value: 'gemini_keyframe', label: 'Tier 2: Gemini Keyframe' },
-              { value: 'h3_draft', label: 'Tier 3: H3 Draft' },
-              { value: 'h3_master', label: 'Tier 4: H3 Master' },
-            ]}
-            triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-[11px] text-slate-200 hover:border-white/20"
-          />
-          <button
-            type="button"
-            className="flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>{t.generate}</span>
-          </button>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <div
+              className="flex flex-col gap-3 rounded-xl border border-dashed p-4"
+              style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
+            >
+              <div className="flex items-center justify-between">
+                <span className="mono text-[11px] font-semibold text-slate-300">Shot 001</span>
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  {isZh ? '待定帧' : 'Pending'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex h-16 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  <span>{isZh ? '首帧槽' : 'Start'}</span>
+                </div>
+                <div className="flex h-16 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  <span>{isZh ? '尾帧槽' : 'End'}</span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[10px] text-slate-500">
+                  {isZh ? '待绑定角色 / 场景' : 'Unbound cast / set'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveRoute('shoot')}
+                  className="text-[11px] font-medium text-blue-400 hover:underline"
+                >
+                  {isZh ? '送到拍摄 →' : 'Shoot →'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </div>

@@ -1,0 +1,160 @@
+import { z } from 'zod';
+import { ExportProfileIdSchema, PresetIdSchema } from './presets.js';
+
+export const PROJECT_SUBDIRS = [
+  '01_brief',
+  '02_takes',
+  '03_edit',
+  '04_out',
+  'archive',
+] as const;
+
+export const ProjectIdSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, 'project_id must use lowercase letters, digits, hyphens or underscores');
+
+export const PosixRelPathSchema = z
+  .string()
+  .min(1)
+  .refine((p) => !p.startsWith('/'), 'Must be a relative path (no leading slash)')
+  .refine((p) => !/^[a-zA-Z]:/.test(p), 'Must not contain Windows drive letter')
+  .refine((p) => !p.includes('\\'), 'Must use POSIX forward slashes')
+  .refine((p) => !p.split('/').includes('..'), 'Path traversal (..) is forbidden');
+
+export const ProjectJsonSchema = z.object({
+  schema_version: z.literal('2.2'),
+  project_id: ProjectIdSchema,
+  title: z.string().min(1).max(200),
+  preset: PresetIdSchema,
+  created_at: z.string(),
+  updated_at: z.string(),
+  video_spec: z.object({
+    aspect_ratio: z.string(),
+    letterbox: z.string().optional(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    fps: z.number().positive(),
+    proxy_enabled: z.boolean().default(true),
+  }),
+  budget: z.object({
+    daily_limit_cny: z.number().nonnegative(),
+    session_limit_cny: z.number().nonnegative(),
+    total_spent_cny: z.number().nonnegative(),
+  }),
+  export_summary: z.object({
+    default_profile: ExportProfileIdSchema,
+    last_export_at: z.string().nullable(),
+    last_archive_at: z.string().nullable(),
+  }),
+});
+
+export type ProjectJson = z.infer<typeof ProjectJsonSchema>;
+
+export const ShotStatusSchema = z.enum([
+  'gap',
+  'previz',
+  'keyframe',
+  'draft',
+  'reviewing',
+  'master',
+  'approved',
+  'archived',
+]);
+
+export type ShotStatus = z.infer<typeof ShotStatusSchema>;
+
+export const CacheStatusSchema = z.enum(['cached', 'reencode']);
+export type CacheStatus = z.infer<typeof CacheStatusSchema>;
+
+export const EngineTierSchema = z.enum([
+  'previz',
+  'keyframe',
+  'draft',
+  'master',
+  'import',
+]);
+
+export type EngineTier = z.infer<typeof EngineTierSchema>;
+
+export const AssetCategorySchema = z.enum([
+  'characters',
+  'locations',
+  'luts',
+  'audio',
+  'godot_rigs',
+  'broll_archive',
+]);
+
+export type AssetCategory = z.infer<typeof AssetCategorySchema>;
+
+export interface ProjectSummary {
+  projectId: string;
+  title: string;
+  preset: z.infer<typeof PresetIdSchema>;
+  rootName: string;
+  videoSpec: ProjectJson['video_spec'];
+  budget: ProjectJson['budget'];
+  defaultExportProfile: z.infer<typeof ExportProfileIdSchema>;
+  updatedAt: string;
+}
+
+export interface ChapterRecord {
+  id: string;
+  code: string;
+  title: string;
+  sortOrder: number;
+  cacheStatus: CacheStatus;
+  cacheRelPath: string | null;
+  cacheHash: string | null;
+  updatedAt: string;
+}
+
+export interface ShotRecord {
+  id: string;
+  chapterId: string;
+  shotNo: number;
+  title: string | null;
+  status: ShotStatus;
+  approvedTakeId: string | null;
+  inMs: number;
+  outMs: number | null;
+  asrStartMs: number | null;
+  asrEndMs: number | null;
+  failStreak: number;
+  sortOrder: number;
+  updatedAt: string;
+}
+
+export interface TakeRecord {
+  id: string;
+  shotId: string;
+  version: string;
+  engine: string;
+  tier: EngineTier;
+  prompt: string | null;
+  contextIr: string | null;
+  paramsJson: string;
+  recipeHash: string | null;
+  fileRelPath: string;
+  fileSha256: string;
+  proxyRelPath: string | null;
+  durationMs: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  isPruned: boolean;
+  costCny: number;
+  createdAt: string;
+}
+
+export interface LinkRecord {
+  id: string;
+  shotId: string | null;
+  assetSha256: string;
+  assetCategory: AssetCategory;
+  hintRelPath: string;
+  snapshotRelPath: string | null;
+  createdAt: string;
+}

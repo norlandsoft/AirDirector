@@ -1,0 +1,40 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import {
+  IPC_CHANNELS,
+  type AirDirectorBridgeApi,
+  type EngineHealthStatus,
+  type TaskProgress,
+} from '@airdirector/shared';
+
+const api: AirDirectorBridgeApi = {
+  listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.APP_LIST_PROJECTS),
+  getActiveProject: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_ACTIVE_PROJECT),
+  createProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_CREATE, input),
+  openProject: (projectId) => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_OPEN, projectId),
+  closeProject: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_CLOSE),
+  listChapters: () => ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_LIST),
+  createChapter: (code, title) => ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_CREATE, code, title),
+  listShotsByChapter: (chapterId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_BY_CHAPTER, chapterId),
+  getBudgetSummary: () => ipcRenderer.invoke(IPC_CHANNELS.BUDGET_GET_SUMMARY),
+  cancelTask: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_CANCEL, taskId),
+  walCheckpoint: () => ipcRenderer.invoke(IPC_CHANNELS.DB_WAL_CHECKPOINT),
+  selectDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SELECT_DIRECTORY),
+  onEngineHealth: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, statuses: EngineHealthStatus[]) => cb(statuses);
+    ipcRenderer.on(IPC_CHANNELS.ENGINE_HEALTH_STREAM, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.ENGINE_HEALTH_STREAM, listener);
+  },
+  onTaskProgress: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, task: TaskProgress) => cb(task);
+    ipcRenderer.on(IPC_CHANNELS.TASKS_SUBSCRIBE, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.TASKS_SUBSCRIBE, listener);
+  },
+  onProjectMutated: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, projectId: string) => cb(projectId);
+    ipcRenderer.on(IPC_CHANNELS.PROJECT_MUTATED, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.PROJECT_MUTATED, listener);
+  },
+};
+
+contextBridge.exposeInMainWorld('airDirector', api);

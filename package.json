@@ -1,0 +1,17 @@
+{
+  "name": "airdirector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AirDirector — Local Personal Director's Workbench (Electron + React + TypeScript)",
+  "packageManager": "pnpm@11.20.0",
+  "scripts": {
+    "dev": "pnpm --filter @airdirector/desktop dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @airdirector/core test",
+    "test:all": "pnpm -r test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

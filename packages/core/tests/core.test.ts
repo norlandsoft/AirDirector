@@ -1,0 +1,211 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  BudgetGuard,
+  CircuitBreaker,
+  PathGuardError,
+  ProjectDB,
+  RelativePathGuard,
+  computeChapterContentHash,
+  computeFileSha256,
+  computeRecipeHash,
+  createProjectScaffold,
+  evaluateChapterCacheState,
+  planSmartArchive,
+  scanProjects,
+} from '../src/index.js';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'airdirector-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('RelativePathGuard', () => {
+  it('accepts valid POSIX relative paths', () => {
+    expect(RelativePathGuard.assertValidRelPath('02_takes/ch02/shot_014_v02.mp4')).toBe(
+      '02_takes/ch02/shot_014_v02.mp4'
+    );
+  });
+
+  it('rejects absolute paths, drive letters, backslashes, and traversal', () => {
+    expect(() => RelativePathGuard.assertValidRelPath('/etc/passwd')).toThrow(PathGuardError);
+    expect(() => RelativePathGuard.assertValidRelPath('C:/media/a.mp4')).toThrow(PathGuardError);
+    expect(() => RelativePathGuard.assertValidRelPath('02_takes\\ch01\\a.mp4')).toThrow(
+      PathGuardError
+    );
+    expect(() => RelativePathGuard.assertValidRelPath('02_takes/../project.db')).toThrow(
+      PathGuardError
+    );
+  });
+
+  it('enforces delete allowlist strictly for 02_takes/ and 03_edit/', () => {
+    const root = makeTempDir();
+    expect(RelativePathGuard.assertDeletable(root, '02_takes/ch01/old.mp4')).toBe(
+      path.join(root, '02_takes', 'ch01', 'old.mp4')
+    );
+    expect(() => RelativePathGuard.assertDeletable(root, '04_out/master.mp4')).toThrow(
+      PathGuardError
+    );
+    expect(() => RelativePathGuard.assertDeletable(root, 'project.db')).toThrow(PathGuardError);
+  });
+});
+
+describe('Hashing & RecipeHash', () => {
+  it('computes identical Recipe Hash regardless of param key or ref ordering', () => {
+    const h1 = computeRecipeHash({
+      modelTier: 'h3_draft',
+      prompt: 'rainy kyoto  street',
+      params: { seed: 42, motion: 0.6 },
+      referenceSha256s: ['bbb', 'aaa'],
+    });
+    const h2 = computeRecipeHash({
+      modelTier: 'H3_DRAFT',
+      prompt: ' rainy kyoto street ',
+      params: { motion: 0.6, seed: 42 },
+      referenceSha256s: ['aaa', 'bbb', 'aaa'],
+    });
+    expect(h1).toBe(h2);
+  });
+
+  it('computes deterministic SHA-256 for files', async () => {
+    const root = makeTempDir();
+    const filePath = path.join(root, 'sample.txt');
+    fs.writeFileSync(filePath, 'airdirector', 'utf8');
+    const digest = await computeFileSha256(filePath);
+    expect(digest).toMatch(/^[a-f0-9]{64}$/);
+  });
+});
+
+describe('Workspace isolation & ProjectDB WAL lifecycle', () => {
+  it('creates isolated 5-dir projects and leaves no -wal/-shm after closeSafely', async () => {
+    const projectsRoot = makeTempDir();
+    const created = await createProjectScaffold(projectsRoot, {
+      title: '京都雨夜',
+      preset: 'film',
+      slug: 'kyoto-rain',
+    });
+
+    expect(fs.existsSync(path.join(created.projectRoot, '01_brief'))).toBe(true);
+    expect(fs.existsSync(path.join(created.projectRoot, '02_takes'))).toBe(true);
+    expect(fs.existsSync(path.join(created.projectRoot, '03_edit'))).toBe(true);
+    expect(fs.existsSync(path.join(created.projectRoot, '04_out'))).toBe(true);
+    expect(fs.existsSync(path.join(created.projectRoot, 'archive'))).toBe(true);
+    expect(fs.existsSync(path.join(created.projectRoot, 'project.db-wal'))).toBe(false);
+    expect(fs.existsSync(path.join(created.projectRoot, 'project.db-shm'))).toBe(false);
+
+    const listed = scanProjects(projectsRoot);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.projectId).toBe(created.summary.projectId);
+
+    const db = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+    expect(db.getSchemaVersion()).toBe(1);
+    const chapters = db.listChapters();
+    expect(chapters).toHaveLength(1);
+
+    const shot = await db.createShot({
+      id: 'shot-1',
+      chapterId: chapters[0]!.id,
+      shotNo: 1,
+      sortOrder: 1,
+    });
+    const take = await db.addTake({
+      id: 'take-1',
+      shotId: shot.id,
+      version: 'v01',
+      engine: 'minimax_h3',
+      tier: 'draft',
+      recipeHash: 'recipe-abc',
+      fileRelPath: '02_takes/ch01/shot_001_v01.mp4',
+      fileSha256: 'deadbeef',
+    });
+    expect(db.findTakeByRecipeHash('recipe-abc')?.id).toBe(take.id);
+
+    await db.addLink({
+      id: 'link-1',
+      shotId: shot.id,
+      assetSha256: 'asset-hash-1',
+      assetCategory: 'characters',
+      hintRelPath: 'characters/protagonist.png',
+    });
+    expect(db.listLinks()).toHaveLength(1);
+
+    await db.closeSafely();
+    expect(fs.existsSync(path.join(created.projectRoot, 'project.db-wal'))).toBe(false);
+  });
+});
+
+describe('BudgetGuard & CircuitBreaker', () => {
+  it('allows cache hits at zero cost and warns/blocks at 80%/100%', () => {
+    const base = {
+      todaySpentCny: 38,
+      dailyLimitCny: 50,
+      sessionSpentCny: 10,
+      sessionLimitCny: 30,
+    };
+    expect(BudgetGuard.evaluate(base, 5, true).level).toBe('ok');
+    expect(BudgetGuard.evaluate(base, 5, false).level).toBe('warn');
+    const blocked = BudgetGuard.evaluate(base, 20, false);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.level).toBe('blocked');
+  });
+
+  it('triggers fallback recommendation after 2 consecutive failures', () => {
+    expect(CircuitBreaker.onFailure(0).triggered).toBe(false);
+    const second = CircuitBreaker.onFailure(1);
+    expect(second.triggered).toBe(true);
+    expect(second.recommendedAction).toBe('fallback_previz_or_keyframe');
+    expect(CircuitBreaker.onSuccess().failStreak).toBe(0);
+  });
+});
+
+describe('Chapter cache & SmartArchive planning', () => {
+  it('invalidates chapter cache when a shot take changes', () => {
+    const h1 = computeChapterContentHash({
+      exportProfile: '1080p30_standard_master',
+      shots: [{ shotId: 's1', approvedTakeSha256: 'aaa', inMs: 0, outMs: 4000 }],
+      audioSliceHash: 'aud1',
+      subtitleSliceHash: 'sub1',
+    });
+    const h2 = computeChapterContentHash({
+      exportProfile: '1080p30_standard_master',
+      shots: [{ shotId: 's1', approvedTakeSha256: 'bbb', inMs: 0, outMs: 4000 }],
+      audioSliceHash: 'aud1',
+      subtitleSliceHash: 'sub1',
+    });
+    expect(evaluateChapterCacheState(h1, h1, true)).toBe('cached');
+    expect(evaluateChapterCacheState(h1, h2, true)).toBe('reencode');
+    expect(evaluateChapterCacheState(h1, h1, false)).toBe('reencode');
+  });
+
+  it('computes archive savings while enforcing deletion allowlist', () => {
+    const root = makeTempDir();
+    const plan = planSmartArchive(
+      root,
+      1000,
+      [
+        { relPath: '02_takes/ch01/discarded.mp4', sizeBytes: 400, kind: 'unapproved_take' },
+        { relPath: '03_edit/proxies/p1.mp4', sizeBytes: 200, kind: 'proxy_or_cache' },
+      ],
+      {
+        pruneUnapprovedTakes: true,
+        cleanProxiesAndCache: true,
+        walCheckpoint: true,
+        packRefsSnapshot: true,
+      }
+    );
+    expect(plan.estimatedReclaimedBytes).toBe(600);
+    expect(plan.estimatedArchivedBytes).toBe(400);
+  });
+});

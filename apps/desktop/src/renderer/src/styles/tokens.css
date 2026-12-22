@@ -18,6 +18,9 @@
   --border-strong: rgba(255, 255, 255, 0.16);
   --border-accent: rgba(59, 130, 246, 0.65);
   --divider-line: #2a3140;
+  --scrollbar-thumb: rgba(148, 163, 184, 0.22);
+  --scrollbar-thumb-hover: rgba(148, 163, 184, 0.42);
+  --scrollbar-thumb-active: rgba(148, 163, 184, 0.58);
 
   --text-primary: #eef2f7;
   --text-secondary: #9aa4b2;
@@ -63,6 +66,9 @@
   --border-strong: rgba(15, 23, 42, 0.18);
   --border-accent: rgba(37, 99, 235, 0.55);
   --divider-line: rgba(15, 23, 42, 0.09);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.16);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.32);
+  --scrollbar-thumb-active: rgba(15, 23, 42, 0.48);
 
   --text-primary: #0f172a;
   --text-secondary: #475569;
@@ -201,4 +207,40 @@ body,
   height: 1px;
   background-color: var(--divider-line);
   pointer-events: none;
+}
+
+/* Global minimalist floating scrollbars (Dark & Light) */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  transition: background-color 0.15s ease;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-active);
 }

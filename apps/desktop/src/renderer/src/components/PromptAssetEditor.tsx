@@ -625,7 +625,7 @@ export function PromptAssetEditor({
   const previewPosition = useMemo(() => {
     if (!hoverPreview) return null;
     const cardW = 248;
-    const cardH = 210;
+    const cardH = 148;
     const gap = 8;
     const showAbove = hoverPreview.rect.top > cardH + 20;
     const left = Math.max(
@@ -982,31 +982,6 @@ export function PromptAssetEditor({
                 )}
               </div>
             )}
-            <div className="space-y-1 p-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-semibold text-slate-100">
-                  {hoverPreview.title}
-                </span>
-                <span className="mono shrink-0 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300">
-                  {hoverPreview.badge}
-                </span>
-              </div>
-              <div className="mono truncate text-[10px] text-slate-400">
-                {hoverPreview.fileName}
-              </div>
-              {hoverPreview.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {hoverPreview.tags.slice(0, 4).map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded bg-white/8 px-1.5 py-0.5 text-[9px] text-slate-300"
-                    >
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>,
           document.body
         )}

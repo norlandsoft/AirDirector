@@ -1,4 +1,10 @@
-import type { ChannelProbeStatus, RemoteSystemTelemetry } from '@airdirector/shared';
+import type {
+  AgentRollbackResult,
+  AgentStatusInfo,
+  AgentUpdateResult,
+  ChannelProbeStatus,
+  RemoteSystemTelemetry,
+} from '@airdirector/shared';
 
 export interface AgentClientOptions {
   agentUrl: string;
@@ -137,5 +143,82 @@ export class AgentClient {
     const res = await this.request('/api/nodes', { method: 'GET' });
     if (!res.ok) throw new Error(`Agent /api/nodes failed (HTTP ${res.status})`);
     return res.json();
+  }
+
+  async getAgentStatus(): Promise<AgentStatusInfo> {
+    const res = await this.request('/api/agent/status', { method: 'GET' }, 8000);
+    if (!res.ok) {
+      throw new Error(`Agent /api/agent/status failed (HTTP ${res.status})`);
+    }
+    const raw = (await res.json()) as Record<string, unknown>;
+    return {
+      agent: typeof raw.agent === 'string' ? raw.agent : 'unknown',
+      uptimeSec: typeof raw.uptimeSec === 'number' ? raw.uptimeSec : undefined,
+      hasBackup: typeof raw.hasBackup === 'boolean' ? raw.hasBackup : undefined,
+      lastUpdateAt: typeof raw.lastUpdateAt === 'string' ? raw.lastUpdateAt : null,
+      raw,
+    };
+  }
+
+  /**
+   * Uploads raw zip bytes directly to `POST /api/agent/update`.
+   * Matches comfy_agent.py contract (raw application/zip body, py_compile gate, auto backup & restart).
+   */
+  async updateAgent(zipBuffer: Buffer): Promise<AgentUpdateResult> {
+    const res = await this.request(
+      '/api/agent/update',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/zip' },
+        body: new Uint8Array(zipBuffer),
+      },
+      60000
+    );
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        updated: false,
+        restarting: false,
+        files: [],
+        message:
+          typeof body.message === 'string'
+            ? body.message
+            : `Agent update failed (HTTP ${res.status})`,
+      };
+    }
+    const files = Array.isArray(body.files) ? body.files.map(String) : [];
+    return {
+      ok: true,
+      updated: Boolean(body.updated),
+      restarting: Boolean(body.restarting),
+      files,
+      message: `Agent updated (${files.length} files), restarting...`,
+    };
+  }
+
+  async rollbackAgent(): Promise<AgentRollbackResult> {
+    const res = await this.request('/api/agent/rollback', { method: 'POST' }, 30000);
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        rollback: false,
+        restarting: false,
+        files: [],
+        message:
+          typeof body.message === 'string'
+            ? body.message
+            : `Agent rollback failed (HTTP ${res.status})`,
+      };
+    }
+    const files = Array.isArray(body.files) ? body.files.map(String) : [];
+    return {
+      ok: true,
+      rollback: Boolean(body.rollback),
+      restarting: Boolean(body.restarting),
+      files,
+      message: `Agent rolled back (${files.length} files), restarting...`,
+    };
   }
 }

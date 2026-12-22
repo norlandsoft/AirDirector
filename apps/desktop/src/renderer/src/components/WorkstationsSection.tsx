@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowUpCircle,
   CheckCircle2,
   FileText,
   MemoryStick,
@@ -11,6 +12,7 @@ import {
   Server,
   Square,
   Trash2,
+  Undo2,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -218,6 +220,36 @@ export function WorkstationsSection(): React.JSX.Element {
     try {
       const content = await bridge.getWorkstationLogs(ws.id, 200);
       setLogsModal({ title: `${ws.name} · Agent Logs (tail 200)`, content });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateAgent = async (ws: WorkstationRecord): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    setFeedback(null);
+    setBusyId(ws.id);
+    try {
+      const res = await bridge.updateWorkstationAgent(ws.id);
+      setFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRollbackAgent = async (ws: WorkstationRecord): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    setFeedback(null);
+    setBusyId(ws.id);
+    try {
+      const res = await bridge.rollbackWorkstationAgent(ws.id);
+      setFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -575,6 +607,24 @@ export function WorkstationsSection(): React.JSX.Element {
                         className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38] disabled:opacity-50"
                       >
                         <FileText className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === ws.id}
+                        onClick={() => void handleUpdateAgent(ws)}
+                        title={zh ? '打包并在线升级 Agent' : 'Online Update Agent'}
+                        className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-blue-400 hover:bg-blue-500/15 disabled:opacity-50"
+                      >
+                        <ArrowUpCircle className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === ws.id}
+                        onClick={() => void handleRollbackAgent(ws)}
+                        title={zh ? '回滚 Agent 到上一版本' : 'Rollback Agent'}
+                        className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-amber-300 hover:bg-amber-500/15 disabled:opacity-50"
+                      >
+                        <Undo2 className="h-3 w-3" />
                       </button>
                     </>
                   )}

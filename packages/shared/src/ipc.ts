@@ -6,6 +6,9 @@ import type {
 } from './engine.js';
 import type { ChapterRecord, ProjectSummary, ShotRecord } from './project.js';
 import type {
+  AgentRollbackResult,
+  AgentStatusInfo,
+  AgentUpdateResult,
   DisplaySettings,
   RemoteServiceAction,
   RemoteServiceActionResult,
@@ -40,6 +43,9 @@ export const IPC_CHANNELS = {
   WORKSTATION_SERVICE_ACTION: 'workstation:serviceAction',
   WORKSTATION_GET_TELEMETRY: 'workstation:getTelemetry',
   WORKSTATION_GET_LOGS: 'workstation:getLogs',
+  WORKSTATION_AGENT_STATUS: 'workstation:agentStatus',
+  WORKSTATION_UPDATE_AGENT: 'workstation:updateAgent',
+  WORKSTATION_ROLLBACK_AGENT: 'workstation:rollbackAgent',
 } as const;
 
 export interface AirDirectorBridgeApi {
@@ -67,6 +73,9 @@ export interface AirDirectorBridgeApi {
   ): Promise<RemoteServiceActionResult>;
   getWorkstationTelemetry(id: string): Promise<RemoteSystemTelemetry | null>;
   getWorkstationLogs(id: string, tail?: number): Promise<string>;
+  getWorkstationAgentStatus(id: string): Promise<AgentStatusInfo | null>;
+  updateWorkstationAgent(id: string): Promise<AgentUpdateResult>;
+  rollbackWorkstationAgent(id: string): Promise<AgentRollbackResult>;
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;
   onTaskProgress(cb: (task: TaskProgress) => void): () => void;
   onProjectMutated(cb: (projectId: string) => void): () => void;

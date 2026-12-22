@@ -16,6 +16,7 @@ import {
   AgentClient,
   ComfyClient,
   TelaEngineAdapter,
+  packAgentBundle,
 } from '@airdirector/engines';
 import {
   ProjectDB,
@@ -424,6 +425,58 @@ function registerIpcHandlers(): void {
     }
     const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
     return agent.getLogs(tail);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_AGENT_STATUS, async (_event, id: string) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws || !ws.agentUrl) return null;
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    return agent.getAgentStatus();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_UPDATE_AGENT, async (_event, id: string) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws || !ws.agentUrl) {
+      return {
+        ok: false,
+        updated: false,
+        restarting: false,
+        files: [],
+        message: 'Agent (:6008) URL is required for online update.',
+      };
+    }
+    const agentDirCandidates = [
+      path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'agent'),
+      path.resolve(app.getAppPath(), '../../packages/engines/assets/agent'),
+    ];
+    const agentDir = agentDirCandidates.find((p) => fs.existsSync(path.join(p, 'comfy_agent.py')));
+    if (!agentDir) {
+      return {
+        ok: false,
+        updated: false,
+        restarting: false,
+        files: [],
+        message: 'Local Agent bundle not found (packages/engines/assets/agent).',
+      };
+    }
+    const zipBuffer = await packAgentBundle(agentDir);
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    return agent.updateAgent(zipBuffer);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_ROLLBACK_AGENT, async (_event, id: string) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws || !ws.agentUrl) {
+      return {
+        ok: false,
+        rollback: false,
+        restarting: false,
+        files: [],
+        message: 'Agent (:6008) URL is required for rollback.',
+      };
+    }
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    return agent.rollbackAgent();
   });
 }
 

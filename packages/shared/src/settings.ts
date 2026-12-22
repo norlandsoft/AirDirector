@@ -134,3 +134,27 @@ export interface RemoteSystemTelemetry {
   autodlFsAvailable?: boolean;
   raw?: unknown;
 }
+
+export interface AgentStatusInfo {
+  agent: string;
+  uptimeSec?: number;
+  hasBackup?: boolean;
+  lastUpdateAt?: string | null;
+  raw?: unknown;
+}
+
+export interface AgentUpdateResult {
+  ok: boolean;
+  updated: boolean;
+  restarting: boolean;
+  files: string[];
+  message: string;
+}
+
+export interface AgentRollbackResult {
+  ok: boolean;
+  rollback: boolean;
+  restarting: boolean;
+  files: string[];
+  message: string;
+}

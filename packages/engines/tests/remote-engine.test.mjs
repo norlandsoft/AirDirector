@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   ComfyClient,
@@ -6,6 +7,7 @@ import {
   GpuJobScheduler,
   WATCHDOG_COOLDOWN_MS,
   computeWorkflowShape,
+  packAgentBundle,
 } from '../dist/index.js';
 
 describe('workflowShape & GpuJobScheduler', () => {
@@ -131,5 +133,16 @@ describe('ComfyWatchdogService', () => {
     const r2 = await wd.tick();
     assert.equal(r2.action, 'restarted');
     assert.equal(restarts, 2);
+  });
+});
+
+describe('Agent bundle packager', () => {
+  it('packages migrated assets/agent scripts into a non-empty zip buffer', async () => {
+    const agentDir = path.resolve(import.meta.dirname, '../assets/agent');
+    const buf = await packAgentBundle(agentDir);
+    assert.ok(buf.length > 10_000, `Expected zip > 10KB, got ${buf.length}`);
+    // ZIP magic bytes: PK\x03\x04
+    assert.equal(buf[0], 0x50);
+    assert.equal(buf[1], 0x4b);
   });
 });

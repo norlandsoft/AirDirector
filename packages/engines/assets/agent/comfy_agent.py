@@ -1,0 +1,2708 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+comfy_agent.py —— AirFactory 执行面 ComfyUI Agent（单文件 · 纯标准库）
+
+用途：
+    部署在 ComfyUI 服务端（AutoDL 实例），监听 0.0.0.0:6008，为 AirFactory 控制面
+    提供管理通道，替代 SSH（SSH 不稳定且流量受限）：
+      - ComfyUI 服务启停/状态/日志/版本（与平台原 SSH 脚本语义一致，PID 文件互相兼容）；
+      - 文件管理（列表/上传/下载/移动/删除），覆盖模型、输入输出文件；
+      - 模型/IO 语义化视图、工作流管理、自定义节点管理；
+      - 通用命令执行（模型下载脚本、环境安装等维护动作）。
+    生成调度不经 agent：平台经 AutoDL 端口映射直连 ComfyUI :6006 的 API。
+
+设计思路：
+    - 单文件 + 纯 Python 标准库（http.server / subprocess / urllib），零第三方依赖，
+      conda 环境内置 python3 即可运行，随镜像分发开箱即用；
+    - 契约见 docs/AGENT-API.md：统一错误信封 {"error":{"code","message"}}，
+      无鉴权（6008 为 AutoDL 私有映射端口，安全边界由实例所有者掌握），
+      路径全部限定在允许根内防穿越；
+    - 允许根 = ComfyUI 实体目录 + models 软链解析后的实体目录（模型可在
+      /root/autodl-fs）+ 启动重定向后的 input/output 实际目录；
+    - ComfyUI 启动复刻平台 SSH 脚本逻辑：conda Python 探测、AutoDL 数据盘临时目录
+      重定向（TMPDIR/TORCH_HOME/TRITON_CACHE_DIR/HF_HOME + --*-directory 参数）、
+      --enable-cors-header 旧版兼容；停止按 PID 文件 → 端口定位 → 命令行匹配三段式；
+    - 上传流式写临时文件后原子改名（支持 sha256 校验、防覆盖），下载支持 Range 断点续传；
+    - 所有子进程调用带超时与输出截断，避免长任务/大输出拖垮 agent。
+
+作者：ChaiMingXu  创建：2026-11-11
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import io
+import json
+import os
+import posixpath
+import queue
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import stat as stat_mod
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+AGENT_VERSION = "airfactory-agent/1.1.0"
+JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
+WRITE_MAX_BODY = 8 * 1024 * 1024         # 文本写入上限 8MB
+DOWNLOAD_CHUNK = 1 << 20                 # 下载流式块 1MB
+EXEC_MAX_LINES = 4000                    # exec 输出行数上限
+EXEC_MAX_BYTES = 512 * 1024              # exec 输出字节上限
+LIST_HARD_LIMIT = 20000                  # 文件列表硬上限
+DEFAULT_UPLOAD_MAX = 8 * 1024 * 1024 * 1024  # 上传上限默认 8GB（与控制面一致）
+WORKFLOW_MAX_BODY = 16 * 1024 * 1024     # 工作流保存上限 16MB
+AGENT_PACKAGE_MAX = 64 * 1024 * 1024     # agent 升级包上限 64MB
+# 升级包内禁止覆盖的运行时文件（配置/状态/日志始终保留现场）
+AGENT_RUNTIME_FILES = {"agent_config.json", "agent_runtime.json",
+                       "agent.pid", "agent.log"}
+
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
+AUDIO_EXT = {".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac"}
+
+
+# ---------------------------------------------------------------------------
+# 日志：一行 JSON 输出 stdout（nohup 场景重定向进 agent.log），与控制面日志风格一致
+# ---------------------------------------------------------------------------
+def jlog(level: str, msg: str, **fields) -> None:
+    rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "level": level, "msg": msg}
+    rec.update(fields)
+    try:
+        sys.stdout.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
+class HttpError(Exception):
+    """业务错误：携带 HTTP 状态码与错误码，统一渲染为 {"error":{...}} 信封。"""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+def now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+# ---------------------------------------------------------------------------
+# 配置：agent_config.json 首次运行自动生成，环境变量可临时覆盖
+# ---------------------------------------------------------------------------
+CONFIG_DEFAULTS = {
+    "listen_host": "0.0.0.0",
+    "listen_port": 6008,
+    "comfy_dir": "/root/ComfyUI",
+    "comfy_port": 6006,
+    "python_path": "",       # 留空自动探测：conda 环境 comfyui → PATH
+    "workflows_dir": "",     # 留空 = <comfy_dir>/user/default/workflows
+    "upload_max_bytes": DEFAULT_UPLOAD_MAX,
+    "start_wait_sec": 120,
+    "stop_wait_sec": 30,
+    "node_timeout_sec": 900,
+    "exec_timeout_sec": 600,
+    # ComfyUI 额外启动参数：显卡/驱动差异要靠它调整（如 --disable-cuda-malloc、
+    # --reserve-vram 1），避免为一次实例级调参改 agent 代码重新部署。
+    "comfy_extra_args": [],
+}
+
+
+def env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ[name])
+    except (KeyError, ValueError):
+        return default
+
+
+class Config:
+    """进程级配置：文件为持久事实，环境变量仅本次运行覆盖（不写回文件）。"""
+
+    def __init__(self, path: str, data: dict):
+        self.path = path
+        self.listen_host = str(data.get("listen_host", CONFIG_DEFAULTS["listen_host"]))
+        self.listen_port = int(data.get("listen_port", CONFIG_DEFAULTS["listen_port"]))
+
+        self.comfy_dir = os.path.abspath(os.path.expanduser(str(data.get("comfy_dir", CONFIG_DEFAULTS["comfy_dir"]))))
+        self.comfy_port = int(data.get("comfy_port", CONFIG_DEFAULTS["comfy_port"]))
+        self.python_path = str(data.get("python_path", ""))
+        self.workflows_dir = str(data.get("workflows_dir", ""))
+        self.upload_max_bytes = int(data.get("upload_max_bytes", CONFIG_DEFAULTS["upload_max_bytes"]))
+        self.start_wait_sec = int(data.get("start_wait_sec", CONFIG_DEFAULTS["start_wait_sec"]))
+        self.stop_wait_sec = int(data.get("stop_wait_sec", CONFIG_DEFAULTS["stop_wait_sec"]))
+        self.node_timeout_sec = int(data.get("node_timeout_sec", CONFIG_DEFAULTS["node_timeout_sec"]))
+        self.exec_timeout_sec = int(data.get("exec_timeout_sec", CONFIG_DEFAULTS["exec_timeout_sec"]))
+        # 额外启动参数：只接受字符串数组，空串与空白项直接丢弃
+        self.comfy_extra_args = [str(x) for x in data.get("comfy_extra_args", [])
+                                 if str(x).strip()]
+        # 环境变量覆盖（平台/部署脚本注入场景）
+
+        self.comfy_dir = os.path.abspath(os.path.expanduser(
+            os.environ.get("AF_COMFY_DIR", self.comfy_dir)))
+        self.comfy_port = env_int("AF_COMFY_PORT", self.comfy_port)
+        self.listen_host = os.environ.get("AF_LISTEN_HOST", self.listen_host)
+        self.listen_port = env_int("AF_LISTEN_PORT", self.listen_port)
+        self.upload_max_bytes = env_int("AF_UPLOAD_MAX_BYTES", self.upload_max_bytes)
+        self.start_wait_sec = env_int("AF_START_WAIT_SEC", self.start_wait_sec)
+        self.stop_wait_sec = env_int("AF_STOP_WAIT_SEC", self.stop_wait_sec)
+        self.node_timeout_sec = env_int("AF_NODE_TIMEOUT_SEC", self.node_timeout_sec)
+        self.exec_timeout_sec = env_int("AF_EXEC_TIMEOUT_SEC", self.exec_timeout_sec)
+        self.python_path = os.environ.get("AF_PYTHON_PATH", self.python_path)
+        self.workflows_dir = os.environ.get("AF_WORKFLOWS_DIR", self.workflows_dir)
+        # 额外启动参数：环境变量按 shell 规则切分，覆盖配置文件（不写回文件）
+        env_extra = os.environ.get("AF_COMFY_EXTRA_ARGS", "").strip()
+        if env_extra:
+            self.comfy_extra_args = shlex.split(env_extra)
+
+
+    @classmethod
+    def load(cls, path: str) -> "Config":
+        created = False
+        data = dict(CONFIG_DEFAULTS)
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    data.update(loaded)
+            except (OSError, ValueError) as exc:
+                jlog("warn", "配置文件读取失败，使用默认值", path=path, error=str(exc))
+        else:
+            created = True
+        cfg = cls(path, data)
+        if created:
+            cfg.save()
+            jlog("info", "首次运行：已生成配置文件", path=path)
+        return cfg
+
+    def save(self) -> None:
+        data = {
+            "listen_host": self.listen_host,
+            "listen_port": self.listen_port,
+            "comfy_dir": self.comfy_dir,
+            "comfy_port": self.comfy_port,
+            "python_path": self.python_path,
+            "workflows_dir": self.workflows_dir,
+            "upload_max_bytes": self.upload_max_bytes,
+            "start_wait_sec": self.start_wait_sec,
+            "stop_wait_sec": self.stop_wait_sec,
+            "node_timeout_sec": self.node_timeout_sec,
+            "exec_timeout_sec": self.exec_timeout_sec,
+            "comfy_extra_args": self.comfy_extra_args,
+        }
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self.path)
+
+    @property
+    def workflows_dir_abs(self) -> str:
+        return os.path.abspath(os.path.expanduser(
+            self.workflows_dir or os.path.join(self.comfy_dir, "user/default/workflows")))
+
+    @property
+    def runtime_file(self) -> str:
+        return os.path.join(os.path.dirname(os.path.abspath(self.path)), "agent_runtime.json")
+
+
+# ---------------------------------------------------------------------------
+# 运行时状态：agent 启动 ComfyUI 后记录实际生效目录（AutoDL 重定向后 input/output
+# 不在 comfy_dir 内）与最近一次启动信息，供 /api/io 与 /api/service/status 使用
+# ---------------------------------------------------------------------------
+class RuntimeState:
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.lock = threading.Lock()
+        self.data = self._load()
+
+    def _load(self) -> dict:
+        try:
+            with open(self.cfg.runtime_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def update(self, **fields) -> None:
+        with self.lock:
+            self.data.update(fields)
+            tmp = self.cfg.runtime_file + ".tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(self.data, f, ensure_ascii=False)
+                os.replace(tmp, self.cfg.runtime_file)
+            except OSError as exc:
+                jlog("warn", "运行时状态写入失败", error=str(exc))
+
+    def io_dirs(self) -> tuple:
+        """返回 (input_dir, output_dir) 实际生效目录；未记录时用 comfy_dir 缺省。"""
+        inp = self.data.get("input_dir") or os.path.join(self.cfg.comfy_dir, "input")
+        out = self.data.get("output_dir") or os.path.join(self.cfg.comfy_dir, "output")
+        return os.path.abspath(inp), os.path.abspath(out)
+
+    def last_start(self) -> tuple:
+        return self.data.get("last_start_at"), self.data.get("last_start_error")
+
+
+# ---------------------------------------------------------------------------
+# 路径安全：所有文件操作先经 safe_rel 校验（相对 POSIX、无 ..），再 resolve 到
+# 允许根内。允许根动态计算：comfy_dir 实体 + models 软链实体 + 重定向 IO 目录
+# ---------------------------------------------------------------------------
+def safe_rel(rel) -> str:
+    if not isinstance(rel, str) or not rel.strip():
+        raise HttpError(400, "bad_request", "path 不能为空")
+    if rel.startswith("/") or rel.startswith("\\") or "\\" in rel:
+        raise HttpError(400, "bad_request", "path 必须是相对 POSIX 路径")
+    norm = posixpath.normpath(rel.strip())
+    if norm == ".":
+        return ""
+    parts = [p for p in norm.split("/") if p not in ("", ".")]
+    if any(p == ".." for p in parts):
+        raise HttpError(400, "bad_request", "path 不允许包含 ..")
+    return "/".join(parts)
+
+
+def allowed_roots(cfg: Config, rt: RuntimeState) -> list:
+    roots = [os.path.realpath(cfg.comfy_dir)]
+    models_real = os.path.realpath(os.path.join(cfg.comfy_dir, "models"))
+    if os.path.isdir(models_real):
+        roots.append(models_real)
+    for d in rt.io_dirs():
+        real = os.path.realpath(d)
+        if os.path.isdir(real):
+            roots.append(real)
+    # 去重
+    uniq, seen = [], set()
+    for r in roots:
+        if r not in seen:
+            seen.add(r)
+            uniq.append(r)
+    return uniq
+
+
+def resolve_path(cfg: Config, rt: RuntimeState, rel: str) -> str:
+    """把相对 comfy_dir 的逻辑路径解析为实体绝对路径，并校验落在允许根内。"""
+    norm = safe_rel(rel)
+    full = os.path.realpath(os.path.join(cfg.comfy_dir, norm))
+    for root in allowed_roots(cfg, rt):
+        if full == root or full.startswith(root + os.sep):
+            return full
+    raise HttpError(403, "path_denied", "路径超出允许范围（comfy 目录与模型/IO 目录之外）")
+
+
+# ---------------------------------------------------------------------------
+# 子进程工具：统一超时、输出截断（exec/节点安装等长输出场景）
+# ---------------------------------------------------------------------------
+def run_cmd(argv, timeout: float, cwd: str = None, env: dict = None):
+    """执行子进程返回 (code, stdout, stderr)；超时抛 HttpError(504, busy)，
+    可执行文件不存在抛 HttpError(500, internal)。"""
+    try:
+        proc = subprocess.run(argv, timeout=timeout, cwd=cwd, env=env,
+                              capture_output=True, text=True, errors="replace")
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+    except subprocess.TimeoutExpired as exc:
+        out = (exc.stdout or b"") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err = (exc.stderr or b"") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        raise HttpError(504, "busy", f"命令超时（上限 {int(timeout)}s）：{' '.join(argv[:2])}… "
+                                     f"out={str(out)[-200:]} err={str(err)[-200:]}")
+    except FileNotFoundError:
+        raise HttpError(500, "internal", f"命令不存在：{argv[0]}（请确认已安装）")
+    except OSError as exc:
+        # 例如 AutoDL 容器内 nvidia-smi 为宿主 stub 时 exec 报 OSError(8) Exec format error
+        raise HttpError(500, "internal", f"命令无法执行：{argv[0]}（{exc}）")
+
+
+def cap_lines(text: str, max_lines: int = EXEC_MAX_LINES, max_bytes: int = EXEC_MAX_BYTES):
+    """把命令输出切成行数组，超限截断并标记 truncated。"""
+    lines = text.splitlines()
+    truncated = len(lines) > max_lines
+    out, total = [], 0
+    for ln in lines[:max_lines]:
+        size = len(ln.encode("utf-8", "replace"))
+        if total + size > max_bytes:
+            truncated = True
+            break
+        out.append(ln)
+        total += size
+    return out, truncated
+
+
+def tail_lines(path: str, count: int) -> list:
+    """从文件尾部按块读取最后 count 行，避免全量加载大日志。
+
+    设计思路：反向按 64KB 分块读取，每次把「本块完整行」按时间顺序拼到已收集
+    内容之前，凑够 count 行即停；首块的首行可能是半行，暂存到 rest 交给上一块。
+    用普通 list 前插而不是定长 deque：deque(maxlen=N) 配 appendleft 会先挤掉最
+    新的行，结果变成「最早 N 行」——启动崩溃时上报日志尾部会看不到真正原因。
+    """
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return []
+    if size == 0:
+        return []
+    count = max(1, count)
+    lines: list = []
+    with open(path, "rb") as f:
+        pos = size
+        rest = b""
+        while pos > 0 and len(lines) < count:
+            step = min(64 * 1024, pos)
+            pos -= step
+            f.seek(pos)
+            block = f.read(step) + rest
+            parts = block.split(b"\n")
+            rest = parts[0]
+            lines = [ln.decode("utf-8", "replace") for ln in parts[1:]] + lines
+        if pos == 0 and rest:
+            lines.insert(0, rest.decode("utf-8", "replace"))
+    # 文件以换行结尾时 split 会多出一个空串，去掉它以免占用一行尾部上下文
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines[-count:]
+
+
+# ---------------------------------------------------------------------------
+# ComfyUI 服务管理：启动/停止/状态/日志/版本（语义对齐平台 SSH 脚本）
+# ---------------------------------------------------------------------------
+def detect_python(cfg: Config):
+    """Python 探测：配置指定 → conda 环境 comfyui → PATH，返回绝对路径或 None。"""
+    if cfg.python_path and os.path.isfile(cfg.python_path):
+        return cfg.python_path
+    for candidate in (
+        "/root/miniconda3/envs/comfyui/bin/python",
+        "/root/miniconda3/bin/python",
+    ):
+        if os.path.isfile(candidate):
+            return candidate
+    for name in ("python3", "python"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+class ServiceManager:
+    """ComfyUI 进程生命周期管理。加锁串行化启停，探活走 127.0.0.1:comfy_port。"""
+
+    def __init__(self, cfg: Config, rt: RuntimeState):
+        self.cfg = cfg
+        self.rt = rt
+        self.lock = threading.Lock()
+
+    # ---- Python 探测 ----
+    def detect_python(self):
+        return detect_python(self.cfg)
+
+    # ---- HTTP 探活：任何 2xx 视为在线，附 system_stats / queue 数据 ----
+    def probe(self, timeout: float = 3.0) -> dict:
+        base = f"http://127.0.0.1:{self.cfg.comfy_port}"
+        started = time.time()
+        result = {"online": False, "latencyMs": None, "system": None, "queue": None}
+        try:
+            with urllib.request.urlopen(base + "/system_stats", timeout=timeout) as resp:
+                if 200 <= resp.status < 300:
+                    result["online"] = True
+                    result["latencyMs"] = int((time.time() - started) * 1000)
+                    try:
+                        result["system"] = json.loads(resp.read().decode("utf-8", "replace")).get("system")
+                    except (ValueError, AttributeError):
+                        pass
+        except Exception:
+            return result
+        if result["online"]:
+            try:
+                with urllib.request.urlopen(base + "/queue", timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8", "replace"))
+                    result["queue"] = {
+                        "running": len(data.get("queue_running") or []),
+                        "pending": len(data.get("queue_pending") or []),
+                    }
+            except Exception:
+                pass
+        return result
+
+    # ---- PID 文件读取 + 存活校验（有 /proc 时校验 cmdline 防复用误杀）----
+    @property
+    def pid_file(self) -> str:
+        return os.path.join(self.cfg.comfy_dir, ".af-comfyui.pid")
+
+    @property
+    def log_file(self) -> str:
+        return os.path.join(self.cfg.comfy_dir, "comfyui.log")
+
+    @property
+    def exit_file(self) -> str:
+        """上次 ComfyUI 进程的退出码（-9=SIGKILL、-6=SIGABRT、-11=SIGSEGV），事后定位用"""
+        return os.path.join(self.cfg.comfy_dir, ".af-comfyui.exit")
+
+    def read_exit_code(self):
+        """读取上次退出码；没有记录时返回 None"""
+        try:
+            with open(self.exit_file, "r", encoding="utf-8") as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+
+    def read_pid(self):
+        try:
+            with open(self.pid_file, "r", encoding="utf-8") as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def pid_alive(pid: int) -> bool:
+        if not pid or pid <= 1:
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        # /proc 存在时校验 cmdline 是 ComfyUI（防止 PID 复用）
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                return b"main.py" in f.read()
+        except OSError:
+            return True  # 无 /proc（macOS 等）时按存活处理
+
+    def find_by_port(self):
+        """端口定位进程 PID：fuser → ss → lsof，兼容手工启动（无 PID 文件）。"""
+        port = str(self.cfg.comfy_port)
+        try:
+            code, out, _ = run_cmd(["fuser", "-n", "tcp", port], timeout=10)
+            if code == 0:
+                for tok in out.split():
+                    if tok.isdigit() and int(tok) != os.getpid():
+                        return int(tok)
+        except HttpError:
+            pass
+        try:
+            code, out, _ = run_cmd(["ss", "-lptn", f"sport = :{port}"], timeout=10)
+            if code == 0:
+                for seg in out.split():
+                    if seg.startswith("pid="):
+                        return int(seg[4:].split(",")[0])
+        except (HttpError, FileNotFoundError):
+            pass
+        try:
+            code, out, _ = run_cmd(["lsof", "-ti", f"tcp:{port}"], timeout=10)
+            if code == 0:
+                for tok in out.split():
+                    if tok.isdigit():
+                        return int(tok)
+        except HttpError:
+            pass
+        return None
+
+    # ---- 构建启动环境与参数（复刻平台 SSH 启动脚本逻辑）----
+    def build_launch(self) -> dict:
+        env = os.environ.copy()
+        extra, warnings = [], []
+        tmp_root = "/root/autodl-tmp"
+        io_dirs = {}
+        if os.path.isdir(tmp_root):
+            out_dir = os.path.join(tmp_root, "ComfyUI", "output")
+            tmp_dir = os.path.join(tmp_root, "ComfyUI", "temp")
+            inp_dir = os.path.join(tmp_root, "ComfyUI", "input")
+            for d in (out_dir, tmp_dir, inp_dir,
+                      os.path.join(tmp_root, "tmp"), os.path.join(tmp_root, "torch"),
+                      os.path.join(tmp_root, "triton"), os.path.join(tmp_root, "hf")):
+                os.makedirs(d, exist_ok=True)
+            env["TMPDIR"] = os.path.join(tmp_root, "tmp")
+            env["TORCH_HOME"] = os.path.join(tmp_root, "torch")
+            env["TRITON_CACHE_DIR"] = os.path.join(tmp_root, "triton")
+            env["HF_HOME"] = os.path.join(tmp_root, "hf")
+            extra += ["--output-directory", out_dir,
+                      "--temp-directory", tmp_dir,
+                      "--input-directory", inp_dir]
+            io_dirs = {"input_dir": inp_dir, "output_dir": out_dir, "temp_dir": tmp_dir}
+            warnings.append(f"临时目录/缓存已重定向到 {tmp_root}（AutoDL 数据盘）")
+        # CORS 参数：新版 ComfyUI 有该参数才加（老版本自动退回原命令）
+        cli_args = os.path.join(self.cfg.comfy_dir, "comfy", "cli_args.py")
+        try:
+            with open(cli_args, "r", encoding="utf-8", errors="replace") as f:
+                if "enable-cors-header" in f.read():
+                    extra += ["--enable-cors-header", "*"]
+        except OSError:
+            pass
+        # models 软链不可用告警（镜像场景：autodl-fs 未挂载）
+        models = os.path.join(self.cfg.comfy_dir, "models")
+        if os.path.islink(models) and not os.path.isdir(models):
+            try:
+                target = os.readlink(models)
+            except OSError:
+                target = "?"
+            warnings.append(f"模型目录不可用（models -> {target}），"
+                            f"若指向 autodl-fs 请先在 AutoDL 控制台绑定文件存储")
+        # 实例级额外启动参数最后追加：保留配置顺序，重复参数以 ComfyUI 后解析者为准
+        extra += list(self.cfg.comfy_extra_args)
+        return {"env": env, "extra": extra, "warnings": warnings, "io_dirs": io_dirs}
+
+    def _watch_exit(self, proc) -> None:
+        """等待子进程退出并记录退出码；SIGKILL 时为 -9，便于区分崩溃与外部杀死"""
+        code = proc.wait()
+        try:
+            with open(self.exit_file, "w", encoding="utf-8") as f:
+                f.write(str(code))
+        except OSError:
+            pass
+        jlog("warn", "ComfyUI 进程退出", pid=proc.pid, code=code)
+
+    # ---- 启动 ----
+    def start(self) -> dict:
+        with self.lock:
+            probe = self.probe()
+            if probe["online"]:
+                return {"started": False, "reason": "already_running", "online": True,
+                        "pid": self.read_pid()}
+            python = self.detect_python()
+            if not python:
+                raise HttpError(500, "internal",
+                                "未找到可用 Python：请先安装环境（conda 环境 comfyui 或系统 python3）")
+            if not os.path.isfile(os.path.join(self.cfg.comfy_dir, "main.py")):
+                raise HttpError(500, "internal",
+                                f"ComfyUI 未安装或目录不对：{self.cfg.comfy_dir}/main.py 不存在")
+            launch = self.build_launch()
+            # -u：不缓冲 stdout/stderr，进程被信号杀死时最后一段日志也能落盘（块缓冲会丢 8KB）
+            argv = [python, "-u", "main.py", "--listen", "0.0.0.0",
+                    "--port", str(self.cfg.comfy_port)] + launch["extra"]
+            os.makedirs(self.cfg.comfy_dir, exist_ok=True)
+            # 保留上一次的退出码文件：新进程运行期间 status 仍能读到「上次为什么退出」
+            log_fp = open(self.log_file, "ab")
+            try:
+                proc = subprocess.Popen(
+                    argv, cwd=self.cfg.comfy_dir, env=launch["env"],
+                    stdout=log_fp, stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+            finally:
+                log_fp.close()
+            pid = proc.pid
+            # 后台等待退出：把退出码写盘（负值为信号），崩溃通知里带上原因
+            threading.Thread(target=self._watch_exit, args=(proc,), daemon=True).start()
+            with open(self.pid_file, "w", encoding="utf-8") as f:
+                f.write(str(pid))
+            self.rt.update(pid=pid, last_start_at=now_iso(), last_start_error=None,
+                           **launch["io_dirs"])
+            jlog("info", "ComfyUI 已拉起，等待探活", pid=pid, cmd=" ".join(argv))
+            deadline = time.time() + max(5, self.cfg.start_wait_sec)
+            waited = 0
+            online = False
+            while time.time() < deadline:
+                time.sleep(1.0)
+                waited += 1
+                if self.probe()["online"]:
+                    online = True
+                    break
+                if proc.poll() is not None:
+                    break  # 进程已退出（启动失败），不必再等探活
+            result = {"started": True, "online": online, "waitedSec": waited, "pid": pid}
+            if launch["warnings"]:
+                result["warnings"] = launch["warnings"]
+            if not online:
+                if proc.poll() is not None:
+                    self.rt.update(last_start_error=f"进程退出（code={proc.returncode}）")
+                    result["exitCode"] = proc.returncode
+                result["tail"] = tail_lines(self.log_file, 40)
+            return result
+
+    # ---- 停止：PID 文件 → 端口定位 → 命令行匹配兜底，SIGTERM 后 SIGKILL ----
+    def stop(self) -> dict:
+        with self.lock:
+            if not self.probe()["online"]:
+                self._cleanup_pid()
+                return {"stopped": True, "waitedSec": 0, "reason": "not_running"}
+            began = time.time()
+            port = str(self.cfg.comfy_port)
+            sigterm_targets = []
+            pid = self.read_pid()
+            if pid and self.pid_alive(pid):
+                sigterm_targets.append(pid)
+            port_pid = self.find_by_port()
+            if port_pid and port_pid not in sigterm_targets:
+                sigterm_targets.append(port_pid)
+            for target in sigterm_targets:
+                self._sig(target, signal.SIGTERM)
+            # 命令行匹配兜底（模式打断防自匹配，等价平台脚本做法）
+            pat = f"main\\.py --listen 0\\.0\\.0\\.0 --port [{port[0]}]{port[1:]}"
+            try:
+                subprocess.run(["pkill", "-f", pat], capture_output=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            deadline = time.time() + max(3, self.cfg.stop_wait_sec)
+            while time.time() < deadline:
+                if not self.probe()["online"]:
+                    self._cleanup_pid()
+                    return {"stopped": True, "waitedSec": int(time.time() - began)}
+                time.sleep(1.0)
+            # 仍在线：SIGKILL 进程组强杀
+            for target in sigterm_targets:
+                self._sig(target, signal.SIGKILL, killpg=True)
+            time.sleep(2.0)
+            if self.probe()["online"]:
+                raise HttpError(500, "internal", "停止超时：ComfyUI 仍未退出，请实例内手动检查进程")
+            self._cleanup_pid()
+            return {"stopped": True, "waitedSec": int(time.time() - began), "forced": True}
+
+    @staticmethod
+    def _sig(pid: int, sig: int, killpg: bool = False) -> None:
+        try:
+            if killpg:
+                os.killpg(pid, sig)  # start_new_session 使 pgid == pid
+            else:
+                os.kill(pid, sig)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+    def _cleanup_pid(self) -> None:
+        try:
+            os.remove(self.pid_file)
+        except OSError:
+            pass
+
+    # ---- 状态 ----
+    def status(self) -> dict:
+        probe = self.probe()
+        pid = self.read_pid()
+        last_start_at, last_start_error = self.rt.last_start()
+        return {
+            "online": probe["online"],
+            "pid": pid,
+            "pidAlive": bool(pid and self.pid_alive(pid)),
+            "port": self.cfg.comfy_port,
+            "latencyMs": probe["latencyMs"],
+            "system": probe["system"],
+            "queue": probe["queue"],
+            "lastStartAt": last_start_at,
+            "lastStartError": last_start_error,
+            "lastExitCode": self.read_exit_code(),
+        }
+
+    # ---- 日志/版本 ----
+    def logs(self, tail: int) -> dict:
+        count = max(1, min(2000, tail))
+        try:
+            size = os.path.getsize(self.log_file)
+        except OSError:
+            size = 0
+        return {"file": self.log_file, "exists": size > 0, "sizeBytes": size,
+                "lines": tail_lines(self.log_file, count) if size else []}
+
+    def version(self) -> dict:
+        base = {"available": False, "commit": None, "commitAt": None,
+                "branch": None, "url": None}
+        if not os.path.isdir(os.path.join(self.cfg.comfy_dir, ".git")):
+            return base
+        try:
+            code, out, _ = run_cmd(
+                ["git", "-C", self.cfg.comfy_dir, "log", "-1",
+                 "--format=%h%n%cI%n%H", "--no-color"], timeout=15)
+            if code != 0:
+                return base
+            lines = out.strip().splitlines()
+            if len(lines) >= 3:
+                base.update(available=True, commit=lines[0], commitAt=lines[1],
+                            fullCommit=lines[2])
+            code, out, _ = run_cmd(
+                ["git", "-C", self.cfg.comfy_dir, "rev-parse", "--abbrev-ref", "HEAD"],
+                timeout=10)
+            if code == 0:
+                base["branch"] = out.strip()
+            code, out, _ = run_cmd(
+                ["git", "-C", self.cfg.comfy_dir, "config", "--get", "remote.origin.url"],
+                timeout=10)
+            if code == 0:
+                base["url"] = out.strip()
+        except HttpError:
+            pass
+        return base
+
+
+# ---------------------------------------------------------------------------
+# 系统信息：GPU（nvidia-smi）/磁盘/内存/负载，全部容错（缺工具返回空）
+# ---------------------------------------------------------------------------
+def gpu_info() -> tuple:
+    if not shutil.which("nvidia-smi"):
+        return [], "nvidia-smi 不存在（无 NVIDIA GPU 或驱动未装）"
+    try:
+        code, out, err = run_cmd(
+            ["nvidia-smi", "--query-gpu=index,name,memory.total,memory.used,utilization.gpu,temperature.gpu",
+             "--format=csv,noheader,nounits"], timeout=15)
+        if code != 0:
+            return [], (err or f"nvidia-smi 退出码 {code}").strip()[:200]
+        gpus = []
+        for line in out.strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 6:
+                continue
+            def num(text, default=0):
+                try:
+                    return int(float(text))
+                except ValueError:
+                    return default
+            gpus.append({
+                "index": num(parts[0]),
+                "name": parts[1],
+                "memoryTotalMiB": num(parts[2]),
+                "memoryUsedMiB": num(parts[3]),
+                "utilizationPercent": num(parts[4]),
+                "temperatureC": num(parts[5]),
+            })
+        return gpus, None
+    except HttpError as exc:
+        return [], exc.message
+
+
+def disk_info(cfg: Config) -> list:
+    entries = []
+    seen = set()
+
+    def add(path: str) -> None:
+        real = os.path.realpath(path)
+        if real in seen or not os.path.isdir(real):
+            return
+        seen.add(real)
+        try:
+            usage = shutil.disk_usage(real)
+            entries.append({"path": path, "totalBytes": usage.total,
+                            "usedBytes": usage.used, "freeBytes": usage.free})
+        except OSError:
+            pass
+
+    add("/")
+    add("/root/autodl-tmp")
+    add("/root/autodl-fs")
+    add(os.path.join(cfg.comfy_dir, "models"))
+    return entries
+
+
+def mem_info() -> dict:
+    """内存：优先 /proc/meminfo（Linux），macOS 回退 sysconf。"""
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as f:
+            text = f.read()
+        values = {}
+        for line in text.splitlines():
+            key, _, rest = line.partition(":")
+            values[key.strip()] = int(rest.strip().split()[0]) * 1024
+        if "MemTotal" in values:
+            return {"totalBytes": values["MemTotal"],
+                    "availableBytes": values.get("MemAvailable", 0)}
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        return {"totalBytes": os.sysconf("hw.memsize"), "availableBytes": 0}
+    except (ValueError, OSError):
+        return {"totalBytes": 0, "availableBytes": 0}
+
+
+def uptime_seconds() -> float:
+    """系统运行时长：/proc/uptime（Linux），不可用时返回 0。"""
+    try:
+        with open("/proc/uptime", "r", encoding="utf-8") as f:
+            return float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+# ---------------------------------------------------------------------------
+# 文件管理：列表/统计/上传/下载/建目录/移动/删除
+# ---------------------------------------------------------------------------
+def kind_of(name: str) -> str:
+    ext = os.path.splitext(name)[1].lower()
+    if ext in IMAGE_EXT:
+        return "image"
+    if ext in VIDEO_EXT:
+        return "video"
+    if ext in AUDIO_EXT:
+        return "audio"
+    return "other"
+
+
+def entry_type(entry: os.DirEntry) -> str:
+    if entry.is_symlink():
+        return "symlink"
+    if entry.is_dir(follow_symlinks=False):
+        return "dir"
+    if entry.is_file(follow_symlinks=False):
+        return "file"
+    return "other"
+
+
+def build_item(cfg: Config, base_rel: str, full: str, name: str, entry=None) -> dict:
+    """构造列表项：relPath 始终是相对 comfy_dir 的逻辑路径（平台回传可再次访问）。"""
+    rel = posixpath.join(base_rel, name) if base_rel else name
+    st = os.stat(full, follow_symlinks=True)
+    item = {
+        "name": name,
+        "relPath": rel,
+        "size": st.st_size,
+        "mtime": int(st.st_mtime),
+    }
+    if entry is not None:
+        item["type"] = entry_type(entry)
+        if item["type"] == "symlink":
+            try:
+                item["linkTarget"] = os.readlink(full)
+            except OSError:
+                item["linkTarget"] = None
+        if item["type"] == "file":
+            item["kind"] = kind_of(name)
+    else:
+        lmode = os.lstat(full).st_mode
+        if stat_mod.S_ISDIR(lmode):
+            item["type"] = "dir"
+        elif stat_mod.S_ISLNK(lmode):
+            item["type"] = "symlink"
+        else:
+            item["type"] = "file"
+            item["kind"] = kind_of(name)
+    return item
+
+
+def list_files(cfg: Config, rt: RuntimeState, rel: str, recursive: bool, limit: int) -> dict:
+    limit = max(1, min(LIST_HARD_LIMIT, limit))
+    full = resolve_path(cfg, rt, rel)
+    if not os.path.exists(full):
+        raise HttpError(404, "not_found", f"目录不存在：{rel or '/'}")
+    if not os.path.isdir(full):
+        raise HttpError(400, "bad_request", f"不是目录：{rel}")
+    items, truncated = [], False
+
+    def push(entry_or_name, child_full, name, entry=None) -> bool:
+        nonlocal truncated
+        if len(items) >= limit:
+            truncated = True
+            return False
+        items.append(build_item(cfg, rel, child_full, name,
+                                entry_or_name if entry is None else entry))
+        return True
+
+    if recursive:
+        count = 0
+        for root, dirs, files in os.walk(full, followlinks=True):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in sorted(files) + sorted(dirs):
+                child = os.path.join(root, name)
+                rel_child = os.path.relpath(child, full)
+                rel_logic = posixpath.join(rel, rel_child.replace(os.sep, "/")) if rel else rel_child.replace(os.sep, "/")
+                try:
+                    st = os.lstat(child)
+                except OSError:
+                    continue
+                if stat_mod.S_ISLNK(st.st_mode):
+                    items.append({"name": name, "relPath": rel_logic, "type": "symlink",
+                                  "size": 0, "mtime": int(st.st_mtime),
+                                  "linkTarget": _read_link(child)})
+                elif stat_mod.S_ISDIR(st.st_mode):
+                    items.append({"name": name, "relPath": rel_logic, "type": "dir",
+                                  "size": 0, "mtime": int(st.st_mtime), "linkTarget": None})
+                else:
+                    items.append({"name": name, "relPath": rel_logic, "type": "file",
+                                  "size": st.st_size, "mtime": int(st.st_mtime),
+                                  "linkTarget": None, "kind": kind_of(name)})
+                count += 1
+                if count >= limit:
+                    truncated = True
+                    break
+            if truncated:
+                break
+    else:
+        with os.scandir(full) as it:
+            entries = sorted(it, key=lambda e: e.name)
+        for entry in entries:
+            child = os.path.join(full, entry.name)
+            if not push(None, child, entry.name, entry):
+                break
+    return {"path": rel, "dir": full, "items": items, "truncated": truncated}
+
+
+def _read_link(path: str):
+    try:
+        return os.readlink(path)
+    except OSError:
+        return None
+
+
+def stat_path(cfg: Config, rt: RuntimeState, rel: str) -> dict:
+    norm = safe_rel(rel)
+    full = os.path.realpath(os.path.join(cfg.comfy_dir, norm))
+    roots = allowed_roots(cfg, rt)
+    inside = any(full == r or full.startswith(r + os.sep) for r in roots)
+    if not os.path.exists(full):
+        return {"path": rel, "exists": False}
+    if not inside:
+        return {"path": rel, "exists": False, "accessible": False}
+    st = os.stat(full, follow_symlinks=True)
+    lmode = os.lstat(full).st_mode
+    if stat_mod.S_ISLNK(lmode):
+        ftype, link = "symlink", _read_link(full)
+    elif stat_mod.S_ISDIR(lmode):
+        ftype, link = "dir", None
+    else:
+        ftype, link = "file", None
+    return {"path": rel, "exists": True, "type": ftype, "size": st.st_size,
+            "mtime": int(st.st_mtime), "linkTarget": link}
+
+
+def parse_range(header: str, size: int):
+    """解析单区间 Range 头，返回 (start, end, status)；无效返回 None（触发 416）。"""
+    if not header or not header.startswith("bytes="):
+        return None
+    spec = header[len("bytes="):].strip()
+    if "," in spec:
+        return None  # 不支持多区间
+    m = spec.split("-", 1)
+    try:
+        if m[0] == "":  # bytes=-suffix：取末尾 N 字节
+            suffix = int(m[1])
+            if suffix <= 0:
+                return None
+            return (max(0, size - suffix), size - 1, 206)
+        start = int(m[0])
+        end = int(m[1]) if m[1] != "" else size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= size or end < start:
+        return None
+    return (start, min(end, size - 1), 206)
+
+
+# sha256 缓存：(realpath, mtime, size) -> hex，避免每次下载整文件重算
+_sha_lock = threading.Lock()
+_sha_cache = {}
+
+
+def file_sha256(path: str, st) -> str:
+    key = (os.path.realpath(path), st.st_mtime_ns, st.st_size)
+    with _sha_lock:
+        hit = _sha_cache.get(key)
+    if hit:
+        return hit
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(DOWNLOAD_CHUNK), b""):
+            h.update(chunk)
+    digest = h.hexdigest()
+    with _sha_lock:
+        if len(_sha_cache) > 256:
+            _sha_cache.clear()
+        _sha_cache[key] = digest
+    return digest
+
+
+def upload_to_path(handler, cfg: Config, full: str, display: str,
+                   overwrite: bool, expect_sha: str, roots: list) -> dict:
+    """流式上传核心：目标绝对路径已解析，写同目录临时文件 → sha256 校验 → 原子改名。
+    所有在读取请求体之前的业务失败（非法路径/冲突/超限）都先排空请求体再响应，
+    保证客户端拿到错误码而不是 Broken pipe。"""
+    length_text = handler.headers.get("Content-Length")
+    if length_text is None:
+        raise HttpError(400, "bad_request", "上传必须带 Content-Length（不支持 chunked）")
+    try:
+        length = int(length_text)
+    except ValueError:
+        raise HttpError(400, "bad_request", "Content-Length 非法")
+    if length < 0:
+        raise HttpError(400, "bad_request", "Content-Length 非法")
+
+    def fail(exc: HttpError) -> HttpError:
+        handler.drain_body(length)
+        return exc
+
+    if length > cfg.upload_max_bytes:
+        raise fail(HttpError(413, "payload_too_large",
+                             f"文件超过上限（{length} > {cfg.upload_max_bytes} 字节）"))
+    exists = os.path.lexists(full)
+    if exists and os.path.isdir(full):
+        raise fail(HttpError(400, "bad_request", "目标已是目录"))
+    if exists and not overwrite:
+        # 排空请求体后响应 409（连接可复用）；平台侧建议先 stat 预检避免白传大文件
+        raise fail(HttpError(409, "conflict", "文件已存在（覆盖请带 overwrite=true）"))
+    parent = os.path.dirname(full)
+    if not any(parent == r or parent.startswith(r + os.sep) for r in roots):
+        raise fail(HttpError(403, "path_denied", "上传父目录超出允许范围"))
+    os.makedirs(parent, exist_ok=True)
+    tmp = os.path.join(parent, f".af-upload-{secrets.token_hex(8)}.tmp")
+    h = hashlib.sha256()
+    received = 0
+    try:
+        with open(tmp, "wb") as f:
+            while received < length:
+                chunk = handler.rfile.read(min(DOWNLOAD_CHUNK, length - received))
+                handler._body_consumed = getattr(handler, "_body_consumed", 0) + len(chunk)
+                if not chunk:
+                    raise ConnectionError("客户端中断上传")
+                f.write(chunk)
+                h.update(chunk)
+                received += len(chunk)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    digest = h.hexdigest()
+    if expect_sha and expect_sha.lower() != digest:
+        os.remove(tmp)
+        raise HttpError(400, "bad_request",
+                        f"sha256 校验失败（期望 {expect_sha}，实际 {digest}）")
+    os.replace(tmp, full)
+    st = os.stat(full)
+    jlog("info", "文件上传完成", path=display, bytes=received, sha256=digest)
+    return {"path": display, "size": st.st_size, "sha256": digest}
+
+
+def upload_file(handler, cfg: Config, rt: RuntimeState, rel: str,
+                overwrite: bool, expect_sha: str) -> dict:
+    """comfy_dir 相对路径上传：解析路径与允许根后转 upload_to_path。"""
+    norm = safe_rel(rel)
+    full = os.path.realpath(os.path.join(cfg.comfy_dir, norm))
+    roots = allowed_roots(cfg, rt)
+    if not any(full == r or full.startswith(r + os.sep) for r in roots):
+        raise HttpError(403, "path_denied", "上传目标超出允许范围")
+    return upload_to_path(handler, cfg, full, norm, overwrite, expect_sha, roots)
+
+
+def mkdir_op(cfg: Config, rt: RuntimeState, rel: str) -> dict:
+    full = resolve_path(cfg, rt, rel)
+    if os.path.lexists(full):
+        raise HttpError(409, "conflict", "路径已存在")
+    try:
+        os.makedirs(full)
+    except OSError as exc:
+        raise HttpError(500, "internal", f"创建目录失败：{exc}")
+    return {"path": safe_rel(rel), "created": True}
+
+
+def move_op(cfg: Config, rt: RuntimeState, src: str, dst: str, overwrite: bool) -> dict:
+    src_full = resolve_path(cfg, rt, src)
+    if not os.path.lexists(src_full):
+        raise HttpError(404, "not_found", f"源不存在：{src}")
+    dst_norm = safe_rel(dst)
+    dst_full = os.path.realpath(os.path.join(cfg.comfy_dir, dst_norm))
+    roots = allowed_roots(cfg, rt)
+    if not any(dst_full == r or dst_full.startswith(r + os.sep) for r in roots):
+        raise HttpError(403, "path_denied", "目标超出允许范围")
+    if os.path.lexists(dst_full):
+        if not overwrite:
+            raise HttpError(409, "conflict", "目标已存在（覆盖请带 overwrite=true）")
+        if os.path.isdir(dst_full) and not os.path.islink(dst_full):
+            raise HttpError(400, "bad_request", "不允许用文件/目录覆盖已有目录")
+    os.makedirs(os.path.dirname(dst_full), exist_ok=True)
+    try:
+        os.replace(src_full, dst_full)
+    except OSError as exc:
+        if "cross" in str(exc).lower() or exc.errno == 18:
+            raise HttpError(400, "bad_request",
+                            "跨设备移动不支持（如 autodl-fs 与系统盘），请用 download + upload")
+        raise HttpError(500, "internal", f"移动失败：{exc}")
+    with _sha_lock:
+        _sha_cache.clear()
+    return {"from": safe_rel(src), "to": dst_norm}
+
+
+def delete_op(cfg: Config, rt: RuntimeState, rel: str, recursive: bool) -> dict:
+    full = resolve_path(cfg, rt, rel)
+    norm = safe_rel(rel)
+    for root in allowed_roots(cfg, rt):
+        if full == root:
+            raise HttpError(403, "path_denied", "不允许删除允许根目录自身")
+    if not os.path.lexists(full):
+        raise HttpError(404, "not_found", f"路径不存在：{rel}")
+    if os.path.isdir(full) and not os.path.islink(full):
+        if not recursive:
+            raise HttpError(400, "bad_request", "目录删除必须 recursive=true")
+        shutil.rmtree(full)
+    else:
+        os.remove(full)
+    with _sha_lock:
+        _sha_cache.clear()
+    jlog("info", "文件已删除", path=norm, recursive=recursive)
+    return {"deleted": True, "path": norm}
+
+
+def write_file(handler, cfg: Config, rt: RuntimeState, rel: str,
+               overwrite: bool) -> dict:
+    """文本写入（小文件「改」操作）：body 为 UTF-8 文本字节，校验失败先排空请求体。
+    自动建父目录，临时文件原子改名；已存在文件默认 409，overwrite=true 才覆盖。"""
+
+    def fail(exc: HttpError) -> HttpError:
+        # 路径/冲突类失败发生在读 body 前，排空后抛错保证客户端拿到错误码
+        length_text = handler.headers.get("Content-Length")
+        try:
+            handler.drain_body(int(length_text))
+        except (TypeError, ValueError):
+            pass
+        return exc
+
+    try:
+        norm = safe_rel(rel)
+        full = os.path.realpath(os.path.join(cfg.comfy_dir, norm))
+        roots = allowed_roots(cfg, rt)
+        if not any(full == r or full.startswith(r + os.sep) for r in roots):
+            raise HttpError(403, "path_denied", "写入目标超出允许范围")
+    except HttpError as exc:
+        raise fail(exc)
+    length_text = handler.headers.get("Content-Length")
+    if length_text is None:
+        raise HttpError(400, "bad_request", "write 必须带 Content-Length")
+    try:
+        length = int(length_text)
+    except ValueError:
+        raise HttpError(400, "bad_request", "Content-Length 非法")
+    if length > WRITE_MAX_BODY:
+        raise fail(HttpError(413, "payload_too_large",
+                             f"文本写入超限（{length} > {WRITE_MAX_BODY} 字节），请用 upload"))
+    exists = os.path.lexists(full)
+    if exists and os.path.isdir(full):
+        raise fail(HttpError(400, "bad_request", "目标已是目录"))
+    if exists and not overwrite:
+        raise fail(HttpError(409, "conflict", "文件已存在（覆盖请带 overwrite=true）"))
+    parent = os.path.dirname(full)
+    if not any(parent == r or parent.startswith(r + os.sep) for r in roots):
+        raise fail(HttpError(403, "path_denied", "写入父目录超出允许范围"))
+    data = handler.rfile.read(length) if length > 0 else b""
+    handler._body_consumed = getattr(handler, "_body_consumed", 0) + len(data)
+    try:
+        text = data.decode("utf-8")  # strict：拒绝非法 UTF-8
+    except UnicodeDecodeError:
+        raise HttpError(400, "bad_request", "写入内容不是合法 UTF-8 文本（二进制请用 upload）")
+    os.makedirs(parent, exist_ok=True)
+    tmp = os.path.join(parent, f".af-write-{secrets.token_hex(8)}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, full)
+    jlog("info", "文本写入完成", path=norm, bytes=len(data))
+    return {"path": norm, "size": len(data)}
+
+
+# ---------------------------------------------------------------------------
+# 模型视图：对齐控制面 ServerModelsDto 子集（>1MB、过滤占位、autodl-fs 探测）
+# ---------------------------------------------------------------------------
+def list_models(cfg: Config) -> dict:
+    models_dir = os.path.join(cfg.comfy_dir, "models")
+    real_dir = os.path.realpath(models_dir)
+    items, folders = [], []
+    total = 0
+    if os.path.isdir(models_dir):
+        models_exists = True
+
+        def walk(base: str, prefix: str, depth: int) -> None:
+            nonlocal total
+            try:
+                entries = sorted(os.scandir(base), key=lambda e: e.name)
+            except OSError:
+                return
+            for entry in entries:
+                name = entry.name
+                rel_prefix = f"{prefix}/{name}" if prefix else name
+                if name.startswith("."):
+                    continue
+                try:
+                    if entry.is_dir(follow_symlinks=True):
+                        if any(seg.startswith(".") for seg in rel_prefix.split("/")):
+                            continue
+                        if name.startswith("put_"):
+                            continue
+                        if rel_prefix not in folders:
+                            folders.append(rel_prefix)
+                        if depth < 3:
+                            walk(os.path.join(base, name), rel_prefix, depth + 1)
+                    elif entry.is_file(follow_symlinks=True):
+                        if name.startswith("put_"):
+                            continue
+                        size = entry.stat(follow_symlinks=True).st_size
+                        if size <= 1024 * 1024:
+                            continue
+                        folder = prefix
+                        items.append({"folder": folder, "filename": name,
+                                      "relPath": rel_prefix, "bytes": size})
+                        total += size
+                except OSError:
+                    continue
+
+        walk(models_dir, "", 1)
+    else:
+        models_exists = False
+    items.sort(key=lambda x: x["relPath"])
+    folders.sort()
+    # autodl-fs 探测（与平台脚本一致：缺失 models 时自动补建）
+    link = None
+    if os.path.islink(models_dir):
+        link = os.readlink(models_dir)
+    fs_ok = os.path.isdir("/root/autodl-fs")
+    fs_mount = None
+    auto_created = False
+    hint = None
+    if fs_ok:
+        try:
+            code, out, _ = run_cmd(["df", "-P", "/root/autodl-fs"], timeout=10)
+            if code == 0:
+                cols = out.strip().splitlines()[-1].split()
+                if len(cols) >= 6:
+                    fs_mount = cols[5]
+        except HttpError:
+            pass
+        if not os.path.exists("/root/autodl-fs/models"):
+            try:
+                os.makedirs("/root/autodl-fs/models", exist_ok=True)
+                auto_created = True
+            except OSError:
+                pass
+    expects_fs = "autodl-fs" in (link or "") or "autodl-fs" in real_dir
+    if not models_exists:
+        if auto_created:
+            hint = "已自动创建 /root/autodl-fs/models，但 models/ 仍不可访问，请检查软链。"
+        elif expects_fs and not fs_ok:
+            hint = ("本实例未挂载 /root/autodl-fs 文件存储，模型目录不可用。"
+                    "请在 AutoDL 控制台绑定同区域文件存储后刷新。")
+        else:
+            hint = "models/ 目录不存在或不可读，请检查 ComfyUI 安装目录与存储挂载。"
+    elif not items:
+        hint = "models/ 可访问但没有任何模型文件（>1MB），请先执行模型下载脚本。"
+    return {"dir": models_dir, "realDir": real_dir, "items": items, "folders": folders,
+            "totalBytes": total,
+            "storage": {"modelsExists": models_exists, "modelsLink": link,
+                        "autodlFsAvailable": fs_ok, "autodlFsMount": fs_mount,
+                        "autoCreatedModels": auto_created, "hint": hint}}
+
+
+def delete_model(cfg: Config, rt: RuntimeState, rel_path: str) -> dict:
+    """删除 models/ 内单个模型文件；relPath 相对 models 目录（对齐契约与平台 DTO）。"""
+    norm = safe_rel(rel_path)
+    if not norm:
+        raise HttpError(400, "bad_request", "relPath 不能为空")
+    models_dir = os.path.realpath(os.path.join(cfg.comfy_dir, "models"))
+    if not os.path.isdir(models_dir):
+        raise HttpError(404, "not_found", "models 目录不存在")
+    full = os.path.realpath(os.path.join(models_dir, norm))
+    if not (full == models_dir or full.startswith(models_dir + os.sep)):
+        raise HttpError(403, "path_denied", "路径超出 models 目录范围")
+    if not os.path.lexists(full):
+        raise HttpError(404, "not_found", f"模型不存在：{rel_path}")
+    if not os.path.isfile(full):
+        raise HttpError(400, "bad_request", "目标不是文件")
+    os.remove(full)
+    with _sha_lock:
+        _sha_cache.clear()
+    jlog("info", "模型已删除", path=f"models/{norm}")
+    return {"deleted": True, "path": norm}
+
+
+# ---------------------------------------------------------------------------
+# 输入/输出文件视图：跟随启动重定向后的实际目录
+# ---------------------------------------------------------------------------
+def list_io(cfg: Config, rt: RuntimeState, io_type: str, limit: int) -> dict:
+    if io_type not in ("input", "output"):
+        raise HttpError(400, "bad_request", "type 只支持 input / output")
+    base = rt.io_dirs()[0] if io_type == "input" else rt.io_dirs()[1]
+    limit = max(1, min(LIST_HARD_LIMIT, limit))
+    items, total = [], 0
+    truncated = False
+    if os.path.isdir(base):
+        count = 0
+        for root, dirs, files in os.walk(base, followlinks=True):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in sorted(files):
+                if name.startswith(".") or name.startswith("put_"):
+                    continue
+                full = os.path.join(root, name)
+                try:
+                    st = os.stat(full)
+                except OSError:
+                    continue
+                rel = os.path.relpath(full, base).replace(os.sep, "/")
+                items.append({"name": name, "relPath": rel, "bytes": st.st_size,
+                              "mtime": int(st.st_mtime), "kind": kind_of(name)})
+                total += st.st_size
+                count += 1
+                if count >= limit:
+                    truncated = True
+                    break
+            if truncated:
+                break
+    items.sort(key=lambda x: x["relPath"])
+    return {"type": io_type, "dir": base, "items": items, "totalBytes": total,
+            "truncated": truncated}
+
+
+def delete_io(cfg: Config, rt: RuntimeState, io_type: str, rel_path: str) -> dict:
+    if io_type not in ("input", "output"):
+        raise HttpError(400, "bad_request", "type 只支持 input / output")
+    norm = safe_rel(rel_path)
+    base = rt.io_dirs()[0] if io_type == "input" else rt.io_dirs()[1]
+    base_real = os.path.realpath(base)  # macOS/软链场景下 base 本身可能是逻辑路径
+    full = os.path.realpath(os.path.join(base, norm))
+    if not (full == base_real or full.startswith(base_real + os.sep)):
+        raise HttpError(403, "path_denied", "路径超出 IO 目录范围")
+    if not os.path.lexists(full):
+        raise HttpError(404, "not_found", f"文件不存在：{rel_path}")
+    if os.path.isdir(full) and not os.path.islink(full):
+        raise HttpError(400, "bad_request", "IO 视图只删除文件")
+    os.remove(full)
+    return {"deleted": True, "type": io_type, "path": norm}
+
+
+def io_target(cfg: Config, rt: RuntimeState, io_type: str, rel_path: str) -> str:
+    """把 IO 视图请求解析为实际文件绝对路径（跟随启动重定向后的真实目录）。"""
+    if io_type not in ("input", "output"):
+        raise HttpError(400, "bad_request", "type 只支持 input / output")
+    norm = safe_rel(rel_path)
+    base = rt.io_dirs()[0] if io_type == "input" else rt.io_dirs()[1]
+    base_real = os.path.realpath(base)
+    full = os.path.realpath(os.path.join(base, norm))
+    if not (full == base_real or full.startswith(base_real + os.sep)):
+        raise HttpError(403, "path_denied", "路径超出 IO 目录范围")
+    return full
+
+
+def route_io_download(app: App, handler: "AgentHandler", params: dict):
+    """IO 文件流下载（跟随重定向后的实际目录；支持 Range）。"""
+    full = io_target(app.cfg, app.rt, params.get("type", ""), params.get("relPath", ""))
+    if not os.path.lexists(full):
+        raise HttpError(404, "not_found", f"文件不存在：{params.get('relPath', '')}")
+    if os.path.isdir(full):
+        raise HttpError(400, "bad_request", "目标是目录")
+    stream_file(handler, full, os.path.basename(full))
+    return None
+
+
+def route_io_upload(app: App, handler: "AgentHandler", params: dict):
+    """IO 文件流上传（body 原始字节；不依赖 ComfyUI 运行）。"""
+    io_type = params.get("type", "")
+    name = params.get("name", "")
+    overwrite = bool_param(params, "overwrite", False)
+    expect_sha = handler.headers.get("X-File-Sha256", "").strip()
+    if io_type not in ("input", "output"):
+        raise HttpError(400, "bad_request", "type 只支持 input / output")
+    norm = safe_rel(name)
+    if not norm or "/" in norm:
+        raise HttpError(400, "bad_request", "上传文件名不能包含子目录")
+    base = app.rt.io_dirs()[0] if io_type == "input" else app.rt.io_dirs()[1]
+    base_real = os.path.realpath(base)
+    full = os.path.realpath(os.path.join(base, norm))
+    if not (full == base_real or full.startswith(base_real + os.sep)):
+        raise HttpError(403, "path_denied", "路径超出 IO 目录范围")
+    os.makedirs(base_real, exist_ok=True)
+    return upload_to_path(handler, app.cfg, full, norm, overwrite, expect_sha, [base_real])
+
+
+def route_io_thumb(app: App, handler: "AgentHandler", params: dict):
+    """IO 文件缩略图（实例内生成）：PIL 处理图片、cv2 抽视频首帧（可用时），
+    输出 JPEG；响应头 X-Thumb-Id 供平台侧做本地缓存键。"""
+    full = io_target(app.cfg, app.rt, params.get("type", ""), params.get("relPath", ""))
+    if not os.path.isfile(full):
+        raise HttpError(404, "not_found", f"文件不存在：{params.get('relPath', '')}")
+    kind = kind_of(os.path.basename(full))
+    if kind not in ("image", "video"):
+        raise HttpError(415, "bad_request", "该文件类型不支持缩略图")
+    st = os.stat(full)
+    thumb_id = f"{st.st_size}-{int(st.st_mtime)}"
+    try:
+        max_px = max(80, min(1024, int(params.get("maxPx", 360))))
+    except ValueError:
+        max_px = 360
+    data = None
+    error = None
+    if kind == "image":
+        try:
+            import io as bio
+            from PIL import Image  # ComfyUI 环境自带 pillow
+            im = Image.open(full)
+            im.thumbnail((max_px, max_px * 8))
+            out = bio.BytesIO()
+            im.convert("RGB").save(out, "JPEG", quality=80)
+            data = out.getvalue()
+        except Exception as exc:  # noqa: BLE001 损坏文件/库缺失统一降级
+            error = f"图片缩略失败：{exc}"
+    else:
+        try:
+            import cv2  # noqa: PLC0415
+            cap = cv2.VideoCapture(full)
+            cap.set(cv2.CAP_PROP_POS_MSEC, 500)
+            ok, frame = cap.read()
+            cap.release()
+            if ok:
+                h, w = frame.shape[:2]
+                s = min(1.0, max_px / max(1, w))
+                if s < 1.0:
+                    frame = cv2.resize(frame, (int(w * s), int(h * s)))
+                ok2, enc = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                if ok2:
+                    data = enc.tobytes()
+        except Exception as exc:  # noqa: BLE001
+            error = f"视频抽帧失败：{exc}"
+    if not data:
+        raise HttpError(415, "bad_request",
+                        error or "缩略图生成失败（实例缺少图像库或文件损坏）")
+    handler.send_raw(200, data, [
+        ("Content-Type", "image/jpeg"),
+        ("X-Thumb-Id", thumb_id),
+        ("Cache-Control", "private, max-age=300"),
+    ])
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 工作流管理：<comfy_dir>/user/default/workflows/*.json
+# ---------------------------------------------------------------------------
+def workflows_dir(cfg: Config) -> str:
+    d = cfg.workflows_dir_abs
+    return d
+
+
+def safe_workflow_name(name) -> str:
+    if not isinstance(name, str) or not name.strip():
+        raise HttpError(400, "bad_request", "name 不能为空")
+    cleaned = name.strip().replace("\\", "_")
+    parts = [p for p in cleaned.split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." for p in parts):
+        raise HttpError(400, "bad_request", "name 含非法字符")
+    base = parts[-1]
+    if not base.endswith(".json"):
+        base += ".json"
+    if base in (".json",) or base.startswith("."):
+        raise HttpError(400, "bad_request", "name 非法")
+    return base
+
+
+def workflows_list(cfg: Config) -> dict:
+    d = workflows_dir(cfg)
+    items = []
+    if os.path.isdir(d):
+        for entry in sorted(os.scandir(d), key=lambda e: e.name):
+            if entry.is_file() and entry.name.endswith(".json"):
+                st = entry.stat()
+                items.append({"name": entry.name[:-5], "file": entry.name,
+                              "bytes": st.st_size, "mtime": int(st.st_mtime)})
+    return {"dir": d, "items": items}
+
+
+def workflows_get(cfg: Config, name: str) -> bytes:
+    d = workflows_dir(cfg)
+    base = safe_workflow_name(name)
+    full = os.path.join(d, base)
+    if not os.path.isfile(full):
+        raise HttpError(404, "not_found", f"工作流不存在：{name}")
+    with open(full, "rb") as f:
+        return f.read()
+
+
+def workflows_save(cfg: Config, name: str, workflow) -> dict:
+    if workflow is None:
+        raise HttpError(400, "bad_request", "workflow 字段必填（任意 JSON）")
+    d = workflows_dir(cfg)
+    base = safe_workflow_name(name)
+    os.makedirs(d, exist_ok=True)
+    full = os.path.join(d, base)
+    tmp = full + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(workflow, f, ensure_ascii=False)
+    os.replace(tmp, full)
+    return {"name": base[:-5], "file": base}
+
+
+def workflows_delete(cfg: Config, name: str) -> dict:
+    d = workflows_dir(cfg)
+    base = safe_workflow_name(name)
+    full = os.path.join(d, base)
+    if not os.path.isfile(full):
+        raise HttpError(404, "not_found", f"工作流不存在：{name}")
+    os.remove(full)
+    return {"deleted": True, "name": base[:-5]}
+
+
+# ---------------------------------------------------------------------------
+# 自定义节点管理：custom_nodes 列表（git 摘要）/ 安装 / 更新 / 删除
+# ---------------------------------------------------------------------------
+def nodes_dir(cfg: Config) -> str:
+    return os.path.join(cfg.comfy_dir, "custom_nodes")
+
+
+SAFE_NODE_NAME = "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+
+
+def check_node_name(name) -> str:
+    if not isinstance(name, str) or not re.match(SAFE_NODE_NAME, name):
+        raise HttpError(400, "bad_request",
+                        "name 必须是 1-100 位字母/数字/._- 且不以符号开头")
+    return name
+
+
+def node_git_summary(path: str) -> dict:
+    """一次 shell 调用取 git url/branch/commit/dirty，失败返回 None。"""
+    script = (
+        'cd "$1" 2>/dev/null || exit 9; '
+        'url=$(git config --get remote.origin.url 2>/dev/null); '
+        'branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null); '
+        'commit=$(git rev-parse --short=12 HEAD 2>/dev/null); '
+        'dirty=no; [ -n "$(git status --porcelain 2>/dev/null | head -n1)" ] && dirty=yes; '
+        'printf "%s\\n%s\\n%s\\n%s\\n" "$url" "$branch" "$commit" "$dirty"'
+    )
+    try:
+        code, out, _ = run_cmd(["/bin/bash", "-c", script, "git-summary", path], timeout=20)
+        if code != 0:
+            return None
+        lines = out.splitlines() + [""] * 4
+        return {"url": lines[0].strip() or None, "branch": lines[1].strip() or None,
+                "commit": lines[2].strip() or None, "dirty": lines[3].strip() == "yes"}
+    except HttpError:
+        return None
+
+
+def dir_size_bytes(path: str) -> int:
+    try:
+        code, out, _ = run_cmd(["du", "-sk", path], timeout=60)
+        if code == 0 and out.strip():
+            return int(out.strip().split()[0]) * 1024
+    except (HttpError, ValueError, IndexError):
+        pass
+    return 0
+
+
+def nodes_list(cfg: Config) -> dict:
+    d = nodes_dir(cfg)
+    items = []
+    if os.path.isdir(d):
+        for entry in sorted(os.scandir(d), key=lambda e: e.name):
+            if not entry.is_dir(follow_symlinks=False):
+                continue
+            full = os.path.join(d, entry.name)
+            st = entry.stat(follow_symlinks=False)
+            items.append({
+                "name": entry.name,
+                "enabled": not entry.name.endswith(".disabled"),
+                "bytes": dir_size_bytes(full),
+                "mtime": int(st.st_mtime),
+                "git": node_git_summary(full),
+            })
+    return {"dir": d, "items": items}
+
+
+def nodes_install(cfg: Config, url: str, name, use_pip: bool) -> dict:
+    if not isinstance(url, str) or not re.match(r"^(https?://|ssh://|git@)", url.strip()):
+        raise HttpError(400, "bad_request", "url 必须是 http(s)/ssh git 地址")
+    url = url.strip()
+    if not name:
+        tail = url.rstrip("/").split("/")[-1]
+        name = tail[:-4] if tail.endswith(".git") else tail
+    name = check_node_name(name)
+    target = os.path.join(nodes_dir(cfg), name)
+    if os.path.lexists(target):
+        raise HttpError(409, "conflict", f"节点目录已存在：{name}")
+    os.makedirs(nodes_dir(cfg), exist_ok=True)
+    code, out, err = run_cmd(["git", "clone", "--depth", "1", url, target],
+                             timeout=max(60, cfg.node_timeout_sec))
+    if code != 0:
+        raise HttpError(500, "internal",
+                        f"git clone 失败（code={code}）：{(err or out).strip()[-400:]}")
+    pip_lines = []
+    req = os.path.join(target, "requirements.txt")
+    if use_pip and os.path.isfile(req):
+        python = detect_python(cfg)
+        if python:
+            code, out, err = run_cmd([python, "-m", "pip", "install", "-r", req],
+                                     timeout=max(60, cfg.node_timeout_sec))
+            pip_lines, _ = cap_lines((out or "") + "\n" + (err or ""))
+            if code != 0:
+                pip_lines.append(f"[pip] 退出码 {code}（依赖安装失败不影响节点目录，可手动重试）")
+    jlog("info", "节点已安装", name=name, url=url)
+    return {"name": name, "cloned": True, "pipOutput": pip_lines}
+
+
+def nodes_update(cfg: Config, name: str, use_pip: bool) -> dict:
+    name = check_node_name(name)
+    target = os.path.join(nodes_dir(cfg), name)
+    if not os.path.isdir(target):
+        raise HttpError(404, "not_found", f"节点不存在：{name}")
+    code, out, err = run_cmd(["git", "-C", target, "pull", "--ff-only"],
+                             timeout=max(60, cfg.node_timeout_sec))
+    if code != 0:
+        raise HttpError(500, "internal",
+                        f"git pull 失败（code={code}）：{(err or out).strip()[-400:]}")
+    pip_lines = []
+    req = os.path.join(target, "requirements.txt")
+    if use_pip and os.path.isfile(req):
+        python = detect_python(cfg)
+        if python:
+            code, out, err = run_cmd([python, "-m", "pip", "install", "-r", req],
+                                     timeout=max(60, cfg.node_timeout_sec))
+            pip_lines, _ = cap_lines((out or "") + "\n" + (err or ""))
+    jlog("info", "节点已更新", name=name)
+    return {"name": name, "updated": True, "output": cap_lines(out or "")[0],
+            "pipOutput": pip_lines}
+
+
+def nodes_remove(cfg: Config, name: str) -> dict:
+    name = check_node_name(name)
+    target = os.path.join(nodes_dir(cfg), name)
+    if not os.path.isdir(target):
+        raise HttpError(404, "not_found", f"节点不存在：{name}")
+    shutil.rmtree(target)
+    jlog("info", "节点已删除", name=name)
+    return {"removed": True, "name": name}
+
+
+# ---------------------------------------------------------------------------
+# 通用命令执行：/bin/bash -lc（登录 shell，conda PATH 可用），cwd = comfy_dir
+# 流式语义：响应为 chunked 文本，输出逐行实时回传；客户端断开（取消）即终止
+# 远端进程组；末行 __AF_EXEC_DONE__{json} 携带退出码与耗时。
+# ---------------------------------------------------------------------------
+EXEC_TIMEOUT_MAX = 7200  # 单命令上限 2 小时（长下载靠脚本断点续传分多次跑）
+
+
+def exec_command_stream(handler, cfg: Config, command, timeout_sec) -> None:
+    if not isinstance(command, str) or not command.strip():
+        raise HttpError(400, "bad_request", "command 不能为空")
+    timeout = max(1, min(EXEC_TIMEOUT_MAX, int(timeout_sec or cfg.exec_timeout_sec)))
+    began = time.time()
+    proc = subprocess.Popen(
+        ["/bin/bash", "-lc", command], cwd=cfg.comfy_dir,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, errors="replace", start_new_session=True)
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/plain; charset=utf-8")
+    handler.send_header("Transfer-Encoding", "chunked")
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    jlog("info", "命令开始执行", cmd=command[:120], timeoutSec=timeout)
+
+    def write_chunk(text: str) -> None:
+        """手写 chunked 帧；客户端断开时抛异常由主循环捕获并终止远端进程。"""
+        data = text.encode("utf-8", "replace")
+        handler.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+        handler.wfile.flush()
+
+    output: "queue.Queue[str]" = queue.Queue()
+    closed = threading.Event()
+
+    def reader() -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            output.put(line if line.endswith("\n") else line + "\n")
+        output.put(None)
+
+    threading.Thread(target=reader, daemon=True).start()
+    deadline = time.time() + timeout
+    timed_out = False
+    disconnected = False
+    try:
+        while True:
+            try:
+                line = output.get(timeout=0.5)
+            except queue.Empty:
+                line = "\0"  # 哨兵：本轮无输出，仅做超时/存活检查
+            if line is None:
+                break
+            if line != "\0":
+                try:
+                    write_chunk(line)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    disconnected = True
+                    break
+            now = time.time()
+            if now >= deadline:
+                timed_out = True
+                break
+            if proc.poll() is not None:
+                # 进程已退出：再排空一小段缓冲里的残余输出
+                try:
+                    while True:
+                        line2 = output.get_nowait()
+                        if line2 is None:
+                            break
+                        write_chunk(line2)
+                except queue.Empty:
+                    pass
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    disconnected = True
+                break
+        # 取退出码：必须用 wait() 收割子进程——poll() 在进程刚退出、尚未收割时
+        # 可能返回 None，直接兜底为 1 会把成功命令误判为失败（下载完成后
+        # 仍报「退出码 1」即此竞态）。
+        if timed_out:
+            code = 124
+        else:
+            try:
+                code = proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                # 输出已 EOF 但进程未退出（后台子进程持有 stdout）：SIGTERM 收尾
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError, OSError):
+                    pass
+                try:
+                    code = proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError, OSError):
+                        pass
+                    try:
+                        code = proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        code = 1
+        if timed_out or disconnected:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)  # start_new_session 使 pgid == pid
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError):
+                    pass
+                proc.wait(timeout=5)
+        if not disconnected:
+            done = json.dumps({"code": int(code), "durationMs": int((time.time() - began) * 1000)},
+                              ensure_ascii=False)
+            write_chunk(f"__AF_EXEC_DONE__{done}\n")
+            handler.wfile.write(b"0\r\n\r\n")
+            handler.wfile.flush()
+    finally:
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+        jlog("info", "命令执行结束", code=code, timedOut=timed_out,
+             disconnected=disconnected, durationMs=int((time.time() - began) * 1000),
+             cmd=command[:120])
+
+
+# ---------------------------------------------------------------------------
+# agent 自管理：状态 / 重启 / 升级包暂存与激活 / 回滚
+# 目录约定：agent 安装目录 = 本脚本所在目录（生产为 /root/AirFactory），
+# agent.pid / agent.log / pending-update.zip / .backup/ 均在其中。
+# ---------------------------------------------------------------------------
+class AgentOps:
+    """agent 自身生命周期管理。升级 = zip 解压门禁 → 备份 → 原子替换 → 延迟自重启；
+    重启经分离子进程执行（kill 旧进程 + nohup 拉起新进程），配置文件不参与覆盖。"""
+
+    def __init__(self, app: "App"):
+        self.app = app
+        self.dir = os.path.dirname(os.path.abspath(__file__))
+        self.lock = threading.RLock()
+        self._restart_scheduled = False  # 重启窗口防重：已安排即忽略后续请求
+
+    # ---- 路径 ----
+    @property
+    def pid_file(self) -> str:
+        return os.path.join(self.dir, "agent.pid")
+
+    @property
+    def package_file(self) -> str:
+        return os.path.join(self.dir, "pending-update.zip")
+
+    @property
+    def backup_dir(self) -> str:
+        return os.path.join(self.dir, ".backup")
+
+    # ---- 状态 ----
+    def status(self) -> dict:
+        rt = self.app.rt.data
+        pkg = self.package_info()
+        last = None
+        if rt.get("last_update_at"):
+            last = {"at": rt.get("last_update_at"), "files": rt.get("last_update_files"),
+                    "source": rt.get("last_update_source")}
+        return {"agent": AGENT_VERSION,
+                "uptimeSec": int(time.time() - self.app.started_at),
+                "agentDir": self.dir, "pid": os.getpid(), "python": sys.executable,
+                "configPath": self.app.cfg.path,
+                "restartScheduled": self._restart_scheduled,
+                "pendingPackage": pkg if pkg.get("stored") else None,
+                "lastUpdate": last}
+
+    # ---- 升级包：解压（安全过滤） → 门禁 → 备份替换 ----
+    UNZIP_TOTAL_MAX = 256 * 1024 * 1024  # 解压总量上限（防 zip 炸弹）
+
+    def _unzip(self, data: bytes) -> tuple:
+        """校验并解压 zip 到暂存目录，返回 (staging, 相对文件清单)。
+        拒绝路径穿越条目；跳过 macOS 元数据与运行时文件；兼容一层顶层目录；
+        解压总量超上限判定为 zip 炸弹直接拒绝。"""
+        try:
+            zf = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile:
+            raise HttpError(400, "bad_request", "升级包不是合法 zip 文件")
+        total_uncompressed = 0
+        entries = []  # (ZipInfo, 清洗后的相对路径)
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            total_uncompressed += info.file_size
+            if total_uncompressed > self.UNZIP_TOTAL_MAX:
+                zf.close()
+                raise HttpError(400, "bad_request",
+                                f"升级包解压总量超限（>{self.UNZIP_TOTAL_MAX // (1024 * 1024)}MB），疑似 zip 炸弹")
+            name = info.filename.replace("\\", "/").lstrip("/")
+            if name.startswith("__MACOSX/"):
+                continue
+            parts = [p for p in name.split("/") if p not in ("", ".")]
+            if not parts or any(p == ".." for p in parts):
+                zf.close()
+                raise HttpError(400, "bad_request", f"升级包含非法路径：{info.filename}")
+            entries.append((info, "/".join(parts)))
+        # 所有条目都在同一顶层目录下时剥掉该前缀（兼容 agent/ 一层包裹）
+        if entries:
+            tops = {rel.split("/", 1)[0] for _, rel in entries}
+            if len(tops) == 1 and all("/" in rel for _, rel in entries):
+                entries = [(info, rel.split("/", 1)[1]) for info, rel in entries]
+        # 运行时文件一律跳过（配置不被升级包覆盖）
+        kept = [(info, rel) for info, rel in entries
+                if rel not in AGENT_RUNTIME_FILES
+                and not os.path.basename(rel).endswith(".zip")
+                and not rel.startswith(".backup/")]
+        if not any(rel == "comfy_agent.py" for _, rel in kept):
+            zf.close()
+            raise HttpError(400, "bad_request", "升级包缺少 comfy_agent.py")
+        staging = tempfile.mkdtemp(prefix=".update-", dir=self.dir)
+        for info, rel in kept:
+            target = os.path.join(staging, rel)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with zf.open(info) as src, open(target, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+        zf.close()
+        return staging, [rel for _, rel in kept]
+
+    def _gate(self, staging: str) -> None:
+        """升级门禁：新 comfy_agent.py 必须能通过当前解释器的语法编译。"""
+        main = os.path.join(staging, "comfy_agent.py")
+        code, out, err = run_cmd([sys.executable, "-m", "py_compile", main], timeout=30)
+        if code != 0:
+            raise HttpError(400, "bad_request",
+                            f"升级包语法检查失败，已拒绝升级：{(err or out).strip()[-300:]}")
+
+    def _apply(self, staging: str, files: list) -> list:
+        """备份现存同名文件到 .backup/ 后原子替换，返回实际应用的文件清单。
+        替换中途失败（如磁盘满）时从备份恢复已替换文件，避免半新半旧的混合状态；
+        可执行脚本（.sh/.bash）恢复执行权限（zip 不保留权限位）。"""
+        os.makedirs(self.backup_dir, exist_ok=True)
+        applied = []
+        real_dir = os.path.realpath(self.dir)
+        for rel in files:
+            src = os.path.join(staging, rel)
+            dst = os.path.join(self.dir, rel)
+            if rel in AGENT_RUNTIME_FILES or not os.path.realpath(dst).startswith(real_dir + os.sep):
+                continue
+            bak = os.path.join(self.backup_dir, rel)
+            try:
+                if os.path.exists(dst):
+                    os.makedirs(os.path.dirname(bak), exist_ok=True)
+                    shutil.copy2(dst, bak)
+                os.replace(src, dst)
+                applied.append(rel)
+            except OSError as exc:
+                # 替换失败：尽力把本轮已替换的文件从备份恢复，保持现役一致性
+                for done in reversed(applied):
+                    done_bak = os.path.join(self.backup_dir, done)
+                    done_dst = os.path.join(self.dir, done)
+                    try:
+                        if os.path.exists(done_bak):
+                            shutil.copy2(done_bak, done_dst)
+                        else:
+                            os.remove(done_dst)
+                    except OSError:
+                        pass
+                raise HttpError(500, "internal",
+                                f"替换文件失败（已回滚本轮替换）：{rel}：{exc}")
+        # 恢复可执行权限（zip 格式不保留权限位）
+        for rel in applied:
+            if rel.endswith((".sh", ".bash")):
+                try:
+                    os.chmod(os.path.join(self.dir, rel), 0o755)
+                except OSError:
+                    pass
+        return applied
+
+    def _cleanup_staging(self, staging: str) -> None:
+        shutil.rmtree(staging, ignore_errors=True)
+
+    # ---- 升级包暂存 ----
+    def store_package(self, data: bytes) -> dict:
+        """上传并校验升级包（暂存不激活）。"""
+        with self.lock:
+            if len(data) > AGENT_PACKAGE_MAX:
+                raise HttpError(413, "payload_too_large",
+                                f"升级包超过上限（{len(data)} > {AGENT_PACKAGE_MAX} 字节）")
+            staging, files = self._unzip(data)
+            try:
+                self._gate(staging)
+            finally:
+                self._cleanup_staging(staging)
+            tmp = self.package_file + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, self.package_file)
+            self.app.rt.update(pending_package_at=now_iso())
+            jlog("info", "升级包已暂存", entries=len(files), bytes=len(data))
+            return {"stored": True, "entries": len(files), "bytes": len(data)}
+
+    def package_info(self) -> dict:
+        path = self.package_file
+        try:
+            size = os.path.getsize(path)
+            stored_at = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(os.path.getmtime(path)))
+        except OSError:
+            return {"stored": False}
+        entries = main_bytes = None
+        try:
+            with zipfile.ZipFile(path) as zf:
+                infos = zf.infolist()
+                entries = sum(1 for i in infos if not i.is_dir())
+                main = next((i for i in infos
+                             if i.filename.replace("\\", "/").endswith("comfy_agent.py")), None)
+                if main:
+                    main_bytes = main.file_size
+        except (zipfile.BadZipFile, OSError):
+            pass
+        return {"stored": True, "bytes": size, "entries": entries,
+                "comfyAgentBytes": main_bytes, "storedAt": stored_at}
+
+    def discard_package(self) -> dict:
+        with self.lock:
+            try:
+                os.remove(self.package_file)
+            except OSError:
+                pass
+            self.app.rt.update(pending_package_at=None)
+            return {"stored": False}
+
+    # ---- 一键升级 ----
+    def update(self, data: bytes = None) -> dict:
+        """带 data 时先上传校验，否则用暂存包；通过门禁后替换并安排重启。"""
+        with self.lock:
+            source = "staged"
+            if data:
+                result = self.store_package(data)
+                source = "upload"
+            if not os.path.exists(self.package_file):
+                raise HttpError(404, "not_found",
+                                "没有可用升级包：请在请求体携带 zip 或先上传到 /api/agent/package")
+            with open(self.package_file, "rb") as f:
+                payload = f.read()
+            staging, files = self._unzip(payload)
+            try:
+                self._gate(staging)   # 门禁失败 → HttpError，现役文件未动
+                applied = self._apply(staging, files)
+            finally:
+                self._cleanup_staging(staging)
+            self.discard_package()
+            self.app.rt.update(last_update_at=now_iso(), last_update_files=applied,
+                               last_update_source=source)
+            scheduled = self._schedule_restart()
+            jlog("info", "agent 升级完成，准备重启", files=applied, source=source)
+            result = {"updated": True, "restarting": True, "files": applied,
+                      "backupDir": self.backup_dir, "entries": len(files)}
+            if not scheduled:
+                result["alreadyScheduled"] = True
+            return result
+
+    # ---- 回滚 ----
+    def rollback(self) -> dict:
+        """用 .backup/ 的最近备份覆盖回现役文件并重启（备份保留可再次回滚）。"""
+        with self.lock:
+            files = []
+            if os.path.isdir(self.backup_dir):
+                for root, _dirs, names in os.walk(self.backup_dir):
+                    for name in names:
+                        full = os.path.join(root, name)
+                        rel = os.path.relpath(full, self.backup_dir)
+                        dst = os.path.join(self.dir, rel)
+                        os.makedirs(os.path.dirname(dst), exist_ok=True)
+                        shutil.copy2(full, dst)  # copy 保留备份，支持再次回滚
+                        files.append(rel)
+            if not files:
+                raise HttpError(404, "not_found", "没有可用备份（从未升级过）")
+            self.app.rt.update(last_update_at=now_iso(), last_update_files=files,
+                               last_update_source="rollback")
+            scheduled = self._schedule_restart()
+            jlog("info", "agent 已回滚，准备重启", files=files)
+            result = {"rollback": True, "restarting": True, "files": files}
+            if not scheduled:
+                result["alreadyScheduled"] = True
+            return result
+
+    # ---- 自重启：分离子进程延迟执行（先响应请求，再退旧进程、起新进程）----
+    def _schedule_restart(self, delay: float = 2.0) -> bool:
+        """安排延迟自重启，返回 False 表示重启已在安排中（本次忽略）。
+        两种拉起路径（自动感知）：
+          - 安装了开机守护（/etc/autodl.sh 的 watchdog 循环在跑）：只 kill 自身，
+            守护循环 5 秒内自动拉起；
+          - 未安装守护：分离子进程 kill 旧进程后 nohup 拉起新进程（端口探活防双进程）。"""
+        with self.lock:
+            if self._restart_scheduled:
+                return False
+            self._restart_scheduled = True
+        pid = os.getpid()
+        cfg_path = self.app.cfg.path
+        python = sys.executable
+        port = self.app.cfg.listen_port
+        stop_flag = os.path.join(self.dir, ".manual-stop")
+        try:
+            probe = subprocess.run(["pgrep", "-f", "start_agent.sh __watchdog_tick"],
+                                   capture_output=True, timeout=5)
+            has_watchdog = probe.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            has_watchdog = False
+        if has_watchdog:
+            # 守护循环负责拉起：清手动停止标记（自动重启必须被拉起），只退出自身
+            script = (
+                f"sleep {delay}; "
+                f"rm -f {shlex.quote(stop_flag)} 2>/dev/null; "
+                f"kill -TERM {pid} 2>/dev/null || true"
+            )
+        else:
+            script = (
+                f"sleep {delay}; "
+                f"rm -f {shlex.quote(stop_flag)} 2>/dev/null; "
+                f"kill -TERM {pid} 2>/dev/null || true; "
+                "sleep 2; "  # 给旧进程优雅退出留时间
+                f"cd {shlex.quote(self.dir)} && "
+                # 端口探活：已有新进程接管（如并发触发了两次安排）则跳过启动，防双进程
+                "if command -v curl >/dev/null 2>&1 && "
+                f"curl -sf -m 2 http://127.0.0.1:{port}/health >/dev/null 2>&1; then "
+                "  echo '[restart] 端口已有 agent 接管，跳过启动' >> agent.log; "
+                "else "
+                f"nohup {shlex.quote(python)} comfy_agent.py "
+                f"--config {shlex.quote(cfg_path)} >> agent.log 2>&1 & "
+                "echo $! > agent.pid; "
+                "fi"
+            )
+        subprocess.Popen(["/bin/bash", "-c", script], cwd=self.dir,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        return True
+
+    def restart(self) -> dict:
+        with self.lock:
+            scheduled = self._schedule_restart()
+            jlog("info", "agent 重启已安排", alreadyScheduled=not scheduled)
+            result = {"restarting": True}
+            if not scheduled:
+                result["alreadyScheduled"] = True
+            return result
+
+
+# ---------------------------------------------------------------------------
+# HTTP 服务：路由分发 + 统一鉴权 + 统一错误信封 + 访问日志
+# ---------------------------------------------------------------------------
+class App:
+    """应用状态容器：配置、运行时状态、服务管理器、进程启动时间。"""
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.rt = RuntimeState(cfg)
+        self.sm = ServiceManager(cfg, self.rt)
+        self.ops = AgentOps(self)
+        self.started_at = time.time()
+
+
+def get_app(handler: "AgentHandler") -> App:
+    return handler.server.app
+
+
+def query_params(handler: "AgentHandler") -> dict:
+    qs = urllib.parse.urlsplit(handler.path).query
+    result = {}
+    for key, values in urllib.parse.parse_qs(qs, keep_blank_values=True).items():
+        result[key] = values[0]
+    return result
+
+
+def read_json_body(handler: "AgentHandler", max_bytes: int = JSON_MAX_BODY) -> dict:
+    raw = handler.read_body(max_bytes)
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise HttpError(400, "bad_request", "请求体不是合法 JSON")
+    if not isinstance(data, dict):
+        raise HttpError(400, "bad_request", "请求体必须是 JSON 对象")
+    return data
+
+
+def int_param(params: dict, name: str, default: int, low: int, high: int) -> int:
+    raw = params.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        return max(low, min(high, int(raw)))
+    except ValueError:
+        raise HttpError(400, "bad_request", f"{name} 必须是整数")
+
+
+def bool_param(params: dict, name: str, default: bool = False) -> bool:
+    raw = params.get(name)
+    if raw is None or raw == "":
+        return default
+    return raw.lower() in ("1", "true", "yes", "on")
+
+
+def route_health(app: App, handler: "AgentHandler", params: dict):
+    return {"ok": True, "agent": AGENT_VERSION,
+            "uptimeSec": int(time.time() - app.started_at),
+            "comfyPort": app.cfg.comfy_port}
+
+
+def route_info(app: App, handler: "AgentHandler", params: dict):
+    cfg = app.cfg
+    python = app.sm.detect_python()
+    python_version = None
+    if python:
+        try:
+            code, out, _ = run_cmd([python, "--version"], timeout=10)
+            if code == 0:
+                python_version = out.strip()
+        except HttpError:
+            pass
+    models_real = os.path.realpath(os.path.join(cfg.comfy_dir, "models"))
+    return {
+        "agent": AGENT_VERSION,
+        "uptimeSec": int(time.time() - app.started_at),
+        "comfyDir": cfg.comfy_dir,
+        "comfyDirExists": os.path.isdir(cfg.comfy_dir),
+        "comfyPort": cfg.comfy_port,
+        "modelsDir": os.path.join(cfg.comfy_dir, "models"),
+        "modelsRealDir": models_real,
+        "workflowsDir": cfg.workflows_dir_abs,
+        "customNodesDir": nodes_dir(cfg),
+        "python": {"path": python, "version": python_version},
+        "gpuAvailable": bool(shutil.which("nvidia-smi")),
+        "configPath": cfg.path,
+    }
+
+
+def route_system(app: App, handler: "AgentHandler", params: dict):
+    gpus, err = gpu_info()
+    load = [round(x, 2) for x in os.getloadavg()]
+    return {"gpu": gpus, "disk": disk_info(app.cfg), "memory": mem_info(),
+            "load": load, "uptimeSec": int(uptime_seconds()), "nvidiaSmiError": err}
+
+
+def route_service_status(app: App, handler: "AgentHandler", params: dict):
+    return app.sm.status()
+
+
+def route_service_start(app: App, handler: "AgentHandler", params: dict):
+    return app.sm.start()
+
+
+def route_service_stop(app: App, handler: "AgentHandler", params: dict):
+    return app.sm.stop()
+
+
+def route_service_restart(app: App, handler: "AgentHandler", params: dict):
+    stop_res = app.sm.stop()
+    start_res = app.sm.start()
+    result = {"stopped": stop_res.get("stopped", False),
+              "started": start_res.get("started", False),
+              "online": start_res.get("online", False),
+              "waitedSec": start_res.get("waitedSec", 0)}
+    if "warnings" in start_res:
+        result["warnings"] = start_res["warnings"]
+    # 启动失败时把退出码与日志尾部一并回传：控制面要据此说明「为什么起不来」，
+    # 否则只能显示笼统的「探活未通过」
+    if "exitCode" in start_res:
+        result["exitCode"] = start_res["exitCode"]
+    if "tail" in start_res:
+        result["tail"] = start_res["tail"]
+    return result
+
+
+def route_service_logs(app: App, handler: "AgentHandler", params: dict):
+    tail = int_param(params, "tail", 200, 1, 2000)
+    return app.sm.logs(tail)
+
+
+def route_service_version(app: App, handler: "AgentHandler", params: dict):
+    return app.sm.version()
+
+
+def route_files_list(app: App, handler: "AgentHandler", params: dict):
+    rel = params.get("path", "")
+    recursive = bool_param(params, "recursive", False)
+    limit = int_param(params, "limit", 2000, 1, LIST_HARD_LIMIT)
+    return list_files(app.cfg, app.rt, rel, recursive, limit)
+
+
+def route_files_stat(app: App, handler: "AgentHandler", params: dict):
+    return stat_path(app.cfg, app.rt, params.get("path", ""))
+
+
+def stream_file(handler, full: str, download_name: str) -> None:
+    """把本地文件以 attachment 流式写出：支持单区间 Range 断点续传；
+    200 全量响应附 X-File-Sha256（带缓存）。调用方已确保文件存在且为普通文件。"""
+    st = os.stat(full)
+    size, mtime = st.st_size, int(st.st_mtime)
+    quoted = urllib.parse.quote(download_name)
+    rng = parse_range(handler.headers.get("Range"), size)
+    common = [
+        ("Content-Type", "application/octet-stream"),
+        ("Accept-Ranges", "bytes"),
+        ("Content-Disposition", f"attachment; filename=\"{download_name}\"; filename*=UTF-8''{quoted}"),
+    ]
+    if rng is None and handler.headers.get("Range"):
+        handler.send_raw(416, b"", [
+            ("Content-Range", f"bytes */{size}"), ("Content-Type", "text/plain")])
+        return
+    if rng:
+        start, end, status = rng
+        length = end - start + 1
+        handler.send_raw_headers(status, [
+            ("Content-Length", str(length)),
+            ("Content-Range", f"bytes {start}-{end}/{size}"),
+        ] + common)
+        with open(full, "rb") as f:
+            f.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = f.read(min(DOWNLOAD_CHUNK, remaining))
+                if not chunk:
+                    break
+                handler.wfile.write(chunk)
+                remaining -= len(chunk)
+        return
+    # 全量 200：整文件 sha256（带缓存）
+    try:
+        digest = file_sha256(full, st)
+    except OSError:
+        digest = None
+    headers = [("Content-Length", str(size))] + common
+    if digest:
+        headers.append(("X-File-Sha256", digest))
+    handler.send_raw_headers(200, headers)
+    with open(full, "rb") as f:
+        for chunk in iter(lambda: f.read(DOWNLOAD_CHUNK), b""):
+            handler.wfile.write(chunk)
+
+
+def route_files_download(app: App, handler: "AgentHandler", params: dict):
+    """文件流下载：支持单区间 Range；200 全量响应附 X-File-Sha256。"""
+    cfg, rt = app.cfg, app.rt
+    rel = params.get("path", "")
+    full = resolve_path(cfg, rt, rel)
+    if not os.path.lexists(full):
+        raise HttpError(404, "not_found", f"文件不存在：{rel}")
+    if os.path.isdir(full):
+        raise HttpError(400, "bad_request", "目标是目录，暂不支持目录打包下载")
+    stream_file(handler, full, os.path.basename(full))
+    return None
+
+
+def route_files_upload(app: App, handler: "AgentHandler", params: dict):
+    rel = params.get("path", "")
+    overwrite = bool_param(params, "overwrite", False)
+    expect_sha = handler.headers.get("X-File-Sha256", "").strip()
+    return upload_file(handler, app.cfg, app.rt, rel, overwrite, expect_sha)
+
+
+def route_files_mkdir(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return mkdir_op(app.cfg, app.rt, body.get("path", ""))
+
+
+def route_files_move(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    src = body.get("from")
+    dst = body.get("to")
+    if not src or not dst:
+        raise HttpError(400, "bad_request", "from / to 必填")
+    return move_op(app.cfg, app.rt, src, dst, bool(body.get("overwrite", False)))
+
+
+def route_files_delete(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return delete_op(app.cfg, app.rt, body.get("path", ""), bool(body.get("recursive", False)))
+
+
+def route_models_list(app: App, handler: "AgentHandler", params: dict):
+    return list_models(app.cfg)
+
+
+def route_models_delete(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return delete_model(app.cfg, app.rt, body.get("relPath", ""))
+
+
+def route_io_list(app: App, handler: "AgentHandler", params: dict):
+    io_type = params.get("type", "")
+    limit = int_param(params, "limit", 2000, 1, LIST_HARD_LIMIT)
+    return list_io(app.cfg, app.rt, io_type, limit)
+
+
+def route_io_delete(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return delete_io(app.cfg, app.rt, str(body.get("type", "")), body.get("relPath", ""))
+
+
+def route_workflows_list(app: App, handler: "AgentHandler", params: dict):
+    return workflows_list(app.cfg)
+
+
+def route_workflows_get(app: App, handler: "AgentHandler", params: dict):
+    return ("raw", workflows_get(app.cfg, params.get("name", "")), "application/json")
+
+
+def route_workflows_save(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler, WORKFLOW_MAX_BODY)
+    resp = workflows_save(app.cfg, body.get("name"), body.get("workflow"))
+    return (201, resp)
+
+
+def route_workflows_delete(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return workflows_delete(app.cfg, body.get("name", ""))
+
+
+def route_nodes_list(app: App, handler: "AgentHandler", params: dict):
+    return nodes_list(app.cfg)
+
+
+def route_nodes_install(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return nodes_install(app.cfg, body.get("url"), body.get("name"),
+                         bool(body.get("pip", True)))
+
+
+def route_nodes_update(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return nodes_update(app.cfg, body.get("name", ""), bool(body.get("pip", True)))
+
+
+def route_nodes_remove(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return nodes_remove(app.cfg, body.get("name", ""))
+
+
+def route_exec(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    exec_command_stream(handler, app.cfg, body.get("command"), body.get("timeoutSec"))
+    return None
+
+
+def route_agent_status(app: App, handler: "AgentHandler", params: dict):
+    return app.ops.status()
+
+
+def route_agent_restart(app: App, handler: "AgentHandler", params: dict):
+    return app.ops.restart()
+
+
+def route_agent_package_post(app: App, handler: "AgentHandler", params: dict):
+    """上传升级包暂存：body 为 zip 原始字节。"""
+    data = handler.read_body(AGENT_PACKAGE_MAX + 1)
+    if not data:
+        raise HttpError(400, "bad_request", "请求体为空（请携带 zip 原始字节）")
+    return (201, app.ops.store_package(data))
+
+
+def route_agent_package_get(app: App, handler: "AgentHandler", params: dict):
+    return app.ops.package_info()
+
+
+def route_agent_package_delete(app: App, handler: "AgentHandler", params: dict):
+    return app.ops.discard_package()
+
+
+def route_agent_update(app: App, handler: "AgentHandler", params: dict):
+    """一键升级：body 可选（zip 原始字节），缺省用已暂存包。"""
+    data = handler.read_body(AGENT_PACKAGE_MAX + 1)
+    return app.ops.update(data if data else None)
+
+
+def route_agent_rollback(app: App, handler: "AgentHandler", params: dict):
+    return app.ops.rollback()
+
+
+def route_files_write(app: App, handler: "AgentHandler", params: dict):
+    rel = params.get("path", "")
+    overwrite = bool_param(params, "overwrite", False)
+    return write_file(handler, app.cfg, app.rt, rel, overwrite)
+
+
+GET_ROUTES = {
+    "/health": route_health,
+    "/api/info": route_info,
+    "/api/system": route_system,
+    "/api/service/status": route_service_status,
+    "/api/service/logs": route_service_logs,
+    "/api/service/version": route_service_version,
+    "/api/files/list": route_files_list,
+    "/api/files/stat": route_files_stat,
+    "/api/files/download": route_files_download,
+    "/api/models": route_models_list,
+    "/api/io": route_io_list,
+    "/api/io/download": route_io_download,
+    "/api/io/thumb": route_io_thumb,
+    "/api/workflows": route_workflows_list,
+    "/api/workflows/get": route_workflows_get,
+    "/api/nodes": route_nodes_list,
+    "/api/agent/status": route_agent_status,
+    "/api/agent/package": route_agent_package_get,
+}
+
+POST_ROUTES = {
+    "/api/service/start": route_service_start,
+    "/api/service/stop": route_service_stop,
+    "/api/service/restart": route_service_restart,
+    "/api/files/upload": route_files_upload,
+    "/api/files/write": route_files_write,
+    "/api/files/mkdir": route_files_mkdir,
+    "/api/files/move": route_files_move,
+    "/api/files/delete": route_files_delete,
+    "/api/models/delete": route_models_delete,
+    "/api/io/delete": route_io_delete,
+    "/api/io/upload": route_io_upload,
+    "/api/workflows/save": route_workflows_save,
+    "/api/workflows/delete": route_workflows_delete,
+    "/api/nodes/install": route_nodes_install,
+    "/api/nodes/update": route_nodes_update,
+    "/api/nodes/remove": route_nodes_remove,
+    "/api/exec": route_exec,
+    "/api/agent/restart": route_agent_restart,
+    "/api/agent/package": route_agent_package_post,
+    "/api/agent/update": route_agent_update,
+    "/api/agent/rollback": route_agent_rollback,
+}
+
+DELETE_ROUTES = {
+    "/api/agent/package": route_agent_package_delete,
+}
+
+
+class AgentHandler(BaseHTTPRequestHandler):
+    """请求处理器：路由分发、鉴权、错误信封、访问日志；大文件流式收发。"""
+
+    protocol_version = "HTTP/1.1"
+    server_version = AGENT_VERSION
+    sys_version = ""
+    timeout = 600  # socket 读超时（大文件上传空闲保护）
+
+    # ---- 静默默认 stderr 日志，统一走 jlog ----
+    def log_message(self, fmt, *args):
+        pass
+
+    # ---- 基础读取 ----
+    def read_body(self, max_bytes: int) -> bytes:
+        length_text = self.headers.get("Content-Length")
+        if length_text is None:
+            return b""
+        try:
+            length = int(length_text)
+        except ValueError:
+            raise HttpError(400, "bad_request", "Content-Length 非法")
+        if length > max_bytes:
+            # 尽量排空请求体保持连接语义完整（过大则直接断连）
+            self.drain_body(length)
+            raise HttpError(413, "payload_too_large",
+                            f"请求体超限（{length} > {max_bytes}）")
+        data = self.rfile.read(length) if length > 0 else b""
+        self._body_consumed = getattr(self, "_body_consumed", 0) + len(data)
+        return data
+
+    def drain_body(self, length: int, limit: int = 512 * 1024 * 1024) -> None:
+        """读走并丢弃请求体：早期响应（409/413）前保持 HTTP 报文完整，
+        避免客户端在发送途中被断连拿到 Broken pipe 而不是业务错误码。"""
+        if length > limit:
+            self.close_connection = True
+            return
+        remaining = length
+        try:
+            while remaining > 0:
+                chunk = self.rfile.read(min(DOWNLOAD_CHUNK, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except (ConnectionError, TimeoutError, OSError):
+            self.close_connection = True
+
+    # ---- 基础输出 ----
+    def send_raw_headers(self, status: int, headers) -> None:
+        self.send_response(status)
+        for key, value in headers:
+            self.send_header(key, value)
+        self.end_headers()
+
+    def send_raw(self, status: int, body: bytes, headers) -> None:
+        all_headers = list(headers)
+        names = {k.lower() for k, _ in all_headers}
+        if "content-length" not in names:
+            all_headers.append(("Content-Length", str(len(body))))
+        self.send_raw_headers(status, all_headers)
+        if body and self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_json(self, obj, status: int = 200) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_raw(status, body, [("Content-Type", "application/json; charset=utf-8")])
+
+    # ---- 分发 ----
+    def do_GET(self):
+        self._dispatch("GET")
+
+    def do_POST(self):
+        self._dispatch("POST")
+
+    def do_DELETE(self):
+        self._dispatch("DELETE")
+
+    def _dispatch(self, method: str) -> None:
+        began = time.time()
+        path = urllib.parse.urlsplit(self.path).path
+        status = 500
+        self._body_consumed = 0
+        try:
+            routes = GET_ROUTES if method == "GET" else (
+                POST_ROUTES if method == "POST" else DELETE_ROUTES)
+            fn = routes.get(path)
+            if fn is None:
+                raise HttpError(404, "not_found", f"接口不存在：{method} {path}")
+            app = get_app(self)
+            params = query_params(self)
+            result = fn(app, self, params)
+            if result is None:
+                status = 200  # 流式响应已直接写出
+            elif isinstance(result, tuple) and result and result[0] == "raw":
+                status = 200
+                self.send_raw(200, result[1],
+                              [("Content-Type", result[2] + "; charset=utf-8")])
+            elif isinstance(result, tuple):
+                status = result[0]
+                self.send_json(result[1], result[0])
+            else:
+                status = 200
+                self.send_json(result)
+        except HttpError as exc:
+            status = exc.status
+            if exc.status >= 500:
+                jlog("warn", "请求业务错误", path=path, code=exc.code, message=exc.message)
+            try:
+                self.send_json({"error": {"code": exc.code, "message": exc.message}}, exc.status)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            status = 499
+            self.close_connection = True
+        except Exception as exc:  # noqa: BLE001 兜底：任何未预期异常都不得拖垮服务
+            status = 500
+            jlog("error", "未处理异常", path=path, error=repr(exc))
+            try:
+                self.send_json({"error": {"code": "internal", "message": "服务器内部错误"}}, 500)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+        finally:
+            # 路由没读请求体时（stop/park/404 等）必须排空：keep-alive 连接里残留的 JSON
+            # 会被下一条请求当成请求行，经 AutoDL 端口映射复用后端连接时尤其致命
+            length_text = self.headers.get("Content-Length")
+            if method in ("POST", "DELETE") and length_text:
+                try:
+                    remaining = max(0, int(length_text) - self._body_consumed)
+                except ValueError:
+                    remaining = 0
+                if remaining > 0:
+                    self.drain_body(remaining)
+            jlog("info", "请求", method=method, path=path, status=status,
+                 durationMs=int((time.time() - began) * 1000))
+
+
+class AgentServer(ThreadingHTTPServer):
+    """多线程 HTTP 服务：挂载 App 状态，daemon 线程随主进程退出。"""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, addr, handler_cls, app: App):
+        super().__init__(addr, handler_cls)
+        self.app = app
+
+
+# ---------------------------------------------------------------------------
+# 入口：参数解析、配置加载、信号优雅关闭
+# ---------------------------------------------------------------------------
+def main() -> int:
+    parser = argparse.ArgumentParser(description="AirFactory ComfyUI Agent")
+    parser.add_argument("--config", default=os.environ.get(
+        "AF_AGENT_CONFIG",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_config.json")),
+        help="配置文件路径（默认脚本同目录 agent_config.json）")
+    parser.add_argument("--host", default=None, help="覆盖监听地址")
+    parser.add_argument("--port", type=int, default=None, help="覆盖监听端口")
+    args = parser.parse_args()
+
+    cfg = Config.load(args.config)
+    # 命令行覆盖仅本次运行生效；只有显式传入时才写回配置文件，避免把环境变量
+    # 覆盖值意外固化（环境变量覆盖的设计约定是不落盘）
+    overrides_applied = False
+    if args.host:
+        cfg.listen_host = args.host
+        overrides_applied = True
+    if args.port:
+        cfg.listen_port = args.port
+        overrides_applied = True
+    if overrides_applied:
+        cfg.save()
+    jlog("info", "agent 启动", version=AGENT_VERSION,
+         listen=f"{cfg.listen_host}:{cfg.listen_port}",
+         comfyDir=cfg.comfy_dir, comfyPort=cfg.comfy_port)
+    if not os.path.isdir(cfg.comfy_dir):
+        jlog("warn", "ComfyUI 目录不存在，文件/服务接口将不可用", comfyDir=cfg.comfy_dir)
+
+    app = App(cfg)
+    server = AgentServer((cfg.listen_host, cfg.listen_port), AgentHandler, app)
+
+    # 写 agent.pid（与 start_agent.sh 互认：手动启动/重启命令拉起的进程也能被 stop 定位）
+    pid_file = os.path.join(app.ops.dir, "agent.pid")
+    try:
+        with open(pid_file, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+    except OSError as exc:
+        jlog("warn", "agent.pid 写入失败", error=str(exc))
+
+    def shutdown_handler(signum, frame):
+        jlog("info", "收到退出信号，优雅关闭", signal=signum)
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, shutdown_handler)
+    signal.signal(signal.SIGINT, shutdown_handler)
+
+    try:
+        server.serve_forever(poll_interval=0.5)
+    finally:
+        server.server_close()
+        # 只清理自己写的 pid 文件（避免误删后继进程的）
+        try:
+            with open(pid_file, "r", encoding="utf-8") as f:
+                if f.read().strip() == str(os.getpid()):
+                    os.remove(pid_file)
+        except OSError:
+            pass
+        jlog("info", "agent 已退出")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

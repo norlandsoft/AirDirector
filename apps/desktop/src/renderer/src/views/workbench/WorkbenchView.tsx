@@ -1085,7 +1085,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       placeholder={isZh ? '景别' : 'Framing'}
                       ariaLabel={isZh ? '景别' : 'Framing'}
                       align="right"
-                      minMenuWidth={136}
+                      minMenuWidth={156}
                       triggerClassName="rounded border border-white/10 bg-[#12161f] px-2 py-0.5 text-[11px] text-slate-200 hover:border-blue-500/50"
                     />
                     <div className="flex items-center gap-0.5 rounded border border-white/10 bg-[#12161f] px-1.5 py-0.5">

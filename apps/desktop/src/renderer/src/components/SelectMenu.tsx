@@ -82,7 +82,7 @@ export function SelectMenu({
       left = viewportPadding;
     }
 
-    const maxHeight = Math.max(120, Math.min(280, openUp ? spaceAbove : spaceBelow));
+    const maxHeight = Math.max(120, openUp ? spaceAbove : spaceBelow);
 
     setCoords({
       left,
@@ -229,7 +229,7 @@ export function SelectMenu({
               borderColor: 'var(--border-strong)',
               boxShadow: 'var(--shadow-float)',
             }}
-            className={`z-[100] overflow-y-auto rounded-lg border p-1 backdrop-blur-md ${menuClassName}`}
+            className={`z-[100] flex flex-col gap-[1px] overflow-y-auto rounded-lg border p-1 backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${menuClassName}`}
           >
             {options.length === 0 ? (
               <div
@@ -251,7 +251,7 @@ export function SelectMenu({
                     disabled={opt.disabled}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => handleSelect(opt)}
-                    className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex h-8 w-full shrink-0 items-center justify-between gap-3 rounded-md px-2.5 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-40"
                     style={{
                       background: selected
                         ? 'var(--accent-blue-soft)'
@@ -263,19 +263,24 @@ export function SelectMenu({
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2">
                       {opt.leading}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{opt.label}</span>
-                        {opt.description && (
-                          <span
-                            className="block truncate text-[10px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {opt.description}
-                          </span>
-                        )}
+                      <span className="truncate whitespace-nowrap font-medium">{opt.label}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {opt.description && (
+                        <span
+                          className="mono whitespace-nowrap text-[10px]"
+                          style={{
+                            color: selected ? 'var(--accent-blue)' : 'var(--text-muted)',
+                            opacity: selected ? 0.85 : 1,
+                          }}
+                        >
+                          {opt.description}
+                        </span>
+                      )}
+                      <span className="flex w-3.5 shrink-0 items-center justify-center">
+                        {selected && <Check className="h-3.5 w-3.5" />}
                       </span>
                     </span>
-                    {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
                   </button>
                 );
               })

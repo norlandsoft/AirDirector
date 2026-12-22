@@ -422,25 +422,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               })
             )}
           </div>
-
-          <div className="space-y-2 border-t border-white/8 p-3">
-            <div className="text-[10px] font-semibold tracking-wider text-slate-400">
-              {t.powerBins}
-            </div>
-            <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
-              {['角色设定', 'Godot 机位', 'LUT', '音频'].map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px]"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
-            <div className="mono rounded-md border border-white/8 bg-[#11141b] px-2.5 py-2 text-[10px] text-slate-400">
-              Volume: Local SSD · Ready
-            </div>
-          </div>
         </aside>
       )}
 

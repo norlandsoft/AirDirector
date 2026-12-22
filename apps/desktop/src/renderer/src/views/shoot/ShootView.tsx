@@ -38,6 +38,7 @@ export function ShootView(): React.JSX.Element {
   const shots = useAppStore((s) => s.shots);
   const selectedShotId = useAppStore((s) => s.selectedShotId);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const isZh = language === 'zh';
@@ -147,8 +148,13 @@ export function ShootView(): React.JSX.Element {
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[256px_1fr_340px]">
+    <div
+      className={`grid h-full min-h-0 grid-cols-1 ${
+        sidebarCollapsed ? 'lg:grid-cols-[1fr_340px]' : 'lg:grid-cols-[256px_1fr_340px]'
+      }`}
+    >
       {/* Left: Continuity Shot Queue */}
+      {!sidebarCollapsed && (
       <aside
         className="flex flex-col space-y-2.5 overflow-hidden border-r p-3"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -247,6 +253,7 @@ export function ShootView(): React.JSX.Element {
           <span>{isZh ? '打开镜头精修对比台' : 'Open Shot Studio'}</span>
         </button>
       </aside>
+      )}
 
       {/* Center: Monitor & Generated Takes Gallery */}
       <section className="flex min-w-0 flex-col gap-4 overflow-y-auto p-5">

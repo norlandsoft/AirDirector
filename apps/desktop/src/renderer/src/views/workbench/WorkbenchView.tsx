@@ -90,6 +90,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const setShots = useAppStore((s) => s.setShots);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
   const [importOpen, setImportOpen] = useState(false);
   const [addingChapter, setAddingChapter] = useState(false);
@@ -556,7 +557,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   return (
     <div className="flex h-full min-h-0">
       {/* Preset-adaptive group sidebar (hidden for flat reel types: nature / ad) */}
-      {showGroupSidebar && (
+      {showGroupSidebar && !sidebarCollapsed && (
         <aside
           className="flex w-60 shrink-0 flex-col border-r"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}

@@ -5,6 +5,8 @@ import {
   Home,
   Layers,
   Library,
+  PanelLeftClose,
+  PanelLeftOpen,
   Scissors,
   Send,
   Settings,
@@ -21,6 +23,8 @@ interface TopBarProps {
 export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React.JSX.Element {
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const language = useAppStore((s) => s.language);
   const projects = useAppStore((s) => s.projects);
   const activeProject = useAppStore((s) => s.activeProject);
@@ -120,8 +124,42 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Left: Home + 4-step Project Workflow */}
+      {/* Left: Sidebar Toggle + Home + 5-step Project Workflow */}
       <div className="titlebar-no-drag flex items-center gap-2">
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          title={
+            sidebarCollapsed
+              ? isZh
+                ? '显示侧边栏'
+                : 'Show Sidebar'
+              : isZh
+                ? '折叠侧边栏'
+                : 'Hide Sidebar'
+          }
+          aria-label={
+            sidebarCollapsed
+              ? isZh
+                ? '显示侧边栏'
+                : 'Show Sidebar'
+              : isZh
+                ? '折叠侧边栏'
+                : 'Hide Sidebar'
+          }
+          className={`flex items-center justify-center rounded-md border p-1.5 transition ${
+            sidebarCollapsed
+              ? 'border-blue-500/40 bg-blue-500/15 text-blue-300 hover:bg-blue-500/25'
+              : 'border-white/10 bg-[#1d222e] text-slate-300 hover:bg-[#242a38]'
+          }`}
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen className="h-3.5 w-3.5" />
+          ) : (
+            <PanelLeftClose className="h-3.5 w-3.5" />
+          )}
+        </button>
+
         <button
           type="button"
           onClick={() => void handleCloseProject()}

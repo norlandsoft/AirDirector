@@ -58,6 +58,7 @@ const DB_MARKS = ['0', '-5', '-10', '-15', '-20', '-25', '-30', '-40', '-60'];
 
 export function AssemblyView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
   const shots = useAppStore((s) => s.shots);
@@ -198,8 +199,14 @@ export function AssemblyView(): React.JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* Top Workspace: Left Takes Pool | Center Proxy Monitor | Right Stereo VU */}
-      <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[290px_1fr_64px] border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+      <div
+        className={`grid flex-1 min-h-0 grid-cols-1 border-b ${
+          sidebarCollapsed ? 'lg:grid-cols-[1fr_64px]' : 'lg:grid-cols-[290px_1fr_64px]'
+        }`}
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
         {/* 1. Left: Media Pool / Takes Selector */}
+        {!sidebarCollapsed && (
         <aside
           className="flex min-h-0 flex-col border-r"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -363,6 +370,7 @@ export function AssemblyView(): React.JSX.Element {
             </button>
           </div>
         </aside>
+        )}
 
         {/* 2. Center: 720p Hardware Proxy Monitor & Transport Bar */}
         <section className="flex min-w-0 flex-col bg-[#0d1016]">

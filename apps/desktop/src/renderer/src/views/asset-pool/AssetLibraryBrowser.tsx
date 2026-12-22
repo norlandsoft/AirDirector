@@ -147,6 +147,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const isZh = language === 'zh';
 
   const categories = scope === 'global' ? GLOBAL_CATEGORIES : PROJECT_CATEGORIES;
@@ -544,6 +545,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   return (
     <div className="flex h-full min-h-0">
       {/* Left Sidebar: Categories + Smart Tags */}
+      {!sidebarCollapsed && (
       <aside
         className="flex w-60 shrink-0 flex-col border-r p-3 space-y-4 overflow-y-auto"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -705,6 +707,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           )}
         </div>
       </aside>
+      )}
 
       {/* Main Content */}
       <section className="flex flex-1 flex-col min-w-0 overflow-hidden">

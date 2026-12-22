@@ -18,6 +18,7 @@ const STORAGE_KEYS = {
   language: 'airdirector.language',
   fontFamily: 'airdirector.fontFamily',
   fontSize: 'airdirector.fontSize',
+  sidebarCollapsed: 'airdirector.sidebarCollapsed',
 } as const;
 
 export const DEFAULT_FONT_FAMILY =
@@ -62,8 +63,13 @@ function loadInitialFontSize(): number {
   return DEFAULT_FONT_SIZE;
 }
 
+function loadInitialSidebarCollapsed(): boolean {
+  return safeGet(STORAGE_KEYS.sidebarCollapsed) === 'true';
+}
+
 interface AppState {
   activeRoute: WorkbenchRoute;
+  sidebarCollapsed: boolean;
   themeMode: AppThemeMode;
   language: AppLanguage;
   fontFamily: string;
@@ -81,6 +87,8 @@ interface AppState {
     fontSize: number;
   }) => void;
   setActiveRoute: (route: WorkbenchRoute) => void;
+  toggleSidebar: () => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
   setThemeMode: (mode: AppThemeMode) => void;
   setLanguage: (lang: AppLanguage) => void;
   setFontFamily: (family: string) => void;
@@ -97,6 +105,7 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set) => ({
   activeRoute: 'workbench',
+  sidebarCollapsed: loadInitialSidebarCollapsed(),
   themeMode: loadInitialThemeMode(),
   language: loadInitialLanguage(),
   fontFamily: loadInitialFontFamily(),
@@ -108,6 +117,16 @@ export const useAppStore = create<AppState>((set) => ({
   shots: [],
   selectedShotId: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
+  toggleSidebar: () =>
+    set((state) => {
+      const next = !state.sidebarCollapsed;
+      safeSet(STORAGE_KEYS.sidebarCollapsed, String(next));
+      return { sidebarCollapsed: next };
+    }),
+  setSidebarCollapsed: (sidebarCollapsed) => {
+    safeSet(STORAGE_KEYS.sidebarCollapsed, String(sidebarCollapsed));
+    set({ sidebarCollapsed });
+  },
   hydrateDisplaySettings: (settings) => {
     safeSet(STORAGE_KEYS.themeMode, settings.themeMode);
     safeSet(STORAGE_KEYS.language, settings.language);

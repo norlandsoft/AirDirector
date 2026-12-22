@@ -298,6 +298,10 @@ export function ShotEditorView(): React.JSX.Element {
       .map((item) => item.trim())
       .filter(Boolean);
 
+    const hadStartFrame = Boolean(shot.brief?.startFrameRelPath);
+    const hadEndFrame = Boolean(shot.brief?.endFrameRelPath);
+    const hadSeed = shot.brief?.seed !== undefined && shot.brief?.seed !== null;
+
     const patch: Partial<ShotBriefMeta> & { title?: string } = {
       title: title.trim() || `Shot ${String(shot.shotNo).padStart(3, '0')}`,
       prompt: prompt.trim(),
@@ -314,11 +318,17 @@ export function ShotEditorView(): React.JSX.Element {
       engine,
       motionStrength,
       cfgScale,
-      seed: cleanSeed,
-      startFrameRelPath: startFrameRelPath ?? null,
-      ...(startFrameRelPath ? { startFrameSource } : {}),
-      endFrameRelPath: endFrameRelPath ?? null,
-      ...(endFrameRelPath ? { endFrameSource } : {}),
+      ...(cleanSeed !== null ? { seed: cleanSeed } : hadSeed ? { seed: null } : {}),
+      ...(startFrameRelPath
+        ? { startFrameRelPath, startFrameSource }
+        : hadStartFrame
+          ? { startFrameRelPath: null }
+          : {}),
+      ...(endFrameRelPath
+        ? { endFrameRelPath, endFrameSource }
+        : hadEndFrame
+          ? { endFrameRelPath: null }
+          : {}),
       referenceAssets,
     };
 
@@ -485,7 +495,8 @@ export function ShotEditorView(): React.JSX.Element {
         <div className="flex shrink-0 items-center gap-2">
           {saveNotice && (
             <span
-              className={`text-[11px] ${
+              title={saveNotice.text}
+              className={`max-w-xs truncate text-[11px] ${
                 saveNotice.tone === 'ok' ? 'text-emerald-400' : 'text-rose-400'
               }`}
             >

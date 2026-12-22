@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FolderPlus, X } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId, type ProjectSummary } from '@airdirector/shared';
+import { PresetCard } from './PresetCard';
 
 interface NewProjectModalProps {
   open: boolean;
@@ -70,7 +71,7 @@ export function NewProjectModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
       <div
-        className="w-full max-w-2xl rounded-xl border p-5 shadow-2xl"
+        className="w-full max-w-5xl rounded-2xl border p-6 shadow-2xl"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
       >
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -116,31 +117,19 @@ export function NewProjectModal({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[11px] font-medium text-slate-300">
-              选择题材预设（6 大预设）
+            <label className="mb-2 block text-[11px] font-medium text-slate-300">
+              选择项目类型（6 大创作预设）
             </label>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {(Object.keys(GENRE_PRESETS) as PresetId[]).map((id) => {
-                const p = GENRE_PRESETS[id];
-                const active = preset === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setPreset(id)}
-                    className={`rounded-lg border p-2.5 text-left transition ${
-                      active
-                        ? 'border-blue-500 bg-blue-500/15'
-                        : 'border-white/10 bg-[#11141b] hover:border-white/25'
-                    }`}
-                  >
-                    <div className="text-xs font-medium text-slate-100">{p.label}</div>
-                    <div className="mono mt-0.5 text-[10px] text-slate-400">
-                      {p.width}×{p.height} · {p.fps}fps
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {(Object.keys(GENRE_PRESETS) as PresetId[]).map((id) => (
+                <PresetCard
+                  key={id}
+                  id={id}
+                  compact
+                  selected={preset === id}
+                  onClick={() => setPreset(id)}
+                />
+              ))}
             </div>
           </div>
 

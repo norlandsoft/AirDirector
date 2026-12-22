@@ -23,6 +23,7 @@ export type ExportProfileId = z.infer<typeof ExportProfileIdSchema>;
 export interface PresetDefinition {
   id: PresetId;
   label: string;
+  subtitle: string;
   aspectRatio: string;
   letterbox?: string;
   width: number;
@@ -36,7 +37,8 @@ export interface PresetDefinition {
 export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   film: {
     id: 'film',
-    label: '影视剧 (Film)',
+    label: '影视剧工作室',
+    subtitle: '场次编排，电影级分镜创作',
     aspectRatio: '16:9',
     letterbox: '2.39:1',
     width: 1920,
@@ -48,7 +50,8 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   },
   ad: {
     id: 'ad',
-    label: '广告 (Ad)',
+    label: '商业广告工坊',
+    subtitle: '主视觉样片，多比例套版输出',
     aspectRatio: '16:9',
     width: 1920,
     height: 1080,
@@ -59,7 +62,8 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   },
   nature: {
     id: 'nature',
-    label: '风光素材 (Nature)',
+    label: '风光影像库',
+    subtitle: '4K 60fps 高码率自然纪实',
     aspectRatio: '16:9',
     width: 3840,
     height: 2160,
@@ -70,7 +74,8 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   },
   podcast: {
     id: 'podcast',
-    label: '视频播客 (Podcast)',
+    label: '播客访谈厅',
+    subtitle: '人声驱动，自动切分章节字幕',
     aspectRatio: '16:9',
     width: 1920,
     height: 1080,
@@ -81,7 +86,8 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   },
   vlog: {
     id: 'vlog',
-    label: 'YouTube / VLog',
+    label: '纪实Vlog空间',
+    subtitle: '轻量代理，极速挑片与粗剪',
     aspectRatio: '16:9',
     width: 1920,
     height: 1080,
@@ -92,7 +98,8 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   },
   tutorial: {
     id: 'tutorial',
-    label: '教学视频 (Tutorial)',
+    label: '知识课程台',
+    subtitle: '讲稿录屏驱动，局部精准重录',
     aspectRatio: '16:9',
     width: 1920,
     height: 1080,

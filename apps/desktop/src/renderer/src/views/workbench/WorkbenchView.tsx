@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FolderPlus, Sparkles } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
+import { PresetCard } from '../../components/PresetCard';
 import { SelectMenu } from '../../components/SelectMenu';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
@@ -107,7 +108,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
         {/* M1.3: Storyboard Canvas */}
         <div className="flex-1 overflow-y-auto p-5 pb-28">
           {!activeProject ? (
-            <div className="mx-auto max-w-3xl space-y-5">
+            <div className="mx-auto max-w-5xl space-y-5">
               <div className="flex items-center justify-between">
                 <div>
                   <h1 className="text-base font-semibold text-slate-100">
@@ -127,29 +128,15 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                {(Object.keys(GENRE_PRESETS) as PresetId[]).map((id) => {
-                  const preset = GENRE_PRESETS[id];
-                  return (
-                    <div
-                      key={id}
-                      className="rounded-lg border border-white/8 bg-[#151820] p-3.5 transition hover:border-blue-500/40"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-100">{preset.label}</span>
-                        <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
-                          {preset.height}p · {preset.fps}fps
-                        </span>
-                      </div>
-                      <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-                        {preset.description}
-                      </p>
-                      <div className="mono mt-3 text-[10px] text-slate-500">
-                        {preset.aspectRatio} · {preset.typicalDurationLabel}
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+                {(Object.keys(GENRE_PRESETS) as PresetId[]).map((id) => (
+                  <PresetCard
+                    key={id}
+                    id={id}
+                    showSpec
+                    onClick={onOpenNewProject}
+                  />
+                ))}
               </div>
             </div>
           ) : (

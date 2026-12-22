@@ -41,13 +41,13 @@ export function PresetCard({
       onClick={onClick}
       data-preset={id}
       data-selected={selected ? 'true' : 'false'}
-      className={`preset-card group relative flex w-full items-center gap-3 overflow-hidden rounded-2xl border p-2 text-left transition-all duration-150 ${
-        compact ? 'min-h-[96px]' : 'min-h-[112px]'
+      className={`preset-card group relative flex w-full items-stretch gap-3 overflow-hidden rounded-2xl border p-1.5 text-left transition-all duration-150 ${
+        compact ? 'min-h-[108px]' : 'min-h-[126px]'
       } ${selected ? 'preset-card-selected' : ''}`}
     >
       <div
         className={`relative shrink-0 overflow-hidden rounded-xl ${
-          compact ? 'h-[80px] w-[112px]' : 'h-[96px] w-[134px]'
+          compact ? 'w-[57%] min-w-[140px]' : 'w-[58%] min-w-[152px]'
         }`}
       >
         <img
@@ -58,11 +58,11 @@ export function PresetCard({
         />
       </div>
 
-      <div className="min-w-0 flex-1 pr-1.5">
+      <div className="flex min-w-0 flex-1 flex-col justify-center pr-2">
         <div className="flex items-center gap-1.5">
           <span
             className={`truncate font-semibold tracking-tight ${
-              compact ? 'text-[13px]' : 'text-[14px]'
+              compact ? 'text-[14px]' : 'text-[15px]'
             }`}
             style={{ color: 'var(--text-primary)' }}
           >
@@ -77,7 +77,7 @@ export function PresetCard({
         </div>
         {showSpec && (
           <div
-            className="mono mt-2 inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px]"
+            className="mono mt-2 inline-flex w-fit items-center rounded-md px-1.5 py-0.5 text-[10px]"
             style={{
               background: 'var(--bg-hover)',
               color: 'var(--text-muted)',

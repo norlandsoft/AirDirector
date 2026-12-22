@@ -2,11 +2,11 @@ import { z } from 'zod';
 
 export const PresetIdSchema = z.enum([
   'film',
-  'ad',
   'nature',
   'podcast',
   'vlog',
   'tutorial',
+  'ad',
 ]);
 
 export type PresetId = z.infer<typeof PresetIdSchema>;
@@ -37,7 +37,7 @@ export interface PresetDefinition {
 export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   film: {
     id: 'film',
-    label: '影视剧工作室',
+    label: '影视短剧',
     subtitle: '场次编排，电影级分镜创作',
     aspectRatio: '16:9',
     letterbox: '2.39:1',
@@ -48,21 +48,9 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
     defaultExportProfile: '1080p30_standard_master',
     description: '按场次-章节组织；Godot 锁机位 + Gemini 定首尾帧 + H3 补镜',
   },
-  ad: {
-    id: 'ad',
-    label: '商业广告工坊',
-    subtitle: '主视觉样片，多比例套版输出',
-    aspectRatio: '16:9',
-    width: 1920,
-    height: 1080,
-    fps: 30,
-    typicalDurationLabel: '1–5 min',
-    defaultExportProfile: '1080p30_standard_master',
-    description: '先出主视觉样片，再由 dsh 批量套版导出多比例',
-  },
   nature: {
     id: 'nature',
-    label: '风光影像库',
+    label: '风光影像',
     subtitle: '4K 60fps 高码率自然纪实',
     aspectRatio: '16:9',
     width: 3840,
@@ -74,7 +62,7 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   },
   podcast: {
     id: 'podcast',
-    label: '播客访谈厅',
+    label: '播客访谈',
     subtitle: '人声驱动，自动切分章节字幕',
     aspectRatio: '16:9',
     width: 1920,
@@ -86,7 +74,7 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   },
   vlog: {
     id: 'vlog',
-    label: '纪实Vlog空间',
+    label: '视频记录',
     subtitle: '轻量代理，极速挑片与粗剪',
     aspectRatio: '16:9',
     width: 1920,
@@ -98,7 +86,7 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
   },
   tutorial: {
     id: 'tutorial',
-    label: '知识课程台',
+    label: '知识教程',
     subtitle: '讲稿录屏驱动，局部精准重录',
     aspectRatio: '16:9',
     width: 1920,
@@ -107,6 +95,18 @@ export const GENRE_PRESETS: Record<PresetId, PresetDefinition> = {
     typicalDurationLabel: '20–40 min',
     defaultExportProfile: '1080p30_standard_master',
     description: '讲稿/录屏主轨驱动 + 局部重录替换，拒绝整段返工',
+  },
+  ad: {
+    id: 'ad',
+    label: '广告创意',
+    subtitle: '主视觉样片，多比例套版输出',
+    aspectRatio: '16:9',
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    typicalDurationLabel: '1–5 min',
+    defaultExportProfile: '1080p30_standard_master',
+    description: '先出主视觉样片，再由 dsh 批量套版导出多比例',
   },
 };
 

@@ -40,6 +40,7 @@
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --ui-font-size: 13px;
 
   --shadow-float: 0 18px 42px rgba(0, 0, 0, 0.55);
 }
@@ -79,7 +80,7 @@ body,
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--ui-font-size);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   transition: background-color 0.15s ease, color 0.15s ease;

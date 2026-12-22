@@ -11,7 +11,10 @@ import { AssemblyView } from './views/assembly/AssemblyView';
 export function App(): React.JSX.Element {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const theme = useAppStore((s) => s.theme);
+  const themeMode = useAppStore((s) => s.themeMode);
+  const language = useAppStore((s) => s.language);
+  const fontFamily = useAppStore((s) => s.fontFamily);
+  const fontSize = useAppStore((s) => s.fontSize);
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setProjects = useAppStore((s) => s.setProjects);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
@@ -19,8 +22,25 @@ export function App(): React.JSX.Element {
   const setBudget = useAppStore((s) => s.setBudget);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const applyTheme = (): void => {
+      const resolved =
+        themeMode === 'system' ? (media.matches ? 'light' : 'dark') : themeMode;
+      document.documentElement.setAttribute('data-theme', resolved);
+    };
+    applyTheme();
+    if (themeMode === 'system') {
+      media.addEventListener('change', applyTheme);
+      return () => media.removeEventListener('change', applyTheme);
+    }
+    return undefined;
+  }, [themeMode]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('lang', language === 'zh' ? 'zh-CN' : 'en');
+    document.documentElement.style.setProperty('--font-sans', fontFamily);
+    document.documentElement.style.setProperty('--ui-font-size', `${fontSize}px`);
+  }, [language, fontFamily, fontSize]);
 
   useEffect(() => {
     const bridge = window.airDirector;

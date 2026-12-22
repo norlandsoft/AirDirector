@@ -1,128 +1,391 @@
-import { Moon, Settings, Sun, X } from 'lucide-react';
-import { useAppStore, type AppTheme } from '../stores/useAppStore';
+import { useMemo, useState } from 'react';
+import {
+  Cpu,
+  HardDrive,
+  Info,
+  Keyboard,
+  Monitor,
+  Moon,
+  Palette,
+  Search,
+  Settings,
+  Sun,
+  X,
+} from 'lucide-react';
+import { UI_MESSAGES, type AppLanguage } from '../i18n';
+import {
+  DEFAULT_FONT_FAMILY,
+  useAppStore,
+  type AppThemeMode,
+} from '../stores/useAppStore';
+
+type SettingsSection = 'display' | 'general' | 'engines' | 'storage' | 'shortcuts' | 'about';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-const THEME_OPTIONS: Array<{
-  id: AppTheme;
-  label: string;
-  description: string;
-  icon: typeof Sun;
-}> = [
-  {
-    id: 'light',
-    label: 'Light Theme',
-    description: '明亮浅色工作台，适合日间环境与文档审阅',
-    icon: Sun,
-  },
-  {
-    id: 'dark',
-    label: 'Dark Theme',
-    description: '深色 NLE 影视工作台，降低长时间监看视觉疲劳',
-    icon: Moon,
-  },
+const FONT_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'System Default (SF Pro / PingFang SC)', value: DEFAULT_FONT_FAMILY },
+  { label: 'PingFang SC', value: '"PingFang SC", -apple-system, sans-serif' },
+  { label: 'SF Pro Text', value: '"SF Pro Text", -apple-system, sans-serif' },
+  { label: 'Inter', value: '"Inter", -apple-system, sans-serif' },
+  { label: 'Helvetica Neue', value: '"Helvetica Neue", Helvetica, Arial, sans-serif' },
+  { label: 'Noto Sans SC', value: '"Noto Sans SC", "PingFang SC", sans-serif' },
+  { label: 'JetBrains Mono', value: '"JetBrains Mono", "SF Mono", ui-monospace, monospace' },
 ];
 
+const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20];
+
 export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.Element | null {
-  const theme = useAppStore((s) => s.theme);
-  const setTheme = useAppStore((s) => s.setTheme);
+  const [activeSection, setActiveSection] = useState<SettingsSection>('display');
+  const [query, setQuery] = useState('');
+
+  const language = useAppStore((s) => s.language);
+  const setLanguage = useAppStore((s) => s.setLanguage);
+  const themeMode = useAppStore((s) => s.themeMode);
+  const setThemeMode = useAppStore((s) => s.setThemeMode);
+  const fontFamily = useAppStore((s) => s.fontFamily);
+  const setFontFamily = useAppStore((s) => s.setFontFamily);
+  const fontSize = useAppStore((s) => s.fontSize);
+  const setFontSize = useAppStore((s) => s.setFontSize);
+  const resetDisplayDefaults = useAppStore((s) => s.resetDisplayDefaults);
+
+  const t = UI_MESSAGES[language].settings;
+
+  const isPresetFont = useMemo(
+    () => FONT_PRESETS.some((preset) => preset.value === fontFamily),
+    [fontFamily]
+  );
+
+  const navGroups = useMemo(() => {
+    const groups = [
+      {
+        label: t.groups.preferences,
+        items: [
+          { id: 'display' as const, label: t.sections.display, icon: Palette },
+          { id: 'general' as const, label: t.sections.general, icon: Settings },
+          { id: 'shortcuts' as const, label: t.sections.shortcuts, icon: Keyboard },
+        ],
+      },
+      {
+        label: t.groups.system,
+        items: [
+          { id: 'engines' as const, label: t.sections.engines, icon: Cpu },
+          { id: 'storage' as const, label: t.sections.storage, icon: HardDrive },
+          { id: 'about' as const, label: t.sections.about, icon: Info },
+        ],
+      },
+    ];
+    const q = query.trim().toLowerCase();
+    if (!q) return groups;
+    return groups
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((item) => item.label.toLowerCase().includes(q)),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [query, t]);
 
   if (!open) return null;
 
+  const themeOptions: Array<{ id: AppThemeMode; label: string; icon: typeof Sun }> = [
+    { id: 'light', label: t.display.themeLight, icon: Sun },
+    { id: 'dark', label: t.display.themeDark, icon: Moon },
+    { id: 'system', label: t.display.themeSystem, icon: Monitor },
+  ];
+
+  const activeNavLabel =
+    activeSection === 'display'
+      ? t.display.heading
+      : t.sections[activeSection];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
       <div
-        className="w-full max-w-lg rounded-xl border p-5 shadow-2xl"
+        className="flex h-[min(640px,88vh)] w-full max-w-4xl overflow-hidden rounded-2xl border shadow-2xl"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
       >
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
-          <div className="flex items-center gap-2">
-            <Settings className="h-4 w-4 text-blue-400" />
-            <h2 className="text-sm font-semibold text-slate-100">应用设置</h2>
+        {/* Left Navigation Sidebar */}
+        <aside
+          className="flex w-56 shrink-0 flex-col border-r p-3"
+          style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="mb-3 px-2 text-sm font-semibold text-slate-100">{t.title}</div>
+
+          <div className="relative mb-4">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t.searchPlaceholder}
+              className="w-full rounded-lg border border-white/10 bg-[#11141b] py-1.5 pl-8 pr-2.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+            />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-slate-400 hover:bg-white/5 hover:text-slate-200"
-            aria-label="Close settings"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
 
-        <div className="mt-4 space-y-4">
-          <div>
-            <div className="text-[11px] font-semibold tracking-wider text-slate-400">
-              显示（DISPLAY）
-            </div>
-            <p className="mt-1 text-xs text-slate-400">选择工作台界面主题外观：</p>
-
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              {THEME_OPTIONS.map(({ id, label, description, icon: Icon }) => {
-                const active = theme === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setTheme(id)}
-                    className={`flex flex-col items-start rounded-lg border p-3.5 text-left transition ${
-                      active
-                        ? 'border-blue-500 bg-blue-500/15'
-                        : 'border-white/10 bg-[#11141b] hover:border-white/25'
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between">
-                      <span className="flex items-center gap-2 text-xs font-semibold text-slate-100">
-                        <Icon className={`h-4 w-4 ${active ? 'text-blue-400' : 'text-slate-400'}`} />
-                        {label}
-                      </span>
-                      <span
-                        className={`h-2.5 w-2.5 rounded-full border ${
+          <nav className="flex-1 space-y-4 overflow-y-auto">
+            {navGroups.map((group) => (
+              <div key={group.label}>
+                <div className="mb-1 px-2 text-[10px] font-semibold tracking-wider text-slate-500">
+                  {group.label}
+                </div>
+                <div className="space-y-0.5">
+                  {group.items.map(({ id, label, icon: Icon }) => {
+                    const active = activeSection === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setActiveSection(id)}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
                           active
-                            ? 'border-blue-400 bg-blue-500'
-                            : 'border-slate-500 bg-transparent'
+                            ? 'bg-blue-500/15 text-blue-300 border border-blue-500/35'
+                            : 'text-slate-300 hover:bg-white/5 border border-transparent'
                         }`}
-                      />
-                    </div>
-                    <div
-                      className={`mt-2.5 flex h-10 w-full items-center gap-1.5 rounded border px-2 ${
-                        id === 'light'
-                          ? 'border-slate-300 bg-[#f4f6fa]'
-                          : 'border-white/10 bg-[#0f1115]'
-                      }`}
-                    >
-                      <span
-                        className={`h-5 w-4 rounded-sm ${
-                          id === 'light' ? 'bg-white border border-slate-200' : 'bg-[#1a1e28]'
-                        }`}
-                      />
-                      <span
-                        className={`h-5 flex-1 rounded-sm ${
-                          id === 'light' ? 'bg-white border border-slate-200' : 'bg-[#1a1e28]'
-                        }`}
-                      />
-                      <span className="h-5 w-6 rounded-sm bg-blue-500/80" />
-                    </div>
-                    <p className="mt-2 text-[11px] leading-snug text-slate-400">{description}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+        </aside>
 
-        <div className="mt-5 flex justify-end border-t border-white/10 pt-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+        {/* Right Content Pane */}
+        <section className="flex flex-1 flex-col min-w-0">
+          <header
+            className="flex items-start justify-between border-b px-6 py-4"
+            style={{ borderColor: 'var(--border-subtle)' }}
           >
-            完成
-          </button>
-        </div>
+            <div>
+              <h2 className="text-base font-semibold text-slate-100">{activeNavLabel}</h2>
+              {activeSection === 'display' && (
+                <p className="mt-0.5 text-xs text-slate-400">{t.display.subtitle}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close settings"
+              className="rounded-md p-1.5 text-slate-400 hover:bg-white/5 hover:text-slate-200"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </header>
+
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+            {activeSection === 'display' ? (
+              <>
+                {/* General Display Card: Language & Theme */}
+                <div>
+                  <div className="mb-2 text-[11px] font-semibold tracking-wider text-slate-400">
+                    {t.display.generalCard}
+                  </div>
+                  <div
+                    className="divide-y rounded-xl border"
+                    style={{
+                      background: 'var(--bg-card)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    {/* Language */}
+                    <div className="flex items-center justify-between gap-4 p-4">
+                      <div>
+                        <div className="text-xs font-medium text-slate-100">
+                          {t.display.languageLabel}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-400">
+                          {t.display.languageDesc}
+                        </div>
+                      </div>
+                      <select
+                        value={language}
+                        onChange={(e) => setLanguage(e.target.value as AppLanguage)}
+                        className="rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
+                      >
+                        <option value="zh">中文 (简体)</option>
+                        <option value="en">English</option>
+                      </select>
+                    </div>
+
+                    {/* Appearance 3-way selector */}
+                    <div className="p-4">
+                      <div className="mb-2.5 text-xs font-medium text-slate-100">
+                        {t.display.appearanceLabel}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {themeOptions.map(({ id, label, icon: Icon }) => {
+                          const active = themeMode === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => setThemeMode(id)}
+                              className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3.5 text-xs font-medium transition ${
+                                active
+                                  ? 'border-blue-500 bg-blue-500/15 text-blue-300'
+                                  : 'border-white/10 bg-[#11141b] text-slate-300 hover:border-white/25'
+                              }`}
+                            >
+                              <Icon className="h-4 w-4" />
+                              <span>{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Typography Card: Font Family & Font Size */}
+                <div>
+                  <div className="mb-2 text-[11px] font-semibold tracking-wider text-slate-400">
+                    {t.display.typographyCard}
+                  </div>
+                  <div
+                    className="divide-y rounded-xl border"
+                    style={{
+                      background: 'var(--bg-card)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    {/* Font Family */}
+                    <div className="space-y-2.5 p-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <div className="text-xs font-medium text-slate-100">
+                            {t.display.fontFamilyLabel}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-400">
+                            {t.display.fontFamilyDesc}
+                          </div>
+                        </div>
+                        <select
+                          value={isPresetFont ? fontFamily : '__custom__'}
+                          onChange={(e) => {
+                            if (e.target.value !== '__custom__') {
+                              setFontFamily(e.target.value);
+                            }
+                          }}
+                          className="max-w-56 rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
+                        >
+                          {FONT_PRESETS.map((preset) => (
+                            <option key={preset.label} value={preset.value}>
+                              {preset.label}
+                            </option>
+                          ))}
+                          <option value="__custom__">Custom Font...</option>
+                        </select>
+                      </div>
+                      <input
+                        type="text"
+                        value={fontFamily}
+                        onChange={(e) => setFontFamily(e.target.value)}
+                        placeholder={t.display.fontCustomPlaceholder}
+                        className="mono w-full rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-[11px] text-slate-200 outline-none focus:border-blue-500"
+                      />
+                    </div>
+
+                    {/* Font Size */}
+                    <div className="flex items-center justify-between gap-4 p-4">
+                      <div>
+                        <div className="text-xs font-medium text-slate-100">
+                          {t.display.fontSizeLabel}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-400">
+                          {t.display.fontSizeDesc}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setFontSize(fontSize - 1)}
+                          className="h-7 w-7 rounded-md border border-white/10 bg-[#11141b] text-sm text-slate-200 hover:bg-white/5"
+                        >
+                          -
+                        </button>
+                        <select
+                          value={fontSize}
+                          onChange={(e) => setFontSize(Number(e.target.value))}
+                          className="mono rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1 text-xs text-slate-100 outline-none focus:border-blue-500"
+                        >
+                          {!FONT_SIZES.includes(fontSize) && (
+                            <option value={fontSize}>{fontSize} px</option>
+                          )}
+                          {FONT_SIZES.map((size) => (
+                            <option key={size} value={size}>
+                              {size} px
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setFontSize(fontSize + 1)}
+                          className="h-7 w-7 rounded-md border border-white/10 bg-[#11141b] text-sm text-slate-200 hover:bg-white/5"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Live Preview */}
+                    <div className="p-4">
+                      <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400">
+                        {t.display.previewLabel}
+                      </div>
+                      <div
+                        className="rounded-lg border border-white/10 bg-[#11141b] px-3.5 py-2.5 text-slate-100"
+                        style={{
+                          fontFamily,
+                          fontSize: `${fontSize}px`,
+                        }}
+                      >
+                        {t.display.previewText}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div
+                className="rounded-xl border border-dashed p-8 text-center"
+                style={{ borderColor: 'var(--border-strong)' }}
+              >
+                <div className="text-sm font-medium text-slate-200">{t.comingSoonTitle}</div>
+                <p className="mt-1.5 text-xs text-slate-400">{t.comingSoonDesc}</p>
+              </div>
+            )}
+          </div>
+
+          <footer
+            className="flex items-center justify-between border-t px-6 py-3"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            {activeSection === 'display' ? (
+              <button
+                type="button"
+                onClick={resetDisplayDefaults}
+                className="rounded-md border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs text-slate-300 hover:bg-[#242a38]"
+              >
+                {t.display.resetDefaults}
+              </button>
+            ) : (
+              <div />
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md bg-blue-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+            >
+              {t.done}
+            </button>
+          </footer>
+        </section>
       </div>
     </div>
   );

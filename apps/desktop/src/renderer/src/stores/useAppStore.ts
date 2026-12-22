@@ -1,31 +1,77 @@
 import { create } from 'zustand';
 import type { BudgetSummary, ChapterRecord, ProjectSummary } from '@airdirector/shared';
+import type { AppLanguage } from '../i18n';
 
 export type WorkbenchRoute = 'workbench' | 'shot-studio' | 'asset-pool' | 'assembly';
-export type AppTheme = 'dark' | 'light';
+export type AppThemeMode = 'dark' | 'light' | 'system';
 
-const THEME_STORAGE_KEY = 'airdirector.theme';
+const STORAGE_KEYS = {
+  themeMode: 'airdirector.themeMode',
+  legacyTheme: 'airdirector.theme',
+  language: 'airdirector.language',
+  fontFamily: 'airdirector.fontFamily',
+  fontSize: 'airdirector.fontSize',
+} as const;
 
-function loadInitialTheme(): AppTheme {
+export const DEFAULT_FONT_FAMILY =
+  '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif';
+export const DEFAULT_FONT_SIZE = 13;
+
+function safeGet(key: string): string | null {
   try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark') return saved;
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
   } catch {
     // Ignore storage errors in restricted contexts.
   }
+}
+
+function loadInitialThemeMode(): AppThemeMode {
+  const saved = safeGet(STORAGE_KEYS.themeMode) ?? safeGet(STORAGE_KEYS.legacyTheme);
+  if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
   return 'dark';
+}
+
+function loadInitialLanguage(): AppLanguage {
+  const saved = safeGet(STORAGE_KEYS.language);
+  if (saved === 'zh' || saved === 'en') return saved;
+  return 'zh';
+}
+
+function loadInitialFontFamily(): string {
+  return safeGet(STORAGE_KEYS.fontFamily) || DEFAULT_FONT_FAMILY;
+}
+
+function loadInitialFontSize(): number {
+  const raw = Number(safeGet(STORAGE_KEYS.fontSize));
+  if (!Number.isNaN(raw) && raw >= 11 && raw <= 22) return raw;
+  return DEFAULT_FONT_SIZE;
 }
 
 interface AppState {
   activeRoute: WorkbenchRoute;
-  theme: AppTheme;
+  themeMode: AppThemeMode;
+  language: AppLanguage;
+  fontFamily: string;
+  fontSize: number;
   projects: ProjectSummary[];
   activeProject: ProjectSummary | null;
   chapters: ChapterRecord[];
   selectedChapterId: string | null;
   budget: BudgetSummary | null;
   setActiveRoute: (route: WorkbenchRoute) => void;
-  setTheme: (theme: AppTheme) => void;
+  setThemeMode: (mode: AppThemeMode) => void;
+  setLanguage: (lang: AppLanguage) => void;
+  setFontFamily: (family: string) => void;
+  setFontSize: (size: number) => void;
+  resetDisplayDefaults: () => void;
   setProjects: (projects: ProjectSummary[]) => void;
   setActiveProject: (project: ProjectSummary | null) => void;
   setChapters: (chapters: ChapterRecord[]) => void;
@@ -36,20 +82,45 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set) => ({
   activeRoute: 'workbench',
-  theme: loadInitialTheme(),
+  themeMode: loadInitialThemeMode(),
+  language: loadInitialLanguage(),
+  fontFamily: loadInitialFontFamily(),
+  fontSize: loadInitialFontSize(),
   projects: [],
   activeProject: null,
   chapters: [],
   selectedChapterId: null,
   budget: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
-  setTheme: (theme) => {
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // Ignore storage errors.
-    }
-    set({ theme });
+  setThemeMode: (themeMode) => {
+    safeSet(STORAGE_KEYS.themeMode, themeMode);
+    set({ themeMode });
+  },
+  setLanguage: (language) => {
+    safeSet(STORAGE_KEYS.language, language);
+    set({ language });
+  },
+  setFontFamily: (fontFamily) => {
+    const value = fontFamily.trim() || DEFAULT_FONT_FAMILY;
+    safeSet(STORAGE_KEYS.fontFamily, value);
+    set({ fontFamily: value });
+  },
+  setFontSize: (fontSize) => {
+    const clamped = Math.max(11, Math.min(22, Math.round(fontSize)));
+    safeSet(STORAGE_KEYS.fontSize, String(clamped));
+    set({ fontSize: clamped });
+  },
+  resetDisplayDefaults: () => {
+    safeSet(STORAGE_KEYS.themeMode, 'dark');
+    safeSet(STORAGE_KEYS.language, 'zh');
+    safeSet(STORAGE_KEYS.fontFamily, DEFAULT_FONT_FAMILY);
+    safeSet(STORAGE_KEYS.fontSize, String(DEFAULT_FONT_SIZE));
+    set({
+      themeMode: 'dark',
+      language: 'zh',
+      fontFamily: DEFAULT_FONT_FAMILY,
+      fontSize: DEFAULT_FONT_SIZE,
+    });
   },
   setProjects: (projects) => set({ projects }),
   setActiveProject: (activeProject) => set({ activeProject }),

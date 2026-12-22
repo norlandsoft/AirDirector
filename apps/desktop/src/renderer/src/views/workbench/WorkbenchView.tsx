@@ -1,5 +1,6 @@
 import { FolderPlus, Sparkles } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
+import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
 
 interface WorkbenchViewProps {
@@ -7,10 +8,12 @@ interface WorkbenchViewProps {
 }
 
 export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.JSX.Element {
+  const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
+  const t = UI_MESSAGES[language].workbench;
 
   return (
     <div className="flex h-full min-h-0">
@@ -21,7 +24,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
       >
         <div className="flex items-center justify-between border-b border-white/8 px-3 py-2.5">
           <span className="text-[11px] font-semibold tracking-wider text-slate-400">
-            CHAPTER TREE
+            {t.chapterTree}
           </span>
           <span className="mono text-[10px] text-slate-500">{chapters.length} CH</span>
         </div>
@@ -29,7 +32,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {chapters.length === 0 ? (
             <div className="rounded-md border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
-              尚未打开项目，请创建或选择一个独立项目空间
+              {t.emptyChapters}
             </div>
           ) : (
             chapters.map((ch) => (
@@ -59,7 +62,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
 
         <div className="border-t border-white/8 p-3 space-y-2">
           <div className="text-[10px] font-semibold tracking-wider text-slate-400">
-            POWER BINS (SHARED)
+            {t.powerBins}
           </div>
           <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
             {['角色设定', 'Godot 机位', 'LUT', '音频'].map((tag) => (
@@ -86,10 +89,10 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
         >
           <div>
             <div className="text-[11px] font-semibold tracking-wider text-slate-400">
-              VOICEOVER &amp; ASR SCRIPT STRIP
+              {t.asrStrip}
             </div>
             <div className="mt-1 text-xs text-slate-500">
-              导入主音轨后将自动执行本地 ASR 切分章节并高亮 B-Roll Gap 空镜缺口
+              {t.asrHint}
             </div>
           </div>
           <div className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1e28] p-0.5 text-[11px]">
@@ -105,10 +108,10 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               <div className="flex items-center justify-between">
                 <div>
                   <h1 className="text-base font-semibold text-slate-100">
-                    AirDirector 独立项目工作台
+                    {t.heroTitle}
                   </h1>
                   <p className="mt-1 text-xs text-slate-400">
-                    每个项目拥有独立的 5 目录骨架、project.json 与 project.db（SQLite WAL + 纯相对路径），彻底隔离工作与资源。
+                    {t.heroSubtitle}
                   </p>
                 </div>
                 <button
@@ -117,7 +120,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                   className="flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/15 px-3 py-1.5 text-xs font-medium text-blue-300 transition hover:bg-blue-500/25"
                 >
                   <FolderPlus className="h-3.5 w-3.5" />
-                  <span>新建独立项目</span>
+                  <span>{t.newProjectBtn}</span>
                 </button>
               </div>
 
@@ -169,7 +172,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             </div>
             <input
               type="text"
-              placeholder="输入一句镜头描述，提交前将自动执行：成本预估 → Recipe Hash 去重 → 预算上限检查..."
+              placeholder={t.promptPlaceholder}
               className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 outline-none"
             />
           </div>
@@ -187,7 +190,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             className="flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Generate</span>
+            <span>{t.generate}</span>
           </button>
         </div>
       </section>

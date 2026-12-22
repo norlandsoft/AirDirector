@@ -8,14 +8,8 @@ import {
   Settings,
   SlidersHorizontal,
 } from 'lucide-react';
+import { UI_MESSAGES } from '../i18n';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
-
-const NAV_ITEMS: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
-  { id: 'workbench', label: 'Storyboard', icon: Layers },
-  { id: 'shot-studio', label: 'Shot Studio', icon: SlidersHorizontal },
-  { id: 'asset-pool', label: 'Asset Pool', icon: Library },
-  { id: 'assembly', label: 'Sequence & Export', icon: Film },
-];
 
 interface TopBarProps {
   onOpenNewProject: () => void;
@@ -25,9 +19,18 @@ interface TopBarProps {
 export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React.JSX.Element {
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const language = useAppStore((s) => s.language);
   const projects = useAppStore((s) => s.projects);
   const activeProject = useAppStore((s) => s.activeProject);
   const budget = useAppStore((s) => s.budget);
+
+  const t = UI_MESSAGES[language];
+  const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
+    { id: 'workbench', label: t.nav.storyboard, icon: Layers },
+    { id: 'shot-studio', label: t.nav.shotStudio, icon: SlidersHorizontal },
+    { id: 'asset-pool', label: t.nav.assetPool, icon: Library },
+    { id: 'assembly', label: t.nav.assembly, icon: Film },
+  ];
 
   const todaySpent = budget ? budget.todaySpentCny.toFixed(2) : '0.00';
   const dailyLimit = budget ? budget.dailyLimitCny.toFixed(2) : '50.00';
@@ -48,7 +51,7 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
     >
       <div className="titlebar-no-drag flex items-center gap-2">
         <nav className="flex items-center gap-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          {navItems.map(({ id, label, icon: Icon }) => {
             const active = activeRoute === id;
             return (
               <button
@@ -82,7 +85,7 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
             className="max-w-36 bg-transparent text-[11px] text-slate-200 outline-none"
           >
             <option value="" className="bg-[#151820]">
-              {projects.length === 0 ? 'No Project Open' : 'Select Project...'}
+              {projects.length === 0 ? t.topbar.noProject : t.topbar.selectProject}
             </option>
             {projects.map((p) => (
               <option key={p.projectId} value={p.projectId} className="bg-[#151820]">
@@ -93,7 +96,7 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
           <button
             type="button"
             onClick={onOpenNewProject}
-            title="新建独立项目"
+            title={t.topbar.newProject}
             className="rounded p-0.5 text-blue-300 hover:bg-blue-500/20"
           >
             <FolderPlus className="h-3.5 w-3.5" />
@@ -101,16 +104,16 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
         </div>
 
         <div className="mono rounded-full border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-300">
-          Today: ¥{todaySpent} / ¥{dailyLimit}
+          {t.topbar.today}: ¥{todaySpent} / ¥{dailyLimit}
         </div>
 
         <button
           type="button"
           className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-200 hover:bg-[#242a38]"
-          title="Build 720p Proxy"
+          title={t.topbar.buildProxy}
         >
           <HardDriveDownload className="h-3.5 w-3.5 text-slate-400" />
-          <span className="hidden lg:inline">Build 720p Proxy</span>
+          <span className="hidden lg:inline">{t.topbar.buildProxy}</span>
         </button>
 
         <button
@@ -119,7 +122,7 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
           className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-200 hover:bg-[#242a38]"
         >
           <Archive className="h-3.5 w-3.5 text-slate-400" />
-          <span className="hidden lg:inline">Archive</span>
+          <span className="hidden lg:inline">{t.topbar.archive}</span>
         </button>
 
         <button
@@ -127,14 +130,14 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
           onClick={() => setActiveRoute('assembly')}
           className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-500"
         >
-          Export (FFmpeg)
+          {t.topbar.export}
         </button>
 
         <button
           type="button"
           onClick={onOpenSettings}
-          title="应用设置"
-          aria-label="应用设置"
+          title={t.topbar.settings}
+          aria-label={t.topbar.settings}
           className="flex items-center justify-center rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38]"
         >
           <Settings className="h-3.5 w-3.5" />

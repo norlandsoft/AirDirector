@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { app, BrowserWindow, dialog, ipcMain, protocol } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol } from 'electron';
 import {
   CreateProjectInputSchema,
   IPC_CHANNELS,
@@ -250,7 +250,22 @@ function registerIpcHandlers(): void {
   });
 }
 
+function resolveAppIcon(): Electron.NativeImage | undefined {
+  const candidates = [
+    path.join(app.getAppPath(), 'resources/icon.png'),
+    path.join(__dirname, '../../resources/icon.png'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      const img = nativeImage.createFromPath(candidate);
+      if (!img.isEmpty()) return img;
+    }
+  }
+  return undefined;
+}
+
 function createWindow(): void {
+  const icon = resolveAppIcon();
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -258,6 +273,7 @@ function createWindow(): void {
     minHeight: 720,
     titleBarStyle: 'hiddenInset',
     backgroundColor: '#0f1115',
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -266,6 +282,10 @@ function createWindow(): void {
       webSecurity: true,
     },
   });
+
+  if (process.platform === 'darwin' && icon && app.dock) {
+    app.dock.setIcon(icon);
+  }
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);

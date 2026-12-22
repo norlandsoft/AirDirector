@@ -1,10 +1,14 @@
 @import "tailwindcss";
 
-/* AirDirector Dark NLE Studio Design Tokens (aligned with docs/UI/prototypes/tokens.css) */
-:root {
+/* AirDirector Theme Design Tokens (Dark default + Light theme) */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
   --bg-canvas: #0f1115;
   --bg-surface: #151820;
   --bg-panel: #1a1e28;
+  --bg-strip: #12151c;
   --bg-card: #1d222e;
   --bg-elevated: rgba(28, 33, 45, 0.92);
   --bg-hover: #242a38;
@@ -28,8 +32,6 @@
   --status-warn-soft: rgba(245, 158, 11, 0.15);
   --status-danger: #ef4444;
   --status-danger-soft: rgba(239, 68, 68, 0.15);
-  --status-purple: #a855f7;
-  --status-purple-soft: rgba(168, 85, 247, 0.16);
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -38,6 +40,35 @@
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+
+  --shadow-float: 0 18px 42px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-canvas: #f4f6fa;
+  --bg-surface: #ffffff;
+  --bg-panel: #eef2f7;
+  --bg-strip: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-elevated: rgba(255, 255, 255, 0.94);
+  --bg-hover: #e6ebf2;
+  --bg-input: #f8fafc;
+
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --border-accent: rgba(37, 99, 235, 0.55);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --accent-blue: #2563eb;
+  --accent-blue-hover: #1d4ed8;
+  --accent-blue-soft: rgba(37, 99, 235, 0.1);
+
+  --shadow-float: 0 14px 32px rgba(15, 23, 42, 0.12);
 }
 
 html,
@@ -51,6 +82,7 @@ body,
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .mono {
@@ -65,3 +97,25 @@ body,
 .titlebar-no-drag {
   -webkit-app-region: no-drag;
 }
+
+/* Light-theme overrides for existing slate/dark utility classes */
+[data-theme="light"] .bg-\[\#0f1115\] { background-color: var(--bg-canvas) !important; }
+[data-theme="light"] .bg-\[\#151820\] { background-color: var(--bg-surface) !important; }
+[data-theme="light"] .bg-\[\#12151c\] { background-color: var(--bg-strip) !important; }
+[data-theme="light"] .bg-\[\#11141b\] { background-color: var(--bg-input) !important; }
+[data-theme="light"] .bg-\[\#1a1e28\],
+[data-theme="light"] .bg-\[\#1d222e\] { background-color: var(--bg-card) !important; }
+[data-theme="light"] .hover\:bg-\[\#242a38\]:hover { background-color: var(--bg-hover) !important; }
+[data-theme="light"] .bg-white\/5 { background-color: rgba(15, 23, 42, 0.04) !important; }
+[data-theme="light"] .hover\:bg-white\/5:hover { background-color: rgba(15, 23, 42, 0.06) !important; }
+[data-theme="light"] .border-white\/8,
+[data-theme="light"] .border-white\/10 { border-color: var(--border-subtle) !important; }
+[data-theme="light"] .text-slate-100 { color: #0f172a !important; }
+[data-theme="light"] .text-slate-200 { color: #1e293b !important; }
+[data-theme="light"] .text-slate-300 { color: #334155 !important; }
+[data-theme="light"] .text-slate-400 { color: #475569 !important; }
+[data-theme="light"] .text-slate-500 { color: #64748b !important; }
+[data-theme="light"] .text-blue-200,
+[data-theme="light"] .text-blue-300 { color: #1d4ed8 !important; }
+[data-theme="light"] .text-emerald-300 { color: #15803d !important; }
+[data-theme="light"] .text-amber-200\/90 { color: #92400e !important; }

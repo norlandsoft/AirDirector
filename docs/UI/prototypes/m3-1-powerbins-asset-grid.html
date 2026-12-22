@@ -2,77 +2,167 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>M3.1 全局公共素材库：6大分类、智能标签与4列资产墙 — AirDirector 原型</title>
+  <title>M3.1 全局公共素材库：8大分类、名导色卡、外挂技能/知识库与资产墙 — AirDirector 原型</title>
   <link rel="stylesheet" href="tokens.css" />
   <style>
-    .pool-layout { display:grid; grid-template-columns:230px 1fr; gap:14px; }
-    .cat-row { display:flex; justify-content:space-between; padding:7px 10px; border-radius:6px; cursor:pointer; font-size:12.5px; }
+    .pool-layout { display:grid; grid-template-columns:250px 1fr; gap:14px; }
+    .cat-row { display:flex; justify-content:space-between; align-items:center; padding:7px 10px; border-radius:6px; cursor:pointer; font-size:12.5px; }
     .cat-row:hover { background:var(--bg-hover); }
     .cat-row.active { background:var(--accent-blue-soft); color:#93c5fd; font-weight:600; }
+    .cat-new { font-size:10px; padding:1px 5px; border-radius:4px; background:rgba(34,197,94,.16); color:#86efac; margin-left:4px; }
     .asset-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:9px; overflow:hidden; display:flex; flex-direction:column; }
     .asset-body { padding:10px; display:flex; flex-direction:column; gap:6px; }
     .lut-split { display:grid; grid-template-columns:1fr 1fr; height:100%; }
+    .tri-view { display:grid; grid-template-columns:repeat(3,1fr); gap:2px; background:#e5e7eb; height:100%; padding:4px; }
+    .tri-cell { background:#f8fafc; border-radius:3px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#334155; font-size:10px; font-weight:600; border:1px dashed #cbd5e1; }
+    .palette-preview { display:flex; flex-direction:column; height:100%; background:#0b0e14; }
+    .contact-strip { flex:1; display:grid; grid-template-columns:repeat(3,1fr); gap:2px; padding:4px; }
+    .contact-strip span { border-radius:2px; }
+    .hex-bar { display:grid; grid-template-columns:repeat(5,1fr); height:16px; }
+    .mount-banner { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; margin-bottom:12px; border-radius:8px; background:rgba(59,130,246,.08); border:1px solid rgba(59,130,246,.28); font-size:12px; }
   </style>
 </head>
 <body>
 <div class="proto-page">
   <div class="proto-banner">
-    <div class="proto-banner-title"><span class="proto-tag">M3.1</span> 全局公共素材库：6 大分类、智能标签检索与 4 列资产卡片墙</div>
-    <div class="proto-meta">对应组件：<code>AssetLibraryView.tsx</code> · <code>AssetCard.tsx</code> · 参考原图：<code>03_全局公共素材库</code></div>
+    <div class="proto-banner-title"><span class="proto-tag">M3.1</span> 全局公共素材库：8 大分类（含名导色卡与 Skills 外挂知识库）、标准化三视图与 4 列资产墙</div>
+    <div class="proto-meta">对应组件：<code>AssetLibraryView.tsx</code> · <code>StylePaletteCard.tsx</code> · <code>SkillMountBar.tsx</code> · 对齐 PRD v2.3</div>
   </div>
 
   <div class="pool-layout">
-    <!-- 左侧：6大分类 + 智能标签 + 外置盘状态 -->
+    <!-- 左侧：8大分类 + 智能标签 + 外挂知识库 & 存储卷状态 -->
     <div class="panel" style="display:flex;flex-direction:column">
-      <div class="panel-header"><span>GLOBAL POWER BINS</span></div>
-      <div class="panel-body" style="padding:10px;display:flex;flex-direction:column;gap:2px">
-        <div class="cat-row active"><span>Characters</span><span class="mono tiny">24</span></div>
-        <div class="cat-row"><span>Locations</span><span class="mono tiny">18</span></div>
-        <div class="cat-row"><span>LUTs &amp; Grading</span><span class="mono tiny">16</span></div>
-        <div class="cat-row"><span>Sound &amp; BGM</span><span class="mono tiny">32</span></div>
-        <div class="cat-row"><span>Godot Rigs</span><span class="mono tiny">14</span></div>
-        <div class="cat-row"><span>B-Roll Archive (4K60)</span><span class="mono tiny">38</span></div>
+      <div class="panel-header"><span>GLOBAL POWER BINS (8)</span></div>
+      <div class="panel-body" style="padding:10px;display:flex;flex-direction:column;gap:2px" id="catList"></div>
 
-        <div class="tiny" style="margin:14px 6px 6px;letter-spacing:.08em">SMART TAGS</div>
+      <div style="padding:0 10px 10px">
+        <div class="tiny" style="margin:10px 6px 6px;letter-spacing:.08em">SMART TAGS</div>
         <div class="flex-row" style="flex-wrap:wrap;gap:5px;padding:0 4px">
           <span class="pill pill-blue">#cyberpunk (14)</span>
-          <span class="pill">#rain (9)</span>
-          <span class="pill">#anamorphic (12)</span>
-          <span class="pill">#4k60 (22)</span>
-          <span class="pill">#previz (11)</span>
+          <span class="pill">#3-view (24)</span>
+          <span class="pill">#empty-set (18)</span>
+          <span class="pill">#色卡388 (388)</span>
+          <span class="pill">#SKILL.md (12)</span>
         </div>
       </div>
-      <div style="margin-top:auto;padding:10px;border-top:1px solid var(--border-subtle)">
-        <div class="flex-row tiny" style="color:#86efac"><span class="dot dot-ok"></span>NAS / External Disk Verified</div>
-        <div class="tiny mono" style="margin-top:3px">3.4 TB / 8.0 TB · library.db WAL OK</div>
+
+      <div style="margin-top:auto;padding:10px;border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:6px">
+        <div>
+          <div class="flex-row tiny" style="color:#93c5fd"><span class="dot dot-ok"></span>外挂只读知识库已挂载（零拷贝）</div>
+          <div class="tiny mono" style="margin-top:2px">10,420 剧本模板 · 388 名导色卡 · Read-Only</div>
+        </div>
+        <div style="border-top:1px solid var(--border-subtle);padding-top:6px">
+          <div class="flex-row tiny" style="color:#86efac"><span class="dot dot-ok"></span>NAS / External Disk Verified</div>
+          <div class="tiny mono" style="margin-top:2px">3.4 TB / 8.0 TB · library.db WAL OK</div>
+        </div>
       </div>
     </div>
 
-    <!-- 右侧：搜索栏 + 4列资产卡片墙 -->
+    <!-- 右侧：搜索栏 + 外挂只读目录条 + 4列资产卡片墙 -->
     <div class="panel">
       <div class="panel-header">
-        <input class="input" style="max-width:380px" placeholder="Search shared assets, tags, or exact SHA-256..." />
+        <input class="input" style="max-width:340px" placeholder="Search assets, Style Palettes, SKILL.md, or SHA-256..." />
         <div class="flex-row">
-          <button class="btn">Verify Checksums</button>
-          <button class="btn btn-primary">Relink Offline</button>
+          <button class="btn">挂载只读知识库目录</button>
+          <button class="btn">+ 导入 SKILL.md / ZIP</button>
           <button class="btn btn-primary">+ Import Asset</button>
         </div>
       </div>
 
       <div class="panel-body">
-        <div class="grid-4">
-          <!-- 角色 -->
-          <div class="asset-card">
-            <div class="thumb-film thumb-kyoto" style="border-radius:0;border:none"></div>
+        <div class="mount-banner">
+          <div>
+            <strong>零拷贝外挂目录（Read-Only Mount）：</strong>
+            <span class="mono tiny" style="color:#93c5fd">/Volumes/StudioVault/director-knowledge/</span>
+            <span class="tiny" style="margin-left:6px">仅引用索引，绝不复制进项目 <code>01_assets/</code>；色卡单项目上限 <strong>3 套</strong>。</span>
+          </div>
+          <span class="pill pill-ok mono">0 Bytes Copied</span>
+        </div>
+
+        <div class="grid-4" id="assetGrid">
+          <!-- 1. 标准化三视图白底角色定妆卡 -->
+          <div class="asset-card" data-cat="Characters">
+            <div class="thumb-film" style="border-radius:0;border:none">
+              <div class="tri-view">
+                <div class="tri-cell"><span>FRONT</span><span style="font-size:9px;color:#64748b">正视</span></div>
+                <div class="tri-cell"><span>SIDE</span><span style="font-size:9px;color:#64748b">侧视</span></div>
+                <div class="tri-cell"><span>BACK</span><span style="font-size:9px;color:#64748b">背视</span></div>
+              </div>
+            </div>
             <div class="asset-body">
-              <strong class="mono" style="font-size:12px">char_det_chen.png</strong>
+              <div class="flex-between">
+                <strong class="mono" style="font-size:12px">char_det_chen_3view.png</strong>
+                <span class="pill pill-ok">白底三视图</span>
+              </div>
+              <div class="tiny">变体：<code>default</code> · 雨衣 · 负伤 · 关系图谱 ✓</div>
               <div class="tiny mono">SHA-256: 8a5f90462e1c…</div>
-              <div class="flex-between"><span class="pill pill-blue">Logical Ref: 4 Projects</span><button class="btn btn-primary" style="padding:3px 9px">+ Link</button></div>
+              <div class="flex-between"><span class="pill pill-blue">Ref: 4 Projects</span><button class="btn btn-primary" style="padding:3px 9px">+ Link</button></div>
             </div>
           </div>
 
-          <!-- Godot Rig -->
-          <div class="asset-card">
+          <!-- 2. 名导色卡（Style Palettes） -->
+          <div class="asset-card" data-cat="Style Palettes">
+            <div class="thumb-film" style="border-radius:0;border:none">
+              <div class="palette-preview">
+                <div class="contact-strip">
+                  <span style="background:linear-gradient(135deg,#0f2942,#0a1929)"></span>
+                  <span style="background:linear-gradient(135deg,#1d4e56,#f59e0b)"></span>
+                  <span style="background:linear-gradient(135deg,#1e1b4b,#ec4899)"></span>
+                </div>
+                <div class="hex-bar">
+                  <div style="background:#0B1E33" title="#0B1E33"></div>
+                  <div style="background:#164E63" title="#164E63"></div>
+                  <div style="background:#F59E0B" title="#F59E0B"></div>
+                  <div style="background:#BE185D" title="#BE185D"></div>
+                  <div style="background:#E2E8F0" title="#E2E8F0"></div>
+                </div>
+              </div>
+            </div>
+            <div class="asset-body">
+              <div class="flex-between">
+                <strong class="mono" style="font-size:12px">palette_wkw_neon.json</strong>
+                <span class="pill pill-warn">上限 3 套/项</span>
+              </div>
+              <div class="tiny mono">#0B1E33 #164E63 #F59E0B #BE185D</div>
+              <div class="tiny">9 帧 Contact Sheet · 仅借光色禁借人物</div>
+              <div class="flex-between"><span class="pill pill-blue">外挂只读库</span><button class="btn btn-primary" style="padding:3px 9px">+ 挂载色卡</button></div>
+            </div>
+          </div>
+
+          <!-- 3. 可插拔技能与知识库（Skills & Knowledge） -->
+          <div class="asset-card" data-cat="Skills">
+            <div class="thumb-film" style="border-radius:0;border:none;background:linear-gradient(135deg,#172033,#1e293b);display:flex;flex-direction:column;justify-content:center;padding:12px;gap:4px">
+              <span class="pill pill-blue" style="align-self:flex-start">SKILL.md · v1.4</span>
+              <div class="mono" style="font-size:12px;color:#e2e8f0">悬疑短剧节奏与反转法则</div>
+              <div class="tiny">含 24 节拍校验规则 + 台词时长表</div>
+            </div>
+            <div class="asset-body">
+              <div class="flex-between">
+                <strong class="mono" style="font-size:12px">skill_suspense_beats.md</strong>
+                <span class="pill pill-ok">已启用</span>
+              </div>
+              <div class="tiny">适用阶段：剧本压力测试 / 分镜拆解</div>
+              <div class="tiny mono">SHA-256: 6f2c9b11a08d…</div>
+              <div class="flex-between"><span class="pill pill-blue">Ref: 3 Projects</span><button class="btn btn-primary" style="padding:3px 9px">+ 装配</button></div>
+            </div>
+          </div>
+
+          <!-- 4. 纯净空景定妆卡（Locations） -->
+          <div class="asset-card" data-cat="Locations">
+            <div class="thumb-film thumb-kyoto" style="border-radius:0;border:none"></div>
+            <div class="asset-body">
+              <div class="flex-between">
+                <strong class="mono" style="font-size:12px">loc_kyoto_alley_empty.png</strong>
+                <span class="pill">无人物空景</span>
+              </div>
+              <div class="tiny">昼/夜雨双光照变体 · 含 Godot 机位锚点</div>
+              <div class="tiny mono">SHA-256: c49a01ef822b…</div>
+              <div class="flex-between"><span class="pill pill-blue">Ref: 6 Projects</span><button class="btn btn-primary" style="padding:3px 9px">+ Link</button></div>
+            </div>
+          </div>
+
+          <!-- 5. Godot Rig -->
+          <div class="asset-card" data-cat="Godot Rigs">
             <div class="thumb-film thumb-wireframe" style="border-radius:0;border:none"></div>
             <div class="asset-body">
               <strong class="mono" style="font-size:12px">rig_kyoto_alley.tscn</strong>
@@ -81,8 +171,8 @@
             </div>
           </div>
 
-          <!-- LUT 分屏预览 -->
-          <div class="asset-card">
+          <!-- 6. LUT 分屏预览 -->
+          <div class="asset-card" data-cat="LUTs">
             <div class="thumb-film" style="border-radius:0;border:none">
               <div class="lut-split">
                 <div style="background:linear-gradient(135deg,#3b4252,#2e3440)"></div>
@@ -96,13 +186,25 @@
             </div>
           </div>
 
-          <!-- 4K60 B-Roll -->
-          <div class="asset-card">
+          <!-- 7. 4K60 B-Roll -->
+          <div class="asset-card" data-cat="B-Roll">
             <div class="thumb-film thumb-nature" style="border-radius:0;border:none"></div>
             <div class="asset-body">
               <strong class="mono" style="font-size:12px">broll_kyoto_4k60.mp4</strong>
               <div class="tiny mono">SHA-256: 3a4310a1604a…</div>
               <div class="flex-between"><span class="pill pill-ok">4K60 · 3 Projects</span><button class="btn btn-primary" style="padding:3px 9px">+ Link</button></div>
+            </div>
+          </div>
+
+          <!-- 8. Sound & BGM -->
+          <div class="asset-card" data-cat="Sound">
+            <div class="thumb-film" style="border-radius:0;border:none;background:linear-gradient(135deg,#0f2922,#133529);display:flex;align-items:center;justify-content:center">
+              <span class="mono" style="color:#86efac;font-size:12px">▁▃▆█▅▂▆█▃▁ 48kHz WAV</span>
+            </div>
+            <div class="asset-body">
+              <strong class="mono" style="font-size:12px">sfx_rain_alley_loop.wav</strong>
+              <div class="tiny mono">SHA-256: 91e04b77c219…</div>
+              <div class="flex-between"><span class="pill pill-blue">Logical Ref: 7 Projects</span><button class="btn btn-primary" style="padding:3px 9px">+ Link</button></div>
             </div>
           </div>
         </div>
@@ -111,8 +213,34 @@
   </div>
 
   <div class="spec-notes">
-    <strong>前端实现要点：</strong>所有资产卡片均以 <code>file_sha256</code> 为唯一键；点击 <code>+ Link</code> 仅向当前项目的 <code>links</code> 表写入逻辑引用记录，绝不复制物理大文件；支持悬停 <code>Logical Ref: N Projects</code> 查看具体引用项目清单。
+    <strong>前端实现要点（PRD v2.3 升级）：</strong>分类由 6 类扩充为 8 类，新增 <code>Style Palettes（名导色卡）</code> 与 <code>Skills &amp; Knowledge（可插拔技能与外挂知识库）</code>；角色资产统一采用白底三视图定妆规范并支持状态变体与关系图谱；所有外挂剧本库/色卡库均通过只读目录挂载（零拷贝），通过 <code>links</code> 表按 <code>file_sha256</code> 逻辑引用。
   </div>
 </div>
+<script>
+const cats = [
+  { id:'ALL', name:'All Assets 全部资产', count:542 },
+  { id:'Characters', name:'Characters 角色三视图', count:24 },
+  { id:'Locations', name:'Locations 纯净空景', count:18 },
+  { id:'Style Palettes', name:'Style Palettes 名导色卡', count:388, isNew:true },
+  { id:'Skills', name:'Skills & Knowledge 技能库', count:12, isNew:true },
+  { id:'LUTs', name:'LUTs & Grading 调色', count:16 },
+  { id:'Sound', name:'Sound & BGM 音效', count:32 },
+  { id:'Godot Rigs', name:'Godot Rigs 机位工程', count:14 },
+  { id:'B-Roll', name:'B-Roll Archive (4K60)', count:38 }
+];
+let activeCat = 'ALL';
+function renderCats() {
+  document.getElementById('catList').innerHTML = cats.map(c => `
+    <div class="cat-row ${c.id===activeCat?'active':''}" onclick="selectCat('${c.id}')">
+      <span>${c.name}${c.isNew?'<span class="cat-new">NEW</span>':''}</span>
+      <span class="mono tiny">${c.count}</span>
+    </div>`).join('');
+  document.querySelectorAll('#assetGrid .asset-card').forEach(card => {
+    card.style.display = (activeCat==='ALL' || card.dataset.cat===activeCat) ? 'flex' : 'none';
+  });
+}
+function selectCat(id) { activeCat = id; renderCats(); }
+renderCats();
+</script>
 </body>
 </html>

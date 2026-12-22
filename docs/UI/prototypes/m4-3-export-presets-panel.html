@@ -2,10 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>M4.3 多规格导出预设与增量无损拼接进度面板 — AirDirector 原型</title>
+  <title>M4.3 多规格导出预设（含 DaVinci Resolve 交接）与增量无损拼接 — AirDirector 原型</title>
   <link rel="stylesheet" href="tokens.css" />
   <style>
-    .fmt-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:9px; padding:12px; cursor:pointer; margin-bottom:10px; transition:.15s; }
+    .fmt-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:9px; padding:11px 12px; cursor:pointer; margin-bottom:8px; transition:.15s; }
     .fmt-card:hover { border-color:var(--border-strong); }
     .fmt-card.selected { border-color:var(--accent-blue); background:var(--accent-blue-soft); }
     .step-row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--border-subtle); font-size:12px; }
@@ -14,58 +14,82 @@
 <body>
 <div class="proto-page">
   <div class="proto-banner">
-    <div class="proto-banner-title"><span class="proto-tag">M4.3</span> 4 套多规格导出预设与章节增量无损拼接进度面板</div>
-    <div class="proto-meta">对应组件：<code>ExportPresetsPanel.tsx</code> · <code>IncrementalExportProgress.tsx</code></div>
+    <div class="proto-banner-title"><span class="proto-tag">M4.3</span> 5 套导出预设（4 套视频规格 + DaVinci Resolve 工程交接）与增量无损拼接面板</div>
+    <div class="proto-meta">对应组件：<code>ExportPresetsPanel.tsx</code> · <code>IncrementalExportProgress.tsx</code> · 对齐 PRD v2.3</div>
   </div>
 
   <div class="grid-2">
-    <!-- 左：4套多规格导出预设 -->
+    <!-- 左：5套导出预设 -->
     <div class="panel">
-      <div class="panel-header"><span>SELECT EXPORT FORMAT（4 套标准预设）</span><span class="pill pill-ok">VideoToolbox</span></div>
+      <div class="panel-header"><span>SELECT EXPORT FORMAT（5 套预设）</span><span class="pill pill-ok">VideoToolbox / FCPXML</span></div>
       <div class="panel-body" id="presetList"></div>
     </div>
 
-    <!-- 右：增量分段编码与 concat 无损拼接进度 -->
+    <!-- 右：执行流水线（按视频规格 / NLE 工程交接动态切换） -->
     <div class="panel">
-      <div class="panel-header"><span>增量导出执行流水线</span><span class="pill pill-blue mono">Est: ~1m 45s (Fast Concat)</span></div>
-      <div class="panel-body">
-        <div class="step-row"><span>1. Ch01 Intro（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
-        <div class="step-row"><span>2. Ch02 Street Walk（VideoToolbox 增量编码）</span><span class="pill pill-warn mono">Encoding · 72%</span></div>
-        <div class="step-row"><span>3. Ch03 Scenery（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
-        <div class="step-row"><span>4. Ch04 Outro（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
-        <div class="step-row" style="border:none"><span>5. FFmpeg <code>concat -c copy</code> 秒级无损拼接</span><span class="pill">Waiting</span></div>
-
-        <div style="margin-top:12px;padding:10px;border-radius:8px;background:var(--bg-input);border:1px solid var(--border-subtle)">
-          <div class="tiny mono">输出路径（相对路径）：04_out/kyoto-rain_1080p30_master.mp4</div>
-          <div class="tiny mono" style="margin-top:4px;color:#93c5fd">预计耗时节省：对比整片重编节省 74%（仅重编 1 / 4 章节）</div>
-        </div>
-
-        <div class="flex-row" style="justify-content:flex-end;margin-top:14px">
-          <button class="btn btn-danger">中止导出</button>
-          <button class="btn btn-primary">开始增量导出</button>
-        </div>
-      </div>
+      <div class="panel-header"><span id="pipeTitle">增量导出执行流水线</span><span class="pill pill-blue mono" id="pipeEst">Est: ~1m 45s (Fast Concat)</span></div>
+      <div class="panel-body" id="pipeBody"></div>
     </div>
   </div>
 
   <div class="spec-notes">
-    <strong>前端实现要点：</strong>完整覆盖 PRD 规定的 4 套导出规格（<code>1080p30 Standard Master</code>、<code>4K60 Nature Master</code>、<code>1080p60 High-FPS</code>、<code>720p30 Review Copy</code>），并实时展示章节跳过/重编明细与 <code>concat -c copy</code> 无损拼接状态。
+    <strong>前端实现要点（PRD v2.3 升级）：</strong>在原有 4 套视频交付预设（<code>1080p30 Standard Master</code>、<code>4K60 Nature Master</code>、<code>1080p60 High-FPS</code>、<code>720p30 Review Copy</code>）基础上，新增第 5 套 <code>DaVinci Resolve 工程交接 (FCPXML / EDL)</code>，完整保留 <code>V1 / A1 / S1</code> 轨道结构与相对路径 Master 引用，严禁写入绝对路径。
   </div>
 </div>
 <script>
 const formats = [
-  { id:'1080p30', name:'1080p30 Standard Master（默认主力）', spec:'16:9 · 1920×1080 · H.264 15 Mbps · AAC 256k', size:'Est. 2.6 GB' },
-  { id:'4k60', name:'4K60 Nature Master（风光专用）', spec:'16:9 · 3840×2160 · HEVC 50 Mbps · 60fps', size:'Est. 4.4 GB' },
-  { id:'1080p60', name:'1080p60 High-FPS', spec:'16:9 · 1920×1080 · H.264/HEVC 25 Mbps · 60fps', size:'Est. 4.1 GB' },
-  { id:'720p30', name:'720p30 Review Copy（轻量审片）', spec:'16:9 · 1280×720 · H.264 4 Mbps · AAC 128k', size:'Est. ~600 MB' }
+  { id:'1080p30', name:'1080p30 Standard Master（默认主力）', spec:'16:9 · 1920×1080 · H.264 15 Mbps · AAC 256k', size:'Est. 2.6 GB', out:'04_out/kyoto-rain_1080p30_master.mp4', est:'Est: ~1m 45s (Fast Concat)' },
+  { id:'4k60', name:'4K60 Nature Master（风光专用）', spec:'16:9 · 3840×2160 · HEVC 50 Mbps · 60fps', size:'Est. 4.4 GB', out:'04_out/kyoto-rain_4k60_master.mp4', est:'Est: ~3m 10s (Fast Concat)' },
+  { id:'1080p60', name:'1080p60 High-FPS', spec:'16:9 · 1920×1080 · H.264/HEVC 25 Mbps · 60fps', size:'Est. 4.1 GB', out:'04_out/kyoto-rain_1080p60_master.mp4', est:'Est: ~2m 20s (Fast Concat)' },
+  { id:'720p30', name:'720p30 Review Copy（轻量审片）', spec:'16:9 · 1280×720 · H.264 4 Mbps · AAC 128k', size:'Est. ~600 MB', out:'04_out/kyoto-rain_720p30_review.mp4', est:'Est: ~42s (Fast Concat)' },
+  { id:'resolve', name:'DaVinci Resolve 工程交接（FCPXML / EDL）', spec:'FCPXML 1.11 + CMX 3600 EDL · 保留 V1/A1/S1 轨道与相对路径 Master 引用', size:'< 2 MB', out:'04_out/kyoto-rain_resolve_handoff.fcpxml', est:'Est: < 3s (Zero Re-encode)', badge:'NLE 交接' }
 ];
 let sel = '1080p30';
 function render() {
   document.getElementById('presetList').innerHTML = formats.map(f => `
     <div class="fmt-card ${f.id===sel?'selected':''}" onclick="sel='${f.id}';render()">
-      <div class="flex-between"><strong>${f.name}</strong><span class="mono tiny" style="color:#93c5fd">${f.size}</span></div>
+      <div class="flex-between">
+        <strong>${f.name}${f.badge?` <span class="pill pill-blue" style="margin-left:4px">${f.badge}</span>`:''}</strong>
+        <span class="mono tiny" style="color:#93c5fd">${f.size}</span>
+      </div>
       <div class="tiny mono" style="margin-top:4px">${f.spec}</div>
     </div>`).join('');
+
+  const cur = formats.find(f => f.id === sel);
+  document.getElementById('pipeEst').textContent = cur.est;
+  if (sel === 'resolve') {
+    document.getElementById('pipeTitle').textContent = 'DaVinci Resolve NLE 工程交接流水线';
+    document.getElementById('pipeBody').innerHTML = `
+      <div class="step-row"><span>1. 校验 V1 锁定镜头相对路径（<code>02_takes/...</code>）</span><span class="pill pill-ok">45 / 45 Verified</span></div>
+      <div class="step-row"><span>2. 导出 A1 人声 / BGM 轨时间码映射</span><span class="pill pill-ok">Ready</span></div>
+      <div class="step-row"><span>3. 导出 S1 ASR 字幕轨（SRT + FCPXML Title）</span><span class="pill pill-ok">Ready</span></div>
+      <div class="step-row"><span>4. 生成 FCPXML 1.11 与 CMX 3600 EDL 清单</span><span class="pill pill-blue">零重编码</span></div>
+      <div class="step-row" style="border:none"><span>5. 路径铁律检查（零绝对路径 / 仅 POSIX 相对路径）</span><span class="pill pill-ok">Pass ✓</span></div>
+      <div style="margin-top:12px;padding:10px;border-radius:8px;background:var(--bg-input);border:1px solid var(--border-subtle)">
+        <div class="tiny mono">输出路径（相对路径）：${cur.out}</div>
+        <div class="tiny" style="margin-top:4px;color:#93c5fd">在 DaVinci Resolve 中通过 File → Import → Timeline 即可无缝接管粗剪结构与高清 Master 素材。</div>
+      </div>
+      <div class="flex-row" style="justify-content:flex-end;margin-top:14px">
+        <button class="btn">同时导出 EDL</button>
+        <button class="btn btn-primary">导出 Resolve 交接工程</button>
+      </div>`;
+  } else {
+    document.getElementById('pipeTitle').textContent = '增量导出执行流水线';
+    document.getElementById('pipeBody').innerHTML = `
+      <div class="step-row"><span>1. Ch01 Intro（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
+      <div class="step-row"><span>2. Ch02 Street Walk（VideoToolbox 增量编码）</span><span class="pill pill-warn mono">Encoding · 72%</span></div>
+      <div class="step-row"><span>3. Ch03 Scenery（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
+      <div class="step-row"><span>4. Ch04 Outro（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
+      <div class="step-row" style="border:none"><span>5. FFmpeg <code>concat -c copy</code> 秒级无损拼接</span><span class="pill">Waiting</span></div>
+      <div style="margin-top:12px;padding:10px;border-radius:8px;background:var(--bg-input);border:1px solid var(--border-subtle)">
+        <div class="tiny mono">输出路径（相对路径）：${cur.out}</div>
+        <div class="tiny mono" style="margin-top:4px;color:#93c5fd">预计耗时节省：对比整片重编节省 74%（仅重编 1 / 4 章节）</div>
+      </div>
+      <div class="flex-row" style="justify-content:flex-end;margin-top:14px">
+        <button class="btn btn-danger">中止导出</button>
+        <button class="btn btn-primary">开始增量导出</button>
+      </div>`;
+  }
 }
 render();
 </script>

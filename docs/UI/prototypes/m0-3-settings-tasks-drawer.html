@@ -2,59 +2,105 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>M0.3 系统设置、密钥管理与后台任务队列抽屉 — AirDirector 原型</title>
+  <title>M0.3 系统设置、远程 5090 双引擎运维与后台任务队列 — AirDirector 原型</title>
   <link rel="stylesheet" href="tokens.css" />
   <style>
     .task-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px; margin-bottom:10px; }
     .prog { height:6px; background:#232a3a; border-radius:999px; overflow:hidden; margin:7px 0; }
     .prog > div { height:100%; border-radius:999px; background:var(--accent-blue); }
+    .stat-box { background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:7px; padding:8px 10px; }
   </style>
 </head>
 <body>
 <div class="proto-page">
   <div class="proto-banner">
-    <div class="proto-banner-title"><span class="proto-tag">M0.3</span> 系统设置、Keychain 凭证管理与后台任务队列抽屉</div>
-    <div class="proto-meta">对应组件：<code>SettingsModal.tsx</code> · <code>TaskQueueDrawer.tsx</code> · IPC：<code>keychain:*</code> / <code>tasks:*</code></div>
+    <div class="proto-banner-title"><span class="proto-tag">M0.3</span> 系统设置、AutoDL RTX 5090 双引擎运维与后台任务队列</div>
+    <div class="proto-meta">对应组件：<code>SettingsModal.tsx</code> · <code>RemoteGpuNodePanel.tsx</code> · <code>TaskQueueDrawer.tsx</code></div>
+  </div>
+
+  <!-- 新增：AutoDL RTX 5090 (32GB) ComfyUI + Tela 远程算力运维卡片 -->
+  <div class="panel" style="margin-bottom:16px">
+    <div class="panel-header">
+      <div class="flex-row">
+        <span>远程算力节点 · AutoDL RTX 5090 (32GB · sm_120)</span>
+        <span class="pill pill-ok"><span class="dot dot-ok"></span>Agent :6008 在线</span>
+        <span class="pill pill-ok"><span class="dot dot-ok"></span>ComfyUI :6006 运行中</span>
+        <span class="pill pill-blue">Tela + Spark 已就绪</span>
+      </div>
+      <div class="flex-row">
+        <button class="btn">释放显存 (/free)</button>
+        <button class="btn">清理临时盘</button>
+        <button class="btn btn-primary">四维巡检 / 一键 Provision</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="grid-4" style="margin-bottom:12px">
+        <div class="stat-box">
+          <div class="tiny">RTX 5090 显存占用</div>
+          <div class="mono" style="font-size:15px;font-weight:700;color:#93c5fd">24.8 / 32.0 GB</div>
+          <div class="tiny mono">GPU 78% · 61°C · 单卡互斥(1)</div>
+        </div>
+        <div class="stat-box">
+          <div class="tiny">三盘存储健康</div>
+          <div class="mono" style="font-size:12px">系统盘: 11.4 / 30 GB</div>
+          <div class="tiny mono" style="color:#86efac">autodl-fs 已挂载 · tmp 剩余 42 GB</div>
+        </div>
+        <div class="stat-box">
+          <div class="tiny">四维资源清单对齐</div>
+          <div class="mono" style="font-size:12px;color:#86efac">工作流 12/12 · 节点 9/9</div>
+          <div class="tiny mono">模型 46/46 · SageAttn 2.2.0</div>
+        </div>
+        <div class="stat-box">
+          <div class="tiny">Watchdog 自愈守护</div>
+          <div class="mono" style="font-size:12px;color:#86efac">40s 探活 · 队列非空免杀</div>
+          <div class="tiny mono">Agent 热升级: v1.1.0 (无 SSH)</div>
+        </div>
+      </div>
+      <div class="grid-3">
+        <div><label class="tiny">Agent 管理面地址 (:6008 映射)</label><input class="input mono" value="https://u123-6008.autodl.example" /></div>
+        <div><label class="tiny">ComfyUI 数据面地址 (:6006 映射)</label><input class="input mono" value="https://u123-6006.autodl.example" /></div>
+        <div>
+          <label class="tiny">MiniMax-H3 默认推理模式</label>
+          <select class="select">
+            <option selected>智能双引擎（Draft走Tela+Spark / Master走ComfyUI INT8）</option>
+            <option>纯 ComfyUI 原生工作流（V78/V80）</option>
+            <option>Tela 独立服务直连（:6009 显存互斥）</option>
+          </select>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="grid-2">
-    <!-- 左：系统设置与安全凭证 -->
+    <!-- 左：系统设置、密钥与可插拔创作 Agent -->
     <div class="panel">
-      <div class="panel-header"><span>系统设置与安全凭证（macOS Keychain / safeStorage）</span><span class="pill pill-ok">零明文落盘</span></div>
-      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px">
-        <div>
-          <label class="tiny">全局工作根目录</label>
-          <div class="flex-row" style="margin-top:4px">
-            <input class="input mono" value="/opt/AirDirector" readonly />
-            <button class="btn">更改...</button>
+      <div class="panel-header"><span>本地配置、Keychain 凭证与可插拔创作 Agent</span><span class="pill pill-ok">零明文落盘</span></div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:11px">
+        <div class="grid-2">
+          <div><label class="tiny">全局工作根目录</label><input class="input mono" value="/opt/AirDirector" readonly /></div>
+          <div>
+            <label class="tiny">可插拔创作 Agent / CLI（剧本体检/编译/套版）</label>
+            <select class="select">
+              <option selected>dsh Agent (本地 Headless CLI)</option>
+              <option>Antigravity CLI</option>
+              <option>Codex CLI</option>
+              <option>通用 OpenAI / Gemini API</option>
+            </select>
           </div>
         </div>
-        <div>
-          <label class="tiny">全局公共素材库路径（Power Bins）</label>
-          <div class="flex-row" style="margin-top:4px">
-            <input class="input mono" value="/opt/AirDirector/library" readonly />
-            <button class="btn">切换外置盘...</button>
-          </div>
-        </div>
-        <div style="border-top:1px solid var(--border-subtle);padding-top:12px">
-          <div class="tiny" style="margin-bottom:8px">API 密钥管理（经 Electron safeStorage 加密存入系统钥匙串，严禁写入日志）</div>
-          <div class="flex-between" style="margin-bottom:8px">
-            <span>MiniMax-H3 API Key</span>
-            <div class="flex-row"><span class="pill pill-ok mono">已配置 · ••••9F2A</span><button class="btn">更新</button></div>
-          </div>
-          <div class="flex-between" style="margin-bottom:8px">
+        <div style="border-top:1px solid var(--border-subtle);padding-top:10px">
+          <div class="tiny" style="margin-bottom:8px">API 密钥管理（Electron safeStorage 加密存系统钥匙串）</div>
+          <div class="flex-between" style="margin-bottom:7px">
             <span>Gemini API Key</span>
             <div class="flex-row"><span class="pill pill-ok mono">已配置 · ••••4C1E</span><button class="btn">更新</button></div>
           </div>
-          <div class="flex-between">
-            <span>Godot MCP Endpoint</span>
-            <div class="flex-row"><input class="input mono" style="width:190px" value="stdio://godot-mcp" /><button class="btn">测试</button></div>
+          <div class="flex-between" style="margin-bottom:7px">
+            <span>MiniMax-H3 Cloud API（可选备用）</span>
+            <div class="flex-row"><span class="pill pill-ok mono">已配置 · ••••9F2A</span><button class="btn">更新</button></div>
           </div>
-        </div>
-        <div style="border-top:1px solid var(--border-subtle);padding-top:12px">
           <div class="flex-between">
-            <div><strong>FFmpeg 硬件编码自检</strong><div class="tiny mono">ffmpeg 7.1 · h264_videotoolbox &amp; hevc_videotoolbox OK</div></div>
-            <span class="pill pill-ok">VideoToolbox 启用</span>
+            <span>FFmpeg 硬件编码自检</span>
+            <span class="pill pill-ok mono">h264/hevc_videotoolbox OK</span>
           </div>
         </div>
       </div>
@@ -63,17 +109,17 @@
     <!-- 右：后台异步任务队列抽屉 -->
     <div class="panel">
       <div class="panel-header">
-        <span>后台异步任务队列（Utility Process · 非阻塞主线程）</span>
+        <span>后台异步任务队列（Utility Process · 模型亲和调度）</span>
         <span class="pill pill-blue mono">运行中: 2 · 排队: 2</span>
       </div>
       <div class="panel-body">
         <div class="task-card">
           <div class="flex-between">
-            <div class="flex-row"><span class="pill pill-blue">P1 · Export</span><strong>Ch02 分段增量编码 (1080p30)</strong></div>
-            <button class="btn btn-danger" style="padding:3px 8px">取消</button>
+            <div class="flex-row"><span class="pill pill-blue">GPU:5090</span><strong>Shot 014 · V78 Master (INT8 6步)</strong></div>
+            <button class="btn btn-danger" style="padding:3px 8px">中断 (/interrupt)</button>
           </div>
           <div class="prog"><div style="width:68%"></div></div>
-          <div class="flex-between tiny mono"><span>FFmpeg h264_videotoolbox · 2.4x realtime</span><span>68% · 剩余 22s</span></div>
+          <div class="flex-between tiny mono"><span>WS 实时步进 4/6 · 模型指纹命中（免 /free 换模）</span><span>68%</span></div>
         </div>
 
         <div class="task-card">
@@ -82,30 +128,22 @@
             <button class="btn" style="padding:3px 8px">暂停</button>
           </div>
           <div class="prog"><div style="width:43%;background:var(--status-ok)"></div></div>
-          <div class="flex-between tiny mono"><span>当前：02_takes/ch03/shot_088_60fps.mp4</span><span>6 / 14</span></div>
+          <div class="flex-between tiny mono"><span>02_takes/ch03/shot_088_60fps.mp4</span><span>6 / 14</span></div>
         </div>
 
-        <div class="task-card">
+        <div class="task-card" style="margin-bottom:0">
           <div class="flex-between">
-            <div class="flex-row"><span class="pill">P2 · ASR</span><strong>本地 ASR 人声切分（ch01_voiceover.wav）</strong></div>
-            <span class="pill pill-ok">已完成</span>
+            <div class="flex-row"><span class="pill pill-warn">GPU 排队</span><strong>Shot 016 · V78 Master（同指纹亲和优先）</strong></div>
+            <span class="pill">等待 5090 槽位</span>
           </div>
-          <div class="tiny mono" style="margin-top:4px">识别 24:15 音轨 · 生成 4 章节 &amp; 3 处 B-Roll Gap · 耗时 18.4s</div>
-        </div>
-
-        <div class="task-card">
-          <div class="flex-between">
-            <div class="flex-row"><span class="pill pill-warn">P3 · dsh Agent</span><strong>广告 16:9 → 9:16 批量套版队列</strong></div>
-            <span class="pill">等待中</span>
-          </div>
-          <div class="tiny mono" style="margin-top:4px">排队等待 FFmpeg 并发槽位（并发上限：2）</div>
+          <div class="tiny mono" style="margin-top:4px">客户端断线重连后支持按 promptId 自动认领已完成产物</div>
         </div>
       </div>
     </div>
   </div>
 
   <div class="spec-notes">
-    <strong>前端实现要点：</strong>任务队列按 4 级优先级（<code>interactive &gt; export &gt; mediaPrep &gt; maintenance</code>）在 Utility Process 调度，并通过 IPC 事件流推送进度；所有取消按钮直连后台 <code>AbortController</code>。
+    <strong>前端实现要点：</strong>对接 <code>docs/ENGINE_DESIGN.md</code> 的双通道直连（:6008 管理面 / :6006 数据面）与单卡互斥模型亲和队列；可插拔创作 Agent 支持无缝切换 <code>dsh</code> / <code>Antigravity</code> / <code>Codex</code> / 通用 API。
   </div>
 </div>
 </body>

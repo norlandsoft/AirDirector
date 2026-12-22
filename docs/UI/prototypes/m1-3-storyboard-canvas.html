@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>M1.3 分镜画布双视图（Grid/Table）与右侧详情抽屉 — AirDirector 原型</title>
+  <title>M1.3 分镜画布三视图（Grid/Table/Canvas连线）与双屏弹出 — AirDirector 原型</title>
   <link rel="stylesheet" href="tokens.css" />
   <style>
     .layout { display:grid; grid-template-columns:1fr 290px; gap:14px; }
@@ -13,37 +13,45 @@
     .shot-table { width:100%; border-collapse:collapse; font-size:12px; }
     .shot-table th, .shot-table td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--border-subtle); }
     .shot-table th { color:var(--text-muted); font-size:11px; text-transform:uppercase; }
-    .shot-table tr:hover { background:var(--bg-hover); cursor:pointer; }
     .kv { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border-subtle); font-size:12px; }
+    /* Canvas 自由连线参考画布 */
+    .canvas-stage { position:relative; height:430px; border-radius:9px; border:1px solid var(--border-strong); overflow:hidden;
+      background:radial-gradient(rgba(148,163,184,.16) 1px, transparent 1px), #0c0f15; background-size:22px 22px; }
+    .node { position:absolute; width:195px; background:var(--bg-card); border:1px solid var(--border-strong); border-radius:9px; padding:8px; box-shadow:0 10px 24px rgba(0,0,0,.45); }
+    .node-shot { width:235px; border:2px solid var(--accent-blue); }
+    .port { width:10px; height:10px; border-radius:50%; background:var(--accent-blue); border:2px solid #fff; position:absolute; top:50%; margin-top:-5px; }
+    .port-r { right:-6px; }
+    .port-l { left:-6px; }
+    .canvas-bar { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); display:flex; gap:8px; padding:6px 12px; border-radius:999px; background:var(--bg-elevated); border:1px solid var(--border-strong); }
   </style>
 </head>
 <body>
 <div class="proto-page">
   <div class="proto-banner">
-    <div class="proto-banner-title"><span class="proto-tag">M1.3</span> 分镜画布双视图（Grid 缩略图墙 / Table 紧凑分镜表）与右侧详情抽屉</div>
-    <div class="proto-meta">对应组件：<code>StoryboardCanvas.tsx</code> · <code>ShotQuickInspector.tsx</code>（TanStack Virtual）</div>
+    <div class="proto-banner-title"><span class="proto-tag">M1.3</span> 分镜画布三视图（Grid / Table / Canvas 连线画布）与双屏独立窗口</div>
+    <div class="proto-meta">对应组件：<code>StoryboardCanvas.tsx</code> · <code>NodeLinkCanvas.tsx</code> · PRD v2.3</div>
   </div>
 
   <div class="layout">
     <div class="panel">
       <div class="panel-header">
         <div class="flex-row">
-          <span>CHAPTER 02 — STREET WALK (03:20 - 12:00) · 42 SHOTS</span>
-          <span class="pill pill-blue">All Shots</span>
-          <span class="pill">Godot Previz</span>
-          <span class="pill">Gemini Keys</span>
-          <span class="pill">H3 Renders</span>
+          <span>CHAPTER 02 — STREET WALK · 42 SHOTS</span>
+          <span class="pill pill-blue">All</span>
+          <span class="pill">Godot</span>
+          <span class="pill">H3</span>
           <span class="pill pill-warn">Gaps (1)</span>
         </div>
         <div class="flex-row">
           <button class="btn btn-primary" id="btnGrid" onclick="setMode('grid')">Grid</button>
           <button class="btn" id="btnTable" onclick="setMode('table')">Table</button>
-          <button class="btn">+ Add Shot</button>
+          <button class="btn" id="btnCanvas" onclick="setMode('canvas')">Canvas 连线</button>
+          <button class="btn" title="弹出为独立窗口拖至副屏">↗ 独立窗口</button>
         </div>
       </div>
 
       <div class="panel-body">
-        <!-- Grid 视图 -->
+        <!-- 1. Grid 视图 -->
         <div class="grid-3" id="gridView">
           <div class="shot-card" onclick="selectShot('S012')">
             <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S012 · GODOT PREVIZ</strong><span class="pill pill-ok">Approved</span></div>
@@ -51,35 +59,30 @@
             <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_012_previz.mp4</div>
             <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.00</span><span>Godot MCP</span></div>
           </div>
-
           <div class="shot-card" onclick="selectShot('S013')">
             <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S013 · GEMINI KEYFRAME</strong><span class="pill pill-blue">Anchor</span></div>
             <div class="thumb-film thumb-kyoto"></div>
             <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_013_key.png</div>
             <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.12</span><span>Gemini</span></div>
           </div>
-
           <div class="shot-card selected" onclick="selectShot('S014')">
-            <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S014 · MINIMAX-H3 DRAFT</strong><span class="pill pill-warn">Reviewing</span></div>
+            <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S014 · H3 DRAFT</strong><span class="pill pill-warn">Reviewing</span></div>
             <div class="thumb-film thumb-neon"></div>
             <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_014_v01.mp4</div>
-            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.45</span><span>H3 Draft</span></div>
+            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.45</span><span>5090 Tela</span></div>
           </div>
-
           <div class="shot-card">
             <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S015 · 60fps B-ROLL</strong><span class="pill pill-ok">Approved</span></div>
             <div class="thumb-film thumb-nature"></div>
             <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_015_cam.mp4</div>
             <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.00</span><span>Camera Raw</span></div>
           </div>
-
           <div class="shot-card">
             <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S016 · H3 MASTER</strong><span class="pill pill-ok">Approved</span></div>
             <div class="thumb-film thumb-kyoto"></div>
             <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_016_v02.mp4</div>
-            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥1.80</span><span>H3 Master</span></div>
+            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥1.80</span><span>5090 ComfyUI</span></div>
           </div>
-
           <div class="shot-card gap">
             <div class="flex-between" style="margin-bottom:6px"><strong class="mono" style="color:#fcd34d">S017 · B-ROLL GAP</strong><span class="pill pill-warn">Gap</span></div>
             <div class="thumb-film" style="display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(245,158,11,.08);border:1px dashed rgba(245,158,11,.45)">
@@ -91,17 +94,64 @@
           </div>
         </div>
 
-        <!-- Table 视图 -->
+        <!-- 2. Table 视图 -->
         <table class="shot-table" id="tableView" style="display:none">
-          <thead><tr><th>镜头</th><th>引擎档位</th><th>时长</th><th>相对路径</th><th>累计成本</th><th>状态</th></tr></thead>
+          <thead><tr><th>镜头</th><th>引擎档位</th><th>台词/时长</th><th>相对路径</th><th>累计成本</th><th>状态</th></tr></thead>
           <tbody>
             <tr><td class="mono"><strong>S012</strong></td><td>Godot MCP</td><td class="mono">4.0s</td><td class="mono tiny">02_takes/ch02/shot_012_previz.mp4</td><td class="mono">¥0.00</td><td><span class="pill pill-ok">Approved</span></td></tr>
             <tr><td class="mono"><strong>S013</strong></td><td>Gemini Keyframe</td><td class="mono">—</td><td class="mono tiny">02_takes/ch02/shot_013_key.png</td><td class="mono">¥0.12</td><td><span class="pill pill-blue">Anchor</span></td></tr>
-            <tr style="background:var(--accent-blue-soft)"><td class="mono"><strong>S014</strong></td><td>H3 Draft (v01)</td><td class="mono">8.0s</td><td class="mono tiny">02_takes/ch02/shot_014_v01.mp4</td><td class="mono">¥0.45</td><td><span class="pill pill-warn">Reviewing</span></td></tr>
-            <tr><td class="mono"><strong>S015</strong></td><td>Camera Raw</td><td class="mono">6.5s</td><td class="mono tiny">02_takes/ch02/shot_015_cam.mp4</td><td class="mono">¥0.00</td><td><span class="pill pill-ok">Approved</span></td></tr>
+            <tr style="background:var(--accent-blue-soft)"><td class="mono"><strong>S014</strong></td><td>H3 Draft (Tela)</td><td class="mono">8.0s (表演校准)</td><td class="mono tiny">02_takes/ch02/shot_014_v01.mp4</td><td class="mono">¥0.45</td><td><span class="pill pill-warn">Reviewing</span></td></tr>
             <tr><td class="mono"><strong>S017</strong></td><td>—</td><td class="mono">8.0s</td><td class="mono tiny">（空镜缺口 05:12–05:20）</td><td class="mono">¥0.00</td><td><span class="pill pill-warn">Gap</span></td></tr>
           </tbody>
         </table>
+
+        <!-- 3. Canvas 自由连线参考画布（PRD v2.3 新增） -->
+        <div class="canvas-stage" id="canvasView" style="display:none">
+          <svg id="wireSvg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">
+            <path d="M 225 82 C 330 82, 340 185, 455 185" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-dasharray="6 3"/>
+            <path d="M 225 215 C 330 215, 340 200, 455 200" fill="none" stroke="#22c55e" stroke-width="2.5"/>
+            <path d="M 225 340 C 330 340, 340 218, 455 218" fill="none" stroke="#f59e0b" stroke-width="2.5"/>
+          </svg>
+
+          <div class="node" style="left:30px;top:24px">
+            <div class="flex-between tiny"><strong style="color:#93c5fd">角色身份卡 (三视图)</strong><span class="mono">Ref #1</span></div>
+            <div class="thumb-film thumb-kyoto" style="height:56px;margin:6px 0"></div>
+            <div class="tiny mono">char_det_chen.png (SHA:8a5f)</div>
+            <div class="port port-r"></div>
+          </div>
+
+          <div class="node" style="left:30px;top:155px">
+            <div class="flex-between tiny"><strong style="color:#86efac">无人环境场景图</strong><span class="mono">Ref #2</span></div>
+            <div class="thumb-film thumb-neon" style="height:56px;margin:6px 0"></div>
+            <div class="tiny mono">loc_kyoto_alley.png (SHA:23cd)</div>
+            <div class="port port-r" style="background:var(--status-ok)"></div>
+          </div>
+
+          <div class="node" style="left:30px;top:285px">
+            <div class="flex-between tiny"><strong style="color:#fcd34d">名导色卡 (仅借光色)</strong><span class="mono">Palette</span></div>
+            <div class="flex-row" style="margin:6px 0;gap:3px">
+              <span style="flex:1;height:18px;border-radius:3px;background:#0d1b2a"></span>
+              <span style="flex:1;height:18px;border-radius:3px;background:#e09f3e"></span>
+              <span style="flex:1;height:18px;border-radius:3px;background:#2ec4b6"></span>
+              <span style="flex:1;height:18px;border-radius:3px;background:#1b263b"></span>
+            </div>
+            <div class="tiny mono">王家卫·霓虹雨夜色卡</div>
+            <div class="port port-r" style="background:var(--status-warn)"></div>
+          </div>
+
+          <div class="node node-shot" style="left:455px;top:115px">
+            <div class="port port-l"></div>
+            <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S014 · 目标镜头卡</strong><span class="pill pill-blue">3 逻辑引用</span></div>
+            <div class="thumb-film thumb-neon" style="margin-bottom:6px"></div>
+            <div class="tiny">连线直接写入 <code>links</code> 表（零物理文件复制），双向同步至底部创作坞</div>
+          </div>
+
+          <div class="canvas-bar">
+            <span class="tiny">画布与资产库双向同步</span>
+            <button class="btn" style="padding:3px 9px" onclick="clearWires()">✂ 断开全部连线</button>
+            <button class="btn btn-primary" style="padding:3px 9px" onclick="restoreWires()">↺ 恢复连线</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -109,33 +159,36 @@
     <div class="panel">
       <div class="panel-header"><span id="inspTitle">Shot 014 Details</span><button class="btn" style="padding:2px 7px">进入精修台 →</button></div>
       <div class="panel-body">
-        <div class="tiny" style="margin-bottom:4px">Prompt</div>
+        <div class="tiny" style="margin-bottom:4px">Prompt（含表演节拍与依据）</div>
         <div style="background:var(--bg-input);padding:8px;border-radius:6px;font-size:12px;margin-bottom:10px;border:1px solid var(--border-subtle)">
-          Low-angle handheld camera tracking Detective Chen walking through rain-slicked traditional Kyoto machiya alleyway, glowing amber lanterns, 1080p 30fps cinematic film look
+          [0-3s] Low-angle handheld tracking Detective Chen pausing under lantern; [3-8s] slight frown, rain splashing on stone, 8.0s calibrated to dialogue pace.
         </div>
         <div class="kv"><span class="muted">Seed</span><span class="mono">849204812</span></div>
         <div class="kv"><span class="muted">Motion Strength</span><span class="mono">6.5</span></div>
-        <div class="kv"><span class="muted">Frame-rate</span><span class="mono">30fps</span></div>
-        <div class="kv"><span class="muted">Duration</span><span class="mono">8.0s</span></div>
+        <div class="kv"><span class="muted">Duration (表演校准)</span><span class="mono">8.0s</span></div>
         <div class="kv"><span class="muted">Relative Path</span><span class="mono tiny">02_takes/ch02/shot_014_v01.mp4</span></div>
-        <div class="kv"><span class="muted">SQLite</span><span style="color:var(--status-ok)">Synced</span></div>
-        <div class="kv" style="border:none"><span class="muted">Version</span><span class="mono">v01 (Draft)</span></div>
+        <div class="kv"><span class="muted">Logical Links</span><span class="mono" style="color:#93c5fd">3 Refs (零复制)</span></div>
+        <div class="kv" style="border:none"><span class="muted">SQLite</span><span style="color:var(--status-ok)">Synced</span></div>
       </div>
     </div>
   </div>
 
   <div class="spec-notes">
-    <strong>前端实现要点：</strong>支持 <strong>Grid / Table 一键切换</strong>（适配 100–250+ 镜头长视频）；Grid 模式悬停自动播放 720p Proxy 动图预览；双击任意镜头卡进入 M2 镜头精修与预演对比台。
+    <strong>前端实现要点：</strong>点击右上角 <strong>Canvas 连线</strong> 体验自由连线画布原型；节点连线仅写入 <code>links</code> 表（SHA-256 逻辑引用）；点击 <strong>↗ 独立窗口</strong> 通过 Electron 新建 <code>BrowserWindow</code> 弹出画布或剧本体检报告至副屏。
   </div>
 </div>
 <script>
 function setMode(m) {
   document.getElementById('gridView').style.display = m==='grid' ? 'grid' : 'none';
   document.getElementById('tableView').style.display = m==='table' ? 'table' : 'none';
-  document.getElementById('btnGrid').className = m==='grid' ? 'btn btn-primary' : 'btn';
-  document.getElementById('btnTable').className = m==='table' ? 'btn btn-primary' : 'btn';
+  document.getElementById('canvasView').style.display = m==='canvas' ? 'block' : 'none';
+  ['Grid','Table','Canvas'].forEach(k => {
+    document.getElementById('btn'+k).className = (m===k.toLowerCase()) ? 'btn btn-primary' : 'btn';
+  });
 }
 function selectShot(id) { document.getElementById('inspTitle').textContent = `Shot ${id.slice(1)} Details`; }
+function clearWires() { document.getElementById('wireSvg').style.opacity = '0.08'; }
+function restoreWires() { document.getElementById('wireSvg').style.opacity = '1'; }
 </script>
 </body>
 </html>

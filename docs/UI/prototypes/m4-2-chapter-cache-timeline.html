@@ -2,9 +2,11 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>M4.2 章节分段缓存条与三轨极简时间线 — AirDirector 原型</title>
+  <title>M4.2 按影响补齐提示条、章节缓存条与三轨极简时间线 — AirDirector 原型</title>
   <link rel="stylesheet" href="tokens.css" />
   <style>
+    .impact-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; border-radius:8px; margin-bottom:12px; background:rgba(245,158,11,.10); border:1px solid rgba(245,158,11,.45); }
+    .impact-bar.clean { background:var(--status-ok-soft); border-color:rgba(34,197,94,.45); }
     .cache-bar { display:grid; grid-template-columns:22% 28% 26% 24%; gap:6px; margin-bottom:10px; }
     .ch-seg { padding:7px 10px; border-radius:6px; font-size:11.5px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; }
     .ch-seg.cached { background:var(--status-ok-soft); border:1px solid rgba(34,197,94,.45); color:#86efac; }
@@ -21,22 +23,35 @@
 <body>
 <div class="proto-page">
   <div class="proto-banner">
-    <div class="proto-banner-title"><span class="proto-tag">M4.2</span> 章节分段缓存条（Cached / Re-encode）与三轨极简时间线（V1 / A1 / S1）</div>
-    <div class="proto-meta">对应组件：<code>AssemblyTimeline.tsx</code> · <code>ChapterCacheBar.tsx</code> · 参考原图：<code>04_合成与归档台</code></div>
+    <div class="proto-banner-title"><span class="proto-tag">M4.2</span> 「按影响补齐」智能提示条、章节缓存条与三轨极简时间线（V1 / A1 / S1）</div>
+    <div class="proto-meta">对应组件：<code>ImpactPatchBanner.tsx</code> · <code>AssemblyTimeline.tsx</code> · <code>ChapterCacheBar.tsx</code> · 对齐 PRD v2.3</div>
   </div>
 
   <div class="panel">
     <div class="panel-header">
-      <div class="flex-row">
+      <div class="flex-row" style="flex-wrap:wrap">
         <span>Assembly Timeline · 24:30</span>
+        <button class="btn" style="padding:3px 8px">📥 按分镜排入 V1</button>
+        <button class="btn" style="padding:3px 8px">🧲 自动吸附</button>
+        <button class="btn" style="padding:3px 8px">⇥ 紧凑无缝对齐</button>
         <button class="btn" style="padding:3px 8px">✂ 分割</button>
-        <button class="btn" style="padding:3px 8px">🧲 吸附</button>
-        <button class="btn" style="padding:3px 8px" onclick="flipCh02()">模拟修改 Ch02 镜头（切换缓存态）</button>
+        <button class="btn" style="padding:3px 8px" onclick="flipCh02()">模拟修改/恢复 Ch02（切换影响态）</button>
       </div>
       <span class="pill pill-blue mono">FFmpeg Segment Concat (-c copy)</span>
     </div>
 
     <div class="panel-body">
+      <!-- 按影响补齐智能提示条（PRD v2.3 §4.5） -->
+      <div class="impact-bar" id="impactBar">
+        <div class="flex-row" style="gap:10px">
+          <span class="pill pill-warn" id="impactBadge">按影响补齐</span>
+          <span id="impactSummary" style="font-size:12.5px">
+            <strong>0</strong> 项资产待重看 · <strong style="color:#fcd34d">3</strong> 个片段待补 · <strong style="color:#86efac">42</strong> 个片段可沿用，无需整集重做
+          </span>
+        </div>
+        <button class="btn btn-primary" id="impactBtn" onclick="applyPatch()">仅补齐受影响片段并更新成片</button>
+      </div>
+
       <div class="tiny" style="margin-bottom:6px">CHAPTER SEGMENT CACHE BAR（局部修改仅重编橙色章节，绿色章节直接无损复用）</div>
       <div class="cache-bar">
         <div class="ch-seg cached"><span><strong>Ch01: Intro</strong> (00:00–05:15)</span><span>Cached ✓</span></div>
@@ -49,7 +64,7 @@
         <div class="track-head"><strong>V1</strong><div class="tiny">Video: 02_takes</div></div>
         <div class="track-lane">
           <div class="clip clip-v" style="width:22%">S012_Godot_Previz.mp4</div>
-          <div class="clip clip-v" style="width:28%;border-color:var(--status-warn)">S014_H3_Master_v02.mp4</div>
+          <div class="clip clip-v" id="clipCh02" style="width:28%;border-color:var(--status-warn)">S014_H3_Master_v02.mp4</div>
           <div class="clip clip-v" style="width:26%">S088_Scenery_60fps.mp4</div>
           <div class="clip clip-v" style="width:24%">S142_Outro_Master.mp4</div>
         </div>
@@ -77,17 +92,31 @@
   </div>
 
   <div class="spec-notes">
-    <strong>前端实现要点：</strong><code>ChapterCacheBar</code> 实时订阅 <code>chapters.cache_status</code>；支持在 <code>V1</code> 调整镜头顺序/入出点以及在 <code>S1</code> 双击快速纠错 ASR 字幕文本，任何改动即时触发所属章节内容指纹失效。
+    <strong>前端实现要点（PRD v2.3 升级）：</strong>顶部 <code>ImpactPatchBanner</code> 与 <code>ChapterCacheBar</code> 实时联动，基于内容指纹与引用依赖图计算「待重看资产 / 待补片段 / 可沿用片段」并一键仅补齐受影响片段；<code>V1</code> 工具栏提供「按分镜排入 V1」「自动吸附」「紧凑无缝对齐」三个导演高频操作，避免滑向重型 NLE 复杂度。
   </div>
 </div>
 <script>
 let dirty = true;
-function flipCh02() {
-  dirty = !dirty;
-  const el = document.getElementById('ch02Seg');
-  el.className = 'ch-seg ' + (dirty ? 'reencode' : 'cached');
+function renderState() {
+  const seg = document.getElementById('ch02Seg');
+  const bar = document.getElementById('impactBar');
+  const badge = document.getElementById('impactBadge');
+  const summary = document.getElementById('impactSummary');
+  const btn = document.getElementById('impactBtn');
+  const clip = document.getElementById('clipCh02');
+  seg.className = 'ch-seg ' + (dirty ? 'reencode' : 'cached');
   document.getElementById('ch02Txt').textContent = dirty ? 'Re-encode ↻' : 'Cached ✓';
+  bar.className = 'impact-bar' + (dirty ? '' : ' clean');
+  badge.className = 'pill ' + (dirty ? 'pill-warn' : 'pill-ok');
+  badge.textContent = dirty ? '按影响补齐' : '全片缓存就绪';
+  summary.innerHTML = dirty
+    ? '<strong>0</strong> 项资产待重看 · <strong style="color:#fcd34d">3</strong> 个片段待补 · <strong style="color:#86efac">42</strong> 个片段可沿用，无需整集重做'
+    : '<strong>0</strong> 项资产待重看 · <strong>0</strong> 个片段待补 · <strong style="color:#86efac">45 / 45</strong> 个片段全部命中缓存，可直接秒级无损拼接';
+  btn.textContent = dirty ? '仅补齐受影响片段并更新成片' : '秒级无损拼接成片';
+  clip.style.borderColor = dirty ? 'var(--status-warn)' : 'rgba(59,130,246,.5)';
 }
+function flipCh02() { dirty = !dirty; renderState(); }
+function applyPatch() { dirty = false; renderState(); }
 </script>
 </body>
 </html>

@@ -2,74 +2,84 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>M1.4 底部悬浮创作坞与三道防呆护栏弹窗 — AirDirector 原型</title>
+  <title>M1.4 底部悬浮创作坞（技能/色卡挂载）与三道护栏弹窗 — AirDirector 原型</title>
   <link rel="stylesheet" href="tokens.css" />
   <style>
-    .dock { max-width:860px; margin:0 auto; background:var(--bg-elevated); backdrop-filter:blur(16px); border:1px solid var(--border-strong); border-radius:var(--radius-lg); padding:14px; box-shadow:var(--shadow-float); }
+    .dock { max-width:900px; margin:0 auto; background:var(--bg-elevated); backdrop-filter:blur(16px); border:1px solid var(--border-strong); border-radius:var(--radius-lg); padding:14px; box-shadow:var(--shadow-float); }
     .modal-card { background:var(--bg-surface); border:1px solid var(--border-strong); border-radius:var(--radius-md); padding:16px; }
+    .swatch { display:inline-block; width:10px; height:10px; border-radius:2px; }
   </style>
 </head>
 <body>
 <div class="proto-page">
   <div class="proto-banner">
-    <div class="proto-banner-title"><span class="proto-tag">M1.4</span> 底部悬浮创作坞（Floating Creation Dock）与三道防呆护栏弹窗</div>
-    <div class="proto-meta">对应组件：<code>FloatingCreationDock.tsx</code> · <code>GuardrailModals.tsx</code></div>
+    <div class="proto-banner-title"><span class="proto-tag">M1.4</span> 底部悬浮创作坞（支持技能/色卡与 5090 双引擎）及三道护栏弹窗</div>
+    <div class="proto-meta">对应组件：<code>FloatingCreationDock.tsx</code> · <code>GuardrailModals.tsx</code> · PRD v2.3</div>
   </div>
 
   <!-- 悬浮创作坞 -->
   <div class="dock">
-    <div class="flex-between" style="margin-bottom:8px">
-      <div class="flex-row">
+    <div class="flex-between" style="margin-bottom:8px;flex-wrap:wrap">
+      <div class="flex-row" style="flex-wrap:wrap">
         <span class="pill pill-blue mono">Target: Ch02 · Shot 014 (05:12–05:20)</span>
-        <span class="pill">Ref: Det. Chen (SHA: 8a5f…)</span>
-        <span class="pill">Ref: Kyoto Alley Rig</span>
+        <span class="pill">Ref: Det. Chen (三视图)</span>
+        <span class="pill pill-ok">Skill: 悬疑运镜与表演</span>
+        <span class="pill pill-warn">
+          <span class="swatch" style="background:#0d1b2a"></span>
+          <span class="swatch" style="background:#e09f3e"></span>
+          <span class="swatch" style="background:#2ec4b6"></span>
+          色卡: 霓虹雨夜 (1/3)
+        </span>
       </div>
       <span class="tiny mono">本镜预估：<strong style="color:#fcd34d" id="estCost">¥0.45</strong></span>
     </div>
+
+    <div class="tiny" style="margin-bottom:7px;padding:5px 9px;border-radius:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.28);color:#fde68a">
+      ✓ 视觉风格隔离约束已自动注入：<strong>仅借用所选名导色卡的光色与构图，严禁引入参考片的人物与剧情</strong>
+    </div>
+
     <textarea class="textarea" rows="3">Low-angle handheld camera tracking Detective Chen walking through rain-slicked traditional Kyoto machiya alleyway, glowing amber lanterns, water splashing on wet stone pavement, cinematic 1080p 30fps photorealistic documentary look</textarea>
-    <div class="flex-between" style="margin-top:10px">
-      <div class="flex-row">
-        <select class="select" style="width:165px" onchange="updateTier(this.value)">
-          <option value="0.00">Tier 1: Godot Previz</option>
+
+    <div class="flex-between" style="margin-top:10px;flex-wrap:wrap">
+      <div class="flex-row" style="flex-wrap:wrap">
+        <select class="select" style="width:230px" onchange="updateTier(this.value)">
+          <option value="0.00">Tier 1: Godot Previz (本地 ¥0)</option>
           <option value="0.12">Tier 2: Gemini Keyframe</option>
-          <option value="0.45" selected>Tier 3: H3 Draft</option>
-          <option value="1.80">Tier 4: H3 Master (2K)</option>
+          <option value="0.45" selected>Tier 3: H3 Draft (5090 Tela+Spark)</option>
+          <option value="1.80">Tier 4: H3 Master (5090 ComfyUI INT8)</option>
         </select>
-        <select class="select" style="width:120px"><option>16:9 1080p</option><option>2.39:1 遮幅</option><option>16:9 4K UHD</option></select>
-        <select class="select" style="width:88px"><option>30fps</option><option>24fps</option><option>60fps</option></select>
-        <button class="btn">+ 挂载锚点</button>
+        <select class="select" style="width:115px"><option>16:9 1080p</option><option>2.39:1 遮幅</option><option>16:9 4K UHD</option></select>
+        <select class="select" style="width:82px"><option>30fps</option><option>24fps</option><option>60fps</option></select>
+        <button class="btn">+ 技能/色卡</button>
       </div>
       <button class="btn btn-primary" style="padding:7px 18px">✦ Generate (⌘⏎)</button>
     </div>
   </div>
 
   <!-- 三道防呆护栏弹窗并排对照 -->
-  <div class="tiny" style="margin:24px 0 10px;letter-spacing:.06em">提交前自动触发的三类核心护栏弹窗（前端独立 Modal 组件）</div>
+  <div class="tiny" style="margin:22px 0 10px;letter-spacing:.06em">提交前自动触发的三类核心护栏弹窗</div>
   <div class="grid-3">
-    <!-- 1. Recipe Hash 命中缓存 -->
     <div class="modal-card" style="border-color:rgba(34,197,94,.45)">
       <div class="flex-between" style="margin-bottom:8px"><strong style="color:#86efac">1. 配方缓存命中（零扣费）</strong><span class="pill pill-ok mono">¥0.00</span></div>
-      <div class="tiny" style="margin-bottom:10px">检测到完全一致的 <code>Recipe Hash (9b4c…e10a)</code>，已存在于当前项目 <code>shot_014_v01.mp4</code>，无需重复调用云端模型。</div>
+      <div class="tiny" style="margin-bottom:10px">检测到完全一致的 <code>Recipe Hash (9b4c…e10a)</code>（含色卡与锚点 SHA-256），已存在于 <code>shot_014_v01.mp4</code>，无需重复占用 5090 算力。</div>
       <div class="flex-row" style="justify-content:flex-end">
         <button class="btn">强制重抽</button>
         <button class="btn btn-primary">直接复用文件</button>
       </div>
     </div>
 
-    <!-- 2. 预算 100% 硬拦截 -->
     <div class="modal-card" style="border-color:rgba(239,68,68,.5)">
       <div class="flex-between" style="margin-bottom:8px"><strong style="color:#fca5a5">2. 日预算上限硬拦截</strong><span class="pill pill-danger mono">100%</span></div>
-      <div class="tiny" style="margin-bottom:10px">本次预估 <strong>¥1.80</strong> 将使今日支出达到 <strong>¥51.20 / ¥50.00</strong>，系统已阻断自动提交以防止失控抽卡。</div>
+      <div class="tiny" style="margin-bottom:10px">本次预估 <strong>¥1.80</strong>（含 5090 机时折算）将使今日支出达到 <strong>¥51.20 / ¥50.00</strong>，系统已阻断自动提交。</div>
       <div class="flex-row" style="justify-content:flex-end">
         <button class="btn">调高限额</button>
         <button class="btn btn-danger">确认超额继续</button>
       </div>
     </div>
 
-    <!-- 3. 连败 2 次熔断回退 -->
     <div class="modal-card" style="border-color:rgba(245,158,11,.55)">
       <div class="flex-between" style="margin-bottom:8px"><strong style="color:#fcd34d">3. 连败 2 次熔断回退建议</strong><span class="pill pill-warn">Fail × 2</span></div>
-      <div class="tiny" style="margin-bottom:10px"><code>Shot 014</code> 已连续失败/废弃 2 次。建议回退至低成本确定性环节锁定构图，避免继续盲目重抽 H3 视频。</div>
+      <div class="tiny" style="margin-bottom:10px"><code>Shot 014</code> 已连续失败/废弃 2 次。建议回退至 Godot 机位预演或 Gemini 首尾帧锚定。</div>
       <div class="flex-row" style="justify-content:flex-end">
         <button class="btn btn-warn">切至 Godot Previz</button>
         <button class="btn btn-primary">切至 Gemini 首尾帧</button>
@@ -78,7 +88,7 @@
   </div>
 
   <div class="spec-notes">
-    <strong>前端实现要点：</strong>创作坞顶部必须显式绑定 <code>Target: ChXX · Shot XXX</code> 防止误覆盖；提交前依次执行 <code>gen:estimateCost</code> → <code>gen:checkRecipeCache</code> → 预算校验；同一镜头 <code>fail_streak &gt;= 2</code> 时必须弹出熔断回退建议。
+    <strong>前端实现要点：</strong>单项目最多挂载 <strong>3 套名导色卡</strong>，其标识一并参与 <code>Recipe Hash</code> 计算；Tier 3/4 路由默认映射至远程 AutoDL 5090 的 Tela+Spark 与 ComfyUI INT8 双引擎。
   </div>
 </div>
 <script>

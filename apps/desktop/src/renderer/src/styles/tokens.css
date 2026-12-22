@@ -193,10 +193,11 @@ body,
 [data-theme="light"] .wordmark-light { display: block; }
 [data-theme="light"] .wordmark-dark { display: none; }
 
-/* Inset dark-gray dividers for grouped cards and lists */
-.divide-y > :not(:first-child) {
+/* Inset dark-gray dividers for grouped cards and lists (overrides Tailwind v4 divide-y) */
+.divide-y > * {
   position: relative;
   border-top-width: 0 !important;
+  border-bottom-width: 0 !important;
 }
 .divide-y > :not(:first-child)::before {
   content: "";

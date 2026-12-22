@@ -34,6 +34,7 @@ export function toProjectSummary(projectRoot: string, json: ProjectJson): Projec
   return {
     projectId: json.project_id,
     title: json.title,
+    ...(json.description ? { description: json.description } : {}),
     preset: json.preset,
     rootName: path.basename(projectRoot),
     videoSpec: json.video_spec,
@@ -77,10 +78,12 @@ export async function createProjectScaffold(
   fs.mkdirSync(path.join(projectRoot, 'archive', 'refs_snapshot'), { recursive: true });
 
   const now = new Date().toISOString();
+  const trimmedDescription = input.description?.trim();
   const projectJson: ProjectJson = ProjectJsonSchema.parse({
     schema_version: '2.2',
     project_id: projectId,
     title: input.title,
+    ...(trimmedDescription ? { description: trimmedDescription } : {}),
     preset: input.preset,
     created_at: now,
     updated_at: now,

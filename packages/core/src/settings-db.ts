@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     version     INTEGER PRIMARY KEY,
     applied_at  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS project_locations (
+    project_id  TEXT PRIMARY KEY,
+    root_path   TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
 `;
 
 const WORKSTATION_V2_COLUMNS: Array<{ name: string; ddl: string }> = [
@@ -271,6 +277,39 @@ export class SettingsDB {
     await this.writeQueue.enqueue(() => {
       this.db.prepare('DELETE FROM workstations WHERE id = ?').run(id);
     });
+  }
+
+  async registerProjectLocation(projectId: string, rootPath: string): Promise<void> {
+    const resolved = path.resolve(rootPath);
+    const now = new Date().toISOString();
+    await this.writeQueue.enqueue(() => {
+      this.db
+        .prepare(
+          `INSERT INTO project_locations (project_id, root_path, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(project_id) DO UPDATE SET
+             root_path = excluded.root_path,
+             updated_at = excluded.updated_at`
+        )
+        .run(projectId, resolved, now);
+    });
+  }
+
+  getProjectLocation(projectId: string): string | null {
+    const row = this.db
+      .prepare('SELECT root_path FROM project_locations WHERE project_id = ?')
+      .get(projectId) as { root_path?: string } | undefined;
+    return row?.root_path ? String(row.root_path) : null;
+  }
+
+  listProjectLocations(): Array<{ projectId: string; rootPath: string }> {
+    const rows = this.db
+      .prepare('SELECT project_id, root_path FROM project_locations ORDER BY updated_at DESC')
+      .all() as Array<{ project_id: string; root_path: string }>;
+    return rows.map((r) => ({
+      projectId: String(r.project_id),
+      rootPath: String(r.root_path),
+    }));
   }
 
   async checkpointTruncate(): Promise<CheckpointResult> {

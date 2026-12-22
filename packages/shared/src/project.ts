@@ -27,6 +27,7 @@ export const ProjectJsonSchema = z.object({
   schema_version: z.literal('2.2'),
   project_id: ProjectIdSchema,
   title: z.string().min(1).max(200),
+  description: z.string().max(2000).optional(),
   preset: PresetIdSchema,
   created_at: z.string(),
   updated_at: z.string(),
@@ -92,6 +93,7 @@ export type AssetCategory = z.infer<typeof AssetCategorySchema>;
 export interface ProjectSummary {
   projectId: string;
   title: string;
+  description?: string;
   preset: z.infer<typeof PresetIdSchema>;
   rootName: string;
   videoSpec: ProjectJson['video_spec'];

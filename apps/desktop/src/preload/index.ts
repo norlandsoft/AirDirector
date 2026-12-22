@@ -9,6 +9,7 @@ import {
 const api: AirDirectorBridgeApi = {
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.APP_LIST_PROJECTS),
   getActiveProject: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_ACTIVE_PROJECT),
+  getDefaultProjectsDir: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_DEFAULT_PROJECTS_DIR),
   createProject: (input) => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_CREATE, input),
   openProject: (projectId) => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_OPEN, projectId),
   closeProject: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_CLOSE),

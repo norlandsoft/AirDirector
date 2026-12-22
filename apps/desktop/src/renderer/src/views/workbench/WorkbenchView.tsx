@@ -142,10 +142,15 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       </div>
 
                       <div className="flex items-center justify-between gap-2 p-3.5">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="truncate text-sm font-semibold text-slate-100">
                             {project.title}
                           </div>
+                          {project.description && (
+                            <div className="mt-0.5 line-clamp-1 text-[11px] text-slate-400">
+                              {project.description}
+                            </div>
+                          )}
                           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
                             <Clock className="h-3 w-3 shrink-0" />
                             <span>{formatUpdatedAt(project.updatedAt, isZh)}</span>

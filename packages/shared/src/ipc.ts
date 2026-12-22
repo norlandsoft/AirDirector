@@ -21,6 +21,7 @@ import type {
 export const IPC_CHANNELS = {
   APP_LIST_PROJECTS: 'app:listProjects',
   APP_GET_ACTIVE_PROJECT: 'app:getActiveProject',
+  APP_GET_DEFAULT_PROJECTS_DIR: 'app:getDefaultProjectsDir',
   PROJECT_CREATE: 'project:create',
   PROJECT_OPEN: 'project:open',
   PROJECT_CLOSE: 'project:close',
@@ -51,6 +52,7 @@ export const IPC_CHANNELS = {
 export interface AirDirectorBridgeApi {
   listProjects(): Promise<ProjectSummary[]>;
   getActiveProject(): Promise<ProjectSummary | null>;
+  getDefaultProjectsDir(): Promise<string>;
   createProject(input: CreateProjectInput): Promise<ProjectSummary>;
   openProject(projectId: string): Promise<ProjectSummary>;
   closeProject(): Promise<void>;

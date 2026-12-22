@@ -295,14 +295,34 @@ function registerAirMediaProtocol(): void {
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.handle(IPC_CHANNELS.APP_LIST_PROJECTS, () => scanProjects(DEFAULT_PROJECTS_DIR));
+  ipcMain.handle(IPC_CHANNELS.APP_LIST_PROJECTS, () => {
+    const map = new Map<string, ProjectSummary>();
+    for (const summary of scanProjects(DEFAULT_PROJECTS_DIR)) {
+      map.set(summary.projectId, summary);
+    }
+    for (const loc of getSettingsDb().listProjectLocations()) {
+      if (map.has(loc.projectId)) continue;
+      try {
+        if (fs.existsSync(path.join(loc.rootPath, 'project.json'))) {
+          const summary = toProjectSummary(loc.rootPath, readProjectJson(loc.rootPath));
+          map.set(summary.projectId, summary);
+        }
+      } catch {
+        // Skip unreachable or corrupted external folders safely.
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  });
 
   ipcMain.handle(IPC_CHANNELS.APP_GET_ACTIVE_PROJECT, () => getActiveSummary());
+
+  ipcMain.handle(IPC_CHANNELS.APP_GET_DEFAULT_PROJECTS_DIR, () => DEFAULT_PROJECTS_DIR);
 
   ipcMain.handle(IPC_CHANNELS.PROJECT_CREATE, async (_event, rawInput: unknown) => {
     const input = CreateProjectInputSchema.parse(rawInput);
     const targetParent = input.parentDir ? path.resolve(input.parentDir) : DEFAULT_PROJECTS_DIR;
     const created = await createProjectScaffold(targetParent, input);
+    await getSettingsDb().registerProjectLocation(created.summary.projectId, created.projectRoot);
     await closeActiveProject();
     activeProjectId = created.summary.projectId;
     activeProjectRoot = created.projectRoot;
@@ -315,7 +335,11 @@ function registerIpcHandlers(): void {
     if (!projectId || projectId.includes('/') || projectId.includes('..')) {
       throw new Error('Invalid project id.');
     }
-    const projectRoot = path.join(DEFAULT_PROJECTS_DIR, projectId);
+    const registered = getSettingsDb().getProjectLocation(projectId);
+    const projectRoot =
+      registered && fs.existsSync(path.join(registered, 'project.json'))
+        ? registered
+        : path.join(DEFAULT_PROJECTS_DIR, projectId);
     const summary = toProjectSummary(projectRoot, readProjectJson(projectRoot));
     await closeActiveProject();
     activeProjectId = summary.projectId;

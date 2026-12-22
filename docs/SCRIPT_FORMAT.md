@@ -1,203 +1,171 @@
-# AirDirector 剧本文件格式规范（Shooting Script v1.0）
+# AirDirector 剧本文件格式规范（Shooting Script v1.1）
 
-> **文档状态**：定稿（v1.0）  
+> **文档状态**：定稿（v1.1）  
 > **适用范围**：Gemini（创意与设计端） ↔ AirDirector 导演台（资产绑定与拍摄执行端）  
-> **文件定位**：单文件纯文本 JSON，包含**完整剧情、场次划分、角色/场景/道具清单及每场分镜设计**  
+> **核心升级**：全面适配 AirDirector **6 大视频类型** 的真实组织层级（`episodic` 三层 / `segmented` 两层 / `reel` 扁平一层）  
 > **更新日期**：2026-12-22
 
 ---
 
 ## 1. 核心定位与职责边界
 
-在 AirDirector 工作流中，**「剧本」文件是 Gemini 与导演台之间唯一的标准化交接契约**（等同于影视工业中的 *Shooting Script / 拍摄统筹剧本*）。
+在 AirDirector 工作流中，**「剧本」文件是 Gemini 与导演台之间唯一的标准化交接契约**。
 
 | 维度 | Gemini（创意与设计端） | AirDirector 导演台（执行与资产端） |
 | :--- | :--- | :--- |
-| **核心职责** | 编剧、分场、角色/场景文字设定、分镜拆解、景别/运镜/台词/时长、初始视觉 Prompt | 导入校验、绑定真实物理图片（定妆照/场景图/首尾帧）、`Recipe Hash` 去重、调度 **MiniMax-H3 / Tela** 出片、Take 精修锁定、剪辑与交付 |
-| **写入内容** | 纯结构化文本与逻辑 ID | `project.db` 账本、`links` 逻辑引用、`02_takes/` 媒体文件与 `04_out/` 成片 |
-| **禁止事项** | 禁止写入本地绝对路径；禁止嵌入 Base64 图片/视频；禁止管理 Take 版本 | 禁止在未解锁情况下静默改写已确认的剧本原稿 |
+| **核心职责** | 根据视频类型生成剧情/提纲、合理划分层级（剧集·场景 / 段落 / 镜头）、角色/场景/产品文字设定、分镜 Prompt | 导入校验、自适应展示层级、绑定真实物理图片、调度 **MiniMax-H3 / Tela** 出片、Take 精修锁定、剪辑与交付 |
+| **禁止事项** | 禁止写入本地绝对路径；禁止嵌入 Base64 媒体；禁止管理 Take 版本 | 禁止在未解锁情况下静默改写已确认的剧本原稿 |
 
 ---
 
-## 2. 文件命名、存储与粒度约定
+## 2. 六大视频类型的组织层级适配矩阵
 
-- **推荐文件名**：`{项目简称}.script.json`（例如 `kyoto-rain.script.json`）
-- **项目内归档路径**：`01_brief/script_v001.json`、`01_brief/script_v002.json`（仅相对路径，保留历史版本）
-- **拆分粒度**：
-  - 单部 1–40 分钟作品（约 150–250 镜，约 150–400 KB）：**1 个剧本文件**
-  - 多集连续短剧：**1 集 = 1 个剧本文件**（避免单文件过长影响 Gemini 输出稳定性）
-- **编码要求**：UTF-8，合法 JSON（无注释、无尾逗号）
+不同题材的叙事结构差异巨大，AirDirector 将 6 种类型收敛为 **3 种结构原型（`structure`）**，底层共用一套 Schema，前端界面自动切换对应术语与侧栏形态：
+
+| 视频类型 (`preset`) | 结构原型 (`structure`) | 层级结构与 UI 术语 | 交接文件粒度 | 该类型特有核心字段 | 侧栏形态 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`film`（影视短剧）** | `episodic`（三层） | **剧集 → 场景 → 分镜** | 1 集 = 1 文件（`ep01.script.json`）；短片可用单文件 | `episode`、`timeOfDay`、`characterIds`、`locationId`、`dialogue`、`chainFromPrev` | 剧集选择器 + 场景树 |
+| **`podcast`（播客访谈）** | `segmented`（两层） | **段落 → 镜头/空镜** | 单文件 | `timeRangeMs`、`speaker`、`transcript`、`isBRollGap` | 段落/时间轴目录 |
+| **`vlog`（视频记录）** | `segmented`（两层） | **段落 → 镜头** | 单文件 | `locationName`、`voiceover`、`highlight` | 行程段落列表 |
+| **`tutorial`（知识教程）** | `segmented`（两层） | **章节 → 演示/讲解镜** | 单文件 | `keyPoint`、`screenCue`、`narration` | 知识章节目录 |
+| **`nature`（风光影像）** | `reel`（一层扁平） | **镜头序列**（无分集/分场） | 单文件 | `locationName`、`lighting`、`weather`、`season`、`promoteToLibrary` | 隐藏多层树，直达镜头墙 |
+| **`ad`（广告创意）** | `reel`（一层扁平） | **镜头序列**（无分集/分场） | 单文件 | `aspectVariants`、`productFocus`、`ctaText`、`beatSec` | 隐藏多层树，直达镜头墙 |
 
 ---
 
-## 3. 顶层数据结构规范
+## 3. 文件命名与存储约定
+
+- **单集 / 扁平类（`nature` / `ad` / `podcast` / `vlog` / `tutorial`）**：
+  - 文件名：`{项目简称}.script.json`
+  - 项目内归档：`01_brief/script_v001.json`、`01_brief/script_v002.json`
+- **多集短剧（`film` + `episodic`）**：
+  - 文件名：`{项目简称}-ep01.script.json`、`{项目简称}-ep02.script.json`
+  - 项目内归档：`01_brief/ep01/script_v001.json`、`01_brief/ep02/script_v001.json`
+  - 可选附带 `01_brief/series.json` 记录剧集总表、全剧人物圣经与跨集世界观。
+- **编码与大小**：UTF-8 合法 JSON；20–40 分钟单集（150–250 镜）通常仅 150–400 KB。
+
+---
+
+## 4. 统一顶层数据结构规范（v1.1）
 
 | 字段 | 类型 | 必填 | 说明 |
 | :--- | :--- | :---: | :--- |
-| `format` | `"airdirector-script"` | ✅ | 固定格式标识，用于导入校验 |
-| `schemaVersion` | `"1.0"` | ✅ | 规范版本号，便于后续平滑迁移 |
-| `version` | `string` | ✅ | 剧本版本号，如 `"v001"`、`"v002"` |
-| `status` | `"draft" \| "locked"` | ✅ | `"locked"` 表示确认稿，导入后默认只读留痕 |
-| `meta` | `object` | ✅ | 作品标题、题材预设、梗概、画风关键词、画幅与帧率 |
-| `assets` | `object` | ✅ | 待绑定资产清单（`characters` / `locations` / `props`），**仅文字与逻辑 ID** |
-| `story` | `object` | ✅ | 完整剧本原文（Markdown），供后续智能体理解全局剧情 |
-| `scenes` | `Scene[]` | ✅ | 场次划分列表（对应 `project.db` 的 `chapters`），每场内含分镜数组 `shots` |
+| `format` | `"airdirector-script"` | ✅ | 固定格式标识 |
+| `schemaVersion` | `"1.1"` | ✅ | 规范版本号（向后兼容 v1.0 的 `scenes` 写法） |
+| `version` | `string` | ✅ | 稿件版本号，如 `"v001"` |
+| `status` | `"draft" \| "locked"` | ✅ | `"locked"` 表示确认稿只读保护 |
+| `structure` | `"episodic" \| "segmented" \| "reel"` | ✅ | 结构原型，决定 UI 侧栏与层级术语 |
+| `meta` | `object` | ✅ | 标题、类型 `preset`、梗概、风格关键词、画幅、帧率（广告可含 `aspectVariants`） |
+| `episode` | `object` | 条件 | **仅 `episodic`（影视短剧）必填**：`{ episodeNo, title, totalEpisodes?, hookSummary? }` |
+| `assets` | `object` | ⬜ | 待绑定资产清单：`characters[]` / `locations[]` / `props[]`（无文件路径） |
+| `story` | `object` | ⬜ | 完整剧本/提纲/口播稿原文（`{ language, markdown }`） |
+| `groups` | `Group[]` | ✅ | 统一容器数组：<br>• `episodic`：`group.kind = "scene"`（多个场景）<br>• `segmented`：`group.kind = "segment"` 或 `"section"`（多个段落/章节）<br>• `reel`：仅需 **1 个默认组**（`group.kind = "reel"`）承载所有镜头 |
 
-### 3.1 `meta` 对象
-
-| 字段 | 类型 | 必填 | 说明 |
-| :--- | :--- | :---: | :--- |
-| `title` | `string` | ✅ | 作品标题 |
-| `preset` | `"film" \| "nature" \| "podcast" \| "vlog" \| "tutorial" \| "ad"` | ✅ | 对应 AirDirector 6 大项目类型 |
-| `logline` | `string` | ✅ | 一句话梗概 |
-| `styleNotes` | `string` | ⬜ | 全局光影、色调、质感与镜头美学关键词 |
-| `aspectRatio` | `string` | ✅ | 画幅比例，如 `"16:9"` |
-| `fps` | `number` | ✅ | 目标帧率，如 `30` 或 `60` |
-
-### 3.2 `assets` 对象（纯逻辑清单，无文件路径）
-
-- **`characters[]`**：`id`（如 `char_linxia`）、`name`、`role`、`appearance`、`portraitPrompt`（用于生成白底三视图/面部特写定妆照）
-- **`locations[]`**：`id`（如 `loc_kyoto_street`）、`name`、`lighting`、`platePrompt`（用于生成无人环境场景基准图）
-- **`props[]`**：`id`（如 `prop_umbrella`）、`name`、`description`
-
-> 导入导演台后，`assets` 会自动成为待绑定槽位；用户可在导演台中选择**从全局 `素材库` 逻辑引用**，或**用 Gemini 生成并绑定**真实图片。
-
-### 3.3 `story` 对象
-
-- `language`: 如 `"zh-CN"`
-- `markdown`: 完整剧本原文（Markdown 格式），保持叙事、对白与舞台提示完整。
-
-### 3.4 `scenes[]`（场次）
+### 4.1 `groups[]` 公共字段
 
 | 字段 | 类型 | 必填 | 说明 |
 | :--- | :--- | :---: | :--- |
-| `code` | `string` | ✅ | 场次唯一短码，仅含字母/数字/`_`/`-`，如 `"ch01"` |
-| `title` | `string` | ✅ | 场次标题 |
-| `timeOfDay` | `"day" \| "night" \| "dawn" \| "dusk" \| "interior" \| "other"` | ⬜ | 时段/内外景，辅助光影连戏校验 |
+| `code` | `string` | ✅ | 唯一短码，如 `"sc01"` / `"seg01"` / `"reel01"` |
+| `kind` | `"scene" \| "segment" \| "section" \| "reel"` | ✅ | 容器语义类型 |
+| `title` | `string` | ✅ | 名称（`reel` 可直接填 `"主序列"` 或片名） |
+| `summary` | `string` | ⬜ | 2–3 句局部梗概（供智能体局部注入上下文） |
+| `scriptExcerpt` | `string` | ⬜ | 对应剧本/讲稿摘录 |
+| `timeOfDay` | `string` | ⬜ | 短剧/Vlog 常用：`"day" \| "night" \| "dawn" \| "dusk"` |
+| `timeRangeMs` | `[number, number]` | ⬜ | 播客/教程常用：段落起止时间（毫秒） |
+| `keyPoint` | `string` | ⬜ | 教程常用：本节核心知识点 |
 | `locationId` | `string` | ⬜ | 关联 `assets.locations[].id` |
-| `summary` | `string` | ✅ | **2–3 句场次梗概**（供后续智能体局部注入上下文） |
-| `scriptExcerpt` | `string` | ⬜ | 本场对应剧本摘录 |
-| `shots` | `Shot[]` | ✅ | 本场分镜开拍单列表 |
+| `shots` | `Shot[]` | ✅ | 该组内的分镜开拍单列表 |
 
-### 3.5 `shots[]`（分镜开拍单）
+### 4.2 `shots[]` 公共字段 + 题材扩展字段
 
-| 字段 | 类型 | 必填 | 说明 |
-| :--- | :--- | :---: | :--- |
-| `shotUid` | `string` | ✅ | **全局稳定唯一键**（如 `"ch01_s010"`），改稿插镜时必须保持已有镜头不变 |
-| `shotNo` | `number` | ✅ | 场内排序号，**建议按 `10, 20, 30` 间隔递增**（插镜可用 `15`） |
-| `title` | `string` | ✅ | 镜头简短标题 |
-| `framing` | `string` | ⬜ | 景别代码：`ECU / CU / MCU / MS / MLS / WS / EWS` |
-| `cameraMove` | `string` | ⬜ | 运镜描述，如 `"缓慢推进"`、`"固定机位"`、`"微移跟拍"` |
-| `durationSec` | `number` | ✅ | 建议时长（秒），用于对接 H3 / Tela 与台词节奏校验 |
-| `preferredMode` | `"ingredients" \| "frames"` | ✅ | 建议拍摄模式：`ingredients`（参考图拍摄）/ `frames`（首尾帧拍摄） |
-| `chainFromPrev` | `boolean` | ⬜ | 为 `true` 时，拍摄页提示「一键承接上一镜尾帧」 |
-| `characterIds` | `string[]` | ⬜ | 本镜出场角色 ID 列表（按优先级排序，**第 1 位为主锚**） |
-| `locationId` | `string` | ⬜ | 本镜所在场景 ID |
-| `propIds` | `string[]` | ⬜ | 本镜关键道具 ID 列表 |
-| `dialogue` | `string` | ⬜ | 本镜台词/旁白 |
-| `emotion` | `string` | ⬜ | 情绪与表演提示 |
-| `prompt` | `string` | ✅ | 面向 **H3 / Tela** 的精简视觉生成提示词 |
-| `startFramePrompt` | `string` | ⬜ | 首帧静态画面提示词（用于 Gemini 定帧） |
-| `endFramePrompt` | `string` | ⬜ | 尾帧静态画面提示词（用于转场/精确落幅） |
-| `motionStrength` | `number` | ⬜ | 建议运动强度 `0.0 – 1.0` |
-| `transitionToNext` | `"cut" \| "dissolve" \| "match_cut" \| "fade"` | ⬜ | 与下一镜的转场意图 |
+| 字段 | 类型 | 必填 | 适用 | 说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `shotUid` | `string` | ✅ | 全部 | 全局稳定唯一键（如 `"ep01_sc01_s010"`、`"reel_s010"`） |
+| `shotNo` | `number` | ✅ | 全部 | 排序号，建议按 `10, 20, 30` 间隔编号 |
+| `title` | `string` | ✅ | 全部 | 镜头简短标题 |
+| `durationSec` | `number` | ✅ | 全部 | 建议时长（秒） |
+| `preferredMode` | `"ingredients" \| "frames"` | ✅ | 全部 | 推荐拍摄模式（参考图 / 首尾帧） |
+| `prompt` | `string` | ✅ | 全部 | 面向 **H3 / Tela** 的精简视觉提示词 |
+| `framing` / `cameraMove` | `string` | ⬜ | 全部 | 景别 / 运镜 |
+| `motionStrength` | `number` | ⬜ | 全部 | 运动强度 `0.0 – 1.0` |
+| `chainFromPrev` | `boolean` | ⬜ | 全部 | 为 `true` 时提示「承接上一镜尾帧」 |
+| `characterIds` / `locationId` / `propIds` | `string[] / string` | ⬜ | 全部 | 引用 `assets` 中的逻辑 ID（`characterIds[0]` 为主锚） |
+| `startFramePrompt` / `endFramePrompt` | `string` | ⬜ | 全部 | 首/尾帧静态画面生成提示词 |
+| `dialogue` / `emotion` | `string` | ⬜ | 短剧/Vlog | 台词与表演情绪 |
+| `speaker` / `isBRollGap` | `string / boolean` | ⬜ | 播客 | 说话人与是否为待补空镜缺口 |
+| `screenCue` / `narration` | `string` | ⬜ | 教程 | 录屏/图示提示与旁白 |
+| `lighting` / `weather` / `season` / `promoteToLibrary` | `string / boolean` | ⬜ | 风光 | 光比/天气/季节与是否推荐回流全局素材库 |
+| `productFocus` / `ctaText` / `aspectVariants` | `string / string[]` | ⬜ | 广告 | 产品卖点、转化文案与套版比例（如 `["16:9","9:16"]`） |
 
 ---
 
-## 4. 完整示例文件（`kyoto-rain.script.json`）
+## 5. 三种结构原型标准示例
+
+### 示例 A：`film`（影视短剧 · `episodic` 三层）
 
 ```json
 {
   "format": "airdirector-script",
-  "schemaVersion": "1.0",
+  "schemaVersion": "1.1",
   "version": "v001",
   "status": "draft",
+  "structure": "episodic",
   "meta": {
     "title": "京都雨夜",
     "preset": "film",
-    "logline": "两名久别重逢的故人在雨夜街角擦肩后短暂驻足。",
-    "styleNotes": "冷暖霓虹对比，湿润石板反光，35mm 胶片颗粒，克制写实",
+    "logline": "两名故人在雨夜街角擦肩后短暂驻足。",
+    "styleNotes": "冷暖霓虹对比，湿润石板反光，35mm 胶片颗粒",
     "aspectRatio": "16:9",
     "fps": 30
   },
+  "episode": {
+    "episodeNo": 1,
+    "title": "第一集：雨夜初遇",
+    "totalEpisodes": 12,
+    "hookSummary": "雨夜街头的一声呼唤揭开尘封往事。"
+  },
   "assets": {
     "characters": [
-      {
-        "id": "char_linxia",
-        "name": "林夏",
-        "role": "女主",
-        "appearance": "26岁东亚女性，黑色微卷短发，米白长风衣，神情克制",
-        "portraitPrompt": "纯白背景三视图角色定妆照，26岁东亚女性，黑色微卷短发，米白长风衣，中性柔光，高一致性"
-      }
+      { "id": "char_linxia", "name": "林夏", "role": "女主", "appearance": "26岁东亚女性，黑色短发，米白风衣", "portraitPrompt": "纯白背景三视图角色定妆照..." }
     ],
     "locations": [
-      {
-        "id": "loc_kyoto_street",
-        "name": "京都雨夜街角",
-        "lighting": "夜间、暖黄路灯与青蓝霓虹反射",
-        "platePrompt": "无人街道环境基准图，雨夜湿润石板路，传统木构屋檐与暖冷霓虹倒影，电影质感"
-      }
-    ],
-    "props": [
-      {
-        "id": "prop_umbrella",
-        "name": "透明长柄伞",
-        "description": "伞面挂满雨滴，折射霓虹光斑"
-      }
+      { "id": "loc_kyoto", "name": "京都雨夜街角", "lighting": "暖黄路灯与青蓝霓虹反射", "platePrompt": "无人街道环境基准图..." }
     ]
   },
-  "story": {
-    "language": "zh-CN",
-    "markdown": "# 第一场：雨夜初遇\n\n（外景 / 夜 / 雨）\n霓虹倒映在湿润的石板路上，林夏撑着透明伞缓慢走入街角。\n她在一盏暖黄路灯下停住脚步，听到熟悉的声音后缓缓回头。\n\n**林夏**：你终于来了。"
-  },
-  "scenes": [
+  "story": { "language": "zh-CN", "markdown": "# 第一集：雨夜初遇\n\n（外景 / 夜 / 雨）……" },
+  "groups": [
     {
-      "code": "ch01",
-      "title": "雨夜初遇",
+      "code": "sc01",
+      "kind": "scene",
+      "title": "雨夜街角",
       "timeOfDay": "night",
-      "locationId": "loc_kyoto_street",
-      "summary": "林夏雨夜独行至街角，听到熟悉声音后在路灯下缓缓回头。",
-      "scriptExcerpt": "霓虹倒映在湿润的石板路上……林夏停下脚步：“你终于来了。”",
+      "locationId": "loc_kyoto",
+      "summary": "林夏独行至街角，听到熟悉声音后缓缓回头。",
       "shots": [
         {
-          "shotUid": "ch01_s010",
+          "shotUid": "ep01_sc01_s010",
           "shotNo": 10,
           "title": "雨夜街角全景",
           "framing": "WS",
           "cameraMove": "缓慢推进",
           "durationSec": 5,
           "preferredMode": "ingredients",
-          "chainFromPrev": false,
           "characterIds": ["char_linxia"],
-          "locationId": "loc_kyoto_street",
-          "propIds": ["prop_umbrella"],
-          "dialogue": "",
-          "emotion": "克制、孤独",
-          "prompt": "广角电影镜头，雨夜霓虹倒映湿润石板路，林夏撑透明伞缓慢走入画面，镜头缓慢推进，浅景深",
-          "startFramePrompt": "林夏背影远景站立在雨夜京都街角入口，透明伞折射蓝暖光",
-          "endFramePrompt": "林夏走近至中景街灯下方，停步微侧身",
-          "motionStrength": 0.5,
-          "transitionToNext": "cut"
+          "locationId": "loc_kyoto",
+          "prompt": "广角电影镜头，雨夜霓虹倒映石板路，林夏撑透明伞走入画面..."
         },
         {
-          "shotUid": "ch01_s020",
+          "shotUid": "ep01_sc01_s020",
           "shotNo": 20,
           "title": "霓虹下的回眸",
           "framing": "CU",
-          "cameraMove": "微移跟拍",
           "durationSec": 4,
           "preferredMode": "frames",
           "chainFromPrev": true,
-          "characterIds": ["char_linxia"],
-          "locationId": "loc_kyoto_street",
-          "propIds": [],
           "dialogue": "你终于来了。",
-          "emotion": "微怔后归于平静",
-          "prompt": "特写镜头，林夏在暖黄路灯与蓝色雨雾中缓缓回头看向镜头，发丝微湿，电影胶片颗粒",
-          "startFramePrompt": "承接上一镜尾帧：林夏侧身停在街灯下",
-          "endFramePrompt": "林夏正面回眸特写，眼神直视镜头，背景霓虹虚化",
-          "motionStrength": 0.6,
-          "transitionToNext": "cut"
+          "characterIds": ["char_linxia"],
+          "locationId": "loc_kyoto",
+          "prompt": "特写镜头，林夏在雨雾与路灯中缓缓回头..."
         }
       ]
     }
@@ -205,40 +173,127 @@
 }
 ```
 
+### 示例 B：`nature`（风光影像 · `reel` 一层扁平）
+
+```json
+{
+  "format": "airdirector-script",
+  "schemaVersion": "1.1",
+  "version": "v001",
+  "status": "draft",
+  "structure": "reel",
+  "meta": {
+    "title": "冰岛蓝调时刻",
+    "preset": "nature",
+    "logline": "6 分钟 4K60 高原湖泊与冰川航拍空镜合集。",
+    "styleNotes": "IMAX 自然纪实，高动态范围，通透冷暖光比",
+    "aspectRatio": "16:9",
+    "fps": 60
+  },
+  "groups": [
+    {
+      "code": "reel01",
+      "kind": "reel",
+      "title": "主镜头序列",
+      "shots": [
+        {
+          "shotUid": "reel_s010",
+          "shotNo": 10,
+          "title": "冰川湖镜面航拍",
+          "framing": "EWS",
+          "cameraMove": "高空缓推",
+          "durationSec": 8,
+          "preferredMode": "ingredients",
+          "lighting": "blue_hour_sunrise",
+          "weather": "thin_mist",
+          "season": "autumn",
+          "promoteToLibrary": true,
+          "prompt": "4K60 航拍，冰岛冰川湖静如镜面，晨雾缭绕松林山谷，金色霞光穿透低云..."
+        },
+        {
+          "shotUid": "reel_s020",
+          "shotNo": 20,
+          "title": "黑沙滩海浪慢镜",
+          "framing": "MS",
+          "cameraMove": "低空横移",
+          "durationSec": 6,
+          "preferredMode": "ingredients",
+          "lighting": "overcast",
+          "weather": "windy",
+          "promoteToLibrary": true,
+          "prompt": "4K60 低空横移，白色浪花缓慢涌上湿润火山黑沙滩，层次分明..."
+        }
+      ]
+    }
+  ]
+}
+```
+
+### 示例 C：`tutorial`（知识教程 · `segmented` 两层）
+
+```json
+{
+  "format": "airdirector-script",
+  "schemaVersion": "1.1",
+  "version": "v001",
+  "status": "draft",
+  "structure": "segmented",
+  "meta": {
+    "title": "电影布光三灯法",
+    "preset": "tutorial",
+    "logline": "10 分钟讲透主光、辅光与轮廓光的实战布光。",
+    "aspectRatio": "16:9",
+    "fps": 30
+  },
+  "story": { "language": "zh-CN", "markdown": "# 讲稿\n\n## 第一节：什么是主光\n……" },
+  "groups": [
+    {
+      "code": "sec01",
+      "kind": "section",
+      "title": "主光定位与高度",
+      "keyPoint": "45° 侧逆主光塑造立体感",
+      "timeRangeMs": [0, 120000],
+      "shots": [
+        {
+          "shotUid": "sec01_s010",
+          "shotNo": 10,
+          "title": "主光示意图动画",
+          "durationSec": 6,
+          "preferredMode": "frames",
+          "screenCue": "俯视灯位图高亮 45° 主光箭头",
+          "narration": "先把主光放在人物斜前方 45 度、高于视线一点的位置。",
+          "prompt": "极简深色摄影棚俯视布光示意图，人物模型与柔光箱形成 45 度光影过渡..."
+        }
+      ]
+    }
+  ]
+}
+```
+
+*(注：`ad` 广告创意同 `nature` 使用 `reel` 扁平结构，并在 `meta` 或 `shot` 中标注 `aspectVariants`、`productFocus`、`ctaText`；`podcast` / `vlog` 同 `tutorial` 使用 `segmented` 两层结构。)*
+
 ---
 
-## 5. 增量导入与合并规则（`v001 → v002`）
+## 6. 增量导入合并铁律（`v001 → v002`）
 
-导演台导入新版剧本时，必须遵守以下安全铁律：
-
-1. **原始归档**：将导入的 JSON 原样存至 `01_brief/script_{version}.json`（不覆盖历史版本）。
-2. **稳定匹配**：优先按 `shotUid` 匹配已有镜头；若缺失则回退至 `(scene.code, shotNo)`。
-3. **只改设计，不冲成果**：
-   - ✅ **可更新**：`title`、`framing`、`cameraMove`、`durationSec`、`dialogue`、`emotion`、`prompt`、`startFramePrompt`、`endFramePrompt`、`preferredMode`、`chainFromPrev`、`characterIds`、`locationId`、`propIds`、`motionStrength`。
-   - 🔒 **绝对保留**：已绑定的物理图片路径（定妆照/场景图/首尾帧）、`links` 表引用、`takes` 历史版本、`approved_take_id` 与当前审核状态（`approved` / `reviewing`）。
-4. **删除保护**：新版剧本中移除的镜头不删除物理 Take，仅在 UI 中标记为 `archived`（待导演手动确认）。
+1. **原始留痕**：每次导入原样保存至 `01_brief/` 对应版本文件，不覆盖历史版本。
+2. **稳定匹配**：优先按 `shotUid` 匹配，其次回退 `(group.code, shotNo)`。
+3. **只改设计，不冲成果**：仅更新文本/设计/提示词字段；**绝对保留**已绑定的物理图片、`links` 引用、历史 `takes` 与 `approved_take_id`。
+4. **删除保护**：新版中移除的镜头标记为 `archived`，不静默删除物理文件。
 
 ---
 
-## 6. 两层上下文注入规则
-
-为保证智能体「既懂剧情又省 token、不串戏」：
-
-- **LLM / dsh 拆镜与改写提示词时**：只注入「`meta.styleNotes` + 相关 `assets` 描述 + **当前场 `summary` 与 `scriptExcerpt`** + 前后相邻 1 镜」。
-- **MiniMax-H3 / Tela 生成视频时**：**只发送**该镜最终编译好的视觉 `prompt` + 绑定的真实参考图（`ingredients`）或首尾帧（`frames`），不混入整本剧本原文。
-
----
-
-## 7. 给 Gemini 的标准导出提示词（可直接复制）
+## 7. 给 Gemini 的通用导出提示词（自动适配 6 大类型）
 
 ```text
-请根据我们刚才讨论的剧情、角色、场景与分镜设计，严格按照 AirDirector Shooting Script v1.0 规范输出一个可直接保存为 .script.json 的纯 JSON 文件（不要输出注释或多余解释）：
+请严格按照 AirDirector Shooting Script v1.1 规范，将当前项目内容输出为一个可直接保存为 .script.json 的纯 UTF-8 JSON 文件（不要输出注释或多余解释）：
 
-1. 顶层必须包含：format ("airdirector-script")、schemaVersion ("1.0")、version ("v001")、status ("draft")、meta、assets、story、scenes。
-2. meta 包含：title、preset (film/nature/podcast/vlog/tutorial/ad)、logline、styleNotes、aspectRatio、fps。
-3. assets 包含 characters (id/name/role/appearance/portraitPrompt)、locations (id/name/lighting/platePrompt)、props (id/name/description)，禁止包含任何文件路径或图片数据。
-4. story 包含完整剧本 markdown 与 language。
-5. scenes 按场次划分，每场包含 code (如 ch01)、title、timeOfDay、locationId、summary (2-3句梗概)、scriptExcerpt、shots。
-6. shots 中每镜必须有全局唯一 shotUid (如 ch01_s010)、shotNo (按 10/20/30 间隔编号)、title、framing、cameraMove、durationSec、preferredMode ("ingredients" 或 "frames")、chainFromPrev (需要承接上一镜尾帧时为 true)、characterIds (主角排第一)、locationId、propIds、dialogue、emotion、prompt、startFramePrompt、endFramePrompt、motionStrength、transitionToNext。
-7. 输出必须是合法 UTF-8 JSON，不含绝对路径与 Base64。
+1. 顶层必须包含：format ("airdirector-script")、schemaVersion ("1.1")、version ("v001")、status ("draft")、structure、meta、groups。
+2. 请根据项目类型自动选择正确的 structure：
+   - film（影视短剧）→ structure: "episodic"（必须包含 episode 对象；groups 中每个元素 kind: "scene"，1 集输出 1 个文件）
+   - podcast / vlog / tutorial（播客/Vlog/教程）→ structure: "segmented"（不含 episode；groups 中每个元素 kind: "segment" 或 "section"）
+   - nature / ad（风光/广告）→ structure: "reel"（不含 episode；groups 中仅放 1 个默认元素 kind: "reel"，把所有镜头扁平排列在 shots 中）
+3. 禁止包含任何本地绝对路径或 Base64 图片数据；assets 中只写逻辑 ID 与文字描述。
+4. shots 中每镜必须包含：shotUid（全局稳定唯一键）、shotNo（按 10/20/30 间隔编号）、title、durationSec、preferredMode ("ingredients" 或 "frames")、prompt；并按题材补充对应字段（如短剧加 characterIds/dialogue/chainFromPrev，风光加 lighting/weather/promoteToLibrary，广告加 aspectVariants/productFocus/ctaText，教程加 keyPoint/screenCue/narration）。
+5. 输出必须是合法 JSON。
 ```

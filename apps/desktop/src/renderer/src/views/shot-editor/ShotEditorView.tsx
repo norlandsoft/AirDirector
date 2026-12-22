@@ -156,7 +156,7 @@ export function ShotEditorView(): React.JSX.Element {
   const [cameraMove, setCameraMove] = useState('');
   const [lensMm, setLensMm] = useState('');
   const [lighting, setLighting] = useState('');
-  const [durationSec, setDurationSec] = useState('5');
+  const [durationSec, setDurationSec] = useState(5);
   const [characterNamesText, setCharacterNamesText] = useState('');
   const [locationName, setLocationName] = useState('');
   const [propNote, setPropNote] = useState('');
@@ -195,7 +195,8 @@ export function ShotEditorView(): React.JSX.Element {
     setCameraMove(b.cameraMove ?? '');
     setLensMm(b.lensMm ?? '');
     setLighting(b.lighting ?? '');
-    setDurationSec(String(b.durationSec ?? 5));
+    const clampedDuration = Math.min(15, Math.max(3, Math.round(b.durationSec ?? 5)));
+    setDurationSec(clampedDuration);
     setCharacterNamesText((b.characterNames ?? []).join(', '));
     setLocationName(b.locationName ?? '');
     setPropNote(b.propNote ?? '');
@@ -287,11 +288,7 @@ export function ShotEditorView(): React.JSX.Element {
     const bridge = window.airDirector;
     if (!bridge || !shot || saving) return false;
 
-    const parsedDuration = Number(durationSec);
-    const cleanDuration =
-      Number.isFinite(parsedDuration) && parsedDuration > 0
-        ? Math.min(60, parsedDuration)
-        : undefined;
+    const cleanDuration = Math.min(15, Math.max(3, Math.round(durationSec)));
     const parsedSeed = seedText.trim() === '' ? null : Number(seedText.trim());
     const cleanSeed =
       parsedSeed !== null && Number.isInteger(parsedSeed) && parsedSeed >= 0 ? parsedSeed : null;
@@ -1045,39 +1042,25 @@ export function ShotEditorView(): React.JSX.Element {
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">{isZh ? '镜头时长（秒）' : 'Duration (sec)'}</span>
-                  <div className="flex items-center gap-1">
-                    {[3, 5, 8, 10].map((sec) => (
-                      <button
-                        key={sec}
-                        type="button"
-                        onClick={() => {
-                          setDurationSec(String(sec));
-                          setDirty(true);
-                        }}
-                        className={`mono rounded px-1.5 py-0.5 text-[10px] transition ${
-                          Number(durationSec) === sec
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-white/5 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {sec}s
-                      </button>
-                    ))}
-                  </div>
+                  <span className="text-slate-400">{isZh ? '镜头时长' : 'Duration'}</span>
+                  <span className="mono font-medium text-blue-300">{durationSec}s</span>
                 </div>
                 <input
-                  type="number"
-                  min={1}
-                  max={60}
-                  step={0.5}
+                  type="range"
+                  min={3}
+                  max={15}
+                  step={1}
                   value={durationSec}
                   onChange={(e) => {
-                    setDurationSec(e.target.value);
+                    setDurationSec(Number(e.target.value));
                     setDirty(true);
                   }}
-                  className="mono w-full rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 focus:border-blue-500/60 focus:outline-none"
+                  className="w-full accent-blue-500"
                 />
+                <div className="flex justify-between text-[10px] text-slate-500 mono">
+                  <span>3s</span>
+                  <span>15s</span>
+                </div>
               </div>
             </div>
           </div>

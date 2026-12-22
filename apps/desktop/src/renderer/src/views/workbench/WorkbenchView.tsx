@@ -335,8 +335,9 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
       newShotTitle.trim() ||
       (isZh ? `镜头 ${chapterShots.length + 1}` : `Shot ${chapterShots.length + 1}`);
     const parsedDuration = Number(newShotDuration);
-    const durationSec =
-      Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : undefined;
+    const durationSec = Number.isFinite(parsedDuration)
+      ? Math.min(15, Math.max(3, Math.round(parsedDuration)))
+      : 5;
 
     setCreatingShot(true);
     setShotError(null);
@@ -1101,8 +1102,8 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     <div className="flex items-center gap-0.5 rounded border border-white/10 bg-[#12161f] px-1.5 py-0.5">
                       <input
                         type="number"
-                        min={1}
-                        max={60}
+                        min={3}
+                        max={15}
                         step={1}
                         value={newShotDuration}
                         onChange={(e) => setNewShotDuration(e.target.value)}

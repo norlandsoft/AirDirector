@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { app, BrowserWindow, dialog, ipcMain, protocol } from 'electron';
 import {
   CreateProjectInputSchema,
@@ -17,6 +19,22 @@ import {
 const DEFAULT_PROJECTS_DIR = process.env.AIRDIRECTOR_PROJECTS_DIR
   ? path.resolve(process.env.AIRDIRECTOR_PROJECTS_DIR)
   : path.join('/opt/AirDirector', 'projects');
+
+const MIME_TYPES: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.webm': 'video/webm',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.json': 'application/json',
+  '.srt': 'text/plain; charset=utf-8',
+};
 
 let mainWindow: BrowserWindow | null = null;
 let activeProjectId: string | null = null;
@@ -54,6 +72,68 @@ async function closeActiveProject(): Promise<void> {
   activeProjectRoot = null;
 }
 
+function streamFileWithRange(filePath: string, request: Request): Response {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+    if (!stat.isFile()) {
+      return new Response('Not a file', { status: 404 });
+    }
+  } catch {
+    return new Response('Media file not found', { status: 404 });
+  }
+
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+  const totalSize = stat.size;
+  const rangeHeader = request.headers.get('range');
+
+  if (rangeHeader) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (!match) {
+      return new Response('Invalid Range header', {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${totalSize}` },
+      });
+    }
+
+    const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+    const end = match[2] ? Math.min(Number.parseInt(match[2], 10), totalSize - 1) : totalSize - 1;
+
+    if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= totalSize) {
+      return new Response('Range Not Satisfiable', {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${totalSize}` },
+      });
+    }
+
+    const nodeStream = fs.createReadStream(filePath, { start, end });
+    const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+
+    return new Response(webStream, {
+      status: 206,
+      headers: {
+        'Content-Type': contentType,
+        'Content-Length': String(end - start + 1),
+        'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+        'Accept-Ranges': 'bytes',
+      },
+    });
+  }
+
+  const nodeStream = fs.createReadStream(filePath);
+  const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+
+  return new Response(webStream, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Content-Length': String(totalSize),
+      'Accept-Ranges': 'bytes',
+    },
+  });
+}
+
 function registerAirMediaProtocol(): void {
   protocol.handle('airmedia', async (request) => {
     const url = new URL(request.url);
@@ -62,15 +142,16 @@ function registerAirMediaProtocol(): void {
     }
     const parts = url.pathname.split('/').filter(Boolean);
     const reqProjectId = parts.shift();
-    const relPath = parts.join('/');
+    const relPath = parts.map((segment) => decodeURIComponent(segment)).join('/');
 
+    // Strict project isolation: only serve media belonging to the currently active project.
     if (!reqProjectId || reqProjectId !== activeProjectId || !activeProjectRoot) {
       return new Response('Project not active (isolated)', { status: 403 });
     }
+
     try {
-      RelativePathGuard.resolveInsideProject(activeProjectRoot, relPath);
-      // Full HTTP 206 Range streaming will be wired in M2 media controller.
-      return new Response(`Pending media stream: ${relPath}`, { status: 501 });
+      const resolvedAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot, relPath);
+      return streamFileWithRange(resolvedAbs, request);
     } catch {
       return new Response('Forbidden path', { status: 403 });
     }
@@ -138,13 +219,18 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.BUDGET_GET_SUMMARY, () => {
     const summary = getActiveSummary();
     if (!summary) return null;
+    const ratio =
+      summary.budget.daily_limit_cny > 0
+        ? summary.budget.total_spent_cny / summary.budget.daily_limit_cny
+        : 0;
+    const level = ratio >= 1 ? 'blocked' : ratio >= 0.8 ? 'warn' : 'ok';
     return {
       projectId: summary.projectId,
       todaySpentCny: summary.budget.total_spent_cny,
       dailyLimitCny: summary.budget.daily_limit_cny,
       sessionSpentCny: 0,
       sessionLimitCny: summary.budget.session_limit_cny,
-      level: 'ok' as const,
+      level,
     };
   });
 

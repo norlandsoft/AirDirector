@@ -2,7 +2,11 @@ import { FolderPlus, Sparkles } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
 import { useAppStore } from '../../stores/useAppStore';
 
-export function WorkbenchView(): React.JSX.Element {
+interface WorkbenchViewProps {
+  onOpenNewProject: () => void;
+}
+
+export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.JSX.Element {
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
@@ -107,10 +111,14 @@ export function WorkbenchView(): React.JSX.Element {
                     每个项目拥有独立的 5 目录骨架、project.json 与 project.db（SQLite WAL + 纯相对路径），彻底隔离工作与资源。
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/15 px-3 py-1.5 text-xs text-blue-300">
+                <button
+                  type="button"
+                  onClick={onOpenNewProject}
+                  className="flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/15 px-3 py-1.5 text-xs font-medium text-blue-300 transition hover:bg-blue-500/25"
+                >
                   <FolderPlus className="h-3.5 w-3.5" />
-                  <span>6 大题材预设</span>
-                </div>
+                  <span>新建独立项目</span>
+                </button>
               </div>
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">

@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { TopBar } from './components/TopBar';
+import { NewProjectModal } from './components/NewProjectModal';
 import { useAppStore } from './stores/useAppStore';
 import { WorkbenchView } from './views/workbench/WorkbenchView';
 import { ShotStudioView } from './views/shot-studio/ShotStudioView';
@@ -7,6 +8,7 @@ import { AssetPoolView } from './views/asset-pool/AssetPoolView';
 import { AssemblyView } from './views/assembly/AssemblyView';
 
 export function App(): React.JSX.Element {
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setProjects = useAppStore((s) => s.setProjects);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
@@ -39,13 +41,22 @@ export function App(): React.JSX.Element {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0f1115] text-[#eef2f7]">
-      <TopBar />
+      <TopBar onOpenNewProject={() => setNewProjectOpen(true)} />
       <main className="flex-1 min-h-0 overflow-hidden">
-        {activeRoute === 'workbench' && <WorkbenchView />}
+        {activeRoute === 'workbench' && (
+          <WorkbenchView onOpenNewProject={() => setNewProjectOpen(true)} />
+        )}
         {activeRoute === 'shot-studio' && <ShotStudioView />}
         {activeRoute === 'asset-pool' && <AssetPoolView />}
         {activeRoute === 'assembly' && <AssemblyView />}
       </main>
+      <NewProjectModal
+        open={newProjectOpen}
+        onClose={() => setNewProjectOpen(false)}
+        onCreated={(summary) => {
+          setActiveProject(summary);
+        }}
+      />
     </div>
   );
 }

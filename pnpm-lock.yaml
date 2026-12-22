@@ -85,6 +85,10 @@ importers:
       '@airdirector/shared':
         specifier: workspace:*
         version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.8
 
   packages/shared:
     dependencies:

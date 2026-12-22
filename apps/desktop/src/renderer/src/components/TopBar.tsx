@@ -1,4 +1,13 @@
-import { Archive, Film, FolderKanban, HardDriveDownload, Layers, Library, SlidersHorizontal } from 'lucide-react';
+import {
+  Archive,
+  Film,
+  FolderKanban,
+  FolderPlus,
+  HardDriveDownload,
+  Layers,
+  Library,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
 
 const NAV_ITEMS: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
@@ -8,14 +17,25 @@ const NAV_ITEMS: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers 
   { id: 'assembly', label: 'Sequence & Export', icon: Film },
 ];
 
-export function TopBar(): React.JSX.Element {
+interface TopBarProps {
+  onOpenNewProject: () => void;
+}
+
+export function TopBar({ onOpenNewProject }: TopBarProps): React.JSX.Element {
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const projects = useAppStore((s) => s.projects);
   const activeProject = useAppStore((s) => s.activeProject);
   const budget = useAppStore((s) => s.budget);
 
   const todaySpent = budget ? budget.todaySpentCny.toFixed(2) : '0.00';
   const dailyLimit = budget ? budget.dailyLimitCny.toFixed(2) : '50.00';
+
+  const handleSelectProject = async (projectId: string): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !projectId) return;
+    await bridge.openProject(projectId);
+  };
 
   return (
     <header
@@ -59,9 +79,34 @@ export function TopBar(): React.JSX.Element {
       </div>
 
       <div className="titlebar-no-drag flex items-center gap-2">
-        <div className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-300 md:flex">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          <span>{activeProject ? `${activeProject.title}` : 'No Project Open'}</span>
+        <div className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[11px] text-slate-300 md:flex">
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              activeProject ? 'bg-emerald-400' : 'bg-slate-500'
+            }`}
+          />
+          <select
+            value={activeProject?.projectId ?? ''}
+            onChange={(e) => void handleSelectProject(e.target.value)}
+            className="max-w-36 bg-transparent text-[11px] text-slate-200 outline-none"
+          >
+            <option value="" className="bg-[#151820]">
+              {projects.length === 0 ? 'No Project Open' : 'Select Project...'}
+            </option>
+            {projects.map((p) => (
+              <option key={p.projectId} value={p.projectId} className="bg-[#151820]">
+                {p.title}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={onOpenNewProject}
+            title="新建独立项目"
+            className="rounded p-0.5 text-blue-300 hover:bg-blue-500/20"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+          </button>
         </div>
 
         <div className="mono rounded-full border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-300">

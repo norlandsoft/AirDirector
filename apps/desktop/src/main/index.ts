@@ -1045,15 +1045,18 @@ function createWindow(): void {
   mainWindow.on('close', (event) => {
     if (isQuitting || !mainWindow) return;
     event.preventDefault();
+    const isEn = settingsDb?.getDisplaySettings().language === 'en';
     void dialog
       .showMessageBox(mainWindow, {
         type: 'question',
-        buttons: ['取消', '退出'],
+        buttons: isEn ? ['Cancel', 'Quit'] : ['取消', '退出'],
         defaultId: 1,
         cancelId: 0,
-        title: '退出 AirDirector',
-        message: '确定要退出 AirDirector 吗？',
-        detail: '退出前将自动完成当前项目数据库 WAL Checkpoint，确保数据安全。',
+        title: isEn ? 'Quit AirDirector' : '退出 AirDirector',
+        message: isEn ? 'Quit AirDirector?' : '确定要退出 AirDirector 吗？',
+        detail: isEn
+          ? 'All project data will be saved automatically.'
+          : '退出前会自动保存所有项目数据。',
       })
       .then(({ response }) => {
         if (response === 1) {

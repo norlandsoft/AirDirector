@@ -186,9 +186,10 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
 
   const handleDropChapter = async (
     targetId: string,
-    position: 'before' | 'after'
+    position: 'before' | 'after',
+    droppedSourceId?: string
   ): Promise<void> => {
-    const sourceId = draggingChapterId;
+    const sourceId = draggingChapterId || droppedSourceId || null;
     setDraggingChapterId(null);
     setDragOverState(null);
     if (!sourceId || sourceId === targetId) return;
@@ -208,15 +209,22 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     const unchanged = reordered.every((c, idx) => c.id === chapters[idx]?.id);
     if (unchanged) return;
 
+    setChapterError(null);
     setChapters(reordered);
     try {
       const bridge = window.airDirector;
-      if (bridge) {
-        const persisted = await bridge.reorderChapters(reordered.map((c) => c.id));
-        setChapters(persisted);
+      if (!bridge || typeof bridge.reorderChapters !== 'function') {
+        throw new Error(
+          isZh
+            ? '主进程尚未加载排序接口，请重启应用（pnpm dev）。'
+            : 'Reorder IPC not loaded in main process. Please restart the app.'
+        );
       }
-    } catch {
+      const persisted = await bridge.reorderChapters(reordered.map((c) => c.id));
+      setChapters(persisted);
+    } catch (err) {
       setChapters(chapters);
+      setChapterError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -541,6 +549,18 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           </div>
 
           <div className="flex-1 space-y-1 overflow-y-auto p-2">
+            {!addingChapter && chapterError && (
+              <div className="mb-1.5 flex items-start justify-between gap-1.5 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-1.5 text-[10px] text-rose-300">
+                <span>{chapterError}</span>
+                <button
+                  type="button"
+                  onClick={() => setChapterError(null)}
+                  className="shrink-0 text-rose-300/70 hover:text-rose-200"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
             {addingChapter && (
               <form
                 onSubmit={(e) => {
@@ -646,10 +666,11 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     }}
                     onDrop={(e) => {
                       e.preventDefault();
+                      const droppedId = e.dataTransfer.getData('text/plain') || undefined;
                       const rect = e.currentTarget.getBoundingClientRect();
                       const position =
                         e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
-                      void handleDropChapter(ch.id, position);
+                      void handleDropChapter(ch.id, position, droppedId);
                     }}
                     onDragEnd={() => {
                       setDraggingChapterId(null);

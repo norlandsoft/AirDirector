@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   ArrowRight,
   Clock,
-  FolderPlus,
   LayoutGrid,
   List,
   Sparkles,
@@ -99,25 +98,15 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
 
           {/* Middle: Project Creation */}
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold tracking-tight text-slate-100">
-                  {isZh ? '新建项目' : 'Create Project'}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  {isZh
-                    ? '选择一种创作类型，快速初始化规范化的独立项目空间'
-                    : 'Choose a studio preset to initialize an isolated project workspace'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenNewProject()}
-                className="flex items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-500/15 px-4 py-1.5 text-xs font-medium text-blue-300 transition hover:bg-blue-500/25"
-              >
-                <FolderPlus className="h-3.5 w-3.5" />
-                <span>{t.newProjectBtn}</span>
-              </button>
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-slate-100">
+                {isZh ? '新建项目' : 'Create Project'}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                {isZh
+                  ? '选择一种创作类型，快速初始化规范化的独立项目空间'
+                  : 'Choose a studio preset to initialize an isolated project workspace'}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">

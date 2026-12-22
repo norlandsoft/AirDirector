@@ -640,8 +640,19 @@ function registerIpcHandlers(): void {
       if (!activeProjectDb || !activeProjectId) {
         throw new Error('No active project.');
       }
-      const patch = ShotBriefSchema.partial().parse(rawPatch);
-      const updated = await activeProjectDb.updateShotBrief(shotId, patch);
+      const rawObj = (rawPatch && typeof rawPatch === 'object' ? rawPatch : {}) as Record<
+        string,
+        unknown
+      >;
+      const title =
+        typeof rawObj.title === 'string' && rawObj.title.trim().length > 0
+          ? rawObj.title.trim().slice(0, 200)
+          : undefined;
+      const briefPatch = ShotBriefSchema.partial().parse(rawObj);
+      const updated = await activeProjectDb.updateShotBrief(shotId, {
+        ...briefPatch,
+        ...(title !== undefined ? { title } : {}),
+      });
       if (updated) {
         mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
       }

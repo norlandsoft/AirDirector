@@ -120,19 +120,49 @@ export interface ChapterRecord {
 export const ShootModeSchema = z.enum(['ingredients', 'frames']);
 export type ShootMode = z.infer<typeof ShootModeSchema>;
 
+export const ShotReferenceRoleSchema = z.enum([
+  'character',
+  'scene',
+  'prop',
+  'style',
+  'camera',
+]);
+export type ShotReferenceRole = z.infer<typeof ShotReferenceRoleSchema>;
+
+export const ShotReferenceAssetSchema = z.object({
+  assetId: z.string().min(1).max(128),
+  source: z.enum(['local', 'global_link']),
+  sha256: z.string().min(16).max(128),
+  title: z.string().min(1).max(200),
+  relPath: PosixRelPathSchema,
+  role: ShotReferenceRoleSchema.default('character'),
+});
+export type ShotReferenceAsset = z.infer<typeof ShotReferenceAssetSchema>;
+
 export const ShotBriefSchema = z.object({
   prompt: z.string().max(4000).optional(),
+  negativePrompt: z.string().max(2000).optional(),
   framing: z.string().max(64).optional(),
+  cameraAngle: z.string().max(64).optional(),
   cameraMove: z.string().max(120).optional(),
+  lensMm: z.string().max(32).optional(),
+  lighting: z.string().max(200).optional(),
   durationSec: z.number().positive().max(60).optional(),
   dialogue: z.string().max(2000).optional(),
+  audioNote: z.string().max(500).optional(),
   characterNames: z.array(z.string().min(1).max(64)).max(12).optional(),
   locationName: z.string().max(120).optional(),
   propNote: z.string().max(240).optional(),
-  startFrameRelPath: PosixRelPathSchema.optional(),
-  endFrameRelPath: PosixRelPathSchema.optional(),
+  startFrameRelPath: PosixRelPathSchema.nullable().optional(),
+  startFrameSource: z.enum(['local', 'global_link']).optional(),
+  endFrameRelPath: PosixRelPathSchema.nullable().optional(),
+  endFrameSource: z.enum(['local', 'global_link']).optional(),
+  referenceAssets: z.array(ShotReferenceAssetSchema).max(16).optional(),
   shootMode: ShootModeSchema.optional(),
+  engine: z.enum(['auto', 'minimax-h3', 'tela', 'comfyui']).optional(),
   motionStrength: z.number().min(0).max(1).optional(),
+  cfgScale: z.number().min(1).max(20).optional(),
+  seed: z.number().int().nonnegative().nullable().optional(),
 });
 
 export type ShotBriefMeta = z.infer<typeof ShotBriefSchema>;

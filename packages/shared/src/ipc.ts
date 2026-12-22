@@ -121,7 +121,10 @@ export interface AirDirectorBridgeApi {
     title: string;
     brief?: Partial<ShotBriefMeta>;
   }): Promise<ShotRecord>;
-  updateShotBrief(shotId: string, patch: Partial<ShotBriefMeta>): Promise<ShotRecord | null>;
+  updateShotBrief(
+    shotId: string,
+    patch: Partial<ShotBriefMeta> & { title?: string }
+  ): Promise<ShotRecord | null>;
   reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]>;
   importStoryboard(payload: StoryboardImportPayload): Promise<StoryboardImportResult>;
   getBudgetSummary(): Promise<BudgetSummary | null>;

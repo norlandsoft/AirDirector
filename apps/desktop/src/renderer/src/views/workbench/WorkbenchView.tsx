@@ -155,6 +155,12 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
       ? shots.filter((s) => s.chapterId === selectedChapterId)
       : shots;
 
+  const handleOpenShotEditor = (shotId: string, chapterId: string): void => {
+    setSelectedChapterId(chapterId);
+    setSelectedShotId(shotId);
+    setActiveRoute('shot-editor');
+  };
+
   const handleSendToShoot = (shotId: string, chapterId: string): void => {
     setSelectedChapterId(chapterId);
     setSelectedShotId(shotId);
@@ -976,7 +982,8 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       setDraggingShotId(null);
                       setShotDragOverState(null);
                     }}
-                    className={`group relative flex flex-col gap-2.5 rounded-xl border p-4 transition hover:border-blue-500/45 ${
+                    onClick={() => handleOpenShotEditor(shot.id, shot.chapterId)}
+                    className={`group relative flex cursor-pointer flex-col gap-2.5 rounded-xl border p-4 transition hover:border-blue-500/45 ${
                       isDraggingShot ? 'opacity-40' : ''
                     } ${
                       isShotDragOverBefore || isShotDragOverAfter
@@ -1047,7 +1054,10 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       </span>
                       <button
                         type="button"
-                        onClick={() => handleSendToShoot(shot.id, shot.chapterId)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSendToShoot(shot.id, shot.chapterId);
+                        }}
                         className="shrink-0 text-[11px] font-medium text-blue-400 hover:underline"
                       >
                         {isZh ? '送到拍摄 →' : 'Shoot →'}

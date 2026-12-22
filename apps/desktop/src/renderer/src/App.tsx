@@ -5,6 +5,7 @@ import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import { useAppStore } from './stores/useAppStore';
 import { WorkbenchView } from './views/workbench/WorkbenchView';
+import { ShotEditorView } from './views/shot-editor/ShotEditorView';
 import { ShootView } from './views/shoot/ShootView';
 import { ShotStudioView } from './views/shot-studio/ShotStudioView';
 import { AssetPoolView } from './views/asset-pool/AssetPoolView';
@@ -94,6 +95,8 @@ export function App(): React.JSX.Element {
           <WorkbenchView onOpenNewProject={openNewProject} />
         ) : activeRoute === 'project-assets' ? (
           <ProjectAssetsView />
+        ) : activeRoute === 'shot-editor' ? (
+          <ShotEditorView />
         ) : activeRoute === 'shoot' ? (
           <ShootView />
         ) : activeRoute === 'shot-studio' ? (

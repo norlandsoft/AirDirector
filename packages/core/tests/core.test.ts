@@ -339,6 +339,43 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
     await reopened.closeSafely();
     const reopenedAgain = new ProjectDB(path.join(created.projectRoot, 'project.db'));
     expect(reopenedAgain.listShotsByChapter(chId).map((s) => s.id)).toEqual([s3.id, s1.id, s2.id]);
+
+    // Verify full shot brief update (title, start/end frames, reference assets, camera & engine params)
+    const edited = await reopenedAgain.updateShotBrief(s1.id, {
+      title: '雨夜霓虹全景（修订）',
+      negativePrompt: '畸变, 水印',
+      cameraAngle: '俯拍',
+      lensMm: '35mm',
+      lighting: '霓虹雨夜',
+      engine: 'minimax-h3',
+      cfgScale: 7.5,
+      seed: 123456,
+      startFrameRelPath: '01_brief/assets/makeup/iris.jpg',
+      startFrameSource: 'local',
+      referenceAssets: [
+        {
+          assetId: 'pa-test',
+          source: 'local',
+          sha256: 'b'.repeat(64),
+          title: '定妆照',
+          relPath: '01_brief/assets/makeup/iris.jpg',
+          role: 'character',
+        },
+      ],
+    });
+    expect(edited?.title).toBe('雨夜霓虹全景（修订）');
+    expect(edited?.status).toBe('keyframe');
+    expect(edited?.brief?.cameraAngle).toBe('俯拍');
+    expect(edited?.brief?.referenceAssets).toHaveLength(1);
+
+    // Clearing startFrameRelPath with null removes it cleanly
+    const cleared = await reopenedAgain.updateShotBrief(s1.id, {
+      startFrameRelPath: null,
+      seed: null,
+    });
+    expect(cleared?.brief?.startFrameRelPath).toBeUndefined();
+    expect(cleared?.brief?.seed).toBeUndefined();
+
     await reopenedAgain.closeSafely();
   });
 });

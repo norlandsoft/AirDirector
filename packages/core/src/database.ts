@@ -505,13 +505,18 @@ export class ProjectDB {
 
   async updateShotBrief(
     shotId: string,
-    patch: Partial<ShotBriefMeta>
+    patch: Partial<ShotBriefMeta> & { title?: string }
   ): Promise<ShotRecord | null> {
     if (patch.startFrameRelPath) {
       RelativePathGuard.assertValidRelPath(patch.startFrameRelPath);
     }
     if (patch.endFrameRelPath) {
       RelativePathGuard.assertValidRelPath(patch.endFrameRelPath);
+    }
+    if (patch.referenceAssets) {
+      for (const ref of patch.referenceAssets) {
+        RelativePathGuard.assertValidRelPath(ref.relPath);
+      }
     }
     return this.writeQueue.enqueue(() => {
       const existing = this.db
@@ -523,15 +528,39 @@ export class ProjectDB {
         .get(shotId) as Record<string, unknown> | undefined;
       if (!existing) return null;
 
+      const { title: nextTitleInput, ...briefPatch } = patch;
       const prevBrief = this.parseShotBrief(existing.brief_json) ?? {};
-      const nextBrief: ShotBriefMeta = { ...prevBrief, ...patch };
+      const nextBrief: ShotBriefMeta = { ...prevBrief, ...briefPatch };
+      if (briefPatch.startFrameRelPath === null) {
+        delete nextBrief.startFrameRelPath;
+        delete nextBrief.startFrameSource;
+      }
+      if (briefPatch.endFrameRelPath === null) {
+        delete nextBrief.endFrameRelPath;
+        delete nextBrief.endFrameSource;
+      }
+      if (briefPatch.seed === null) {
+        delete nextBrief.seed;
+      }
+
+      const nextTitle =
+        nextTitleInput !== undefined
+          ? nextTitleInput.trim() || (existing.title ? String(existing.title) : null)
+          : existing.title
+            ? String(existing.title)
+            : null;
+      const currentStatus = String(existing.status) as ShotStatus;
+      const nextStatus: ShotStatus =
+        currentStatus === 'gap' && nextBrief.startFrameRelPath ? 'keyframe' : currentStatus;
       const now = new Date().toISOString();
       this.db
-        .prepare('UPDATE shots SET brief_json = ?, updated_at = ? WHERE id = ?')
-        .run(JSON.stringify(nextBrief), now, shotId);
+        .prepare('UPDATE shots SET title = ?, status = ?, brief_json = ?, updated_at = ? WHERE id = ?')
+        .run(nextTitle, nextStatus, JSON.stringify(nextBrief), now, shotId);
 
       return this.mapShotRow({
         ...existing,
+        title: nextTitle,
+        status: nextStatus,
         brief_json: JSON.stringify(nextBrief),
         updated_at: now,
       });

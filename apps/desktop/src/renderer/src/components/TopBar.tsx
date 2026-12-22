@@ -173,7 +173,9 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
         <nav className="flex items-center gap-1">
           {navItems.map(({ id, label, icon: Icon }) => {
             const active =
-              activeRoute === id || (id === 'shoot' && activeRoute === 'shot-studio');
+              activeRoute === id ||
+              (id === 'workbench' && activeRoute === 'shot-editor') ||
+              (id === 'shoot' && activeRoute === 'shot-studio');
             return (
               <button
                 key={id}

@@ -27,6 +27,7 @@ export interface UiMessages {
     sections: {
       display: string;
       general: string;
+      workstations: string;
       engines: string;
       storage: string;
       shortcuts: string;
@@ -98,6 +99,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
       sections: {
         display: '显示与外观',
         general: '通用设置',
+        workstations: '工作站',
         engines: '引擎与模型',
         storage: '存储与路径',
         shortcuts: '快捷键',
@@ -168,6 +170,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
       sections: {
         display: 'Display & Appearance',
         general: 'General',
+        workstations: 'Workstations',
         engines: 'Engines & Models',
         storage: 'Storage & Paths',
         shortcuts: 'Keyboard Shortcuts',

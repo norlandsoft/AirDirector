@@ -8,18 +8,27 @@ import {
   Moon,
   Palette,
   Search,
+  Server,
   Settings,
   Sun,
   X,
 } from 'lucide-react';
 import { UI_MESSAGES, type AppLanguage } from '../i18n';
+import { WorkstationsSection } from './WorkstationsSection';
 import {
   DEFAULT_FONT_FAMILY,
   useAppStore,
   type AppThemeMode,
 } from '../stores/useAppStore';
 
-type SettingsSection = 'display' | 'general' | 'engines' | 'storage' | 'shortcuts' | 'about';
+type SettingsSection =
+  | 'display'
+  | 'general'
+  | 'workstations'
+  | 'engines'
+  | 'storage'
+  | 'shortcuts'
+  | 'about';
 
 interface SettingsModalProps {
   open: boolean;
@@ -72,6 +81,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
       {
         label: t.groups.system,
         items: [
+          { id: 'workstations' as const, label: t.sections.workstations, icon: Server },
           { id: 'engines' as const, label: t.sections.engines, icon: Cpu },
           { id: 'storage' as const, label: t.sections.storage, icon: HardDrive },
           { id: 'about' as const, label: t.sections.about, icon: Info },
@@ -351,6 +361,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
                   </div>
                 </div>
               </>
+            ) : activeSection === 'workstations' ? (
+              <WorkstationsSection />
             ) : (
               <div
                 className="rounded-xl border border-dashed p-8 text-center"

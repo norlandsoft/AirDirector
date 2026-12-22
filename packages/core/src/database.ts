@@ -11,13 +11,13 @@ import type {
 } from '@airdirector/shared';
 import { RelativePathGuard } from './path-guard.js';
 
-interface SqliteStatement {
+export interface SqliteStatement {
   run(...params: unknown[]): unknown;
   get(...params: unknown[]): unknown;
   all(...params: unknown[]): unknown[];
 }
 
-interface SqliteConnection {
+export interface SqliteConnection {
   exec(sql: string): void;
   prepare(sql: string): SqliteStatement;
   close(): void;
@@ -25,7 +25,7 @@ interface SqliteConnection {
 
 const require = createRequire(import.meta.url);
 
-function openSqlite(dbPath: string): SqliteConnection {
+export function openSqlite(dbPath: string): SqliteConnection {
   try {
     const BetterSqlite3 = require('better-sqlite3') as new (path: string) => {
       exec(sql: string): void;

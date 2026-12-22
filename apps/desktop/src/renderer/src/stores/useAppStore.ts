@@ -66,6 +66,12 @@ interface AppState {
   chapters: ChapterRecord[];
   selectedChapterId: string | null;
   budget: BudgetSummary | null;
+  hydrateDisplaySettings: (settings: {
+    themeMode: AppThemeMode;
+    language: AppLanguage;
+    fontFamily: string;
+    fontSize: number;
+  }) => void;
   setActiveRoute: (route: WorkbenchRoute) => void;
   setThemeMode: (mode: AppThemeMode) => void;
   setLanguage: (lang: AppLanguage) => void;
@@ -92,35 +98,48 @@ export const useAppStore = create<AppState>((set) => ({
   selectedChapterId: null,
   budget: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
+  hydrateDisplaySettings: (settings) => {
+    safeSet(STORAGE_KEYS.themeMode, settings.themeMode);
+    safeSet(STORAGE_KEYS.language, settings.language);
+    safeSet(STORAGE_KEYS.fontFamily, settings.fontFamily);
+    safeSet(STORAGE_KEYS.fontSize, String(settings.fontSize));
+    set(settings);
+  },
   setThemeMode: (themeMode) => {
     safeSet(STORAGE_KEYS.themeMode, themeMode);
+    void window.airDirector?.setDisplaySettings({ themeMode });
     set({ themeMode });
   },
   setLanguage: (language) => {
     safeSet(STORAGE_KEYS.language, language);
+    void window.airDirector?.setDisplaySettings({ language });
     set({ language });
   },
   setFontFamily: (fontFamily) => {
     const value = fontFamily.trim() || DEFAULT_FONT_FAMILY;
     safeSet(STORAGE_KEYS.fontFamily, value);
+    void window.airDirector?.setDisplaySettings({ fontFamily: value });
     set({ fontFamily: value });
   },
   setFontSize: (fontSize) => {
     const clamped = Math.max(11, Math.min(22, Math.round(fontSize)));
     safeSet(STORAGE_KEYS.fontSize, String(clamped));
+    void window.airDirector?.setDisplaySettings({ fontSize: clamped });
     set({ fontSize: clamped });
   },
   resetDisplayDefaults: () => {
-    safeSet(STORAGE_KEYS.themeMode, 'dark');
-    safeSet(STORAGE_KEYS.language, 'zh');
-    safeSet(STORAGE_KEYS.fontFamily, DEFAULT_FONT_FAMILY);
-    safeSet(STORAGE_KEYS.fontSize, String(DEFAULT_FONT_SIZE));
-    set({
-      themeMode: 'dark',
-      language: 'zh',
+    const defaults = {
+      themeMode: 'dark' as const,
+      language: 'zh' as const,
       fontFamily: DEFAULT_FONT_FAMILY,
       fontSize: DEFAULT_FONT_SIZE,
-    });
+    };
+    safeSet(STORAGE_KEYS.themeMode, defaults.themeMode);
+    safeSet(STORAGE_KEYS.language, defaults.language);
+    safeSet(STORAGE_KEYS.fontFamily, defaults.fontFamily);
+    safeSet(STORAGE_KEYS.fontSize, String(defaults.fontSize));
+    void window.airDirector?.setDisplaySettings(defaults);
+    set(defaults);
   },
   setProjects: (projects) => set({ projects }),
   setActiveProject: (activeProject) => set({ activeProject }),

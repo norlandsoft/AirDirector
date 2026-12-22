@@ -5,11 +5,15 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol } from
 import {
   CreateProjectInputSchema,
   IPC_CHANNELS,
+  type DisplaySettings,
   type ProjectSummary,
+  type WorkstationInput,
+  type WorkstationTestResult,
 } from '@airdirector/shared';
 import {
   ProjectDB,
   RelativePathGuard,
+  SettingsDB,
   createProjectScaffold,
   readProjectJson,
   scanProjects,
@@ -19,6 +23,10 @@ import {
 const DEFAULT_PROJECTS_DIR = process.env.AIRDIRECTOR_PROJECTS_DIR
   ? path.resolve(process.env.AIRDIRECTOR_PROJECTS_DIR)
   : path.join('/opt/AirDirector', 'projects');
+
+const DEFAULT_CONFIG_DIR = process.env.AIRDIRECTOR_CONFIG_DIR
+  ? path.resolve(process.env.AIRDIRECTOR_CONFIG_DIR)
+  : path.join('/opt/AirDirector', 'config');
 
 const MIME_TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
@@ -40,7 +48,15 @@ let mainWindow: BrowserWindow | null = null;
 let activeProjectId: string | null = null;
 let activeProjectRoot: string | null = null;
 let activeProjectDb: ProjectDB | null = null;
+let settingsDb: SettingsDB | null = null;
 let isQuitting = false;
+
+function getSettingsDb(): SettingsDB {
+  if (!settingsDb) {
+    settingsDb = new SettingsDB(path.join(DEFAULT_CONFIG_DIR, 'settings.db'));
+  }
+  return settingsDb;
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -70,6 +86,71 @@ async function closeActiveProject(): Promise<void> {
   }
   activeProjectId = null;
   activeProjectRoot = null;
+}
+
+async function closeAllOnQuit(): Promise<void> {
+  await closeActiveProject();
+  if (settingsDb) {
+    await settingsDb.closeSafely();
+    settingsDb = null;
+  }
+}
+
+async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResult> {
+  const db = getSettingsDb();
+  const ws = db.getWorkstation(id);
+  const checkedAt = new Date().toISOString();
+  if (!ws) {
+    return {
+      workstationId: id,
+      online: false,
+      statusCode: null,
+      latencyMs: 0,
+      message: 'Workstation not found.',
+      checkedAt,
+    };
+  }
+
+  const probePath =
+    ws.serviceType === 'comfyui' ? '/system_stats' : ws.serviceType === 'tela' ? '/health' : '';
+  const targetUrl = `${ws.baseUrl.replace(/\/+$/, '')}${probePath}`;
+  const headers: Record<string, string> = {};
+  if (ws.authToken) {
+    headers.Authorization = `Bearer ${ws.authToken}`;
+  }
+
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'GET',
+      headers,
+      signal: controller.signal,
+    });
+    const latencyMs = Date.now() - startedAt;
+    const online = res.ok || res.status === 401 || res.status === 403;
+    const message = res.ok
+      ? `Connected (HTTP ${res.status})`
+      : res.status === 401 || res.status === 403
+        ? `Reachable, auth required (HTTP ${res.status})`
+        : `Unexpected status (HTTP ${res.status})`;
+    await db.updateWorkstationStatus(id, online ? 'online' : 'offline', latencyMs, checkedAt);
+    return { workstationId: id, online, statusCode: res.status, latencyMs, message, checkedAt };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    const message =
+      err instanceof Error && err.name === 'AbortError'
+        ? 'Connection timed out (5s)'
+        : err instanceof Error
+          ? err.message
+          : 'Connection failed';
+    await db.updateWorkstationStatus(id, 'offline', null, checkedAt);
+    return { workstationId: id, online: false, statusCode: null, latencyMs, message, checkedAt };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function streamFileWithRange(filePath: string, request: Request): Response {
@@ -248,6 +329,27 @@ function registerIpcHandlers(): void {
     });
     return res.canceled ? null : (res.filePaths[0] ?? null);
   });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_DISPLAY, () => getSettingsDb().getDisplaySettings());
+
+  ipcMain.handle(
+    IPC_CHANNELS.SETTINGS_SET_DISPLAY,
+    async (_event, patch: Partial<DisplaySettings>) => getSettingsDb().setDisplaySettings(patch)
+  );
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_LIST, () => getSettingsDb().listWorkstations());
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_UPSERT, async (_event, input: WorkstationInput) =>
+    getSettingsDb().upsertWorkstation(input)
+  );
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_DELETE, async (_event, id: string) => {
+    await getSettingsDb().deleteWorkstation(id);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_TEST, async (_event, id: string) =>
+    testWorkstationEndpoint(id)
+  );
 }
 
 function resolveAppIcon(): Electron.NativeImage | undefined {
@@ -310,7 +412,7 @@ function createWindow(): void {
       .then(({ response }) => {
         if (response === 1) {
           isQuitting = true;
-          void closeActiveProject().finally(() => {
+          void closeAllOnQuit().finally(() => {
             app.exit(0);
           });
         }
@@ -363,7 +465,7 @@ app.on('before-quit', (event) => {
   if (isQuitting) return;
   event.preventDefault();
   isQuitting = true;
-  void closeActiveProject().finally(() => {
+  void closeAllOnQuit().finally(() => {
     app.exit(0);
   });
 });

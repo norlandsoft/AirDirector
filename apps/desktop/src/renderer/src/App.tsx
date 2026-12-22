@@ -20,6 +20,7 @@ export function App(): React.JSX.Element {
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const setChapters = useAppStore((s) => s.setChapters);
   const setBudget = useAppStore((s) => s.setBudget);
+  const hydrateDisplaySettings = useAppStore((s) => s.hydrateDisplaySettings);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: light)');
@@ -47,16 +48,18 @@ export function App(): React.JSX.Element {
     if (!bridge) return;
 
     const refresh = async (): Promise<void> => {
-      const [projects, active, chapters, budget] = await Promise.all([
+      const [projects, active, chapters, budget, displaySettings] = await Promise.all([
         bridge.listProjects(),
         bridge.getActiveProject(),
         bridge.listChapters(),
         bridge.getBudgetSummary(),
+        bridge.getDisplaySettings(),
       ]);
       setProjects(projects);
       setActiveProject(active);
       setChapters(chapters);
       setBudget(budget);
+      hydrateDisplaySettings(displaySettings);
     };
 
     void refresh();
@@ -64,7 +67,7 @@ export function App(): React.JSX.Element {
       void refresh();
     });
     return unsub;
-  }, [setProjects, setActiveProject, setChapters, setBudget]);
+  }, [setProjects, setActiveProject, setChapters, setBudget, hydrateDisplaySettings]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0f1115] text-[#eef2f7]">

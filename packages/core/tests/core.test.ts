@@ -8,6 +8,7 @@ import {
   PathGuardError,
   ProjectDB,
   RelativePathGuard,
+  SettingsDB,
   computeChapterContentHash,
   computeFileSha256,
   computeRecipeHash,
@@ -207,5 +208,61 @@ describe('Chapter cache & SmartArchive planning', () => {
     );
     expect(plan.estimatedReclaimedBytes).toBe(600);
     expect(plan.estimatedArchivedBytes).toBe(400);
+  });
+});
+
+describe('SettingsDB (display settings & workstations)', () => {
+  it('persists display settings and manages AutoDL/ComfyUI/Tela workstations', async () => {
+    const dir = makeTempDir();
+    const dbPath = path.join(dir, 'settings.db');
+    const sdb = new SettingsDB(dbPath);
+
+    const defaults = sdb.getDisplaySettings();
+    expect(defaults.themeMode).toBe('dark');
+    expect(defaults.language).toBe('zh');
+
+    const updated = await sdb.setDisplaySettings({
+      themeMode: 'light',
+      language: 'en',
+      fontSize: 15,
+    });
+    expect(updated.themeMode).toBe('light');
+    expect(updated.language).toBe('en');
+    expect(updated.fontSize).toBe(15);
+
+    const ws1 = await sdb.upsertWorkstation({
+      name: 'AutoDL-4090-ComfyUI',
+      provider: 'autodl',
+      serviceType: 'comfyui',
+      baseUrl: 'https://demo.seetacloud.com:8443/',
+      sshHost: 'connect.westb.seetacloud.com',
+      sshPort: 22345,
+      authToken: '',
+      enabled: true,
+      isDefault: true,
+      notes: 'Primary render node',
+    });
+    expect(ws1.baseUrl).toBe('https://demo.seetacloud.com:8443');
+    expect(ws1.isDefault).toBe(true);
+
+    const ws2 = await sdb.upsertWorkstation({
+      name: 'AutoDL-Tela',
+      provider: 'autodl',
+      serviceType: 'tela',
+      baseUrl: 'https://tela.seetacloud.com:8443',
+      enabled: true,
+      isDefault: true,
+    });
+    expect(sdb.listWorkstations()).toHaveLength(2);
+
+    await sdb.updateWorkstationStatus(ws1.id, 'online', 42, new Date().toISOString());
+    expect(sdb.getWorkstation(ws1.id)?.lastStatus).toBe('online');
+    expect(sdb.getWorkstation(ws1.id)?.lastLatencyMs).toBe(42);
+
+    await sdb.deleteWorkstation(ws2.id);
+    expect(sdb.listWorkstations()).toHaveLength(1);
+
+    await sdb.closeSafely();
+    expect(fs.existsSync(`${dbPath}-wal`)).toBe(false);
   });
 });

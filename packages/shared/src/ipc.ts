@@ -5,6 +5,12 @@ import type {
   TaskProgress,
 } from './engine.js';
 import type { ChapterRecord, ProjectSummary, ShotRecord } from './project.js';
+import type {
+  DisplaySettings,
+  WorkstationInput,
+  WorkstationRecord,
+  WorkstationTestResult,
+} from './settings.js';
 
 export const IPC_CHANNELS = {
   APP_LIST_PROJECTS: 'app:listProjects',
@@ -22,6 +28,12 @@ export const IPC_CHANNELS = {
   PROJECT_MUTATED: 'project:mutated',
   DB_WAL_CHECKPOINT: 'db:walCheckpoint',
   DIALOG_SELECT_DIRECTORY: 'dialog:selectDirectory',
+  SETTINGS_GET_DISPLAY: 'settings:getDisplay',
+  SETTINGS_SET_DISPLAY: 'settings:setDisplay',
+  WORKSTATION_LIST: 'workstation:list',
+  WORKSTATION_UPSERT: 'workstation:upsert',
+  WORKSTATION_DELETE: 'workstation:delete',
+  WORKSTATION_TEST: 'workstation:testConnection',
 } as const;
 
 export interface AirDirectorBridgeApi {
@@ -37,6 +49,12 @@ export interface AirDirectorBridgeApi {
   cancelTask(taskId: string): Promise<boolean>;
   walCheckpoint(): Promise<void>;
   selectDirectory(): Promise<string | null>;
+  getDisplaySettings(): Promise<DisplaySettings>;
+  setDisplaySettings(patch: Partial<DisplaySettings>): Promise<DisplaySettings>;
+  listWorkstations(): Promise<WorkstationRecord[]>;
+  upsertWorkstation(input: WorkstationInput): Promise<WorkstationRecord>;
+  deleteWorkstation(id: string): Promise<void>;
+  testWorkstation(id: string): Promise<WorkstationTestResult>;
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;
   onTaskProgress(cb: (task: TaskProgress) => void): () => void;
   onProjectMutated(cb: (projectId: string) => void): () => void;

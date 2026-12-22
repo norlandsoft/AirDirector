@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { PresetId } from '@airdirector/shared';
 import { TopBar } from './components/TopBar';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -10,7 +11,13 @@ import { AssemblyView } from './views/assembly/AssemblyView';
 
 export function App(): React.JSX.Element {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newProjectPreset, setNewProjectPreset] = useState<PresetId | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const openNewProject = (preset?: PresetId): void => {
+    setNewProjectPreset(preset);
+    setNewProjectOpen(true);
+  };
   const themeMode = useAppStore((s) => s.themeMode);
   const language = useAppStore((s) => s.language);
   const fontFamily = useAppStore((s) => s.fontFamily);
@@ -69,12 +76,12 @@ export function App(): React.JSX.Element {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0f1115] text-[#eef2f7]">
       <TopBar
-        onOpenNewProject={() => setNewProjectOpen(true)}
+        onOpenNewProject={() => openNewProject()}
         onOpenSettings={() => setSettingsOpen(true)}
       />
       <main className="flex-1 min-h-0 overflow-hidden">
         {activeRoute === 'workbench' && (
-          <WorkbenchView onOpenNewProject={() => setNewProjectOpen(true)} />
+          <WorkbenchView onOpenNewProject={openNewProject} />
         )}
         {activeRoute === 'shot-studio' && <ShotStudioView />}
         {activeRoute === 'asset-pool' && <AssetPoolView />}
@@ -82,6 +89,7 @@ export function App(): React.JSX.Element {
       </main>
       <NewProjectModal
         open={newProjectOpen}
+        initialPreset={newProjectPreset}
         onClose={() => setNewProjectOpen(false)}
         onCreated={(summary) => {
           setActiveProject(summary);

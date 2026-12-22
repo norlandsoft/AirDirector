@@ -7,7 +7,7 @@ import podcastCover from '../assets/presets/podcast.jpg';
 import vlogCover from '../assets/presets/vlog.jpg';
 import tutorialCover from '../assets/presets/tutorial.jpg';
 
-const PRESET_COVERS: Record<PresetId, string> = {
+export const PRESET_COVERS: Record<PresetId, string> = {
   film: filmCover,
   ad: adCover,
   nature: natureCover,

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FolderPlus, X } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId, type ProjectSummary } from '@airdirector/shared';
 import { PresetCard } from './PresetCard';
 
 interface NewProjectModalProps {
   open: boolean;
+  initialPreset?: PresetId;
   onClose: () => void;
   onCreated: (summary: ProjectSummary) => void;
 }
@@ -20,14 +21,21 @@ function slugify(input: string): string {
 
 export function NewProjectModal({
   open,
+  initialPreset,
   onClose,
   onCreated,
 }: NewProjectModalProps): React.JSX.Element | null {
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
-  const [preset, setPreset] = useState<PresetId>('film');
+  const [preset, setPreset] = useState<PresetId>(initialPreset ?? 'film');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open && initialPreset) {
+      setPreset(initialPreset);
+    }
+  }, [open, initialPreset]);
 
   if (!open) return null;
 

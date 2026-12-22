@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  ComfyClient,
+  ComfyWatchdogService,
+  GpuJobScheduler,
+  WATCHDOG_COOLDOWN_MS,
+  computeWorkflowShape,
+} from '../dist/index.js';
+
+describe('workflowShape & GpuJobScheduler', () => {
+  it('computes deterministic model fingerprint ignoring non-loader nodes', () => {
+    const wf1 = {
+      '1': { class_type: 'VAELoader', inputs: { vae_name: 'ae.safetensors' } },
+      '2': { class_type: 'UNETLoader', inputs: { unet_name: 'h3.safetensors' } },
+      '3': { class_type: 'KSampler', inputs: { seed: 123 } },
+    };
+    const wf2 = {
+      '9': { class_type: 'UNETLoader', inputs: { unet_name: 'h3.safetensors' } },
+      '8': { class_type: 'VAELoader', inputs: { vae_name: 'ae.safetensors' } },
+      '7': { class_type: 'KSampler', inputs: { seed: 999 } },
+    };
+    assert.equal(computeWorkflowShape(wf1), computeWorkflowShape(wf2));
+  });
+
+  it('enforces single-GPU mutex and affinity-first ordering', async () => {
+    const scheduler = new GpuJobScheduler();
+    const order = [];
+    const freeFlags = [];
+    let releaseFirst;
+    const firstGate = new Promise((res) => {
+      releaseFirst = res;
+    });
+
+    const p1 = scheduler.enqueue({
+      jobId: 'j1',
+      serverId: '5090',
+      workflowShape: 'shapeA',
+      run: async ({ needsModelFree }) => {
+        order.push('j1');
+        freeFlags.push(needsModelFree);
+        await firstGate;
+      },
+    });
+    const p2 = scheduler.enqueue({
+      jobId: 'j2',
+      serverId: '5090',
+      workflowShape: 'shapeB',
+      run: async ({ needsModelFree }) => {
+        order.push('j2');
+        freeFlags.push(needsModelFree);
+      },
+    });
+    const p3 = scheduler.enqueue({
+      jobId: 'j3',
+      serverId: '5090',
+      workflowShape: 'shapeA',
+      run: async ({ needsModelFree }) => {
+        order.push('j3');
+        freeFlags.push(needsModelFree);
+      },
+    });
+
+    releaseFirst();
+    await Promise.all([p1, p2, p3]);
+    assert.deepEqual(order, ['j1', 'j3', 'j2']);
+    assert.deepEqual(freeFlags, [false, false, true]);
+  });
+});
+
+describe('ComfyClient gateway anti-false-missing', () => {
+  it('returns unknown instead of missing on transient 502/404 from gateway', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const s = String(url);
+      if (s.endsWith('/queue')) {
+        return new Response(JSON.stringify({ queue_running: [], queue_pending: [] }), {
+          status: 200,
+        });
+      }
+      return new Response('Bad Gateway', { status: 502 });
+    };
+    try {
+      const client = new ComfyClient({ comfyUrl: 'https://demo.seetacloud.com:6006' });
+      const res = await client.readPromptState('prompt-123');
+      assert.equal(res.state, 'unknown');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe('ComfyWatchdogService', () => {
+  it('never restarts when queue is non-empty and respects 2-fail + cooldown', async () => {
+    let now = 1_000_000;
+    let queueCount = 1;
+    let restarts = 0;
+
+    const wd = new ComfyWatchdogService({
+      getServiceStatus: () => 'running',
+      probeComfy: async () => false,
+      getQueueActiveCount: async () => queueCount,
+      isAgentReachable: async () => true,
+      startService: async () => {
+        restarts += 1;
+        return true;
+      },
+      nowMs: () => now,
+    });
+
+    const saved = await wd.tick();
+    assert.equal(saved.action, 'busy_queue_saved');
+    assert.equal(restarts, 0);
+
+    queueCount = 0;
+    const f1 = await wd.tick();
+    assert.equal(f1.action, 'failure_recorded');
+    assert.equal(f1.failCount, 1);
+
+    const r1 = await wd.tick();
+    assert.equal(r1.action, 'restarted');
+    assert.equal(restarts, 1);
+
+    // Within cooldown window, 2 more failures must NOT restart again.
+    await wd.tick();
+    const cd = await wd.tick();
+    assert.equal(cd.action, 'cooldown');
+    assert.equal(restarts, 1);
+
+    now += WATCHDOG_COOLDOWN_MS + 1;
+    const r2 = await wd.tick();
+    assert.equal(r2.action, 'restarted');
+    assert.equal(restarts, 2);
+  });
+});

@@ -24,11 +24,26 @@ export type WorkstationProvider = z.infer<typeof WorkstationProviderSchema>;
 export const WorkstationServiceTypeSchema = z.enum(['comfyui', 'tela', 'custom']);
 export type WorkstationServiceType = z.infer<typeof WorkstationServiceTypeSchema>;
 
+export const TelaModeSchema = z.enum(['embedded', 'standalone']);
+export type TelaMode = z.infer<typeof TelaModeSchema>;
+
+export const WorkstationServiceStatusSchema = z.enum(['unknown', 'running', 'stopped']);
+export type WorkstationServiceStatus = z.infer<typeof WorkstationServiceStatusSchema>;
+
+const OptionalHttpUrlSchema = z
+  .string()
+  .trim()
+  .refine(
+    (u) => u === '' || u.startsWith('http://') || u.startsWith('https://'),
+    '仅支持 http:// 或 https:// 协议'
+  );
+
 export const WorkstationInputSchema = z.object({
   id: z.string().min(1).max(128).optional(),
   name: z.string().min(1).max(100),
   provider: WorkstationProviderSchema,
   serviceType: WorkstationServiceTypeSchema,
+  /** Primary ComfyUI / data-plane URL (e.g. :6006). Kept in sync with `comfyUrl`. */
   baseUrl: z
     .string()
     .url('请输入有效的 HTTP/HTTPS 地址')
@@ -36,6 +51,16 @@ export const WorkstationInputSchema = z.object({
       (u) => u.startsWith('http://') || u.startsWith('https://'),
       '仅支持 http:// 或 https:// 协议'
     ),
+  /** Control-plane Python Agent URL (e.g. :6008). Replaces legacy SSH channel. */
+  agentUrl: OptionalHttpUrlSchema.optional().default(''),
+  /** Optional standalone Tela inference service URL (e.g. :6009). */
+  telaUrl: OptionalHttpUrlSchema.optional().default(''),
+  telaMode: TelaModeSchema.optional().default('embedded'),
+  gpuModel: z.string().max(100).optional().default('RTX 5090 32GB'),
+  hourlyRateCny: z.number().nonnegative().optional().default(0),
+  maxConcurrentPerNode: z.number().int().min(1).max(4).optional().default(1),
+  serviceStatus: WorkstationServiceStatusSchema.optional().default('unknown'),
+  /** Deprecated legacy field retained for backward compatibility. */
   sshHost: z.string().max(255).optional().default(''),
   sshPort: z.number().int().min(1).max(65535).nullable().optional().default(null),
   authToken: z.string().max(512).optional().default(''),
@@ -52,6 +77,13 @@ export interface WorkstationRecord {
   provider: WorkstationProvider;
   serviceType: WorkstationServiceType;
   baseUrl: string;
+  agentUrl: string;
+  telaUrl: string;
+  telaMode: TelaMode;
+  gpuModel: string;
+  hourlyRateCny: number;
+  maxConcurrentPerNode: number;
+  serviceStatus: WorkstationServiceStatus;
   sshHost: string;
   sshPort: number | null;
   authToken: string;
@@ -65,6 +97,13 @@ export interface WorkstationRecord {
   updatedAt: string;
 }
 
+export interface ChannelProbeStatus {
+  reachable: boolean;
+  statusCode: number | null;
+  latencyMs: number | null;
+  message: string;
+}
+
 export interface WorkstationTestResult {
   workstationId: string;
   online: boolean;
@@ -72,4 +111,26 @@ export interface WorkstationTestResult {
   latencyMs: number;
   message: string;
   checkedAt: string;
+  agent?: ChannelProbeStatus;
+  comfy?: ChannelProbeStatus;
+  tela?: ChannelProbeStatus;
+}
+
+export type RemoteServiceAction = 'start' | 'stop' | 'restart' | 'free_vram';
+
+export interface RemoteServiceActionResult {
+  ok: boolean;
+  action: RemoteServiceAction;
+  message: string;
+}
+
+export interface RemoteSystemTelemetry {
+  gpuName?: string;
+  vramUsedGb?: number;
+  vramTotalGb?: number;
+  gpuTempC?: number;
+  gpuUtilPercent?: number;
+  disks?: Array<{ mount: string; freeGb: number; totalGb: number }>;
+  autodlFsAvailable?: boolean;
+  raw?: unknown;
 }

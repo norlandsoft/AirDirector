@@ -5,9 +5,11 @@ import {
   DisplaySettingsSchema,
   WorkstationInputSchema,
   type DisplaySettings,
+  type TelaMode,
   type WorkstationInput,
   type WorkstationProvider,
   type WorkstationRecord,
+  type WorkstationServiceStatus,
   type WorkstationServiceType,
 } from '@airdirector/shared';
 import { openSqlite, SerialWriteQueue, type CheckpointResult, type SqliteConnection } from './database.js';
@@ -23,22 +25,29 @@ CREATE TABLE IF NOT EXISTS app_settings (
 );
 
 CREATE TABLE IF NOT EXISTS workstations (
-    id              TEXT PRIMARY KEY,
-    name            TEXT NOT NULL,
-    provider        TEXT NOT NULL CHECK (provider IN ('autodl', 'runpod', 'local', 'custom')),
-    service_type    TEXT NOT NULL CHECK (service_type IN ('comfyui', 'tela', 'custom')),
-    base_url        TEXT NOT NULL,
-    ssh_host        TEXT NOT NULL DEFAULT '',
-    ssh_port        INTEGER,
-    auth_token      TEXT NOT NULL DEFAULT '',
-    enabled         INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-    is_default      INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
-    notes           TEXT NOT NULL DEFAULT '',
-    last_status     TEXT NOT NULL DEFAULT 'unknown' CHECK (last_status IN ('unknown', 'online', 'offline')),
-    last_latency_ms INTEGER,
-    last_checked_at TEXT,
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL
+    id                      TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL,
+    provider                TEXT NOT NULL CHECK (provider IN ('autodl', 'runpod', 'local', 'custom')),
+    service_type            TEXT NOT NULL CHECK (service_type IN ('comfyui', 'tela', 'custom')),
+    base_url                TEXT NOT NULL,
+    agent_url               TEXT NOT NULL DEFAULT '',
+    tela_url                TEXT NOT NULL DEFAULT '',
+    tela_mode               TEXT NOT NULL DEFAULT 'embedded' CHECK (tela_mode IN ('embedded', 'standalone')),
+    gpu_model               TEXT NOT NULL DEFAULT 'RTX 5090 32GB',
+    hourly_rate_cny         REAL NOT NULL DEFAULT 0.0,
+    max_concurrent_per_node INTEGER NOT NULL DEFAULT 1,
+    service_status          TEXT NOT NULL DEFAULT 'unknown' CHECK (service_status IN ('unknown', 'running', 'stopped')),
+    ssh_host                TEXT NOT NULL DEFAULT '',
+    ssh_port                INTEGER,
+    auth_token              TEXT NOT NULL DEFAULT '',
+    enabled                 INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    is_default              INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    notes                   TEXT NOT NULL DEFAULT '',
+    last_status             TEXT NOT NULL DEFAULT 'unknown' CHECK (last_status IN ('unknown', 'online', 'offline')),
+    last_latency_ms         INTEGER,
+    last_checked_at         TEXT,
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -47,7 +56,24 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
+const WORKSTATION_V2_COLUMNS: Array<{ name: string; ddl: string }> = [
+  { name: 'agent_url', ddl: "TEXT NOT NULL DEFAULT ''" },
+  { name: 'tela_url', ddl: "TEXT NOT NULL DEFAULT ''" },
+  { name: 'tela_mode', ddl: "TEXT NOT NULL DEFAULT 'embedded'" },
+  { name: 'gpu_model', ddl: "TEXT NOT NULL DEFAULT 'RTX 5090 32GB'" },
+  { name: 'hourly_rate_cny', ddl: 'REAL NOT NULL DEFAULT 0.0' },
+  { name: 'max_concurrent_per_node', ddl: 'INTEGER NOT NULL DEFAULT 1' },
+  { name: 'service_status', ddl: "TEXT NOT NULL DEFAULT 'unknown'" },
+];
+
 const DISPLAY_SETTINGS_KEY = 'display';
+
+const SELECT_WORKSTATION_COLUMNS = `
+  id, name, provider, service_type, base_url, agent_url, tela_url, tela_mode,
+  gpu_model, hourly_rate_cny, max_concurrent_per_node, service_status,
+  ssh_host, ssh_port, auth_token, enabled, is_default, notes,
+  last_status, last_latency_ms, last_checked_at, created_at, updated_at
+`;
 
 export class SettingsDB {
   private readonly db: SqliteConnection;
@@ -60,10 +86,23 @@ export class SettingsDB {
     }
     this.db = openSqlite(dbPath);
     this.db.exec(SETTINGS_SCHEMA_V1);
+    this.migrateWorkstationsV2();
     const now = new Date().toISOString();
     this.db
       .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
-      .run(1, now);
+      .run(2, now);
+  }
+
+  private migrateWorkstationsV2(): void {
+    const info = this.db.prepare('PRAGMA table_info(workstations)').all() as Array<{
+      name: string;
+    }>;
+    const existing = new Set(info.map((col) => col.name));
+    for (const col of WORKSTATION_V2_COLUMNS) {
+      if (!existing.has(col.name)) {
+        this.db.exec(`ALTER TABLE workstations ADD COLUMN ${col.name} ${col.ddl}`);
+      }
+    }
   }
 
   getDisplaySettings(): DisplaySettings {
@@ -99,9 +138,7 @@ export class SettingsDB {
   listWorkstations(): WorkstationRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT id, name, provider, service_type, base_url, ssh_host, ssh_port,
-                auth_token, enabled, is_default, notes,
-                last_status, last_latency_ms, last_checked_at, created_at, updated_at
+        `SELECT ${SELECT_WORKSTATION_COLUMNS}
          FROM workstations
          ORDER BY is_default DESC, updated_at DESC`
       )
@@ -111,12 +148,7 @@ export class SettingsDB {
 
   getWorkstation(id: string): WorkstationRecord | null {
     const row = this.db
-      .prepare(
-        `SELECT id, name, provider, service_type, base_url, ssh_host, ssh_port,
-                auth_token, enabled, is_default, notes,
-                last_status, last_latency_ms, last_checked_at, created_at, updated_at
-         FROM workstations WHERE id = ?`
-      )
+      .prepare(`SELECT ${SELECT_WORKSTATION_COLUMNS} FROM workstations WHERE id = ?`)
       .get(id) as Record<string, unknown> | undefined;
     return row ? this.mapWorkstation(row) : null;
   }
@@ -124,7 +156,9 @@ export class SettingsDB {
   async upsertWorkstation(rawInput: WorkstationInput): Promise<WorkstationRecord> {
     const input = WorkstationInputSchema.parse(rawInput);
     const id = input.id ?? `ws-${crypto.randomUUID().slice(0, 8)}`;
-    const normalizedUrl = input.baseUrl.replace(/\/+$/, '');
+    const normalizedBase = input.baseUrl.replace(/\/+$/, '');
+    const normalizedAgent = input.agentUrl.replace(/\/+$/, '');
+    const normalizedTela = input.telaUrl.replace(/\/+$/, '');
 
     return this.writeQueue.enqueue(() => {
       const now = new Date().toISOString();
@@ -140,15 +174,25 @@ export class SettingsDB {
         this.db
           .prepare(
             `UPDATE workstations
-             SET name = ?, provider = ?, service_type = ?, base_url = ?, ssh_host = ?,
-                 ssh_port = ?, auth_token = ?, enabled = ?, is_default = ?, notes = ?, updated_at = ?
+             SET name = ?, provider = ?, service_type = ?, base_url = ?,
+                 agent_url = ?, tela_url = ?, tela_mode = ?, gpu_model = ?,
+                 hourly_rate_cny = ?, max_concurrent_per_node = ?, service_status = ?,
+                 ssh_host = ?, ssh_port = ?, auth_token = ?, enabled = ?,
+                 is_default = ?, notes = ?, updated_at = ?
              WHERE id = ?`
           )
           .run(
             input.name.trim(),
             input.provider,
             input.serviceType,
-            normalizedUrl,
+            normalizedBase,
+            normalizedAgent,
+            normalizedTela,
+            input.telaMode,
+            input.gpuModel.trim(),
+            input.hourlyRateCny,
+            input.maxConcurrentPerNode,
+            input.serviceStatus,
             input.sshHost.trim(),
             input.sshPort ?? null,
             input.authToken,
@@ -162,16 +206,24 @@ export class SettingsDB {
         this.db
           .prepare(
             `INSERT INTO workstations (
-              id, name, provider, service_type, base_url, ssh_host, ssh_port,
-              auth_token, enabled, is_default, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              id, name, provider, service_type, base_url, agent_url, tela_url, tela_mode,
+              gpu_model, hourly_rate_cny, max_concurrent_per_node, service_status,
+              ssh_host, ssh_port, auth_token, enabled, is_default, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             id,
             input.name.trim(),
             input.provider,
             input.serviceType,
-            normalizedUrl,
+            normalizedBase,
+            normalizedAgent,
+            normalizedTela,
+            input.telaMode,
+            input.gpuModel.trim(),
+            input.hourlyRateCny,
+            input.maxConcurrentPerNode,
+            input.serviceStatus,
             input.sshHost.trim(),
             input.sshPort ?? null,
             input.authToken,
@@ -191,16 +243,27 @@ export class SettingsDB {
     id: string,
     status: 'online' | 'offline',
     latencyMs: number | null,
-    checkedAt: string
+    checkedAt: string,
+    serviceStatus?: WorkstationServiceStatus
   ): Promise<void> {
     await this.writeQueue.enqueue(() => {
-      this.db
-        .prepare(
-          `UPDATE workstations
-           SET last_status = ?, last_latency_ms = ?, last_checked_at = ?
-           WHERE id = ?`
-        )
-        .run(status, latencyMs, checkedAt, id);
+      if (serviceStatus) {
+        this.db
+          .prepare(
+            `UPDATE workstations
+             SET last_status = ?, last_latency_ms = ?, last_checked_at = ?, service_status = ?
+             WHERE id = ?`
+          )
+          .run(status, latencyMs, checkedAt, serviceStatus, id);
+      } else {
+        this.db
+          .prepare(
+            `UPDATE workstations
+             SET last_status = ?, last_latency_ms = ?, last_checked_at = ?
+             WHERE id = ?`
+          )
+          .run(status, latencyMs, checkedAt, id);
+      }
     });
   }
 
@@ -230,6 +293,13 @@ export class SettingsDB {
       provider: r.provider as WorkstationProvider,
       serviceType: r.service_type as WorkstationServiceType,
       baseUrl: String(r.base_url),
+      agentUrl: String(r.agent_url ?? ''),
+      telaUrl: String(r.tela_url ?? ''),
+      telaMode: (r.tela_mode ? String(r.tela_mode) : 'embedded') as TelaMode,
+      gpuModel: String(r.gpu_model ?? 'RTX 5090 32GB'),
+      hourlyRateCny: Number(r.hourly_rate_cny ?? 0),
+      maxConcurrentPerNode: Number(r.max_concurrent_per_node ?? 1),
+      serviceStatus: (r.service_status ? String(r.service_status) : 'unknown') as WorkstationServiceStatus,
       sshHost: String(r.ssh_host ?? ''),
       sshPort: r.ssh_port === null || r.ssh_port === undefined ? null : Number(r.ssh_port),
       authToken: String(r.auth_token ?? ''),

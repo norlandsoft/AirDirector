@@ -26,6 +26,10 @@ const api: AirDirectorBridgeApi = {
   upsertWorkstation: (input) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_UPSERT, input),
   deleteWorkstation: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_DELETE, id),
   testWorkstation: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_TEST, id),
+  workstationServiceAction: (id, action) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_SERVICE_ACTION, id, action),
+  getWorkstationTelemetry: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_TELEMETRY, id),
+  getWorkstationLogs: (id, tail) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_LOGS, id, tail),
   onEngineHealth: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, statuses: EngineHealthStatus[]) => cb(statuses);
     ipcRenderer.on(IPC_CHANNELS.ENGINE_HEALTH_STREAM, listener);

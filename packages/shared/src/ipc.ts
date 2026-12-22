@@ -7,6 +7,9 @@ import type {
 import type { ChapterRecord, ProjectSummary, ShotRecord } from './project.js';
 import type {
   DisplaySettings,
+  RemoteServiceAction,
+  RemoteServiceActionResult,
+  RemoteSystemTelemetry,
   WorkstationInput,
   WorkstationRecord,
   WorkstationTestResult,
@@ -34,6 +37,9 @@ export const IPC_CHANNELS = {
   WORKSTATION_UPSERT: 'workstation:upsert',
   WORKSTATION_DELETE: 'workstation:delete',
   WORKSTATION_TEST: 'workstation:testConnection',
+  WORKSTATION_SERVICE_ACTION: 'workstation:serviceAction',
+  WORKSTATION_GET_TELEMETRY: 'workstation:getTelemetry',
+  WORKSTATION_GET_LOGS: 'workstation:getLogs',
 } as const;
 
 export interface AirDirectorBridgeApi {
@@ -55,6 +61,12 @@ export interface AirDirectorBridgeApi {
   upsertWorkstation(input: WorkstationInput): Promise<WorkstationRecord>;
   deleteWorkstation(id: string): Promise<void>;
   testWorkstation(id: string): Promise<WorkstationTestResult>;
+  workstationServiceAction(
+    id: string,
+    action: RemoteServiceAction
+  ): Promise<RemoteServiceActionResult>;
+  getWorkstationTelemetry(id: string): Promise<RemoteSystemTelemetry | null>;
+  getWorkstationLogs(id: string, tail?: number): Promise<string>;
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;
   onTaskProgress(cb: (task: TaskProgress) => void): () => void;
   onProjectMutated(cb: (projectId: string) => void): () => void;

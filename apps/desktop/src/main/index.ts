@@ -7,9 +7,16 @@ import {
   IPC_CHANNELS,
   type DisplaySettings,
   type ProjectSummary,
+  type RemoteServiceAction,
+  type RemoteServiceActionResult,
   type WorkstationInput,
   type WorkstationTestResult,
 } from '@airdirector/shared';
+import {
+  AgentClient,
+  ComfyClient,
+  TelaEngineAdapter,
+} from '@airdirector/engines';
 import {
   ProjectDB,
   RelativePathGuard,
@@ -111,46 +118,93 @@ async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResul
     };
   }
 
-  const probePath =
-    ws.serviceType === 'comfyui' ? '/system_stats' : ws.serviceType === 'tela' ? '/health' : '';
-  const targetUrl = `${ws.baseUrl.replace(/\/+$/, '')}${probePath}`;
-  const headers: Record<string, string> = {};
-  if (ws.authToken) {
-    headers.Authorization = `Bearer ${ws.authToken}`;
+  const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+  const agentClient = ws.agentUrl
+    ? new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken })
+    : null;
+  const telaAdapter = new TelaEngineAdapter({
+    mode: ws.telaMode,
+    comfyUrl: ws.baseUrl,
+    telaUrl: ws.telaUrl || undefined,
+    authToken: ws.authToken,
+  });
+
+  const [comfy, agent, tela] = await Promise.all([
+    comfyClient.probe(5000),
+    agentClient ? agentClient.probe() : Promise.resolve(undefined),
+    telaAdapter.probe(),
+  ]);
+
+  const online = comfy.reachable || Boolean(agent?.reachable);
+  const latencyMs = comfy.latencyMs ?? agent?.latencyMs ?? 0;
+  const parts: string[] = [];
+  if (agent) parts.push(`Agent: ${agent.reachable ? 'OK' : 'Offline'}`);
+  parts.push(`ComfyUI: ${comfy.reachable ? 'OK' : 'Offline'}`);
+  if (ws.telaMode === 'standalone') parts.push(`Tela: ${tela.reachable ? 'OK' : 'Offline'}`);
+
+  await db.updateWorkstationStatus(
+    id,
+    online ? 'online' : 'offline',
+    online ? latencyMs : null,
+    checkedAt,
+    comfy.reachable ? 'running' : 'stopped'
+  );
+
+  return {
+    workstationId: id,
+    online,
+    statusCode: comfy.statusCode ?? agent?.statusCode ?? null,
+    latencyMs,
+    message: parts.join(' · '),
+    checkedAt,
+    agent,
+    comfy,
+    tela,
+  };
+}
+
+async function performWorkstationAction(
+  id: string,
+  action: RemoteServiceAction
+): Promise<RemoteServiceActionResult> {
+  const db = getSettingsDb();
+  const ws = db.getWorkstation(id);
+  if (!ws) {
+    return { ok: false, action, message: 'Workstation not found.' };
   }
 
-  const startedAt = Date.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
-
-  try {
-    const res = await fetch(targetUrl, {
-      method: 'GET',
-      headers,
-      signal: controller.signal,
-    });
-    const latencyMs = Date.now() - startedAt;
-    const online = res.ok || res.status === 401 || res.status === 403;
-    const message = res.ok
-      ? `Connected (HTTP ${res.status})`
-      : res.status === 401 || res.status === 403
-        ? `Reachable, auth required (HTTP ${res.status})`
-        : `Unexpected status (HTTP ${res.status})`;
-    await db.updateWorkstationStatus(id, online ? 'online' : 'offline', latencyMs, checkedAt);
-    return { workstationId: id, online, statusCode: res.status, latencyMs, message, checkedAt };
-  } catch (err) {
-    const latencyMs = Date.now() - startedAt;
-    const message =
-      err instanceof Error && err.name === 'AbortError'
-        ? 'Connection timed out (5s)'
-        : err instanceof Error
-          ? err.message
-          : 'Connection failed';
-    await db.updateWorkstationStatus(id, 'offline', null, checkedAt);
-    return { workstationId: id, online: false, statusCode: null, latencyMs, message, checkedAt };
-  } finally {
-    clearTimeout(timer);
+  if (action === 'free_vram') {
+    const comfy = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+    const ok = await comfy.freeVram();
+    return { ok, action, message: ok ? 'VRAM unloaded (/free).' : 'Failed to call /free.' };
   }
+
+  if (!ws.agentUrl) {
+    return { ok: false, action, message: 'Agent (:6008) URL is required for lifecycle actions.' };
+  }
+
+  const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+  const ok =
+    action === 'start'
+      ? await agent.startService()
+      : action === 'stop'
+        ? await agent.stopService()
+        : await agent.restartService();
+
+  if (ok) {
+    await db.updateWorkstationStatus(
+      id,
+      action === 'stop' ? 'offline' : 'online',
+      ws.lastLatencyMs,
+      new Date().toISOString(),
+      action === 'stop' ? 'stopped' : 'running'
+    );
+  }
+  return {
+    ok,
+    action,
+    message: ok ? `Agent action "${action}" succeeded.` : `Agent action "${action}" failed.`,
+  };
 }
 
 function streamFileWithRange(filePath: string, request: Request): Response {
@@ -350,6 +404,27 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_TEST, async (_event, id: string) =>
     testWorkstationEndpoint(id)
   );
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_SERVICE_ACTION,
+    async (_event, id: string, action: RemoteServiceAction) => performWorkstationAction(id, action)
+  );
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_GET_TELEMETRY, async (_event, id: string) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws || !ws.agentUrl) return null;
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    return agent.getSystemTelemetry();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_GET_LOGS, async (_event, id: string, tail = 200) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws || !ws.agentUrl) {
+      throw new Error('Agent (:6008) URL is required to fetch logs.');
+    }
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    return agent.getLogs(tail);
+  });
 }
 
 function resolveAppIcon(): Electron.NativeImage | undefined {

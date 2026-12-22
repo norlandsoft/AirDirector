@@ -214,7 +214,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                         key={project.projectId}
                         type="button"
                         onClick={() => void handleOpenProject(project.projectId)}
-                        className="group flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-blue-500/50"
+                        className="group flex flex-col items-stretch overflow-hidden rounded-2xl border text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-blue-500/50"
                         style={{
                           background: 'var(--bg-surface)',
                           borderColor: 'var(--border-subtle)',
@@ -245,7 +245,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 p-3.5">
+                        <div className="flex w-full items-center justify-between gap-2 p-3.5">
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-sm font-semibold text-slate-100">
                               {project.title}

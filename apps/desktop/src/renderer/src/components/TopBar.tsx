@@ -8,7 +8,6 @@ import {
   Settings,
   SlidersHorizontal,
 } from 'lucide-react';
-import appIcon from '../assets/icon.png';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
 
 const NAV_ITEMS: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
@@ -41,27 +40,13 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
 
   return (
     <header
-      className="titlebar-drag flex h-12 shrink-0 items-center justify-between border-b px-4 pl-20"
+      className="titlebar-drag flex h-12 shrink-0 items-center justify-between border-b px-4 pl-24"
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
       }}
     >
-      <div className="titlebar-no-drag flex items-center gap-3">
-        <div className="flex items-center gap-2">
-          <img
-            src={appIcon}
-            alt="AirDirector"
-            className="h-5 w-5 rounded-[5px] object-contain"
-          />
-          <span className="text-xs font-semibold tracking-wider text-slate-100">AirDirector</span>
-          <span className="mono hidden rounded px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline border border-white/10">
-            DIRECTOR WORKBENCH
-          </span>
-        </div>
-
-        <div className="h-4 w-px bg-white/10" />
-
+      <div className="titlebar-no-drag flex items-center gap-2">
         <nav className="flex items-center gap-1">
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
             const active = activeRoute === id;

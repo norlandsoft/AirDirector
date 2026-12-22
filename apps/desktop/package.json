@@ -1,5 +1,6 @@
 {
   "name": "@airdirector/desktop",
+  "productName": "AirDirector",
   "version": "0.1.0",
   "private": true,
   "type": "module",

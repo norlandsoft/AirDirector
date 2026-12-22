@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol } from 'electron';
 import {
   CreateProjectInputSchema,
   IPC_CHANNELS,
@@ -271,6 +271,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 1120,
     minHeight: 720,
+    title: 'AirDirector',
     titleBarStyle: 'hiddenInset',
     backgroundColor: '#0f1115',
     ...(icon ? { icon } : {}),
@@ -298,7 +299,32 @@ function createWindow(): void {
   });
 }
 
+function setupApplicationMenu(): void {
+  if (process.platform !== 'darwin') return;
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: 'AirDirector',
+      submenu: [
+        { role: 'about', label: 'About AirDirector' },
+        { type: 'separator' },
+        { role: 'hide', label: 'Hide AirDirector' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit', label: 'Quit AirDirector' },
+      ],
+    },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+app.setName('AirDirector');
+
 app.whenReady().then(() => {
+  setupApplicationMenu();
   registerAirMediaProtocol();
   registerIpcHandlers();
   createWindow();

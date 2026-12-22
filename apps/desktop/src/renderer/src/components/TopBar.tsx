@@ -44,7 +44,12 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
             onClick={onOpenSettings}
             title={t.topbar.settings}
             aria-label={t.topbar.settings}
-            className="flex items-center justify-center rounded-full border border-white/10 bg-[#1d222e]/80 p-1.5 text-slate-300 backdrop-blur-md transition hover:bg-[#242a38]"
+            style={{
+              background: 'var(--bg-card)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+            className="flex items-center justify-center rounded-full border p-1.5 shadow-sm backdrop-blur-md transition hover:brightness-95"
           >
             <Settings className="h-3.5 w-3.5" />
           </button>

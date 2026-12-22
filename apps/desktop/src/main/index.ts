@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -593,6 +594,44 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.SHOT_LIST_ALL, () => {
     return activeProjectDb ? activeProjectDb.listAllShots() : [];
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SHOT_CREATE, async (_event, rawInput: unknown) => {
+    if (!activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    const payload = rawInput as {
+      chapterId?: unknown;
+      title?: unknown;
+      brief?: unknown;
+    };
+    const chapterId = typeof payload?.chapterId === 'string' ? payload.chapterId.trim() : '';
+    const title = typeof payload?.title === 'string' ? payload.title.trim() : '';
+    if (!chapterId || !title) {
+      throw new Error('Chapter ID and shot title are required.');
+    }
+    const brief =
+      payload?.brief && typeof payload.brief === 'object'
+        ? ShotBriefSchema.partial().parse(payload.brief)
+        : undefined;
+
+    const existing = activeProjectDb.listShotsByChapter(chapterId);
+    const nextShotNo =
+      existing.length > 0 ? Math.max(...existing.map((s) => s.shotNo)) + 1 : 1;
+    const nextSortOrder =
+      existing.length > 0 ? Math.max(...existing.map((s) => s.sortOrder)) + 1 : 1;
+    const shotId = `${chapterId}-s${String(nextShotNo).padStart(3, '0')}-${crypto.randomUUID().slice(0, 6)}`;
+
+    const created = await activeProjectDb.createShot({
+      id: shotId,
+      chapterId,
+      shotNo: nextShotNo,
+      title,
+      sortOrder: nextSortOrder,
+      ...(brief && Object.keys(brief).length > 0 ? { brief } : {}),
+    });
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    return created;
   });
 
   ipcMain.handle(

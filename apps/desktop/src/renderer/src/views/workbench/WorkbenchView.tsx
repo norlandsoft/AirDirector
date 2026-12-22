@@ -108,6 +108,12 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     position: 'before' | 'after';
   } | null>(null);
   const [shotError, setShotError] = useState<string | null>(null);
+  const [addingShot, setAddingShot] = useState(false);
+  const [newShotTitle, setNewShotTitle] = useState('');
+  const [newShotFraming, setNewShotFraming] = useState('');
+  const [newShotDuration, setNewShotDuration] = useState('5');
+  const [newShotPrompt, setNewShotPrompt] = useState('');
+  const [creatingShot, setCreatingShot] = useState(false);
   const t = UI_MESSAGES[language].workbench;
 
   const preset = activeProject?.preset ?? 'film';
@@ -283,6 +289,69 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     } catch (err) {
       setShots(shots);
       setShotError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const targetChapterIdForNewShot =
+    (showGroupSidebar ? selectedChapterId : chapters[0]?.id) ?? chapters[0]?.id ?? null;
+
+  const resetNewShotForm = (): void => {
+    setAddingShot(false);
+    setNewShotTitle('');
+    setNewShotFraming('');
+    setNewShotDuration('5');
+    setNewShotPrompt('');
+  };
+
+  const handleCreateShot = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || creatingShot) return;
+
+    const title =
+      newShotTitle.trim() ||
+      (isZh ? `镜头 ${chapterShots.length + 1}` : `Shot ${chapterShots.length + 1}`);
+    const parsedDuration = Number(newShotDuration);
+    const durationSec =
+      Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : undefined;
+
+    setCreatingShot(true);
+    setShotError(null);
+    try {
+      let chapterId = targetChapterIdForNewShot;
+      if (!chapterId) {
+        const createdChapter = await bridge.createChapter(
+          nextGroupCode,
+          isZh ? '场景 1' : 'Scene 1'
+        );
+        chapterId = createdChapter.id;
+        setSelectedChapterId(createdChapter.id);
+      }
+
+      if (typeof bridge.createShot !== 'function') {
+        throw new Error(
+          isZh
+            ? '主进程尚未加载创建镜头接口，请重启应用（pnpm dev）。'
+            : 'Shot creation IPC not loaded in main process. Please restart the app.'
+        );
+      }
+
+      const brief = {
+        ...(newShotFraming.trim() ? { framing: newShotFraming.trim() } : {}),
+        ...(durationSec ? { durationSec } : {}),
+        ...(newShotPrompt.trim() ? { prompt: newShotPrompt.trim() } : {}),
+      };
+
+      const created = await bridge.createShot({
+        chapterId,
+        title,
+        ...(Object.keys(brief).length > 0 ? { brief } : {}),
+      });
+      setSelectedShotId(created.id);
+      resetNewShotForm();
+    } catch (err) {
+      setShotError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreatingShot(false);
     }
   };
 
@@ -828,22 +897,8 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             </div>
           )}
 
-          {chapterShots.length === 0 ? (
-            <div
-              className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-12 text-center"
-              style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
-            >
-              <FileUp className="h-5 w-5 text-slate-500" />
-              <div className="text-xs font-medium text-slate-300">
-                {isZh ? '当前章节尚无分镜开拍单' : 'No shots in this chapter yet'}
-              </div>
-              <p className="text-[11px] text-slate-500">
-                {isZh ? '点击上方「导入剧本 / 分镜」粘贴 Gemini 生成的 JSON 即可自动建卡。' : 'Import Gemini JSON above to create shot cards.'}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {chapterShots.map((shot, shotIndex) => {
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {chapterShots.map((shot, shotIndex) => {
                 const brief = shot.brief;
                 const statusLabel =
                   shot.status === 'approved'
@@ -962,7 +1017,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="mt-auto flex items-center justify-between gap-2 pt-0.5">
                       <span className="truncate text-[10px] text-slate-500">
                         {brief?.characterNames?.length
                           ? brief.characterNames.join(' · ')
@@ -983,8 +1038,122 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                   </div>
                 );
               })}
-            </div>
-          )}
+
+            {/* Add Shot Card (same grid cell size as a shot card) */}
+            {addingShot ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleCreateShot();
+                }}
+                className="flex min-h-[196px] flex-col gap-2.5 rounded-xl border border-blue-500/45 bg-blue-500/5 p-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="mono text-[10px] font-semibold text-blue-400">
+                    Shot {String(chapterShots.length + 1).padStart(3, '0')}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={newShotFraming}
+                      onChange={(e) => setNewShotFraming(e.target.value)}
+                      aria-label={isZh ? '景别' : 'Framing'}
+                      className="mono rounded border border-white/10 bg-[#12161f] px-1.5 py-0.5 text-[10px] text-slate-200 focus:border-blue-500/60 focus:outline-none"
+                    >
+                      <option value="">{isZh ? '景别' : 'Framing'}</option>
+                      <option value="EWS">EWS</option>
+                      <option value="WS">WS</option>
+                      <option value="MS">MS</option>
+                      <option value="MCU">MCU</option>
+                      <option value="CU">CU</option>
+                      <option value="ECU">ECU</option>
+                      <option value="OTS">OTS</option>
+                    </select>
+                    <div className="flex items-center gap-0.5 rounded border border-white/10 bg-[#12161f] px-1.5 py-0.5">
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        step={1}
+                        value={newShotDuration}
+                        onChange={(e) => setNewShotDuration(e.target.value)}
+                        aria-label={isZh ? '时长（秒）' : 'Duration (s)'}
+                        className="mono w-8 bg-transparent text-right text-[10px] text-slate-200 focus:outline-none"
+                      />
+                      <span className="mono text-[10px] text-slate-500">s</span>
+                    </div>
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  autoFocus
+                  value={newShotTitle}
+                  onChange={(e) => setNewShotTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      resetNewShotForm();
+                    }
+                  }}
+                  placeholder={isZh ? '输入镜头名称（如：雨夜街角全景）...' : 'Shot title...'}
+                  className="w-full rounded-lg border border-white/10 bg-[#12161f] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
+                />
+
+                <textarea
+                  rows={2}
+                  value={newShotPrompt}
+                  onChange={(e) => setNewShotPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      resetNewShotForm();
+                    }
+                  }}
+                  placeholder={isZh ? '画面描述 / 运镜提示词（可选）...' : 'Visual prompt / camera move (optional)...'}
+                  className="w-full flex-1 resize-none rounded-lg border border-white/10 bg-[#12161f] px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
+                />
+
+                <div className="mt-auto flex items-center justify-end gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={resetNewShotForm}
+                    className="flex items-center gap-1 rounded-md border border-white/10 px-2.5 py-1 text-[11px] text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>{isZh ? '取消' : 'Cancel'}</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingShot}
+                    className="flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-500 disabled:opacity-40"
+                  >
+                    <Check className="h-3 w-3" />
+                    <span>{creatingShot ? (isZh ? '创建中...' : 'Creating...') : isZh ? '创建镜头' : 'Create Shot'}</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setShotError(null);
+                  setAddingShot(true);
+                }}
+                className="group flex min-h-[196px] h-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-center transition hover:border-blue-500/60 hover:bg-blue-500/5"
+                style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-400 transition group-hover:border-blue-500/40 group-hover:bg-blue-500/15 group-hover:text-blue-300">
+                  <Plus className="h-5 w-5" />
+                </span>
+                <span className="text-xs font-medium text-slate-300 group-hover:text-blue-200">
+                  {isZh ? '添加镜头' : 'Add Shot'}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {isZh
+                    ? `新建 Shot ${String(chapterShots.length + 1).padStart(3, '0')} 分镜卡`
+                    : `Create Shot ${String(chapterShots.length + 1).padStart(3, '0')}`}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </section>
 

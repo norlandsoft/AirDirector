@@ -57,6 +57,7 @@ export const IPC_CHANNELS = {
   CHAPTER_REORDER: 'chapter:reorder',
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
   SHOT_LIST_ALL: 'shot:listAll',
+  SHOT_CREATE: 'shot:create',
   SHOT_UPDATE_BRIEF: 'shot:updateBrief',
   SHOT_REORDER: 'shot:reorder',
   STORYBOARD_IMPORT: 'storyboard:import',
@@ -115,6 +116,11 @@ export interface AirDirectorBridgeApi {
   reorderChapters(orderedIds: string[]): Promise<ChapterRecord[]>;
   listShotsByChapter(chapterId: string): Promise<ShotRecord[]>;
   listAllShots(): Promise<ShotRecord[]>;
+  createShot(input: {
+    chapterId: string;
+    title: string;
+    brief?: Partial<ShotBriefMeta>;
+  }): Promise<ShotRecord>;
   updateShotBrief(shotId: string, patch: Partial<ShotBriefMeta>): Promise<ShotRecord | null>;
   reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]>;
   importStoryboard(payload: StoryboardImportPayload): Promise<StoryboardImportResult>;

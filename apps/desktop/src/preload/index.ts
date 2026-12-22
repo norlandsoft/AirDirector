@@ -19,6 +19,7 @@ const api: AirDirectorBridgeApi = {
   listShotsByChapter: (chapterId) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_BY_CHAPTER, chapterId),
   listAllShots: () => ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_ALL),
+  createShot: (input) => ipcRenderer.invoke(IPC_CHANNELS.SHOT_CREATE, input),
   updateShotBrief: (shotId, patch) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_UPDATE_BRIEF, shotId, patch),
   reorderShots: (chapterId, orderedShotIds) =>

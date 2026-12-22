@@ -311,7 +311,10 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
       shotNo: 1,
       title: '全景建立',
       sortOrder: 1,
+      brief: { framing: 'WS', durationSec: 5, prompt: '雨夜街角广角建立' },
     });
+    expect(s1.brief?.framing).toBe('WS');
+    expect(s1.brief?.durationSec).toBe(5);
     const s2 = await reopened.createShot({
       id: `${chId}-s002`,
       chapterId: chId,

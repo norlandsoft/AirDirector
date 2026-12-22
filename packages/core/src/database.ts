@@ -432,16 +432,33 @@ export class ProjectDB {
     title?: string | null;
     status?: ShotStatus;
     sortOrder: number;
+    brief?: ShotBriefMeta;
   }): Promise<ShotRecord> {
+    if (input.brief?.startFrameRelPath) {
+      RelativePathGuard.assertValidRelPath(input.brief.startFrameRelPath);
+    }
+    if (input.brief?.endFrameRelPath) {
+      RelativePathGuard.assertValidRelPath(input.brief.endFrameRelPath);
+    }
     return this.writeQueue.enqueue(() => {
       const now = new Date().toISOString();
-      const status = input.status ?? 'gap';
+      const status = input.status ?? (input.brief?.startFrameRelPath ? 'keyframe' : 'gap');
+      const briefJson = input.brief ? JSON.stringify(input.brief) : '{}';
       this.db
         .prepare(
-          `INSERT INTO shots (id, chapter_id, shot_no, title, status, sort_order, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO shots (id, chapter_id, shot_no, title, status, sort_order, updated_at, brief_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(input.id, input.chapterId, input.shotNo, input.title ?? null, status, input.sortOrder, now);
+        .run(
+          input.id,
+          input.chapterId,
+          input.shotNo,
+          input.title ?? null,
+          status,
+          input.sortOrder,
+          now,
+          briefJson
+        );
       return {
         id: input.id,
         chapterId: input.chapterId,
@@ -456,6 +473,7 @@ export class ProjectDB {
         failStreak: 0,
         sortOrder: input.sortOrder,
         updatedAt: now,
+        ...(input.brief ? { brief: input.brief } : {}),
       };
     });
   }

@@ -959,7 +959,9 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                         ? isIngredientsMode && hasRefs
                           ? isZh ? '已配图' : 'Refs OK'
                           : isZh ? '已定帧' : 'Keyframe'
-                        : isZh ? '待定帧' : 'Pending';
+                        : isIngredientsMode
+                          ? isZh ? '待配图' : 'No Refs'
+                          : isZh ? '待定帧' : 'Pending';
                 const statusTone =
                   shot.status === 'approved'
                     ? 'bg-emerald-500/15 text-emerald-300'
@@ -1083,49 +1085,56 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       </p>
                     )}
 
-                    {isIngredientsMode && hasRefs ? (
-                      <div className="flex items-center gap-1.5">
-                        {refAssets.slice(0, 4).map((ref, idx) => {
-                          const refUrl = buildShotAssetUrl(
-                            ref.relPath,
-                            ref.source,
-                            activeProject.projectId
-                          );
-                          const isVid = /\.(mp4|mov|mkv|webm|avi)$/i.test(ref.relPath);
-                          const isAud = /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(ref.relPath);
-                          return (
-                            <div
-                              key={`${ref.sha256}-${idx}`}
-                              className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#11141b]"
-                            >
-                              {refUrl && isVid ? (
-                                <video
-                                  src={refUrl}
-                                  muted
-                                  playsInline
-                                  preload="metadata"
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : refUrl && !isAud ? (
-                                <img
-                                  src={refUrl}
-                                  alt={ref.title}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : isAud ? (
-                                <AudioWaveform className="h-4 w-4 text-emerald-400" />
-                              ) : (
-                                <FileText className="h-4 w-4 text-slate-400" />
-                              )}
+                    {isIngredientsMode ? (
+                      hasRefs ? (
+                        <div className="flex items-center gap-1.5">
+                          {refAssets.slice(0, 4).map((ref, idx) => {
+                            const refUrl = buildShotAssetUrl(
+                              ref.relPath,
+                              ref.source,
+                              activeProject.projectId
+                            );
+                            const isVid = /\.(mp4|mov|mkv|webm|avi)$/i.test(ref.relPath);
+                            const isAud = /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(ref.relPath);
+                            return (
+                              <div
+                                key={`${ref.sha256}-${idx}`}
+                                className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#11141b]"
+                              >
+                                {refUrl && isVid ? (
+                                  <video
+                                    src={refUrl}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : refUrl && !isAud ? (
+                                  <img
+                                    src={refUrl}
+                                    alt={ref.title}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : isAud ? (
+                                  <AudioWaveform className="h-4 w-4 text-emerald-400" />
+                                ) : (
+                                  <FileText className="h-4 w-4 text-slate-400" />
+                                )}
+                              </div>
+                            );
+                          })}
+                          {refAssets.length > 4 && (
+                            <div className="mono flex h-16 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[11px] text-slate-300">
+                              +{refAssets.length - 4}
                             </div>
-                          );
-                        })}
-                        {refAssets.length > 4 && (
-                          <div className="mono flex h-14 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[11px] text-slate-300">
-                            +{refAssets.length - 4}
-                          </div>
-                        )}
-                      </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                          <ImagePlus className="h-3.5 w-3.5 mb-0.5" />
+                          <span>{isZh ? '尚未添加参考素材' : 'No reference assets yet'}</span>
+                        </div>
+                      )
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         {startThumbUrl ? (

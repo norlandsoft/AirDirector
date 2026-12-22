@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Clapperboard,
   Film,
   ImagePlus,
@@ -9,10 +11,11 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
+import type { ShootMode, ShotRecord } from '@airdirector/shared';
 import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
 
-type ShootMode = 'ingredients' | 'frames';
+type QueueFilter = 'all' | 'pending' | 'review' | 'approved';
 type ShootEngineId =
   | 'minimax_h3_draft'
   | 'minimax_h3_master'
@@ -28,68 +31,207 @@ const ENGINE_OPTIONS: Array<{ value: ShootEngineId; label: string; badge: string
   { value: 'godot_previz', label: 'Godot · 3D 机位预演 (Previz)', badge: 'Godot' },
 ];
 
-const INGREDIENT_SLOTS = [
-  { id: 'char', label: '1. 角色主锚（定妆照）', hint: '权重最高 · 锁定人脸服饰' },
-  { id: 'scene', label: '2. 场景参考（基准图）', hint: '锁定空间与光影色调' },
-  { id: 'prop', label: '3. 道具 / 名导色卡', hint: '可选 · 仅借光色构图' },
-];
-
 export function ShootView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
-  const selectedChapterId = useAppStore((s) => s.selectedChapterId);
+  const shots = useAppStore((s) => s.shots);
+  const selectedShotId = useAppStore((s) => s.selectedShotId);
+  const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const isZh = language === 'zh';
 
+  const [filter, setFilter] = useState<QueueFilter>('all');
   const [mode, setMode] = useState<ShootMode>('ingredients');
   const [engine, setEngine] = useState<ShootEngineId>('minimax_h3_draft');
   const [prompt, setPrompt] = useState('');
   const [durationSec, setDurationSec] = useState('5');
   const [motionStrength, setMotionStrength] = useState('0.6');
+  const [saving, setSaving] = useState(false);
 
+  const chapterById = useMemo(() => new Map(chapters.map((c) => [c.id, c])), [chapters]);
+
+  const filteredShots = useMemo(() => {
+    if (filter === 'all') return shots;
+    if (filter === 'approved') return shots.filter((s) => s.status === 'approved');
+    if (filter === 'review') return shots.filter((s) => s.status === 'reviewing');
+    return shots.filter((s) => s.status !== 'approved' && s.status !== 'reviewing');
+  }, [shots, filter]);
+
+  const activeShot: ShotRecord | null = useMemo(
+    () => shots.find((s) => s.id === selectedShotId) ?? shots[0] ?? null,
+    [shots, selectedShotId]
+  );
+
+  const activeIndex = activeShot ? shots.findIndex((s) => s.id === activeShot.id) : -1;
+  const prevShot = activeIndex > 0 ? shots[activeIndex - 1] : null;
+  const nextShot = activeIndex >= 0 && activeIndex < shots.length - 1 ? shots[activeIndex + 1] : null;
+
+  // Auto-prefill controls & smart Ingredients/Frames switch whenever selected shot changes
+  useEffect(() => {
+    if (!activeShot) {
+      setPrompt('');
+      return;
+    }
+    const brief = activeShot.brief;
+    setPrompt(brief?.prompt ?? '');
+    setDurationSec(String(brief?.durationSec ?? 5));
+    setMotionStrength(String(brief?.motionStrength ?? 0.6));
+    const inferredMode: ShootMode =
+      brief?.shootMode ?? (brief?.startFrameRelPath ? 'frames' : 'ingredients');
+    setMode(inferredMode);
+  }, [activeShot?.id]);
+
+  // Keyboard shortcuts: Cmd+[ / Cmd+] to step Prev / Next shot
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key === '[' && prevShot) {
+        e.preventDefault();
+        setSelectedChapterId(prevShot.chapterId);
+        setSelectedShotId(prevShot.id);
+      } else if (e.key === ']' && nextShot) {
+        e.preventDefault();
+        setSelectedChapterId(nextShot.chapterId);
+        setSelectedShotId(nextShot.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [prevShot, nextShot, setSelectedChapterId, setSelectedShotId]);
+
+  const persistBriefPatch = async (patch: Record<string, unknown>): Promise<void> => {
+    if (!activeShot || !window.airDirector) return;
+    setSaving(true);
+    try {
+      await window.airDirector.updateShotBrief(activeShot.id, patch);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const approvedCount = shots.filter((s) => s.status === 'approved').length;
+  const reviewCount = shots.filter((s) => s.status === 'reviewing').length;
+  const pendingCount = shots.length - approvedCount - reviewCount;
   const selectedEngine = ENGINE_OPTIONS.find((e) => e.value === engine) ?? ENGINE_OPTIONS[0];
-  const activeChapter = chapters.find((c) => c.id === selectedChapterId);
+  const activeChapter = activeShot ? chapterById.get(activeShot.chapterId) : null;
+
+  const ingredientSlots = [
+    {
+      id: 'char',
+      label: activeShot?.brief?.characterNames?.length
+        ? activeShot.brief.characterNames.join(' · ')
+        : '1. 角色主锚（定妆照）',
+      hint: activeShot?.brief?.characterNames?.length
+        ? '已由分镜带入角色 · 点击绑定图片'
+        : '权重最高 · 锁定人脸服饰',
+    },
+    {
+      id: 'scene',
+      label: activeShot?.brief?.locationName || '2. 场景参考（基准图）',
+      hint: activeShot?.brief?.locationName
+        ? '已由分镜带入场景 · 点击绑定图片'
+        : '锁定空间与光影色调',
+    },
+    {
+      id: 'prop',
+      label: activeShot?.brief?.propNote || '3. 道具 / 名导色卡',
+      hint: '可选 · 仅借光色构图',
+    },
+  ];
+
+  const selectShot = (shot: ShotRecord): void => {
+    setSelectedChapterId(shot.chapterId);
+    setSelectedShotId(shot.id);
+  };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[240px_1fr_340px]">
-      {/* Left: Shot Queue by Chapter */}
+    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[256px_1fr_340px]">
+      {/* Left: Continuity Shot Queue */}
       <aside
-        className="flex flex-col space-y-2 overflow-hidden border-r p-3"
+        className="flex flex-col space-y-2.5 overflow-hidden border-r p-3"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center justify-between px-1">
           <span className="text-[11px] font-semibold tracking-wider text-slate-400">
-            {isZh ? '待拍章节与镜头' : 'SHOT QUEUE'}
+            {isZh ? '连戏镜头队列' : 'SHOT QUEUE'}
           </span>
-          <span className="mono text-[10px] text-slate-500">{chapters.length} CH</span>
+          <span className="mono text-[10px] text-slate-500">{shots.length} SHOTS</span>
+        </div>
+
+        {/* Filter pills */}
+        <div className="grid grid-cols-4 gap-1 text-[10px]">
+          {([
+            ['all', isZh ? '全部' : 'All'],
+            ['pending', isZh ? '待拍' : 'Todo'],
+            ['review', isZh ? '待审' : 'Rev'],
+            ['approved', isZh ? '锁定' : 'Done'],
+          ] as Array<[QueueFilter, string]>).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilter(id)}
+              className={`rounded-md py-1 font-medium transition ${
+                filter === id
+                  ? 'bg-blue-500/20 text-blue-300 border border-blue-500/35'
+                  : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         <div className="flex-1 space-y-1 overflow-y-auto">
-          {chapters.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
-              {isZh ? '暂无待拍章节，请先在「分镜」中规划' : 'No chapters yet'}
+          {filteredShots.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
+              {shots.length === 0
+                ? isZh
+                  ? '尚未导入分镜，请先在「分镜」导入 Gemini 脚本。'
+                  : 'No shots yet. Import in Storyboard.'
+                : isZh
+                  ? '当前筛选下无镜头。'
+                  : 'No matching shots.'}
             </div>
           ) : (
-            chapters.map((ch) => {
-              const active = ch.id === selectedChapterId;
+            filteredShots.map((shot) => {
+              const active = shot.id === activeShot?.id;
+              const ch = chapterById.get(shot.chapterId);
+              const dotClass =
+                shot.status === 'approved'
+                  ? 'bg-emerald-400'
+                  : shot.status === 'reviewing'
+                    ? 'bg-blue-400'
+                    : 'bg-amber-400';
               return (
                 <button
-                  key={ch.id}
+                  key={shot.id}
                   type="button"
-                  onClick={() => setSelectedChapterId(ch.id)}
-                  className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                  onClick={() => selectShot(shot)}
+                  className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
                     active
-                      ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
+                      ? 'border-blue-500/45 bg-blue-500/15 text-blue-200'
                       : 'border-transparent text-slate-300 hover:bg-white/5'
                   }`}
                 >
-                  <span className="truncate">
-                    <span className="mono mr-1.5 text-[10px] opacity-70">{ch.code}</span>
-                    {ch.title}
-                  </span>
-                  <span className="mono text-[10px] text-slate-500">0</span>
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="mono text-[10px] opacity-75">
+                        {ch ? `${ch.code}-` : ''}S{String(shot.shotNo).padStart(2, '0')}
+                      </span>
+                      <span className="truncate text-xs font-medium">
+                        {shot.title ?? `Shot ${shot.shotNo}`}
+                      </span>
+                    </div>
+                    {shot.brief?.framing && (
+                      <div className="mono mt-0.5 text-[9px] text-slate-500">
+                        {shot.brief.framing}
+                        {shot.brief.durationSec ? ` · ${shot.brief.durationSec}s` : ''}
+                      </div>
+                    )}
+                  </div>
                 </button>
               );
             })
@@ -109,27 +251,44 @@ export function ShootView(): React.JSX.Element {
       {/* Center: Monitor & Generated Takes Gallery */}
       <section className="flex min-w-0 flex-col gap-4 overflow-y-auto p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Clapperboard className="h-4 w-4 text-blue-400" />
-            <h1 className="text-base font-semibold text-slate-100">
-              {isZh ? '拍摄与视频生成' : 'Shoot & Generate'}
+          <div className="flex items-center gap-2 min-w-0">
+            <Clapperboard className="h-4 w-4 shrink-0 text-blue-400" />
+            <h1 className="truncate text-base font-semibold text-slate-100">
+              {activeShot
+                ? `${activeChapter ? `${activeChapter.code} · ` : ''}Shot ${String(activeShot.shotNo).padStart(3, '0')} · ${activeShot.title ?? ''}`
+                : isZh
+                  ? '拍摄与视频生成'
+                  : 'Shoot & Generate'}
             </h1>
-            {activeChapter && (
-              <span className="mono rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
-                {activeChapter.code} · {activeChapter.title}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Compact Progress Summary */}
+            {shots.length > 0 && (
+              <span className="mono hidden rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] text-slate-300 xl:inline">
+                {approvedCount}/{shots.length} 锁定 · {reviewCount} 待审 · {pendingCount} 待拍
               </span>
             )}
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-medium text-slate-300">
-              {mode === 'ingredients'
-                ? isZh
-                  ? '参考图模式 · Ingredients'
-                  : 'Ingredients Mode'
-                : isZh
-                  ? '首尾帧模式 · Frames'
-                  : 'Frames Mode'}
-            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={!prevShot}
+                onClick={() => prevShot && selectShot(prevShot)}
+                title={isZh ? '上一镜 (⌘[)' : 'Previous Shot (⌘[)'}
+                className="rounded-md border border-white/10 bg-[#1d222e] p-1 text-slate-300 transition hover:bg-[#242a38] disabled:opacity-35"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!nextShot}
+                onClick={() => nextShot && selectShot(nextShot)}
+                title={isZh ? '下一镜 (⌘])' : 'Next Shot (⌘])'}
+                className="rounded-md border border-white/10 bg-[#1d222e] p-1 text-slate-300 transition hover:bg-[#242a38] disabled:opacity-35"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
             <span className="mono rounded-full border border-blue-500/35 bg-blue-500/12 px-2.5 py-0.5 text-[10px] font-medium text-blue-300">
               {selectedEngine.badge}
             </span>
@@ -166,7 +325,9 @@ export function ShootView(): React.JSX.Element {
             <span className="text-[11px] font-semibold tracking-wider text-slate-400">
               {isZh ? '已拍镜头素材 (Takes)' : 'GENERATED TAKES'}
             </span>
-            <span className="mono text-[10px] text-slate-500">02_takes/</span>
+            <span className="mono text-[10px] text-slate-500">
+              {saving ? (isZh ? '正在同步至开拍单...' : 'Saving...') : '02_takes/'}
+            </span>
           </div>
           <div
             className="flex items-center justify-center gap-2 rounded-xl border border-dashed py-6 text-xs text-slate-500"
@@ -194,7 +355,10 @@ export function ShootView(): React.JSX.Element {
         >
           <button
             type="button"
-            onClick={() => setMode('ingredients')}
+            onClick={() => {
+              setMode('ingredients');
+              void persistBriefPatch({ shootMode: 'ingredients' });
+            }}
             className={`rounded-lg py-1.5 text-[11px] font-medium transition ${
               mode === 'ingredients'
                 ? 'bg-blue-600 text-white shadow-sm'
@@ -205,7 +369,10 @@ export function ShootView(): React.JSX.Element {
           </button>
           <button
             type="button"
-            onClick={() => setMode('frames')}
+            onClick={() => {
+              setMode('frames');
+              void persistBriefPatch({ shootMode: 'frames' });
+            }}
             className={`rounded-lg py-1.5 text-[11px] font-medium transition ${
               mode === 'frames'
                 ? 'bg-blue-600 text-white shadow-sm'
@@ -228,11 +395,11 @@ export function ShootView(): React.JSX.Element {
                 onClick={() => setActiveRoute('workbench')}
                 className="text-[10px] text-blue-400 hover:underline"
               >
-                {isZh ? '去分镜管理设定' : 'Manage in Storyboard'}
+                {isZh ? '去分镜管理' : 'Storyboard'}
               </button>
             </div>
             <div className="space-y-1.5">
-              {INGREDIENT_SLOTS.map((slot) => (
+              {ingredientSlots.map((slot) => (
                 <button
                   key={slot.id}
                   type="button"
@@ -259,7 +426,8 @@ export function ShootView(): React.JSX.Element {
               </span>
               <button
                 type="button"
-                className="flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/12 px-2 py-0.5 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/20"
+                disabled={!prevShot}
+                className="flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/12 px-2 py-0.5 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/20 disabled:opacity-40"
               >
                 <Link2 className="h-3 w-3" />
                 <span>{isZh ? '承接上一镜尾帧' : 'Use Prev End'}</span>
@@ -273,10 +441,10 @@ export function ShootView(): React.JSX.Element {
               >
                 <ImagePlus className="h-4 w-4 text-blue-400" />
                 <span className="text-[11px] font-medium text-slate-200">
-                  {isZh ? '首帧（必填）' : 'Start Frame'}
+                  {activeShot?.brief?.startFrameRelPath ? (isZh ? '已绑定首帧' : 'Start OK') : (isZh ? '首帧（必填）' : 'Start Frame')}
                 </span>
-                <span className="text-[9px] text-slate-500">
-                  {isZh ? '点击选图 / 拖拽' : 'Select image'}
+                <span className="max-w-full truncate text-[9px] text-slate-500">
+                  {activeShot?.brief?.startFrameRelPath ?? (isZh ? '点击选图 / 拖拽' : 'Select image')}
                 </span>
               </button>
               <button
@@ -285,10 +453,10 @@ export function ShootView(): React.JSX.Element {
               >
                 <ImagePlus className="h-4 w-4 text-slate-400" />
                 <span className="text-[11px] font-medium text-slate-300">
-                  {isZh ? '尾帧（可选）' : 'End Frame'}
+                  {activeShot?.brief?.endFrameRelPath ? (isZh ? '已绑定尾帧' : 'End OK') : (isZh ? '尾帧（可选）' : 'End Frame')}
                 </span>
-                <span className="text-[9px] text-slate-500">
-                  {isZh ? '精准转场锚点' : 'Optional target'}
+                <span className="max-w-full truncate text-[9px] text-slate-500">
+                  {activeShot?.brief?.endFrameRelPath ?? (isZh ? '精准转场锚点' : 'Optional target')}
                 </span>
               </button>
             </div>
@@ -311,7 +479,7 @@ export function ShootView(): React.JSX.Element {
           />
         </div>
 
-        {/* Prompt */}
+        {/* Prompt (auto-saved back to the same Shot brief on blur) */}
         <div>
           <label className="mb-1.5 block text-[11px] font-medium text-slate-300">
             {mode === 'ingredients'
@@ -326,6 +494,11 @@ export function ShootView(): React.JSX.Element {
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
+            onBlur={() => {
+              if (activeShot && prompt !== (activeShot.brief?.prompt ?? '')) {
+                void persistBriefPatch({ prompt });
+              }
+            }}
             placeholder={
               mode === 'ingredients'
                 ? isZh
@@ -347,11 +520,15 @@ export function ShootView(): React.JSX.Element {
             <SelectMenu
               className="w-full"
               value={durationSec}
-              onChange={setDurationSec}
+              onChange={(v) => {
+                setDurationSec(v);
+                void persistBriefPatch({ durationSec: Number(v) });
+              }}
               ariaLabel="Duration"
               minMenuWidth={110}
               options={[
                 { value: '3', label: '3 秒' },
+                { value: '4', label: '4 秒' },
                 { value: '5', label: '5 秒' },
                 { value: '8', label: '8 秒' },
                 { value: '10', label: '10 秒' },
@@ -366,11 +543,15 @@ export function ShootView(): React.JSX.Element {
             <SelectMenu
               className="w-full"
               value={motionStrength}
-              onChange={setMotionStrength}
+              onChange={(v) => {
+                setMotionStrength(v);
+                void persistBriefPatch({ motionStrength: Number(v) });
+              }}
               ariaLabel="Motion strength"
               minMenuWidth={110}
               options={[
                 { value: '0.3', label: '0.3 · 微动' },
+                { value: '0.5', label: '0.5 · 平稳' },
                 { value: '0.6', label: '0.6 · 标准' },
                 { value: '0.9', label: '0.9 · 剧烈' },
               ]}
@@ -382,7 +563,7 @@ export function ShootView(): React.JSX.Element {
         <div className="rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-[10px] text-slate-500">
           <div className="flex items-center gap-1.5 text-slate-300">
             <Layers className="h-3 w-3 text-emerald-400" />
-            <span>{isZh ? '零拷贝逻辑引用 + Recipe Hash 去重' : 'Logical ref + Recipe Hash dedup'}</span>
+            <span>{isZh ? '双向实时同步 · Recipe Hash 去重' : 'Live sync · Recipe Hash dedup'}</span>
           </div>
         </div>
 
@@ -392,7 +573,8 @@ export function ShootView(): React.JSX.Element {
           </div>
           <button
             type="button"
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-500"
+            disabled={!activeShot}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-45"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>{isZh ? '开始拍摄（提交生成）' : 'Shoot / Generate'}</span>

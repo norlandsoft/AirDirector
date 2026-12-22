@@ -427,25 +427,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
 
       {/* Main Canvas */}
       <section className="relative flex flex-1 flex-col min-w-0">
-        {/* M1.2: Voiceover & ASR Script Strip */}
-        <div
-          className="flex h-20 shrink-0 items-center justify-between border-b px-4"
-          style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
-        >
-          <div>
-            <div className="text-[11px] font-semibold tracking-wider text-slate-400">
-              {t.asrStrip}
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {t.asrHint}
-            </div>
-          </div>
-          <div className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1e28] p-0.5 text-[11px]">
-            <span className="rounded bg-blue-600/30 px-2 py-0.5 text-blue-200">Grid</span>
-            <span className="px-2 py-0.5 text-slate-400">Table</span>
-          </div>
-        </div>
-
         {/* M1.3: Gemini Script/Storyboard Import + Cast/Set Prep -> Send to Shoot */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {/* Import Action Header */}

@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  AudioWaveform,
   Check,
   Clapperboard,
   Clock,
+  FileText,
   FileUp,
   GripVertical,
   ImagePlus,
@@ -69,6 +71,23 @@ function formatFramingLabel(raw: string, isZh: boolean): string {
   const matched = FRAMING_OPTIONS.find((item) => item.value === upper);
   if (!matched) return raw;
   return isZh ? matched.zh : matched.value;
+}
+
+function buildShotAssetUrl(
+  relPath: string | null | undefined,
+  source: 'local' | 'global_link' | undefined,
+  projectId: string | null
+): string | null {
+  if (!relPath) return null;
+  const encoded = relPath
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  if (source === 'global_link') {
+    return `airmedia://library/${encoded}`;
+  }
+  if (!projectId) return null;
+  return `airmedia://project/${encodeURIComponent(projectId)}/${encoded}`;
 }
 
 function formatDisplayGroupCode(index: number, preset: PresetId): string {
@@ -925,21 +944,38 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {chapterShots.map((shot, shotIndex) => {
                 const brief = shot.brief;
+                const refAssets = brief?.referenceAssets ?? [];
+                const hasFrames = Boolean(brief?.startFrameRelPath || brief?.endFrameRelPath);
+                const hasRefs = refAssets.length > 0;
+                const isIngredientsMode =
+                  brief?.shootMode === 'ingredients' || (!hasFrames && hasRefs);
+                const isPrepared = hasFrames || hasRefs || shot.status === 'keyframe';
                 const statusLabel =
                   shot.status === 'approved'
                     ? isZh ? '已锁定' : 'Approved'
                     : shot.status === 'reviewing'
                       ? isZh ? '待审' : 'Review'
-                      : shot.status === 'keyframe'
-                        ? isZh ? '已定帧' : 'Keyframe'
+                      : isPrepared
+                        ? isIngredientsMode && hasRefs
+                          ? isZh ? '已配图' : 'Refs OK'
+                          : isZh ? '已定帧' : 'Keyframe'
                         : isZh ? '待定帧' : 'Pending';
                 const statusTone =
                   shot.status === 'approved'
                     ? 'bg-emerald-500/15 text-emerald-300'
-                    : shot.status === 'reviewing'
+                    : shot.status === 'reviewing' || isPrepared
                       ? 'bg-blue-500/15 text-blue-300'
                       : 'bg-amber-500/15 text-amber-300';
-                const hasFrames = Boolean(brief?.startFrameRelPath);
+                const startThumbUrl = buildShotAssetUrl(
+                  brief?.startFrameRelPath,
+                  brief?.startFrameSource,
+                  activeProject.projectId
+                );
+                const endThumbUrl = buildShotAssetUrl(
+                  brief?.endFrameRelPath,
+                  brief?.endFrameSource,
+                  activeProject.projectId
+                );
                 const isDraggingShot = draggingShotId === shot.id;
                 const isShotDragOverBefore =
                   shotDragOverState?.id === shot.id && shotDragOverState.position === 'before';
@@ -1001,14 +1037,29 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     )}
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-600 transition group-hover:text-slate-400 active:cursor-grabbing" />
                           <span className="mono text-[10px] font-semibold text-blue-400">
                             Shot {String(shotIndex + 1).padStart(3, '0')}
                           </span>
                           {brief?.framing && (
-                            <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
+                            <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300">
                               {formatFramingLabel(brief.framing, isZh)}
+                            </span>
+                          )}
+                          {brief?.cameraAngle && (
+                            <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
+                              {brief.cameraAngle}
+                            </span>
+                          )}
+                          {brief?.cameraMove && (
+                            <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
+                              {brief.cameraMove}
+                            </span>
+                          )}
+                          {brief?.lensMm && (
+                            <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
+                              {brief.lensMm}
                             </span>
                           )}
                           {brief?.durationSec && (
@@ -1032,26 +1083,104 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       </p>
                     )}
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex h-12 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
-                        <ImagePlus className="h-3 w-3 mb-0.5" />
-                        <span>{brief?.startFrameRelPath ? (isZh ? '已绑定首帧' : 'Start OK') : (isZh ? '首帧槽' : 'Start')}</span>
+                    {isIngredientsMode && hasRefs ? (
+                      <div className="flex items-center gap-1.5">
+                        {refAssets.slice(0, 4).map((ref, idx) => {
+                          const refUrl = buildShotAssetUrl(
+                            ref.relPath,
+                            ref.source,
+                            activeProject.projectId
+                          );
+                          const isVid = /\.(mp4|mov|mkv|webm|avi)$/i.test(ref.relPath);
+                          const isAud = /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(ref.relPath);
+                          return (
+                            <div
+                              key={`${ref.sha256}-${idx}`}
+                              className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#11141b]"
+                            >
+                              {refUrl && isVid ? (
+                                <video
+                                  src={refUrl}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : refUrl && !isAud ? (
+                                <img
+                                  src={refUrl}
+                                  alt={ref.title}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : isAud ? (
+                                <AudioWaveform className="h-4 w-4 text-emerald-400" />
+                              ) : (
+                                <FileText className="h-4 w-4 text-slate-400" />
+                              )}
+                            </div>
+                          );
+                        })}
+                        {refAssets.length > 4 && (
+                          <div className="mono flex h-14 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[11px] text-slate-300">
+                            +{refAssets.length - 4}
+                          </div>
+                        )}
                       </div>
-                      <div className="flex h-12 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
-                        <ImagePlus className="h-3 w-3 mb-0.5" />
-                        <span>{brief?.endFrameRelPath ? (isZh ? '已绑定尾帧' : 'End OK') : (isZh ? '尾帧槽' : 'End')}</span>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        {startThumbUrl ? (
+                          <div className="relative h-16 overflow-hidden rounded-lg border border-white/10 bg-[#0d1017]">
+                            <img
+                              src={startThumbUrl}
+                              alt="Start Frame"
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-slate-200">
+                              {isZh ? '首帧' : 'Start'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                            <ImagePlus className="h-3 w-3 mb-0.5" />
+                            <span>{isZh ? '首帧槽' : 'Start'}</span>
+                          </div>
+                        )}
+                        {endThumbUrl ? (
+                          <div className="relative h-16 overflow-hidden rounded-lg border border-white/10 bg-[#0d1017]">
+                            <img
+                              src={endThumbUrl}
+                              alt="End Frame"
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-slate-200">
+                              {isZh ? '尾帧' : 'End'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                            <ImagePlus className="h-3 w-3 mb-0.5" />
+                            <span>{isZh ? '尾帧槽' : 'End'}</span>
+                          </div>
+                        )}
                       </div>
-                    </div>
+                    )}
 
                     <div className="mt-auto flex items-center justify-between gap-2 pt-0.5">
                       <span className="truncate text-[10px] text-slate-500">
-                        {brief?.characterNames?.length
-                          ? brief.characterNames.join(' · ')
-                          : brief?.locationName
-                            ? brief.locationName
-                            : hasFrames
-                              ? (isZh ? '首尾帧模式' : 'Frames')
-                              : (isZh ? '参考图模式' : 'Ingredients')}
+                        {[
+                          isIngredientsMode
+                            ? isZh
+                              ? `参考图${hasRefs ? ` · ${refAssets.length}项` : ''}`
+                              : `Refs${hasRefs ? ` · ${refAssets.length}` : ''}`
+                            : isZh
+                              ? '首尾帧'
+                              : 'Frames',
+                          brief?.characterNames?.length
+                            ? brief.characterNames.join(' · ')
+                            : brief?.locationName || '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                       <button
                         type="button"

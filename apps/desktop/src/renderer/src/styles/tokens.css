@@ -156,3 +156,8 @@ body,
     radial-gradient(65% 44% at 50% 0%, rgba(59, 130, 246, 0.11) 0%, rgba(14, 165, 233, 0.05) 45%, transparent 80%),
     var(--bg-canvas);
 }
+
+.wordmark-light { display: none; }
+.wordmark-dark { display: block; }
+[data-theme="light"] .wordmark-light { display: block; }
+[data-theme="light"] .wordmark-dark { display: none; }

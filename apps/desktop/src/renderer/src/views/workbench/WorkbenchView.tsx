@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
 import appIcon from '../../assets/icon.png';
+import wordmarkDark from '../../assets/airdirector-wordmark-dark.svg';
+import wordmarkLight from '../../assets/airdirector-wordmark-light.svg';
 import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
 import { SelectMenu } from '../../components/SelectMenu';
 import { UI_MESSAGES } from '../../i18n';
@@ -76,24 +78,37 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     return (
       <div className="home-ambient-bg h-full overflow-y-auto px-6 pb-12 pt-4 md:px-10">
         <div className="mx-auto max-w-5xl space-y-10">
-          {/* Top: AirDirector Brand Title Area */}
-          <header className="flex flex-col items-center py-6 text-center">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-[#151820]/80 shadow-xl ring-1 ring-blue-500/20">
-              <img
-                src={appIcon}
-                alt="AirDirector"
-                className="h-full w-full object-cover"
-                draggable={false}
-              />
+          {/* Top: AirDirector Brand Title Area (icon + pure-vector SVG wordmark side by side) */}
+          <header className="flex flex-col items-center py-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-[#151820]/80 shadow-xl ring-1 ring-blue-500/20">
+                <img
+                  src={appIcon}
+                  alt="AirDirector Icon"
+                  className="h-full w-full object-cover"
+                  draggable={false}
+                />
+              </div>
+              <div className="flex flex-col items-start">
+                <img
+                  src={wordmarkDark}
+                  alt="AirDirector"
+                  className="wordmark-dark h-10 w-auto select-none"
+                  draggable={false}
+                />
+                <img
+                  src={wordmarkLight}
+                  alt="AirDirector"
+                  className="wordmark-light h-10 w-auto select-none"
+                  draggable={false}
+                />
+                <p className="mt-1 pl-0.5 text-xs tracking-wide text-slate-400">
+                  {isZh
+                    ? '本地优先 · 独立隔离的 AI 导演创作工作台'
+                    : 'Local-first, isolated AI director workbench'}
+                </p>
+              </div>
             </div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-100 md:text-4xl">
-              AirDirector
-            </h1>
-            <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-400 md:text-[13px]">
-              {isZh
-                ? '本地优先 · 独立隔离的 AI 导演创作工作台'
-                : 'Local-first, isolated AI director workbench for long-form & cinematic creation'}
-            </p>
           </header>
 
           {/* Middle: Project Creation */}

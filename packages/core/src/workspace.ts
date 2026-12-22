@@ -111,9 +111,10 @@ export async function createProjectScaffold(
   writeJsonAtomic(path.join(projectRoot, 'project.json'), projectJson);
 
   const db = new ProjectDB(path.join(projectRoot, 'project.db'));
+  const initialCode = input.preset === 'film' ? 'SC01' : 'ch01';
   await db.createChapter({
-    id: `${projectId}-ch01`,
-    code: 'ch01',
+    id: `${projectId}-${initialCode}`,
+    code: initialCode,
     title: 'Opening',
     sortOrder: 1,
   });

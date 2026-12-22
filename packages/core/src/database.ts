@@ -387,6 +387,44 @@ export class ProjectDB {
     }));
   }
 
+  async reorderChapters(orderedIds: string[]): Promise<ChapterRecord[]> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.listChapters();
+      if (existing.length === 0) return [];
+      const existingById = new Map(existing.map((c) => [c.id, c]));
+      const nextOrder: string[] = [];
+      const seen = new Set<string>();
+      for (const id of orderedIds) {
+        if (existingById.has(id) && !seen.has(id)) {
+          seen.add(id);
+          nextOrder.push(id);
+        }
+      }
+      for (const ch of existing) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id);
+          nextOrder.push(ch.id);
+        }
+      }
+
+      const now = new Date().toISOString();
+      const stmt = this.db.prepare(
+        'UPDATE chapters SET sort_order = ?, updated_at = ? WHERE id = ?'
+      );
+      this.db.exec('BEGIN TRANSACTION');
+      try {
+        nextOrder.forEach((id, idx) => {
+          stmt.run(idx + 1, now, id);
+        });
+        this.db.exec('COMMIT');
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+      return this.listChapters();
+    });
+  }
+
   async createShot(input: {
     id: string;
     chapterId: string;

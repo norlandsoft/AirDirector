@@ -11,7 +11,7 @@ interface ImportStoryboardModalProps {
 const SAMPLE_PAYLOAD: StoryboardImportPayload = {
   chapters: [
     {
-      code: 'ch01',
+      code: 'SC01',
       title: '雨夜初遇',
       shots: [
         {

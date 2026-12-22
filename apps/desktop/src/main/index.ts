@@ -557,15 +557,34 @@ function registerIpcHandlers(): void {
     if (!activeProjectDb || !activeProjectId) {
       throw new Error('No active project.');
     }
+    const cleanCode = String(code ?? '').trim();
+    const cleanTitle = String(title ?? '').trim();
+    if (!cleanCode || !cleanTitle) {
+      throw new Error('Scene code and title are required.');
+    }
     const existing = activeProjectDb.listChapters();
+    const nextSortOrder =
+      existing.length > 0 ? Math.max(...existing.map((c) => c.sortOrder)) + 1 : 1;
     const chapter = await activeProjectDb.createChapter({
-      id: `${activeProjectId}-${code}`,
-      code,
-      title,
-      sortOrder: existing.length + 1,
+      id: `${activeProjectId}-${cleanCode}`,
+      code: cleanCode,
+      title: cleanTitle,
+      sortOrder: nextSortOrder,
     });
     mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
     return chapter;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CHAPTER_REORDER, async (_event, orderedIds: unknown) => {
+    if (!activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    if (!Array.isArray(orderedIds) || !orderedIds.every((id) => typeof id === 'string')) {
+      throw new Error('Invalid chapter order payload.');
+    }
+    const reordered = await activeProjectDb.reorderChapters(orderedIds);
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    return reordered;
   });
 
   ipcMain.handle(IPC_CHANNELS.SHOT_LIST_BY_CHAPTER, (_event, chapterId: string) => {

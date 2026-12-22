@@ -266,3 +266,42 @@ describe('SettingsDB (display settings & workstations)', () => {
     expect(fs.existsSync(`${dbPath}-wal`)).toBe(false);
   });
 });
+
+describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () => {
+  it('initializes film project with SC01 and persists reordered scenes', async () => {
+    const dir = makeTempDir();
+    const created = await createProjectScaffold(dir, {
+      preset: 'film',
+      slug: 'scene-order',
+      title: 'Scene Order',
+    });
+
+    const db = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+    const initial = db.listChapters();
+    expect(initial).toHaveLength(1);
+    expect(initial[0].code).toBe('SC01');
+
+    const sc2 = await db.createChapter({
+      id: `${created.summary.projectId}-SC02`,
+      code: 'SC02',
+      title: '霓虹追逐',
+      sortOrder: 2,
+    });
+    const sc3 = await db.createChapter({
+      id: `${created.summary.projectId}-SC03`,
+      code: 'SC03',
+      title: '天台对峙',
+      sortOrder: 3,
+    });
+
+    const reordered = await db.reorderChapters([sc3.id, initial[0].id, sc2.id]);
+    expect(reordered.map((c) => c.code)).toEqual(['SC03', 'SC01', 'SC02']);
+    expect(reordered.map((c) => c.sortOrder)).toEqual([1, 2, 3]);
+
+    // Verify order persists across DB reopen
+    await db.closeSafely();
+    const reopened = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+    expect(reopened.listChapters().map((c) => c.code)).toEqual(['SC03', 'SC01', 'SC02']);
+    await reopened.closeSafely();
+  });
+});

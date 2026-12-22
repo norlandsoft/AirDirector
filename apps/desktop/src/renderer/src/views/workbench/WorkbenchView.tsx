@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  Check,
   Clapperboard,
   Clock,
   FileUp,
+  GripVertical,
   ImagePlus,
   LayoutGrid,
   List,
+  Plus,
+  X,
 } from 'lucide-react';
-import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
+import { GENRE_PRESETS, type ChapterRecord, type PresetId } from '@airdirector/shared';
 import appIcon from '../../assets/icon.png';
 import airDark from '../../assets/wordmark-air-dark.svg';
 import airLight from '../../assets/wordmark-air-light.svg';
@@ -49,12 +53,49 @@ function formatUpdatedAt(iso: string, isZh: boolean): string {
   return `${y}-${m}-${d}`;
 }
 
+function formatGroupCode(rawCode: string, preset: PresetId): string {
+  const trimmed = rawCode.trim();
+  if (preset !== 'film') return trimmed;
+  const scMatch = /^sc[-_]?(\d+)$/i.exec(trimmed);
+  if (scMatch) {
+    return `SC${scMatch[1].padStart(2, '0')}`;
+  }
+  const chMatch = /^ch[-_]?(\d+)$/i.exec(trimmed);
+  if (chMatch) {
+    return `SC${chMatch[1].padStart(2, '0')}`;
+  }
+  if (/^SC/i.test(trimmed)) {
+    return `SC${trimmed.slice(2)}`;
+  }
+  return `SC_${trimmed}`;
+}
+
+function computeNextGroupCode(chapters: ChapterRecord[], preset: PresetId): string {
+  const prefix = preset === 'film' ? 'SC' : preset === 'tutorial' ? 'SEC' : 'SEG';
+  const used = new Set(chapters.map((c) => c.code.toUpperCase()));
+  let maxNum = 0;
+  for (const ch of chapters) {
+    const match = /(\d+)$/.exec(ch.code.trim());
+    if (match) {
+      maxNum = Math.max(maxNum, Number(match[1]));
+    }
+  }
+  let nextNum = Math.max(maxNum + 1, chapters.length + 1);
+  let candidate = `${prefix}${String(nextNum).padStart(2, '0')}`;
+  while (used.has(candidate.toUpperCase())) {
+    nextNum += 1;
+    candidate = `${prefix}${String(nextNum).padStart(2, '0')}`;
+  }
+  return candidate;
+}
+
 export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const isZh = language === 'zh';
   const projects = useAppStore((s) => s.projects);
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
+  const setChapters = useAppStore((s) => s.setChapters);
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const shots = useAppStore((s) => s.shots);
@@ -62,6 +103,15 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
   const [importOpen, setImportOpen] = useState(false);
+  const [addingChapter, setAddingChapter] = useState(false);
+  const [newChapterTitle, setNewChapterTitle] = useState('');
+  const [creatingChapter, setCreatingChapter] = useState(false);
+  const [chapterError, setChapterError] = useState<string | null>(null);
+  const [draggingChapterId, setDraggingChapterId] = useState<string | null>(null);
+  const [dragOverState, setDragOverState] = useState<{
+    id: string;
+    position: 'before' | 'after';
+  } | null>(null);
   const t = UI_MESSAGES[language].workbench;
 
   const preset = activeProject?.preset ?? 'film';
@@ -104,6 +154,70 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     const bridge = window.airDirector;
     if (!bridge || !projectId) return;
     await bridge.openProject(projectId);
+  };
+
+  const nextGroupCode = computeNextGroupCode(chapters, preset);
+
+  const handleCreateChapter = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || creatingChapter) return;
+    const title =
+      newChapterTitle.trim() ||
+      (preset === 'film'
+        ? isZh
+          ? `未命名场景 ${chapters.length + 1}`
+          : `Untitled Scene ${chapters.length + 1}`
+        : isZh
+          ? `未命名章节 ${chapters.length + 1}`
+          : `Untitled Section ${chapters.length + 1}`);
+    setCreatingChapter(true);
+    setChapterError(null);
+    try {
+      const created = await bridge.createChapter(nextGroupCode, title);
+      setAddingChapter(false);
+      setNewChapterTitle('');
+      setSelectedChapterId(created.id);
+    } catch (err) {
+      setChapterError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreatingChapter(false);
+    }
+  };
+
+  const handleDropChapter = async (
+    targetId: string,
+    position: 'before' | 'after'
+  ): Promise<void> => {
+    const sourceId = draggingChapterId;
+    setDraggingChapterId(null);
+    setDragOverState(null);
+    if (!sourceId || sourceId === targetId) return;
+
+    const fromIndex = chapters.findIndex((c) => c.id === sourceId);
+    const toIndex = chapters.findIndex((c) => c.id === targetId);
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    const reordered = [...chapters];
+    const [moved] = reordered.splice(fromIndex, 1);
+    let insertIndex = reordered.findIndex((c) => c.id === targetId);
+    if (position === 'after') {
+      insertIndex += 1;
+    }
+    reordered.splice(insertIndex, 0, moved);
+
+    const unchanged = reordered.every((c, idx) => c.id === chapters[idx]?.id);
+    if (unchanged) return;
+
+    setChapters(reordered);
+    try {
+      const bridge = window.airDirector;
+      if (bridge) {
+        const persisted = await bridge.reorderChapters(reordered.map((c) => c.id));
+        setChapters(persisted);
+      }
+    } catch {
+      setChapters(chapters);
+    }
   };
 
   // Initial Home Screen (no project open):
@@ -386,12 +500,111 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             <span className="text-[11px] font-semibold tracking-wider text-slate-400">
               {groupLabel}
             </span>
-            <span className="mono text-[10px] text-slate-500">
-              {chapters.length} {groupUnit}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="mono text-[10px] text-slate-500">
+                {chapters.length} {groupUnit}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingChapter((prev) => !prev);
+                  setNewChapterTitle('');
+                  setChapterError(null);
+                }}
+                title={
+                  preset === 'film'
+                    ? isZh
+                      ? '添加场景'
+                      : 'Add Scene'
+                    : isZh
+                      ? '添加分组'
+                      : 'Add Section'
+                }
+                aria-label={
+                  preset === 'film'
+                    ? isZh
+                      ? '添加场景'
+                      : 'Add Scene'
+                    : isZh
+                      ? '添加分组'
+                      : 'Add Section'
+                }
+                className={`flex h-5 w-5 items-center justify-center rounded border transition ${
+                  addingChapter
+                    ? 'border-blue-500/50 bg-blue-500/20 text-blue-300'
+                    : 'border-white/10 text-slate-400 hover:border-blue-500/40 hover:bg-blue-500/15 hover:text-blue-300'
+                }`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 space-y-1 overflow-y-auto p-2">
+            {addingChapter && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleCreateChapter();
+                }}
+                className="mb-1.5 space-y-1.5 rounded-md border border-blue-500/35 bg-blue-500/10 p-2"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="mono shrink-0 rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-medium text-blue-300">
+                    {nextGroupCode}
+                  </span>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newChapterTitle}
+                    onChange={(e) => setNewChapterTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setAddingChapter(false);
+                        setNewChapterTitle('');
+                        setChapterError(null);
+                      }
+                    }}
+                    placeholder={
+                      preset === 'film'
+                        ? isZh
+                          ? '输入场景名称...'
+                          : 'Scene title...'
+                        : isZh
+                          ? '输入名称...'
+                          : 'Title...'
+                    }
+                    className="min-w-0 flex-1 rounded border border-white/10 bg-[#12161f] px-2 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
+                  />
+                </div>
+                {chapterError && (
+                  <div className="text-[10px] text-rose-400">{chapterError}</div>
+                )}
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingChapter(false);
+                      setNewChapterTitle('');
+                      setChapterError(null);
+                    }}
+                    className="flex h-6 items-center gap-0.5 rounded border border-white/10 px-2 text-[10px] text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>{isZh ? '取消' : 'Cancel'}</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingChapter}
+                    className="flex h-6 items-center gap-0.5 rounded bg-blue-600 px-2 text-[10px] font-medium text-white hover:bg-blue-500 disabled:opacity-40"
+                  >
+                    <Check className="h-3 w-3" />
+                    <span>{creatingChapter ? (isZh ? '添加中' : 'Adding') : isZh ? '确定' : 'Add'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
             {chapters.length === 0 ? (
               <div className="rounded-md border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
                 {t.emptyChapters}
@@ -399,25 +612,80 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             ) : (
               chapters.map((ch) => {
                 const count = shots.filter((s) => s.chapterId === ch.id).length;
+                const displayCode = formatGroupCode(ch.code, preset);
+                const isDragging = draggingChapterId === ch.id;
+                const isDragOverBefore =
+                  dragOverState?.id === ch.id && dragOverState.position === 'before';
+                const isDragOverAfter =
+                  dragOverState?.id === ch.id && dragOverState.position === 'after';
+
                 return (
-                  <button
+                  <div
                     key={ch.id}
-                    type="button"
-                    onClick={() => setSelectedChapterId(ch.id)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition ${
-                      selectedChapterId === ch.id
-                        ? 'border-blue-500/35 bg-blue-500/15 text-blue-300'
-                        : 'border-transparent text-slate-300 hover:bg-white/5'
-                    }`}
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggingChapterId(ch.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', ch.id);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (!draggingChapterId || draggingChapterId === ch.id) return;
+                      e.dataTransfer.dropEffect = 'move';
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position =
+                        e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
+                      setDragOverState((prev) =>
+                        prev?.id === ch.id && prev.position === position
+                          ? prev
+                          : { id: ch.id, position }
+                      );
+                    }}
+                    onDragLeave={() => {
+                      setDragOverState((prev) => (prev?.id === ch.id ? null : prev));
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position =
+                        e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
+                      void handleDropChapter(ch.id, position);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingChapterId(null);
+                      setDragOverState(null);
+                    }}
+                    className={`relative transition ${isDragging ? 'opacity-40' : ''}`}
                   >
-                    <span className="truncate">
-                      <span className="mono mr-1.5 text-[10px] text-slate-400">{ch.code}</span>
-                      {ch.title}
-                    </span>
-                    <span className="mono shrink-0 text-[10px] text-slate-500">
-                      {isZh ? `${count} 镜` : count}
-                    </span>
-                  </button>
+                    {isDragOverBefore && (
+                      <div className="pointer-events-none absolute -top-0.5 left-1 right-1 h-0.5 rounded-full bg-blue-400" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedChapterId(ch.id)}
+                      className={`group flex w-full items-center justify-between gap-1.5 rounded-md border px-2 py-2 text-left text-xs transition ${
+                        selectedChapterId === ch.id
+                          ? 'border-blue-500/35 bg-blue-500/15 text-blue-300'
+                          : 'border-transparent text-slate-300 hover:bg-white/5'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-600 transition group-hover:text-slate-400 active:cursor-grabbing" />
+                        <span className="truncate">
+                          <span className="mono mr-1.5 text-[10px] text-slate-400">
+                            {displayCode}
+                          </span>
+                          {ch.title}
+                        </span>
+                      </span>
+                      <span className="mono shrink-0 text-[10px] text-slate-500">
+                        {isZh ? `${count} 镜` : count}
+                      </span>
+                    </button>
+                    {isDragOverAfter && (
+                      <div className="pointer-events-none absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full bg-blue-400" />
+                    )}
+                  </div>
                 );
               })
             )}

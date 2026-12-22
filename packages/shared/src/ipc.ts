@@ -54,6 +54,7 @@ export const IPC_CHANNELS = {
   PROJECT_CLOSE: 'project:close',
   CHAPTER_LIST: 'chapter:list',
   CHAPTER_CREATE: 'chapter:create',
+  CHAPTER_REORDER: 'chapter:reorder',
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
   SHOT_LIST_ALL: 'shot:listAll',
   SHOT_UPDATE_BRIEF: 'shot:updateBrief',
@@ -110,6 +111,7 @@ export interface AirDirectorBridgeApi {
   closeProject(): Promise<void>;
   listChapters(): Promise<ChapterRecord[]>;
   createChapter(code: string, title: string): Promise<ChapterRecord>;
+  reorderChapters(orderedIds: string[]): Promise<ChapterRecord[]>;
   listShotsByChapter(chapterId: string): Promise<ShotRecord[]>;
   listAllShots(): Promise<ShotRecord[]>;
   updateShotBrief(shotId: string, patch: Partial<ShotBriefMeta>): Promise<ShotRecord | null>;

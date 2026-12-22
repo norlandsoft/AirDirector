@@ -1028,7 +1028,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
 
                     {brief?.prompt && (
                       <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-400">
-                        {brief.prompt}
+                        {brief.prompt.replace(/@\{\{[^|}]+\|([^}]+)\}\}/g, '@$1')}
                       </p>
                     )}
 

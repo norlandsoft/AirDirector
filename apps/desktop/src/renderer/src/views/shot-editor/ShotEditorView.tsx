@@ -11,12 +11,9 @@ import {
   FolderOpen,
   ImagePlus,
   Layers,
-  Plus,
   Save,
   Search,
   Sliders,
-  Sparkles,
-  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -26,6 +23,7 @@ import type {
   ShotReferenceAsset,
   ShotReferenceRole,
 } from '@airdirector/shared';
+import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -78,14 +76,6 @@ const ENGINE_OPTIONS = [
   { value: 'minimax-h3', zh: 'MiniMax-H3 云端', en: 'MiniMax-H3 Cloud' },
   { value: 'tela', zh: 'Tela 本地算力', en: 'Tela Local' },
   { value: 'comfyui', zh: 'ComfyUI 工作流', en: 'ComfyUI Workflow' },
-];
-
-const REF_ROLE_OPTIONS: Array<{ value: ShotReferenceRole; zh: string; en: string }> = [
-  { value: 'character', zh: '角色定妆', en: 'Character' },
-  { value: 'scene', zh: '场景空间', en: 'Scene' },
-  { value: 'prop', zh: '服装道具', en: 'Prop / Wardrobe' },
-  { value: 'style', zh: '光影风格', en: 'Style / Mood' },
-  { value: 'camera', zh: '机位构图', en: 'Camera / Rig' },
 ];
 
 type PickerTarget = 'start' | 'end' | 'reference' | null;
@@ -148,9 +138,6 @@ export function ShotEditorView(): React.JSX.Element {
   // Editable form state
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [negativePrompt, setNegativePrompt] = useState('');
-  const [dialogue, setDialogue] = useState('');
-  const [audioNote, setAudioNote] = useState('');
   const [framing, setFraming] = useState('');
   const [cameraAngle, setCameraAngle] = useState('');
   const [cameraMove, setCameraMove] = useState('');
@@ -170,6 +157,7 @@ export function ShotEditorView(): React.JSX.Element {
   const [endFrameRelPath, setEndFrameRelPath] = useState<string | null>(null);
   const [endFrameSource, setEndFrameSource] = useState<'local' | 'global_link'>('local');
   const [referenceAssets, setReferenceAssets] = useState<ShotReferenceAsset[]>([]);
+  const [allProjectAssets, setAllProjectAssets] = useState<ProjectAssetRecord[]>([]);
 
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -181,15 +169,22 @@ export function ShotEditorView(): React.JSX.Element {
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerSearch, setPickerSearch] = useState('');
 
+  // Preload all project assets for @mention and hover previews
+  useEffect(() => {
+    const bridge = window.airDirector;
+    if (!bridge || !activeProject?.projectId) return;
+    void bridge
+      .queryProjectAssets()
+      .then((res) => setAllProjectAssets(res.assets))
+      .catch(() => setAllProjectAssets([]));
+  }, [activeProject?.projectId]);
+
   // Sync form state whenever selected shot changes
   useEffect(() => {
     if (!shot) return;
     const b = shot.brief ?? {};
     setTitle(shot.title ?? `Shot ${String(shot.shotNo).padStart(3, '0')}`);
     setPrompt(b.prompt ?? '');
-    setNegativePrompt(b.negativePrompt ?? '');
-    setDialogue(b.dialogue ?? '');
-    setAudioNote(b.audioNote ?? '');
     setFraming(b.framing ?? '');
     setCameraAngle(b.cameraAngle ?? '');
     setCameraMove(b.cameraMove ?? '');
@@ -221,8 +216,13 @@ export function ShotEditorView(): React.JSX.Element {
     if (!bridge) return;
     setPickerLoading(true);
     try {
-      const res = await bridge.queryProjectAssets({ format: 'image' });
+      const res = await bridge.queryProjectAssets(
+        target === 'start' || target === 'end' ? { format: 'image' } : undefined
+      );
       setPickerAssets(res.assets);
+      if (target === 'reference') {
+        setAllProjectAssets(res.assets);
+      }
     } catch {
       setPickerAssets([]);
     } finally {
@@ -300,15 +300,12 @@ export function ShotEditorView(): React.JSX.Element {
     const patch: Partial<ShotBriefMeta> & { title?: string } = {
       title: title.trim() || `Shot ${String(shot.shotNo).padStart(3, '0')}`,
       prompt: prompt.trim(),
-      negativePrompt: negativePrompt.trim(),
-      dialogue: dialogue.trim(),
-      audioNote: audioNote.trim(),
       framing: framing.trim(),
       cameraAngle: cameraAngle.trim(),
       cameraMove: cameraMove.trim(),
       lensMm: lensMm.trim(),
       lighting: lighting.trim(),
-      ...(cleanDuration !== undefined ? { durationSec: cleanDuration } : {}),
+      durationSec: cleanDuration,
       characterNames,
       locationName: locationName.trim(),
       propNote: propNote.trim(),
@@ -344,12 +341,10 @@ export function ShotEditorView(): React.JSX.Element {
       setSaving(false);
     }
   }, [
-    audioNote,
     cameraAngle,
     cameraMove,
     cfgScale,
     characterNamesText,
-    dialogue,
     durationSec,
     endFrameRelPath,
     endFrameSource,
@@ -360,7 +355,6 @@ export function ShotEditorView(): React.JSX.Element {
     lighting,
     locationName,
     motionStrength,
-    negativePrompt,
     prompt,
     propNote,
     referenceAssets,
@@ -526,7 +520,25 @@ export function ShotEditorView(): React.JSX.Element {
       <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_340px]">
         {/* Left: Visual Inputs (Start/End Frames + Reference Images) & Script/Prompt */}
         <div className="overflow-y-auto p-5 space-y-5">
-          {/* Card 1: Keyframes & Visual Reference Assets */}
+          {/* Card 1: Unified Prompt & Embedded Asset Editor */}
+          <PromptAssetEditor
+            value={prompt}
+            onChange={(next) => {
+              setPrompt(next);
+              setDirty(true);
+            }}
+            referenceAssets={referenceAssets}
+            onChangeReferenceAssets={(next) => {
+              setReferenceAssets(next);
+              setDirty(true);
+            }}
+            projectAssets={allProjectAssets}
+            projectId={activeProject?.projectId ?? null}
+            onOpenAssetPicker={() => void openAssetPicker('reference')}
+            isZh={isZh}
+          />
+
+          {/* Card 2: Start & End Keyframes */}
           <section
             className="rounded-xl border p-4 space-y-4"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -535,7 +547,7 @@ export function ShotEditorView(): React.JSX.Element {
               <div className="flex items-center gap-2">
                 <Film className="h-4 w-4 text-blue-400" />
                 <h2 className="text-xs font-semibold text-slate-100">
-                  {isZh ? '首尾帧与参考图' : 'Keyframes & Visual References'}
+                  {isZh ? '首尾帧设定' : 'Start & End Keyframes'}
                 </h2>
               </div>
 
@@ -681,186 +693,6 @@ export function ShotEditorView(): React.JSX.Element {
                     </span>
                   </button>
                 )}
-              </div>
-            </div>
-
-            {/* Multi-Reference Assets Grid */}
-            <div className="space-y-2 pt-2 border-t border-white/8">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-medium text-slate-200">
-                    {isZh ? '多维参考图（角色 / 场景 / 道具 / 风格）' : 'Reference Images'}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    {isZh
-                      ? '按相对路径逻辑引用，支持绑定多张定妆照、场景与道具参考。'
-                      : 'Logically linked via relative paths for consistent cast, set, and props.'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void openAssetPicker('reference')}
-                  className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#1d222e] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-[#242a38]"
-                >
-                  <Plus className="h-3.5 w-3.5 text-blue-400" />
-                  <span>{isZh ? '添加参考图' : 'Add Reference'}</span>
-                </button>
-              </div>
-
-              {referenceAssets.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-white/10 bg-black/10 px-4 py-5 text-center text-[11px] text-slate-500">
-                  {isZh
-                    ? '尚未绑定额外参考图，点击右上角「添加参考图」从项目资产库挑选。'
-                    : 'No extra reference images yet.'}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                  {referenceAssets.map((ref, idx) => {
-                    const thumbUrl = buildAssetMediaUrl(
-                      ref.relPath,
-                      ref.source,
-                      activeProject?.projectId ?? null
-                    );
-                    return (
-                      <div
-                        key={`${ref.sha256}-${idx}`}
-                        className="flex flex-col overflow-hidden rounded-lg border border-white/10 bg-[#11141b]"
-                      >
-                        <div className="relative aspect-video bg-black/30">
-                          {thumbUrl && (
-                            <img
-                              src={thumbUrl}
-                              alt={ref.title}
-                              className="h-full w-full object-cover"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setReferenceAssets((prev) => prev.filter((_, i) => i !== idx));
-                              setDirty(true);
-                            }}
-                            title={isZh ? '移除参考图' : 'Remove Reference'}
-                            className="absolute right-1.5 top-1.5 rounded-md bg-black/65 p-1 text-slate-300 transition hover:bg-rose-500/80 hover:text-white"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 p-2">
-                          <span className="truncate text-[11px] font-medium text-slate-200">
-                            {ref.title}
-                          </span>
-                          <SelectMenu
-                            value={ref.role}
-                            onChange={(val) => {
-                              setReferenceAssets((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, role: val as ShotReferenceRole } : item
-                                )
-                              );
-                              setDirty(true);
-                            }}
-                            align="right"
-                            minMenuWidth={120}
-                            triggerClassName="rounded border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px] text-slate-300 hover:border-blue-500/50"
-                            options={REF_ROLE_OPTIONS.map((r) => ({
-                              value: r.value,
-                              label: isZh ? r.zh : r.en,
-                            }))}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* Card 2: Prompts & Dialogue */}
-          <section
-            className="rounded-xl border p-4 space-y-4"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-blue-400" />
-              <h2 className="text-xs font-semibold text-slate-100">
-                {isZh ? '画面提示词与台词脚本' : 'Visual Prompts & Script'}
-              </h2>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-slate-300">
-                {isZh ? '正向画面提示词 (Prompt)' : 'Positive Prompt'}
-              </label>
-              <textarea
-                rows={4}
-                value={prompt}
-                onChange={(e) => {
-                  setPrompt(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder={
-                  isZh
-                    ? '描述主体动作、构图、光线氛围、材质细节与镜头运动...'
-                    : 'Describe subject action, composition, lighting, and camera motion...'
-                }
-                className="w-full resize-y rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-slate-300">
-                {isZh ? '负向提示词 (Negative Prompt)' : 'Negative Prompt'}
-              </label>
-              <textarea
-                rows={2}
-                value={negativePrompt}
-                onChange={(e) => {
-                  setNegativePrompt(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder={
-                  isZh
-                    ? '排除不希望出现的元素，例如：画面畸变、多余手指、水印、文字、闪烁...'
-                    : 'Elements to avoid: distortion, artifacts, watermark, flicker...'
-                }
-                className="w-full resize-y rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-medium text-slate-300">
-                  {isZh ? '对白 / 旁白' : 'Dialogue / VO'}
-                </label>
-                <textarea
-                  rows={2}
-                  value={dialogue}
-                  onChange={(e) => {
-                    setDialogue(e.target.value);
-                    setDirty(true);
-                  }}
-                  placeholder={isZh ? '角色台词或画外音...' : 'Spoken dialogue or voice-over...'}
-                  className="w-full resize-y rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-medium text-slate-300">
-                  {isZh ? '音效 / 环境音备注' : 'SFX / Ambience Note'}
-                </label>
-                <textarea
-                  rows={2}
-                  value={audioNote}
-                  onChange={(e) => {
-                    setAudioNote(e.target.value);
-                    setDirty(true);
-                  }}
-                  placeholder={
-                    isZh ? '例如：雨声渐强、远处警笛、低频电子配乐...' : 'e.g. Heavy rain, distant siren...'
-                  }
-                  className="w-full resize-y rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                />
               </div>
             </div>
           </section>

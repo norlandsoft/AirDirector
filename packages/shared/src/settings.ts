@@ -171,11 +171,14 @@ export type PlatformWorkspaceSubdir = (typeof PLATFORM_WORKSPACE_SUBDIRS)[number
 
 export const PLATFORM_LIBRARY_SUBDIRS = [
   'characters',
+  'wardrobe',
+  'props',
   'locations',
   'luts',
   'audio',
   'godot_rigs',
   'broll_archive',
+  'palettes',
   'skills',
   'references',
 ] as const;

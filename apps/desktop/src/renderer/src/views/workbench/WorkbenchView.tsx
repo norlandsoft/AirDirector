@@ -18,6 +18,7 @@ import airLight from '../../assets/wordmark-air-light.svg';
 import directorDark from '../../assets/wordmark-director-dark.svg';
 import directorLight from '../../assets/wordmark-director-light.svg';
 import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
+import { ImportStoryboardModal } from '../../components/ImportStoryboardModal';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -59,9 +60,22 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const chapters = useAppStore((s) => s.chapters);
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
+  const shots = useAppStore((s) => s.shots);
+  const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
+  const [importOpen, setImportOpen] = useState(false);
   const t = UI_MESSAGES[language].workbench;
+
+  const chapterShots = selectedChapterId
+    ? shots.filter((s) => s.chapterId === selectedChapterId)
+    : shots;
+
+  const handleSendToShoot = (shotId: string, chapterId: string): void => {
+    setSelectedChapterId(chapterId);
+    setSelectedShotId(shotId);
+    setActiveRoute('shoot');
+  };
 
   const switchProjectsView = (mode: ProjectsViewMode): void => {
     setProjectsView(mode);
@@ -455,6 +469,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => setImportOpen(true)}
                 className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-[#242a38]"
               >
                 <FileUp className="h-3.5 w-3.5 text-blue-400" />
@@ -492,11 +507,11 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               </div>
               <button
                 type="button"
-                onClick={() => setActiveRoute('asset-pool')}
+                onClick={() => setActiveRoute('project-assets')}
                 className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[10px] text-slate-300 hover:bg-[#242a38]"
               >
                 <Library className="h-3 w-3 text-blue-400" />
-                <span>{isZh ? '引用' : 'Link'}</span>
+                <span>{isZh ? '管理' : 'Manage'}</span>
               </button>
             </div>
 
@@ -519,53 +534,129 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               </div>
               <button
                 type="button"
-                onClick={() => setActiveRoute('asset-pool')}
+                onClick={() => setActiveRoute('project-assets')}
                 className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[10px] text-slate-300 hover:bg-[#242a38]"
               >
                 <Library className="h-3 w-3 text-emerald-400" />
-                <span>{isZh ? '引用' : 'Link'}</span>
+                <span>{isZh ? '管理' : 'Manage'}</span>
               </button>
             </div>
           </div>
 
-          {/* Storyboard Shot Sheet Grid */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {/* Storyboard Shot Sheet Grid (live from project.db) */}
+          {chapterShots.length === 0 ? (
             <div
-              className="flex flex-col gap-3 rounded-xl border border-dashed p-4"
+              className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-12 text-center"
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
             >
-              <div className="flex items-center justify-between">
-                <span className="mono text-[11px] font-semibold text-slate-300">Shot 001</span>
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                  {isZh ? '待定帧' : 'Pending'}
-                </span>
+              <FileUp className="h-5 w-5 text-slate-500" />
+              <div className="text-xs font-medium text-slate-300">
+                {isZh ? '当前章节尚无分镜开拍单' : 'No shots in this chapter yet'}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex h-16 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  <span>{isZh ? '首帧槽' : 'Start'}</span>
-                </div>
-                <div className="flex h-16 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  <span>{isZh ? '尾帧槽' : 'End'}</span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-[10px] text-slate-500">
-                  {isZh ? '待绑定角色 / 场景' : 'Unbound cast / set'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveRoute('shoot')}
-                  className="text-[11px] font-medium text-blue-400 hover:underline"
-                >
-                  {isZh ? '送到拍摄 →' : 'Shoot →'}
-                </button>
-              </div>
+              <p className="text-[11px] text-slate-500">
+                {isZh ? '点击上方「导入剧本 / 分镜」粘贴 Gemini 生成的 JSON 即可自动建卡。' : 'Import Gemini JSON above to create shot cards.'}
+              </p>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {chapterShots.map((shot) => {
+                const brief = shot.brief;
+                const statusLabel =
+                  shot.status === 'approved'
+                    ? isZh ? '已锁定' : 'Approved'
+                    : shot.status === 'reviewing'
+                      ? isZh ? '待审' : 'Review'
+                      : shot.status === 'keyframe'
+                        ? isZh ? '已定帧' : 'Keyframe'
+                        : isZh ? '待定帧' : 'Pending';
+                const statusTone =
+                  shot.status === 'approved'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : shot.status === 'reviewing'
+                      ? 'bg-blue-500/15 text-blue-300'
+                      : 'bg-amber-500/15 text-amber-300';
+                const hasFrames = Boolean(brief?.startFrameRelPath);
+
+                return (
+                  <div
+                    key={shot.id}
+                    className="flex flex-col gap-2.5 rounded-xl border p-4 transition hover:border-blue-500/45"
+                    style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="mono text-[10px] font-semibold text-blue-400">
+                            Shot {String(shot.shotNo).padStart(3, '0')}
+                          </span>
+                          {brief?.framing && (
+                            <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400">
+                              {brief.framing}
+                            </span>
+                          )}
+                          {brief?.durationSec && (
+                            <span className="mono text-[10px] text-slate-500">
+                              {brief.durationSec}s
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 truncate text-xs font-semibold text-slate-100">
+                          {shot.title ?? `Shot ${shot.shotNo}`}
+                        </div>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${statusTone}`}>
+                        {statusLabel}
+                      </span>
+                    </div>
+
+                    {brief?.prompt && (
+                      <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-400">
+                        {brief.prompt}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="flex h-12 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                        <ImagePlus className="h-3 w-3 mb-0.5" />
+                        <span>{brief?.startFrameRelPath ? (isZh ? '已绑定首帧' : 'Start OK') : (isZh ? '首帧槽' : 'Start')}</span>
+                      </div>
+                      <div className="flex h-12 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                        <ImagePlus className="h-3 w-3 mb-0.5" />
+                        <span>{brief?.endFrameRelPath ? (isZh ? '已绑定尾帧' : 'End OK') : (isZh ? '尾帧槽' : 'End')}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="truncate text-[10px] text-slate-500">
+                        {brief?.characterNames?.length
+                          ? brief.characterNames.join(' · ')
+                          : brief?.locationName
+                            ? brief.locationName
+                            : hasFrames
+                              ? (isZh ? '首尾帧模式' : 'Frames')
+                              : (isZh ? '参考图模式' : 'Ingredients')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSendToShoot(shot.id, shot.chapterId)}
+                        className="shrink-0 text-[11px] font-medium text-blue-400 hover:underline"
+                      >
+                        {isZh ? '送到拍摄 →' : 'Shoot →'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
+
+      <ImportStoryboardModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={() => undefined}
+      />
     </div>
   );
 }

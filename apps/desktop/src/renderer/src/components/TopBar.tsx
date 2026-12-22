@@ -1,5 +1,6 @@
 import {
   Clapperboard,
+  FolderKanban,
   FolderPlus,
   Home,
   Layers,
@@ -28,9 +29,10 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
   const t = UI_MESSAGES[language];
   const isZh = language === 'zh';
 
-  // Streamlined 4-step workflow focused on shooting:
-  // 分镜(导入) → 拍摄(H3/Tela 核心) → 剪辑 → 交付
+  // 5-step project workflow:
+  // 资产库(项目输入) → 分镜(导入) → 拍摄(H3/Tela 核心) → 剪辑 → 交付
   const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
+    { id: 'project-assets', label: t.nav.projectAssets, icon: FolderKanban },
     { id: 'workbench', label: t.nav.storyboard, icon: Layers },
     { id: 'shoot', label: t.nav.shoot, icon: Clapperboard },
     { id: 'assembly', label: t.nav.edit, icon: Scissors },

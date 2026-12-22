@@ -1,10 +1,33 @@
 import type {
+  AssetQueryInput,
+  GlobalAssetListResponse,
+  GlobalAssetRecord,
+  ImportAssetsResult,
+  ImportGlobalAssetsInput,
+  ImportProjectAssetsInput,
+  LinkGlobalAssetInput,
+  ProjectAssetListResponse,
+  ProjectAssetRecord,
+  PromoteProjectAssetInput,
+  RelinkOfflineResult,
+  UpdateGlobalAssetInput,
+  UpdateProjectAssetInput,
+  VerifyChecksumsResult,
+} from './assets.js';
+import type {
   BudgetSummary,
   CreateProjectInput,
   EngineHealthStatus,
   TaskProgress,
 } from './engine.js';
-import type { ChapterRecord, ProjectSummary, ShotRecord } from './project.js';
+import type {
+  ChapterRecord,
+  ProjectSummary,
+  ShotBriefMeta,
+  ShotRecord,
+  StoryboardImportPayload,
+  StoryboardImportResult,
+} from './project.js';
 import type {
   AgentRollbackResult,
   AgentStatusInfo,
@@ -32,6 +55,9 @@ export const IPC_CHANNELS = {
   CHAPTER_LIST: 'chapter:list',
   CHAPTER_CREATE: 'chapter:create',
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
+  SHOT_LIST_ALL: 'shot:listAll',
+  SHOT_UPDATE_BRIEF: 'shot:updateBrief',
+  STORYBOARD_IMPORT: 'storyboard:import',
   BUDGET_GET_SUMMARY: 'budget:getSummary',
   ENGINE_HEALTH_STREAM: 'engine:healthStream',
   TASKS_SUBSCRIBE: 'tasks:subscribe',
@@ -39,6 +65,24 @@ export const IPC_CHANNELS = {
   PROJECT_MUTATED: 'project:mutated',
   DB_WAL_CHECKPOINT: 'db:walCheckpoint',
   DIALOG_SELECT_DIRECTORY: 'dialog:selectDirectory',
+  DIALOG_SELECT_FILES: 'dialog:selectFiles',
+  LIBRARY_QUERY: 'library:queryAssets',
+  LIBRARY_IMPORT: 'library:importFiles',
+  LIBRARY_UPDATE: 'library:updateAsset',
+  LIBRARY_DELETE: 'library:deleteAsset',
+  LIBRARY_LINK_TO_PROJECT: 'library:linkToProject',
+  LIBRARY_VERIFY_CHECKSUMS: 'library:verifyChecksums',
+  LIBRARY_RELINK_OFFLINE: 'library:relinkOffline',
+  LIBRARY_REVEAL_FILE: 'library:revealFile',
+  PROJECT_ASSETS_QUERY: 'projectAssets:query',
+  PROJECT_ASSETS_IMPORT: 'projectAssets:importFiles',
+  PROJECT_ASSETS_UPDATE: 'projectAssets:update',
+  PROJECT_ASSETS_DELETE: 'projectAssets:delete',
+  PROJECT_ASSETS_UNLINK: 'projectAssets:unlink',
+  PROJECT_ASSETS_PROMOTE: 'projectAssets:promoteToLibrary',
+  PROJECT_ASSETS_VERIFY_CHECKSUMS: 'projectAssets:verifyChecksums',
+  PROJECT_ASSETS_RELINK_OFFLINE: 'projectAssets:relinkOffline',
+  PROJECT_ASSETS_REVEAL_FILE: 'projectAssets:revealFile',
   SETTINGS_GET_DISPLAY: 'settings:getDisplay',
   SETTINGS_SET_DISPLAY: 'settings:setDisplay',
   WORKSTATION_LIST: 'workstation:list',
@@ -67,10 +111,31 @@ export interface AirDirectorBridgeApi {
   listChapters(): Promise<ChapterRecord[]>;
   createChapter(code: string, title: string): Promise<ChapterRecord>;
   listShotsByChapter(chapterId: string): Promise<ShotRecord[]>;
+  listAllShots(): Promise<ShotRecord[]>;
+  updateShotBrief(shotId: string, patch: Partial<ShotBriefMeta>): Promise<ShotRecord | null>;
+  importStoryboard(payload: StoryboardImportPayload): Promise<StoryboardImportResult>;
   getBudgetSummary(): Promise<BudgetSummary | null>;
   cancelTask(taskId: string): Promise<boolean>;
   walCheckpoint(): Promise<void>;
   selectDirectory(): Promise<string | null>;
+  selectFiles(): Promise<string[]>;
+  queryGlobalAssets(query?: AssetQueryInput): Promise<GlobalAssetListResponse>;
+  importGlobalAssets(input: ImportGlobalAssetsInput): Promise<ImportAssetsResult>;
+  updateGlobalAsset(input: UpdateGlobalAssetInput): Promise<GlobalAssetRecord | null>;
+  deleteGlobalAsset(sha256: string, deleteFile?: boolean): Promise<boolean>;
+  linkGlobalAssetToProject(input: LinkGlobalAssetInput): Promise<boolean>;
+  verifyGlobalChecksums(): Promise<VerifyChecksumsResult>;
+  relinkGlobalOffline(rootDir: string): Promise<RelinkOfflineResult>;
+  revealGlobalAssetFile(relPath: string): Promise<boolean>;
+  queryProjectAssets(query?: AssetQueryInput): Promise<ProjectAssetListResponse>;
+  importProjectAssets(input: ImportProjectAssetsInput): Promise<ImportAssetsResult>;
+  updateProjectAsset(input: UpdateProjectAssetInput): Promise<ProjectAssetRecord | null>;
+  deleteProjectAsset(id: string, deleteFile?: boolean): Promise<boolean>;
+  unlinkProjectAsset(linkId: string): Promise<boolean>;
+  promoteProjectAssetToLibrary(input: PromoteProjectAssetInput): Promise<GlobalAssetRecord>;
+  verifyProjectAssetChecksums(): Promise<VerifyChecksumsResult>;
+  relinkProjectAssetsOffline(rootDir: string): Promise<RelinkOfflineResult>;
+  revealProjectAssetFile(relPath: string): Promise<boolean>;
   getDisplaySettings(): Promise<DisplaySettings>;
   setDisplaySettings(patch: Partial<DisplaySettings>): Promise<DisplaySettings>;
   listWorkstations(): Promise<WorkstationRecord[]>;

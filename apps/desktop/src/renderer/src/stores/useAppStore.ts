@@ -1,8 +1,9 @@
 import { create } from 'zustand';
-import type { ChapterRecord, ProjectSummary } from '@airdirector/shared';
+import type { ChapterRecord, ProjectSummary, ShotRecord } from '@airdirector/shared';
 import type { AppLanguage } from '../i18n';
 
 export type WorkbenchRoute =
+  | 'project-assets'
   | 'workbench'
   | 'shoot'
   | 'shot-studio'
@@ -71,6 +72,8 @@ interface AppState {
   activeProject: ProjectSummary | null;
   chapters: ChapterRecord[];
   selectedChapterId: string | null;
+  shots: ShotRecord[];
+  selectedShotId: string | null;
   hydrateDisplaySettings: (settings: {
     themeMode: AppThemeMode;
     language: AppLanguage;
@@ -87,6 +90,8 @@ interface AppState {
   setActiveProject: (project: ProjectSummary | null) => void;
   setChapters: (chapters: ChapterRecord[]) => void;
   setSelectedChapterId: (chapterId: string | null) => void;
+  setShots: (shots: ShotRecord[]) => void;
+  setSelectedShotId: (shotId: string | null) => void;
   resetProjectState: () => void;
 }
 
@@ -100,6 +105,8 @@ export const useAppStore = create<AppState>((set) => ({
   activeProject: null,
   chapters: [],
   selectedChapterId: null,
+  shots: [],
+  selectedShotId: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
   hydrateDisplaySettings: (settings) => {
     safeSet(STORAGE_KEYS.themeMode, settings.themeMode);
@@ -155,10 +162,21 @@ export const useAppStore = create<AppState>((set) => ({
           : (chapters[0]?.id ?? null),
     })),
   setSelectedChapterId: (selectedChapterId) => set({ selectedChapterId }),
+  setShots: (shots) =>
+    set((state) => ({
+      shots,
+      selectedShotId:
+        state.selectedShotId && shots.some((s) => s.id === state.selectedShotId)
+          ? state.selectedShotId
+          : (shots[0]?.id ?? null),
+    })),
+  setSelectedShotId: (selectedShotId) => set({ selectedShotId }),
   resetProjectState: () =>
     set({
       activeProject: null,
       chapters: [],
       selectedChapterId: null,
+      shots: [],
+      selectedShotId: null,
     }),
 }));

@@ -1,12 +1,20 @@
 import { createRequire } from 'node:module';
 import type {
   AssetCategory,
+  AssetIntegrityState,
+  AssetProjectRef,
   CacheStatus,
   ChapterRecord,
   EngineTier,
+  GlobalAssetCategory,
+  GlobalAssetRecord,
   LinkRecord,
+  ProjectAssetCategory,
+  ShotBriefMeta,
   ShotRecord,
   ShotStatus,
+  StoryboardImportPayload,
+  StoryboardImportResult,
   TakeRecord,
 } from '@airdirector/shared';
 import { RelativePathGuard } from './path-guard.js';
@@ -174,13 +182,39 @@ CREATE INDEX IF NOT EXISTS idx_links_sha256 ON links(asset_sha256);
 CREATE INDEX IF NOT EXISTS idx_cost_ledger_date ON cost_ledger(created_at);
 `;
 
+const PROJECT_SCHEMA_V2 = `
+CREATE TABLE IF NOT EXISTS project_assets (
+    id              TEXT PRIMARY KEY,
+    sha256          TEXT NOT NULL,
+    category        TEXT NOT NULL CHECK (LENGTH(category) > 0),
+    title           TEXT NOT NULL,
+    rel_path        TEXT NOT NULL CHECK (rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
+    file_size_bytes INTEGER NOT NULL,
+    mime_type       TEXT NOT NULL,
+    metadata_json   TEXT NOT NULL DEFAULT '{}',
+    integrity_state TEXT NOT NULL DEFAULT 'ok' CHECK (integrity_state IN ('ok', 'missing', 'corrupted')),
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS project_asset_tags (
+    asset_id TEXT NOT NULL REFERENCES project_assets(id) ON DELETE CASCADE,
+    tag      TEXT NOT NULL,
+    PRIMARY KEY (asset_id, tag)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_assets_category ON project_assets(category);
+CREATE INDEX IF NOT EXISTS idx_project_assets_sha256 ON project_assets(sha256);
+CREATE INDEX IF NOT EXISTS idx_project_asset_tags_tag ON project_asset_tags(tag);
+`;
+
 const LIBRARY_SCHEMA_V1 = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS assets (
     sha256          TEXT PRIMARY KEY,
-    category        TEXT NOT NULL CHECK (category IN ('characters', 'locations', 'luts', 'audio', 'godot_rigs', 'broll_archive')),
+    category        TEXT NOT NULL CHECK (LENGTH(category) > 0),
     title           TEXT NOT NULL,
     rel_path        TEXT NOT NULL CHECK (rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
     file_size_bytes INTEGER NOT NULL,
@@ -214,6 +248,29 @@ CREATE INDEX IF NOT EXISTS idx_assets_category ON assets(category);
 CREATE INDEX IF NOT EXISTS idx_asset_tags_tag ON asset_tags(tag);
 `;
 
+const LIBRARY_MIGRATION_V2 = `
+PRAGMA foreign_keys = OFF;
+BEGIN TRANSACTION;
+CREATE TABLE assets_v2 (
+    sha256          TEXT PRIMARY KEY,
+    category        TEXT NOT NULL CHECK (LENGTH(category) > 0),
+    title           TEXT NOT NULL,
+    rel_path        TEXT NOT NULL CHECK (rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
+    file_size_bytes INTEGER NOT NULL,
+    mime_type       TEXT NOT NULL,
+    metadata_json   TEXT NOT NULL DEFAULT '{}',
+    integrity_state TEXT NOT NULL DEFAULT 'ok' CHECK (integrity_state IN ('ok', 'missing', 'corrupted')),
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+INSERT INTO assets_v2 SELECT * FROM assets;
+DROP TABLE assets;
+ALTER TABLE assets_v2 RENAME TO assets;
+CREATE INDEX IF NOT EXISTS idx_assets_category ON assets(category);
+COMMIT;
+PRAGMA foreign_keys = ON;
+`;
+
 export interface CheckpointResult {
   busy: number;
   log: number;
@@ -231,6 +288,50 @@ export class ProjectDB {
     this.db
       .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
       .run(1, now);
+    if (this.getSchemaVersion() < 2) {
+      this.db.exec(PROJECT_SCHEMA_V2);
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+        .run(2, now);
+    }
+    this.ensureShotBriefColumn();
+  }
+
+  private ensureShotBriefColumn(): void {
+    const cols = this.db.prepare('PRAGMA table_info(shots)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'brief_json')) {
+      this.db.exec("ALTER TABLE shots ADD COLUMN brief_json TEXT NOT NULL DEFAULT '{}'");
+    }
+  }
+
+  private parseShotBrief(raw: unknown): ShotBriefMeta | undefined {
+    if (typeof raw !== 'string' || !raw.trim() || raw.trim() === '{}') return undefined;
+    try {
+      const parsed = JSON.parse(raw) as ShotBriefMeta;
+      return parsed && typeof parsed === 'object' ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private mapShotRow(r: Record<string, unknown>): ShotRecord {
+    const brief = this.parseShotBrief(r.brief_json);
+    return {
+      id: String(r.id),
+      chapterId: String(r.chapter_id),
+      shotNo: Number(r.shot_no),
+      title: r.title ? String(r.title) : null,
+      status: r.status as ShotStatus,
+      approvedTakeId: r.approved_take_id ? String(r.approved_take_id) : null,
+      inMs: Number(r.in_ms),
+      outMs: r.out_ms === null ? null : Number(r.out_ms),
+      asrStartMs: r.asr_start_ms === null ? null : Number(r.asr_start_ms),
+      asrEndMs: r.asr_end_ms === null ? null : Number(r.asr_end_ms),
+      failStreak: Number(r.fail_streak),
+      sortOrder: Number(r.sort_order),
+      updatedAt: String(r.updated_at),
+      ...(brief ? { brief } : {}),
+    };
   }
 
   getSchemaVersion(): number {
@@ -325,25 +426,158 @@ export class ProjectDB {
     const rows = this.db
       .prepare(
         `SELECT id, chapter_id, shot_no, title, status, approved_take_id, in_ms, out_ms,
-                asr_start_ms, asr_end_ms, fail_streak, sort_order, updated_at
+                asr_start_ms, asr_end_ms, fail_streak, sort_order, updated_at, brief_json
          FROM shots WHERE chapter_id = ? ORDER BY sort_order ASC`
       )
       .all(chapterId) as Array<Record<string, unknown>>;
-    return rows.map((r) => ({
-      id: String(r.id),
-      chapterId: String(r.chapter_id),
-      shotNo: Number(r.shot_no),
-      title: r.title ? String(r.title) : null,
-      status: r.status as ShotStatus,
-      approvedTakeId: r.approved_take_id ? String(r.approved_take_id) : null,
-      inMs: Number(r.in_ms),
-      outMs: r.out_ms === null ? null : Number(r.out_ms),
-      asrStartMs: r.asr_start_ms === null ? null : Number(r.asr_start_ms),
-      asrEndMs: r.asr_end_ms === null ? null : Number(r.asr_end_ms),
-      failStreak: Number(r.fail_streak),
-      sortOrder: Number(r.sort_order),
-      updatedAt: String(r.updated_at),
-    }));
+    return rows.map((r) => this.mapShotRow(r));
+  }
+
+  listAllShots(): ShotRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, s.chapter_id, s.shot_no, s.title, s.status, s.approved_take_id,
+                s.in_ms, s.out_ms, s.asr_start_ms, s.asr_end_ms, s.fail_streak,
+                s.sort_order, s.updated_at, s.brief_json
+         FROM shots s
+         JOIN chapters c ON c.id = s.chapter_id
+         ORDER BY c.sort_order ASC, s.sort_order ASC`
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapShotRow(r));
+  }
+
+  async updateShotBrief(
+    shotId: string,
+    patch: Partial<ShotBriefMeta>
+  ): Promise<ShotRecord | null> {
+    if (patch.startFrameRelPath) {
+      RelativePathGuard.assertValidRelPath(patch.startFrameRelPath);
+    }
+    if (patch.endFrameRelPath) {
+      RelativePathGuard.assertValidRelPath(patch.endFrameRelPath);
+    }
+    return this.writeQueue.enqueue(() => {
+      const existing = this.db
+        .prepare(
+          `SELECT id, chapter_id, shot_no, title, status, approved_take_id, in_ms, out_ms,
+                  asr_start_ms, asr_end_ms, fail_streak, sort_order, updated_at, brief_json
+           FROM shots WHERE id = ?`
+        )
+        .get(shotId) as Record<string, unknown> | undefined;
+      if (!existing) return null;
+
+      const prevBrief = this.parseShotBrief(existing.brief_json) ?? {};
+      const nextBrief: ShotBriefMeta = { ...prevBrief, ...patch };
+      const now = new Date().toISOString();
+      this.db
+        .prepare('UPDATE shots SET brief_json = ?, updated_at = ? WHERE id = ?')
+        .run(JSON.stringify(nextBrief), now, shotId);
+
+      return this.mapShotRow({
+        ...existing,
+        brief_json: JSON.stringify(nextBrief),
+        updated_at: now,
+      });
+    });
+  }
+
+  async importStoryboard(
+    projectId: string,
+    payload: StoryboardImportPayload
+  ): Promise<StoryboardImportResult> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      let chaptersUpserted = 0;
+      let shotsUpserted = 0;
+
+      const existingChapters = this.listChapters();
+      let nextChapterSort =
+        existingChapters.length > 0
+          ? Math.max(...existingChapters.map((c) => c.sortOrder)) + 1
+          : 1;
+
+      for (const ch of payload.chapters) {
+        const chRow = this.db
+          .prepare('SELECT id FROM chapters WHERE code = ?')
+          .get(ch.code) as { id: string } | undefined;
+
+        let chapterId: string;
+        if (chRow) {
+          chapterId = chRow.id;
+          this.db
+            .prepare('UPDATE chapters SET title = ?, updated_at = ? WHERE id = ?')
+            .run(ch.title, now, chapterId);
+        } else {
+          chapterId = `${projectId}-${ch.code}`;
+          this.db
+            .prepare(
+              `INSERT INTO chapters (id, code, title, sort_order, updated_at)
+               VALUES (?, ?, ?, ?, ?)`
+            )
+            .run(chapterId, ch.code, ch.title, nextChapterSort++, now);
+        }
+        chaptersUpserted += 1;
+
+        for (const shot of ch.shots) {
+          if (shot.startFrameRelPath) {
+            RelativePathGuard.assertValidRelPath(shot.startFrameRelPath);
+          }
+          if (shot.endFrameRelPath) {
+            RelativePathGuard.assertValidRelPath(shot.endFrameRelPath);
+          }
+          const brief: ShotBriefMeta = {
+            ...(shot.prompt ? { prompt: shot.prompt } : {}),
+            ...(shot.framing ? { framing: shot.framing } : {}),
+            ...(shot.cameraMove ? { cameraMove: shot.cameraMove } : {}),
+            ...(shot.durationSec ? { durationSec: shot.durationSec } : {}),
+            ...(shot.dialogue ? { dialogue: shot.dialogue } : {}),
+            ...(shot.characterNames?.length ? { characterNames: shot.characterNames } : {}),
+            ...(shot.locationName ? { locationName: shot.locationName } : {}),
+            ...(shot.propNote ? { propNote: shot.propNote } : {}),
+            ...(shot.startFrameRelPath ? { startFrameRelPath: shot.startFrameRelPath } : {}),
+            ...(shot.endFrameRelPath ? { endFrameRelPath: shot.endFrameRelPath } : {}),
+            ...(shot.shootMode ? { shootMode: shot.shootMode } : {}),
+            ...(shot.motionStrength !== undefined ? { motionStrength: shot.motionStrength } : {}),
+          };
+
+          const existingShot = this.db
+            .prepare('SELECT id, brief_json FROM shots WHERE chapter_id = ? AND shot_no = ?')
+            .get(chapterId, shot.shotNo) as { id: string; brief_json: string } | undefined;
+
+          if (existingShot) {
+            const prev = this.parseShotBrief(existingShot.brief_json) ?? {};
+            const merged = { ...prev, ...brief };
+            this.db
+              .prepare(
+                'UPDATE shots SET title = ?, brief_json = ?, sort_order = ?, updated_at = ? WHERE id = ?'
+              )
+              .run(shot.title, JSON.stringify(merged), shot.shotNo, now, existingShot.id);
+          } else {
+            const shotId = `${chapterId}-s${String(shot.shotNo).padStart(3, '0')}`;
+            const status: ShotStatus = shot.startFrameRelPath ? 'keyframe' : 'gap';
+            this.db
+              .prepare(
+                `INSERT INTO shots (id, chapter_id, shot_no, title, status, sort_order, updated_at, brief_json)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+              )
+              .run(
+                shotId,
+                chapterId,
+                shot.shotNo,
+                shot.title,
+                status,
+                shot.shotNo,
+                now,
+                JSON.stringify(brief)
+              );
+          }
+          shotsUpserted += 1;
+        }
+      }
+
+      return { chaptersUpserted, shotsUpserted };
+    });
   }
 
   async addTake(input: {
@@ -493,6 +727,214 @@ export class ProjectDB {
     }));
   }
 
+  async deleteLink(linkId: string): Promise<{ deleted: boolean; assetSha256: string | null }> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.db
+        .prepare('SELECT asset_sha256 FROM links WHERE id = ?')
+        .get(linkId) as { asset_sha256: string } | undefined;
+      if (!existing) {
+        return { deleted: false, assetSha256: null };
+      }
+      this.db.prepare('DELETE FROM links WHERE id = ?').run(linkId);
+      return { deleted: true, assetSha256: existing.asset_sha256 };
+    });
+  }
+
+  hasLinkForSha256(sha256: string): boolean {
+    const row = this.db
+      .prepare('SELECT 1 AS hit FROM links WHERE asset_sha256 = ? LIMIT 1')
+      .get(sha256) as { hit: number } | undefined;
+    return Boolean(row?.hit);
+  }
+
+  findProjectAssetBySha256(sha256: string): StoredProjectAsset | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, sha256, category, title, rel_path, file_size_bytes, mime_type,
+                metadata_json, integrity_state, created_at, updated_at
+         FROM project_assets WHERE sha256 = ? LIMIT 1`
+      )
+      .get(sha256) as Record<string, unknown> | undefined;
+    return row ? this.hydrateProjectAsset(row) : null;
+  }
+
+  getProjectAsset(id: string): StoredProjectAsset | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, sha256, category, title, rel_path, file_size_bytes, mime_type,
+                metadata_json, integrity_state, created_at, updated_at
+         FROM project_assets WHERE id = ?`
+      )
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.hydrateProjectAsset(row) : null;
+  }
+
+  listProjectAssets(): StoredProjectAsset[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, sha256, category, title, rel_path, file_size_bytes, mime_type,
+                metadata_json, integrity_state, created_at, updated_at
+         FROM project_assets ORDER BY updated_at DESC`
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.hydrateProjectAsset(r));
+  }
+
+  async upsertProjectAsset(input: {
+    id: string;
+    sha256: string;
+    category: ProjectAssetCategory;
+    title: string;
+    relPath: string;
+    fileSizeBytes: number;
+    mimeType: string;
+    metadataJson?: string;
+    tags?: string[];
+  }): Promise<StoredProjectAsset> {
+    const safeRel = RelativePathGuard.assertValidRelPath(input.relPath);
+    const normalizedTags = normalizeTags(input.tags ?? []);
+
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      const existing = this.db
+        .prepare('SELECT id FROM project_assets WHERE id = ?')
+        .get(input.id) as { id: string } | undefined;
+
+      if (existing) {
+        this.db
+          .prepare(
+            `UPDATE project_assets
+             SET sha256 = ?, category = ?, title = ?, rel_path = ?, file_size_bytes = ?,
+                 mime_type = ?, metadata_json = ?, integrity_state = 'ok', updated_at = ?
+             WHERE id = ?`
+          )
+          .run(
+            input.sha256,
+            input.category,
+            input.title,
+            safeRel,
+            input.fileSizeBytes,
+            input.mimeType,
+            input.metadataJson ?? '{}',
+            now,
+            input.id
+          );
+      } else {
+        this.db
+          .prepare(
+            `INSERT INTO project_assets (
+              id, sha256, category, title, rel_path, file_size_bytes,
+              mime_type, metadata_json, integrity_state, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?)`
+          )
+          .run(
+            input.id,
+            input.sha256,
+            input.category,
+            input.title,
+            safeRel,
+            input.fileSizeBytes,
+            input.mimeType,
+            input.metadataJson ?? '{}',
+            now,
+            now
+          );
+      }
+
+      if (normalizedTags.length > 0) {
+        const insertTag = this.db.prepare(
+          'INSERT OR IGNORE INTO project_asset_tags (asset_id, tag) VALUES (?, ?)'
+        );
+        for (const tag of normalizedTags) {
+          insertTag.run(input.id, tag);
+        }
+      }
+
+      return this.getProjectAsset(input.id)!;
+    });
+  }
+
+  async updateProjectAsset(input: {
+    id: string;
+    title?: string;
+    category?: ProjectAssetCategory;
+    tags?: string[];
+  }): Promise<StoredProjectAsset | null> {
+    return this.writeQueue.enqueue(() => {
+      const current = this.getProjectAsset(input.id);
+      if (!current) return null;
+      const now = new Date().toISOString();
+      const nextTitle = input.title !== undefined ? input.title.trim() || current.title : current.title;
+      const nextCategory = input.category ?? current.category;
+      this.db
+        .prepare('UPDATE project_assets SET title = ?, category = ?, updated_at = ? WHERE id = ?')
+        .run(nextTitle, nextCategory, now, input.id);
+
+      if (input.tags !== undefined) {
+        const normalized = normalizeTags(input.tags);
+        this.db.prepare('DELETE FROM project_asset_tags WHERE asset_id = ?').run(input.id);
+        const insertTag = this.db.prepare(
+          'INSERT OR IGNORE INTO project_asset_tags (asset_id, tag) VALUES (?, ?)'
+        );
+        for (const tag of normalized) {
+          insertTag.run(input.id, tag);
+        }
+      }
+
+      return this.getProjectAsset(input.id);
+    });
+  }
+
+  async setProjectAssetIntegrity(id: string, state: AssetIntegrityState): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      this.db
+        .prepare('UPDATE project_assets SET integrity_state = ? WHERE id = ?')
+        .run(state, id);
+    });
+  }
+
+  async setProjectAssetRelPath(id: string, relPath: string): Promise<void> {
+    const safeRel = RelativePathGuard.assertValidRelPath(relPath);
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE project_assets SET rel_path = ?, integrity_state = 'ok', updated_at = ? WHERE id = ?`
+        )
+        .run(safeRel, now, id);
+    });
+  }
+
+  async deleteProjectAsset(id: string): Promise<StoredProjectAsset | null> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.getProjectAsset(id);
+      if (!existing) return null;
+      this.db.prepare('DELETE FROM project_assets WHERE id = ?').run(id);
+      return existing;
+    });
+  }
+
+  private hydrateProjectAsset(row: Record<string, unknown>): StoredProjectAsset {
+    const id = String(row.id);
+    const tagRows = this.db
+      .prepare('SELECT tag FROM project_asset_tags WHERE asset_id = ? ORDER BY tag ASC')
+      .all(id) as Array<{ tag: string }>;
+    return {
+      id,
+      sha256: String(row.sha256),
+      category: String(row.category) as ProjectAssetCategory,
+      title: String(row.title),
+      relPath: String(row.rel_path),
+      fileSizeBytes: Number(row.file_size_bytes),
+      mimeType: String(row.mime_type),
+      metadataJson: String(row.metadata_json ?? '{}'),
+      integrityState: String(row.integrity_state) as AssetIntegrityState,
+      tags: tagRows.map((t) => t.tag),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
   async checkpointTruncate(): Promise<CheckpointResult> {
     await this.writeQueue.flush();
     const row = this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as
@@ -507,6 +949,34 @@ export class ProjectDB {
   }
 }
 
+export interface StoredProjectAsset {
+  id: string;
+  sha256: string;
+  category: ProjectAssetCategory;
+  title: string;
+  relPath: string;
+  fileSizeBytes: number;
+  mimeType: string;
+  metadataJson: string;
+  integrityState: AssetIntegrityState;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+function normalizeTags(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    const cleaned = raw.replace(/^#+/, '').trim().toLowerCase();
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
 export class LibraryDB {
   private readonly db: SqliteConnection;
   private readonly writeQueue = new SerialWriteQueue();
@@ -518,6 +988,221 @@ export class LibraryDB {
     this.db
       .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
       .run(1, now);
+    if (this.getSchemaVersion() < 2) {
+      this.db.exec(LIBRARY_MIGRATION_V2);
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+        .run(2, now);
+    }
+  }
+
+  getSchemaVersion(): number {
+    const row = this.db
+      .prepare('SELECT MAX(version) AS version FROM schema_migrations')
+      .get() as { version: number | null } | undefined;
+    return row?.version ?? 0;
+  }
+
+  getAsset(sha256: string): GlobalAssetRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT sha256, category, title, rel_path, file_size_bytes, mime_type,
+                metadata_json, integrity_state, created_at, updated_at
+         FROM assets WHERE sha256 = ?`
+      )
+      .get(sha256) as Record<string, unknown> | undefined;
+    return row ? this.hydrateAsset(row) : null;
+  }
+
+  listAssets(): GlobalAssetRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT sha256, category, title, rel_path, file_size_bytes, mime_type,
+                metadata_json, integrity_state, created_at, updated_at
+         FROM assets ORDER BY updated_at DESC`
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.hydrateAsset(r));
+  }
+
+  async upsertAsset(input: {
+    sha256: string;
+    category: GlobalAssetCategory;
+    title: string;
+    relPath: string;
+    fileSizeBytes: number;
+    mimeType: string;
+    metadataJson?: string;
+    tags?: string[];
+  }): Promise<{ record: GlobalAssetRecord; existed: boolean }> {
+    const safeRel = RelativePathGuard.assertValidRelPath(input.relPath);
+    const normalizedTags = normalizeTags(input.tags ?? []);
+
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      const existing = this.db
+        .prepare('SELECT sha256 FROM assets WHERE sha256 = ?')
+        .get(input.sha256) as { sha256: string } | undefined;
+
+      if (existing) {
+        this.db
+          .prepare('UPDATE assets SET updated_at = ? WHERE sha256 = ?')
+          .run(now, input.sha256);
+      } else {
+        this.db
+          .prepare(
+            `INSERT INTO assets (
+              sha256, category, title, rel_path, file_size_bytes,
+              mime_type, metadata_json, integrity_state, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?)`
+          )
+          .run(
+            input.sha256,
+            input.category,
+            input.title,
+            safeRel,
+            input.fileSizeBytes,
+            input.mimeType,
+            input.metadataJson ?? '{}',
+            now,
+            now
+          );
+      }
+
+      if (normalizedTags.length > 0) {
+        const insertTag = this.db.prepare(
+          'INSERT OR IGNORE INTO asset_tags (asset_sha256, tag) VALUES (?, ?)'
+        );
+        for (const tag of normalizedTags) {
+          insertTag.run(input.sha256, tag);
+        }
+      }
+
+      return {
+        record: this.getAsset(input.sha256)!,
+        existed: Boolean(existing),
+      };
+    });
+  }
+
+  async updateAsset(input: {
+    sha256: string;
+    title?: string;
+    category?: GlobalAssetCategory;
+    tags?: string[];
+  }): Promise<GlobalAssetRecord | null> {
+    return this.writeQueue.enqueue(() => {
+      const current = this.getAsset(input.sha256);
+      if (!current) return null;
+      const now = new Date().toISOString();
+      const nextTitle = input.title !== undefined ? input.title.trim() || current.title : current.title;
+      const nextCategory = input.category ?? current.category;
+      this.db
+        .prepare('UPDATE assets SET title = ?, category = ?, updated_at = ? WHERE sha256 = ?')
+        .run(nextTitle, nextCategory, now, input.sha256);
+
+      if (input.tags !== undefined) {
+        const normalized = normalizeTags(input.tags);
+        this.db.prepare('DELETE FROM asset_tags WHERE asset_sha256 = ?').run(input.sha256);
+        const insertTag = this.db.prepare(
+          'INSERT OR IGNORE INTO asset_tags (asset_sha256, tag) VALUES (?, ?)'
+        );
+        for (const tag of normalized) {
+          insertTag.run(input.sha256, tag);
+        }
+      }
+
+      return this.getAsset(input.sha256);
+    });
+  }
+
+  async setIntegrityState(sha256: string, state: AssetIntegrityState): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      this.db.prepare('UPDATE assets SET integrity_state = ? WHERE sha256 = ?').run(state, sha256);
+    });
+  }
+
+  async setAssetRelPath(sha256: string, relPath: string): Promise<void> {
+    const safeRel = RelativePathGuard.assertValidRelPath(relPath);
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE assets SET rel_path = ?, integrity_state = 'ok', updated_at = ? WHERE sha256 = ?`
+        )
+        .run(safeRel, now, sha256);
+    });
+  }
+
+  async deleteAsset(sha256: string): Promise<GlobalAssetRecord | null> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.getAsset(sha256);
+      if (!existing) return null;
+      this.db.prepare('DELETE FROM assets WHERE sha256 = ?').run(sha256);
+      return existing;
+    });
+  }
+
+  async upsertProjectRef(input: {
+    assetSha256: string;
+    projectId: string;
+    projectTitle: string;
+  }): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO project_refs (asset_sha256, project_id, project_title, last_seen_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(asset_sha256, project_id) DO UPDATE SET
+             project_title = excluded.project_title,
+             last_seen_at = excluded.last_seen_at`
+        )
+        .run(input.assetSha256, input.projectId, input.projectTitle, now);
+    });
+  }
+
+  async removeProjectRef(assetSha256: string, projectId: string): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      this.db
+        .prepare('DELETE FROM project_refs WHERE asset_sha256 = ? AND project_id = ?')
+        .run(assetSha256, projectId);
+    });
+  }
+
+  private hydrateAsset(row: Record<string, unknown>): GlobalAssetRecord {
+    const sha256 = String(row.sha256);
+    const relPath = String(row.rel_path);
+    const fileName = relPath.split('/').pop() ?? relPath;
+    const tagRows = this.db
+      .prepare('SELECT tag FROM asset_tags WHERE asset_sha256 = ? ORDER BY tag ASC')
+      .all(sha256) as Array<{ tag: string }>;
+    const refRows = this.db
+      .prepare(
+        `SELECT project_id, project_title, last_seen_at
+         FROM project_refs WHERE asset_sha256 = ? ORDER BY last_seen_at DESC`
+      )
+      .all(sha256) as Array<{ project_id: string; project_title: string; last_seen_at: string }>;
+    const projectRefs: AssetProjectRef[] = refRows.map((r) => ({
+      projectId: r.project_id,
+      projectTitle: r.project_title,
+      lastSeenAt: r.last_seen_at,
+    }));
+    return {
+      sha256,
+      category: String(row.category) as GlobalAssetCategory,
+      title: String(row.title),
+      fileName,
+      relPath,
+      fileSizeBytes: Number(row.file_size_bytes),
+      mimeType: String(row.mime_type),
+      metadataJson: String(row.metadata_json ?? '{}'),
+      integrityState: String(row.integrity_state) as AssetIntegrityState,
+      tags: tagRows.map((t) => t.tag),
+      projectRefs,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
   }
 
   async checkpointTruncate(): Promise<CheckpointResult> {

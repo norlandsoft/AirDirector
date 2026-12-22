@@ -81,11 +81,15 @@ export type EngineTier = z.infer<typeof EngineTierSchema>;
 
 export const AssetCategorySchema = z.enum([
   'characters',
+  'wardrobe',
+  'props',
   'locations',
   'luts',
   'audio',
   'godot_rigs',
   'broll_archive',
+  'palettes',
+  'skills',
 ]);
 
 export type AssetCategory = z.infer<typeof AssetCategorySchema>;
@@ -113,6 +117,64 @@ export interface ChapterRecord {
   updatedAt: string;
 }
 
+export const ShootModeSchema = z.enum(['ingredients', 'frames']);
+export type ShootMode = z.infer<typeof ShootModeSchema>;
+
+export const ShotBriefSchema = z.object({
+  prompt: z.string().max(4000).optional(),
+  framing: z.string().max(64).optional(),
+  cameraMove: z.string().max(120).optional(),
+  durationSec: z.number().positive().max(60).optional(),
+  dialogue: z.string().max(2000).optional(),
+  characterNames: z.array(z.string().min(1).max(64)).max(12).optional(),
+  locationName: z.string().max(120).optional(),
+  propNote: z.string().max(240).optional(),
+  startFrameRelPath: PosixRelPathSchema.optional(),
+  endFrameRelPath: PosixRelPathSchema.optional(),
+  shootMode: ShootModeSchema.optional(),
+  motionStrength: z.number().min(0).max(1).optional(),
+});
+
+export type ShotBriefMeta = z.infer<typeof ShotBriefSchema>;
+
+export const StoryboardImportShotSchema = z.object({
+  shotNo: z.number().int().positive(),
+  title: z.string().min(1).max(200),
+  prompt: z.string().max(4000).optional(),
+  framing: z.string().max(64).optional(),
+  cameraMove: z.string().max(120).optional(),
+  durationSec: z.number().positive().max(60).optional(),
+  dialogue: z.string().max(2000).optional(),
+  characterNames: z.array(z.string().min(1).max(64)).max(12).optional(),
+  locationName: z.string().max(120).optional(),
+  propNote: z.string().max(240).optional(),
+  startFrameRelPath: PosixRelPathSchema.optional(),
+  endFrameRelPath: PosixRelPathSchema.optional(),
+  shootMode: ShootModeSchema.optional(),
+  motionStrength: z.number().min(0).max(1).optional(),
+});
+
+export const StoryboardImportChapterSchema = z.object({
+  code: z
+    .string()
+    .min(1)
+    .max(32)
+    .regex(/^[a-zA-Z0-9_-]+$/, 'chapter code must be alphanumeric/hyphen/underscore'),
+  title: z.string().min(1).max(200),
+  shots: z.array(StoryboardImportShotSchema).min(1),
+});
+
+export const StoryboardImportPayloadSchema = z.object({
+  chapters: z.array(StoryboardImportChapterSchema).min(1),
+});
+
+export type StoryboardImportPayload = z.infer<typeof StoryboardImportPayloadSchema>;
+
+export interface StoryboardImportResult {
+  chaptersUpserted: number;
+  shotsUpserted: number;
+}
+
 export interface ShotRecord {
   id: string;
   chapterId: string;
@@ -127,6 +189,7 @@ export interface ShotRecord {
   failStreak: number;
   sortOrder: number;
   updatedAt: string;
+  brief?: ShotBriefMeta;
 }
 
 export interface TakeRecord {

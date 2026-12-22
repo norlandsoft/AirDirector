@@ -8,6 +8,7 @@ import { WorkbenchView } from './views/workbench/WorkbenchView';
 import { ShootView } from './views/shoot/ShootView';
 import { ShotStudioView } from './views/shot-studio/ShotStudioView';
 import { AssetPoolView } from './views/asset-pool/AssetPoolView';
+import { ProjectAssetsView } from './views/asset-pool/ProjectAssetsView';
 import { AssemblyView } from './views/assembly/AssemblyView';
 import { DeliverView } from './views/deliver/DeliverView';
 
@@ -29,6 +30,7 @@ export function App(): React.JSX.Element {
   const setProjects = useAppStore((s) => s.setProjects);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const setChapters = useAppStore((s) => s.setChapters);
+  const setShots = useAppStore((s) => s.setShots);
   const hydrateDisplaySettings = useAppStore((s) => s.hydrateDisplaySettings);
 
   useEffect(() => {
@@ -58,15 +60,17 @@ export function App(): React.JSX.Element {
     if (!bridge) return;
 
     const refresh = async (): Promise<void> => {
-      const [projects, active, chapters, displaySettings] = await Promise.all([
+      const [projects, active, chapters, shots, displaySettings] = await Promise.all([
         bridge.listProjects(),
         bridge.getActiveProject(),
         bridge.listChapters(),
+        bridge.listAllShots(),
         bridge.getDisplaySettings(),
       ]);
       setProjects(projects);
       setActiveProject(active);
       setChapters(chapters);
+      setShots(shots);
       hydrateDisplaySettings(displaySettings);
     };
 
@@ -75,7 +79,7 @@ export function App(): React.JSX.Element {
       void refresh();
     });
     return unsub;
-  }, [setProjects, setActiveProject, setChapters, hydrateDisplaySettings]);
+  }, [setProjects, setActiveProject, setChapters, setShots, hydrateDisplaySettings]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0f1115] text-[#eef2f7]">
@@ -88,6 +92,8 @@ export function App(): React.JSX.Element {
           <AssetPoolView />
         ) : !activeProject ? (
           <WorkbenchView onOpenNewProject={openNewProject} />
+        ) : activeRoute === 'project-assets' ? (
+          <ProjectAssetsView />
         ) : activeRoute === 'shoot' ? (
           <ShootView />
         ) : activeRoute === 'shot-studio' ? (

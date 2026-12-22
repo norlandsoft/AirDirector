@@ -111,7 +111,7 @@ describe('Workspace isolation & ProjectDB WAL lifecycle', () => {
     expect(listed[0]?.projectId).toBe(created.summary.projectId);
 
     const db = new ProjectDB(path.join(created.projectRoot, 'project.db'));
-    expect(db.getSchemaVersion()).toBe(1);
+    expect(db.getSchemaVersion()).toBe(2);
     const chapters = db.listChapters();
     expect(chapters).toHaveLength(1);
 

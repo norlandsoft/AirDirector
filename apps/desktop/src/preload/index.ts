@@ -17,10 +17,41 @@ const api: AirDirectorBridgeApi = {
   createChapter: (code, title) => ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_CREATE, code, title),
   listShotsByChapter: (chapterId) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_BY_CHAPTER, chapterId),
+  listAllShots: () => ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_ALL),
+  updateShotBrief: (shotId, patch) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SHOT_UPDATE_BRIEF, shotId, patch),
+  importStoryboard: (payload) => ipcRenderer.invoke(IPC_CHANNELS.STORYBOARD_IMPORT, payload),
   getBudgetSummary: () => ipcRenderer.invoke(IPC_CHANNELS.BUDGET_GET_SUMMARY),
   cancelTask: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_CANCEL, taskId),
   walCheckpoint: () => ipcRenderer.invoke(IPC_CHANNELS.DB_WAL_CHECKPOINT),
   selectDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SELECT_DIRECTORY),
+  selectFiles: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SELECT_FILES),
+  queryGlobalAssets: (query) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_QUERY, query),
+  importGlobalAssets: (input) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_IMPORT, input),
+  updateGlobalAsset: (input) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_UPDATE, input),
+  deleteGlobalAsset: (sha256, deleteFile) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_DELETE, sha256, deleteFile),
+  linkGlobalAssetToProject: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LINK_TO_PROJECT, input),
+  verifyGlobalChecksums: () => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_VERIFY_CHECKSUMS),
+  relinkGlobalOffline: (rootDir) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_RELINK_OFFLINE, rootDir),
+  revealGlobalAssetFile: (relPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_REVEAL_FILE, relPath),
+  queryProjectAssets: (query) => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_QUERY, query),
+  importProjectAssets: (input) => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_IMPORT, input),
+  updateProjectAsset: (input) => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_UPDATE, input),
+  deleteProjectAsset: (id, deleteFile) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_DELETE, id, deleteFile),
+  unlinkProjectAsset: (linkId) => ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_UNLINK, linkId),
+  promoteProjectAssetToLibrary: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_PROMOTE, input),
+  verifyProjectAssetChecksums: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_VERIFY_CHECKSUMS),
+  relinkProjectAssetsOffline: (rootDir) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_RELINK_OFFLINE, rootDir),
+  revealProjectAssetFile: (relPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_REVEAL_FILE, relPath),
   getDisplaySettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_DISPLAY),
   setDisplaySettings: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET_DISPLAY, patch),
   listWorkstations: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_LIST),

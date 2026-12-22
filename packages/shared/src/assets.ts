@@ -1,0 +1,223 @@
+import { z } from 'zod';
+
+export const GLOBAL_ASSET_CATEGORIES = [
+  'characters',
+  'wardrobe',
+  'props',
+  'locations',
+  'luts',
+  'audio',
+  'godot_rigs',
+  'broll_archive',
+  'palettes',
+  'skills',
+] as const;
+
+export const GlobalAssetCategorySchema = z.enum(GLOBAL_ASSET_CATEGORIES);
+export type GlobalAssetCategory = z.infer<typeof GlobalAssetCategorySchema>;
+
+export const PROJECT_ASSET_CATEGORIES = [
+  'makeup',
+  'blank_scenes',
+  'camera_designs',
+  'props_wardrobe',
+  'scripts_refs',
+  'audio_inputs',
+  'other',
+] as const;
+
+export const ProjectAssetCategorySchema = z.enum(PROJECT_ASSET_CATEGORIES);
+export type ProjectAssetCategory = z.infer<typeof ProjectAssetCategorySchema>;
+
+export const AssetIntegrityStateSchema = z.enum(['ok', 'missing', 'corrupted']);
+export type AssetIntegrityState = z.infer<typeof AssetIntegrityStateSchema>;
+
+export const AssetMediaFormatSchema = z.enum(['all', 'image', 'video', 'audio', 'rig', 'other']);
+export type AssetMediaFormat = z.infer<typeof AssetMediaFormatSchema>;
+
+export const AssetSortBySchema = z.enum(['updated_at', 'title', 'size']);
+export type AssetSortBy = z.infer<typeof AssetSortBySchema>;
+
+export const AssetTagSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48)
+  .transform((t) => t.replace(/^#+/, '').trim().toLowerCase());
+
+export const AssetQueryInputSchema = z.object({
+  category: z.string().trim().min(1).optional(),
+  tags: z.array(AssetTagSchema).optional(),
+  search: z.string().trim().max(200).optional(),
+  format: AssetMediaFormatSchema.optional(),
+  sortBy: AssetSortBySchema.optional(),
+});
+export type AssetQueryInput = z.infer<typeof AssetQueryInputSchema>;
+
+export const ImportGlobalAssetsInputSchema = z.object({
+  filePaths: z.array(z.string().min(1)).min(1),
+  category: GlobalAssetCategorySchema,
+  tags: z.array(AssetTagSchema).optional().default([]),
+});
+export type ImportGlobalAssetsInput = z.infer<typeof ImportGlobalAssetsInputSchema>;
+
+export const ImportProjectAssetsInputSchema = z.object({
+  filePaths: z.array(z.string().min(1)).min(1),
+  category: ProjectAssetCategorySchema,
+  tags: z.array(AssetTagSchema).optional().default([]),
+});
+export type ImportProjectAssetsInput = z.infer<typeof ImportProjectAssetsInputSchema>;
+
+export const UpdateGlobalAssetInputSchema = z.object({
+  sha256: z.string().min(16).max(128),
+  title: z.string().trim().min(1).max(200).optional(),
+  category: GlobalAssetCategorySchema.optional(),
+  tags: z.array(AssetTagSchema).optional(),
+});
+export type UpdateGlobalAssetInput = z.infer<typeof UpdateGlobalAssetInputSchema>;
+
+export const UpdateProjectAssetInputSchema = z.object({
+  id: z.string().min(1).max(128),
+  title: z.string().trim().min(1).max(200).optional(),
+  category: ProjectAssetCategorySchema.optional(),
+  tags: z.array(AssetTagSchema).optional(),
+});
+export type UpdateProjectAssetInput = z.infer<typeof UpdateProjectAssetInputSchema>;
+
+export const LinkGlobalAssetInputSchema = z.object({
+  sha256: z.string().min(16).max(128),
+  shotId: z.string().min(1).nullable().optional(),
+});
+export type LinkGlobalAssetInput = z.infer<typeof LinkGlobalAssetInputSchema>;
+
+export const PromoteProjectAssetInputSchema = z.object({
+  assetId: z.string().min(1).max(128),
+  targetCategory: GlobalAssetCategorySchema,
+  extraTags: z.array(AssetTagSchema).optional().default([]),
+});
+export type PromoteProjectAssetInput = z.infer<typeof PromoteProjectAssetInputSchema>;
+
+export interface AssetProjectRef {
+  projectId: string;
+  projectTitle: string;
+  lastSeenAt: string;
+}
+
+export interface GlobalAssetRecord {
+  sha256: string;
+  category: GlobalAssetCategory;
+  title: string;
+  fileName: string;
+  relPath: string;
+  fileSizeBytes: number;
+  mimeType: string;
+  metadataJson: string;
+  integrityState: AssetIntegrityState;
+  tags: string[];
+  projectRefs: AssetProjectRef[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectAssetRecord {
+  id: string;
+  source: 'local' | 'global_link';
+  sha256: string;
+  category: ProjectAssetCategory;
+  globalCategory: GlobalAssetCategory | null;
+  title: string;
+  fileName: string;
+  relPath: string;
+  fileSizeBytes: number;
+  mimeType: string;
+  metadataJson: string;
+  integrityState: AssetIntegrityState;
+  tags: string[];
+  shotId: string | null;
+  linkId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssetTagCount {
+  tag: string;
+  count: number;
+}
+
+export interface GlobalAssetListResponse {
+  assets: GlobalAssetRecord[];
+  categoryCounts: Record<string, number>;
+  tagCounts: AssetTagCount[];
+  totalCount: number;
+}
+
+export interface ProjectAssetListResponse {
+  assets: ProjectAssetRecord[];
+  categoryCounts: Record<string, number>;
+  tagCounts: AssetTagCount[];
+  totalCount: number;
+  localCount: number;
+  linkedCount: number;
+}
+
+export interface ImportAssetsResult {
+  imported: number;
+  deduplicated: number;
+  skipped: number;
+  errors: string[];
+}
+
+export interface VerifyChecksumsResult {
+  total: number;
+  ok: number;
+  missing: number;
+  corrupted: number;
+}
+
+export interface RelinkOfflineResult {
+  scannedFiles: number;
+  relinked: number;
+  stillMissing: number;
+}
+
+export function mapGlobalToProjectCategory(category: GlobalAssetCategory): ProjectAssetCategory {
+  switch (category) {
+    case 'characters':
+      return 'makeup';
+    case 'locations':
+    case 'broll_archive':
+      return 'blank_scenes';
+    case 'godot_rigs':
+      return 'camera_designs';
+    case 'wardrobe':
+    case 'props':
+      return 'props_wardrobe';
+    case 'audio':
+      return 'audio_inputs';
+    case 'luts':
+    case 'palettes':
+    case 'skills':
+      return 'scripts_refs';
+    default:
+      return 'other';
+  }
+}
+
+export function mapProjectToGlobalCategory(category: ProjectAssetCategory): GlobalAssetCategory {
+  switch (category) {
+    case 'makeup':
+      return 'characters';
+    case 'blank_scenes':
+      return 'locations';
+    case 'camera_designs':
+      return 'godot_rigs';
+    case 'props_wardrobe':
+      return 'props';
+    case 'audio_inputs':
+      return 'audio';
+    case 'scripts_refs':
+      return 'skills';
+    default:
+      return 'broll_archive';
+  }
+}

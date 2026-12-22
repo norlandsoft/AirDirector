@@ -3,10 +3,19 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, shell } from 'electron';
 import {
+  AssetQueryInputSchema,
   CreateProjectInputSchema,
   IPC_CHANNELS,
+  ImportGlobalAssetsInputSchema,
+  ImportProjectAssetsInputSchema,
+  LinkGlobalAssetInputSchema,
   PLATFORM_WORKSPACE_SUBDIRS,
+  PromoteProjectAssetInputSchema,
   SetWorkspaceDirInputSchema,
+  ShotBriefSchema,
+  StoryboardImportPayloadSchema,
+  UpdateGlobalAssetInputSchema,
+  UpdateProjectAssetInputSchema,
   type DisplaySettings,
   type PlatformWorkspaceSubdir,
   type ProjectSummary,
@@ -24,18 +33,32 @@ import {
   packAgentBundle,
 } from '@airdirector/engines';
 import {
+  LibraryDB,
   ProjectDB,
   RelativePathGuard,
   SettingsDB,
   createProjectScaffold,
+  deleteGlobalAsset,
+  deleteProjectAsset,
   ensurePlatformWorkspaceScaffold,
+  importGlobalAssets,
+  importProjectAssets,
+  linkGlobalAssetToProject,
   migrateSettingsDbFile,
+  promoteProjectAssetToLibrary,
+  queryGlobalAssets,
+  queryProjectAssets,
   readBootstrapWorkspaceDir,
   readProjectJson,
+  relinkGlobalOffline,
+  relinkProjectAssetsOffline,
   resolveWorkspaceLayout,
   scanProjects,
   toProjectSummary,
+  unlinkProjectAsset,
   validateWorkspaceDirCandidate,
+  verifyGlobalChecksums,
+  verifyProjectAssetChecksums,
   writeBootstrapWorkspaceDir,
 } from '@airdirector/core';
 
@@ -71,6 +94,12 @@ const MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.flac': 'audio/flac',
+  '.ogg': 'audio/ogg',
+  '.aac': 'audio/aac',
   '.json': 'application/json',
   '.srt': 'text/plain; charset=utf-8',
 };
@@ -81,6 +110,7 @@ let activeProjectRoot: string | null = null;
 let activeProjectDb: ProjectDB | null = null;
 let activeWorkspaceLayout: WorkspaceConfigInfo | null = null;
 let settingsDb: SettingsDB | null = null;
+let libraryDb: LibraryDB | null = null;
 let isQuitting = false;
 
 function getWorkspaceLayout(): WorkspaceConfigInfo {
@@ -97,6 +127,14 @@ function getSettingsDb(): SettingsDB {
     settingsDb = new SettingsDB(layout.settingsDbPath);
   }
   return settingsDb;
+}
+
+function getLibraryDb(): LibraryDB {
+  if (!libraryDb) {
+    const layout = getWorkspaceLayout();
+    libraryDb = new LibraryDB(layout.libraryDbPath);
+  }
+  return libraryDb;
 }
 
 async function initializePlatformWorkspace(): Promise<void> {
@@ -155,6 +193,10 @@ async function switchWorkspaceDirectory(
     await settingsDb.closeSafely();
     settingsDb = null;
   }
+  if (libraryDb) {
+    await libraryDb.closeSafely();
+    libraryDb = null;
+  }
 
   let migratedSettings = false;
   if (!targetHasExistingDb && options.migrateSettings) {
@@ -212,6 +254,10 @@ async function closeActiveProject(): Promise<void> {
 
 async function closeAllOnQuit(): Promise<void> {
   await closeActiveProject();
+  if (libraryDb) {
+    await libraryDb.closeSafely();
+    libraryDb = null;
+  }
   if (settingsDb) {
     await settingsDb.closeSafely();
     settingsDb = null;
@@ -387,10 +433,27 @@ function streamFileWithRange(filePath: string, request: Request): Response {
 function registerAirMediaProtocol(): void {
   protocol.handle('airmedia', async (request) => {
     const url = new URL(request.url);
+    const parts = url.pathname.split('/').filter(Boolean);
+
+    if (url.host === 'library') {
+      const relPath = parts.map((segment) => decodeURIComponent(segment)).join('/');
+      if (!relPath) {
+        return new Response('Missing path', { status: 400 });
+      }
+      try {
+        const resolvedAbs = RelativePathGuard.resolveInsideProject(
+          getWorkspaceLayout().libraryDir,
+          relPath
+        );
+        return streamFileWithRange(resolvedAbs, request);
+      } catch {
+        return new Response('Forbidden path', { status: 403 });
+      }
+    }
+
     if (url.host !== 'project') {
       return new Response('Unsupported airmedia host', { status: 404 });
     }
-    const parts = url.pathname.split('/').filter(Boolean);
     const reqProjectId = parts.shift();
     const relPath = parts.map((segment) => decodeURIComponent(segment)).join('/');
 
@@ -507,6 +570,35 @@ function registerIpcHandlers(): void {
     return activeProjectDb ? activeProjectDb.listShotsByChapter(chapterId) : [];
   });
 
+  ipcMain.handle(IPC_CHANNELS.SHOT_LIST_ALL, () => {
+    return activeProjectDb ? activeProjectDb.listAllShots() : [];
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SHOT_UPDATE_BRIEF,
+    async (_event, shotId: string, rawPatch: unknown) => {
+      if (!activeProjectDb || !activeProjectId) {
+        throw new Error('No active project.');
+      }
+      const patch = ShotBriefSchema.partial().parse(rawPatch);
+      const updated = await activeProjectDb.updateShotBrief(shotId, patch);
+      if (updated) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return updated;
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.STORYBOARD_IMPORT, async (_event, rawPayload: unknown) => {
+    if (!activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    const payload = StoryboardImportPayloadSchema.parse(rawPayload);
+    const result = await activeProjectDb.importStoryboard(activeProjectId, payload);
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    return result;
+  });
+
   ipcMain.handle(IPC_CHANNELS.BUDGET_GET_SUMMARY, () => {
     const summary = getActiveSummary();
     if (!summary) return null;
@@ -538,6 +630,200 @@ function registerIpcHandlers(): void {
       properties: ['openDirectory', 'createDirectory'],
     });
     return res.canceled ? null : (res.filePaths[0] ?? null);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DIALOG_SELECT_FILES, async () => {
+    const res = await dialog.showOpenDialog({
+      properties: ['openFile', 'multiSelections'],
+    });
+    return res.canceled ? [] : res.filePaths;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_QUERY, (_event, rawQuery?: unknown) => {
+    const query = rawQuery ? AssetQueryInputSchema.parse(rawQuery) : undefined;
+    return queryGlobalAssets(getLibraryDb(), query);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_IMPORT, async (_event, rawInput: unknown) => {
+    const input = ImportGlobalAssetsInputSchema.parse(rawInput);
+    return importGlobalAssets(getWorkspaceLayout().libraryDir, getLibraryDb(), input);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_UPDATE, async (_event, rawInput: unknown) => {
+    const input = UpdateGlobalAssetInputSchema.parse(rawInput);
+    return getLibraryDb().updateAsset(input);
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_DELETE,
+    async (_event, sha256: string, deleteFile = false) => {
+      return deleteGlobalAsset(
+        getWorkspaceLayout().libraryDir,
+        getLibraryDb(),
+        sha256,
+        Boolean(deleteFile)
+      );
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_LINK_TO_PROJECT, async (_event, rawInput: unknown) => {
+    const summary = getActiveSummary();
+    if (!activeProjectDb || !summary) {
+      throw new Error('请先打开一个项目后再引用素材。');
+    }
+    const input = LinkGlobalAssetInputSchema.parse(rawInput);
+    const created = await linkGlobalAssetToProject(
+      getLibraryDb(),
+      activeProjectDb,
+      summary.projectId,
+      summary.title,
+      input
+    );
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, summary.projectId);
+    return created;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_VERIFY_CHECKSUMS, async () => {
+    return verifyGlobalChecksums(getWorkspaceLayout().libraryDir, getLibraryDb());
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_RELINK_OFFLINE, async (_event, rootDir: string) => {
+    if (!rootDir || !path.isAbsolute(rootDir)) {
+      throw new Error('Invalid relink directory.');
+    }
+    return relinkGlobalOffline(getWorkspaceLayout().libraryDir, getLibraryDb(), rootDir);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_REVEAL_FILE, (_event, relPath: string) => {
+    const absPath = RelativePathGuard.resolveInsideProject(
+      getWorkspaceLayout().libraryDir,
+      relPath
+    );
+    if (!fs.existsSync(absPath)) return false;
+    shell.showItemInFolder(absPath);
+    return true;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_QUERY, (_event, rawQuery?: unknown) => {
+    if (!activeProjectDb) {
+      return {
+        assets: [],
+        categoryCounts: {},
+        tagCounts: [],
+        totalCount: 0,
+        localCount: 0,
+        linkedCount: 0,
+      };
+    }
+    const query = rawQuery ? AssetQueryInputSchema.parse(rawQuery) : undefined;
+    return queryProjectAssets(activeProjectDb, getLibraryDb(), query);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_IMPORT, async (_event, rawInput: unknown) => {
+    if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    const input = ImportProjectAssetsInputSchema.parse(rawInput);
+    const result = await importProjectAssets(activeProjectRoot, activeProjectDb, input);
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    return result;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_UPDATE, async (_event, rawInput: unknown) => {
+    if (!activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    const input = UpdateProjectAssetInputSchema.parse(rawInput);
+    const updated = await activeProjectDb.updateProjectAsset(input);
+    if (!updated) return null;
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    return {
+      ...updated,
+      source: 'local' as const,
+      globalCategory: null,
+      fileName: updated.relPath.split('/').pop() ?? updated.relPath,
+      shotId: null,
+      linkId: null,
+    };
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.PROJECT_ASSETS_DELETE,
+    async (_event, id: string, deleteFile = false) => {
+      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+        throw new Error('No active project.');
+      }
+      const deleted = await deleteProjectAsset(
+        activeProjectRoot,
+        activeProjectDb,
+        id,
+        Boolean(deleteFile)
+      );
+      if (deleted) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return deleted;
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_UNLINK, async (_event, linkId: string) => {
+    if (!activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    const unlinked = await unlinkProjectAsset(
+      getLibraryDb(),
+      activeProjectDb,
+      activeProjectId,
+      linkId
+    );
+    if (unlinked) {
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    }
+    return unlinked;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_PROMOTE, async (_event, rawInput: unknown) => {
+    const summary = getActiveSummary();
+    if (!activeProjectDb || !activeProjectRoot || !summary) {
+      throw new Error('No active project.');
+    }
+    const input = PromoteProjectAssetInputSchema.parse(rawInput);
+    const record = await promoteProjectAssetToLibrary(
+      activeProjectRoot,
+      activeProjectDb,
+      getWorkspaceLayout().libraryDir,
+      getLibraryDb(),
+      summary.projectId,
+      summary.title,
+      input
+    );
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, summary.projectId);
+    return record;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_VERIFY_CHECKSUMS, async () => {
+    if (!activeProjectDb || !activeProjectRoot) {
+      return { total: 0, ok: 0, missing: 0, corrupted: 0 };
+    }
+    return verifyProjectAssetChecksums(activeProjectRoot, activeProjectDb);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_RELINK_OFFLINE, async (_event, rootDir: string) => {
+    if (!activeProjectDb || !activeProjectRoot) {
+      return { scannedFiles: 0, relinked: 0, stillMissing: 0 };
+    }
+    if (!rootDir || !path.isAbsolute(rootDir)) {
+      throw new Error('Invalid relink directory.');
+    }
+    return relinkProjectAssetsOffline(activeProjectRoot, activeProjectDb, rootDir);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_REVEAL_FILE, (_event, relPath: string) => {
+    if (!activeProjectRoot) return false;
+    const absPath = RelativePathGuard.resolveInsideProject(activeProjectRoot, relPath);
+    if (!fs.existsSync(absPath)) return false;
+    shell.showItemInFolder(absPath);
+    return true;
   });
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_DISPLAY, () => getSettingsDb().getDisplaySettings());

@@ -1,0 +1,757 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  mapGlobalToProjectCategory,
+  type AssetMediaFormat,
+  type AssetQueryInput,
+  type AssetTagCount,
+  type GlobalAssetCategory,
+  type GlobalAssetListResponse,
+  type GlobalAssetRecord,
+  type ImportAssetsResult,
+  type ImportGlobalAssetsInput,
+  type ImportProjectAssetsInput,
+  type LinkGlobalAssetInput,
+  type ProjectAssetListResponse,
+  type ProjectAssetRecord,
+  type PromoteProjectAssetInput,
+  type RelinkOfflineResult,
+  type VerifyChecksumsResult,
+} from '@airdirector/shared';
+import type { LibraryDB, ProjectDB } from './database.js';
+import { computeFileSha256 } from './hashing.js';
+import { RelativePathGuard } from './path-guard.js';
+
+const EXT_TO_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+  '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.webm': 'video/webm',
+  '.avi': 'video/x-msvideo',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.flac': 'audio/flac',
+  '.ogg': 'audio/ogg',
+  '.aac': 'audio/aac',
+  '.cube': 'application/x-cube-lut',
+  '.3dl': 'application/x-3dl-lut',
+  '.tscn': 'application/x-godot-scene',
+  '.tres': 'application/x-godot-resource',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.fbx': 'application/octet-stream',
+  '.obj': 'text/plain',
+  '.blend': 'application/x-blender',
+  '.md': 'text/markdown',
+  '.txt': 'text/plain',
+  '.json': 'application/json',
+  '.pdf': 'application/pdf',
+  '.srt': 'text/plain',
+};
+
+export function detectMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  return EXT_TO_MIME[ext] ?? 'application/octet-stream';
+}
+
+export function classifyMediaFormat(mimeType: string, fileName: string): Exclude<AssetMediaFormat, 'all'> {
+  const ext = path.extname(fileName).toLowerCase();
+  if (mimeType.startsWith('image/')) return 'image';
+  if (mimeType.startsWith('video/')) return 'video';
+  if (mimeType.startsWith('audio/')) return 'audio';
+  if (['.tscn', '.tres', '.glb', '.gltf', '.fbx', '.obj', '.blend'].includes(ext)) return 'rig';
+  return 'other';
+}
+
+function sanitizeFileName(rawName: string): string {
+  const base = path.basename(rawName);
+  const ext = path.extname(base);
+  const stem = base.slice(0, base.length - ext.length);
+  const cleanStem = stem.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'asset';
+  const cleanExt = ext.replace(/[\\/:*?"<>|]+/g, '').toLowerCase();
+  return `${cleanStem}${cleanExt}`;
+}
+
+function deriveTitleFromFileName(fileName: string): string {
+  const ext = path.extname(fileName);
+  const stem = fileName.slice(0, fileName.length - ext.length);
+  return stem.replace(/[_-]+/g, ' ').trim() || fileName;
+}
+
+function allocateUniqueDestPath(destDir: string, fileName: string, sha256: string): string {
+  const safeName = sanitizeFileName(fileName);
+  const candidate = path.join(destDir, safeName);
+  if (!fs.existsSync(candidate)) {
+    return candidate;
+  }
+  const ext = path.extname(safeName);
+  const stem = safeName.slice(0, safeName.length - ext.length);
+  const shortHash = sha256.slice(0, 8);
+  return path.join(destDir, `${stem}_${shortHash}${ext}`);
+}
+
+interface FilterableAsset {
+  sha256: string;
+  category: string;
+  title: string;
+  fileName: string;
+  fileSizeBytes: number;
+  mimeType: string;
+  tags: string[];
+  updatedAt: string;
+}
+
+function computeCounts(assets: FilterableAsset[]): {
+  categoryCounts: Record<string, number>;
+  tagCounts: AssetTagCount[];
+} {
+  const categoryCounts: Record<string, number> = {};
+  const tagMap = new Map<string, number>();
+
+  for (const asset of assets) {
+    categoryCounts[asset.category] = (categoryCounts[asset.category] ?? 0) + 1;
+    for (const tag of asset.tags) {
+      tagMap.set(tag, (tagMap.get(tag) ?? 0) + 1);
+    }
+  }
+
+  const tagCounts: AssetTagCount[] = Array.from(tagMap.entries())
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+
+  return { categoryCounts, tagCounts };
+}
+
+function applyQuery<T extends FilterableAsset>(assets: T[], query?: AssetQueryInput): T[] {
+  let result = assets;
+
+  if (query?.category && query.category !== 'all') {
+    result = result.filter((a) => a.category === query.category);
+  }
+
+  if (query?.tags && query.tags.length > 0) {
+    const required = query.tags.map((t) => t.toLowerCase());
+    result = result.filter((a) => required.every((req) => a.tags.includes(req)));
+  }
+
+  if (query?.format && query.format !== 'all') {
+    result = result.filter((a) => classifyMediaFormat(a.mimeType, a.fileName) === query.format);
+  }
+
+  if (query?.search && query.search.trim().length > 0) {
+    const q = query.search.trim().toLowerCase();
+    result = result.filter(
+      (a) =>
+        a.title.toLowerCase().includes(q) ||
+        a.fileName.toLowerCase().includes(q) ||
+        a.sha256.toLowerCase().includes(q) ||
+        a.tags.some((t) => t.includes(q))
+    );
+  }
+
+  const sortBy = query?.sortBy ?? 'updated_at';
+  return [...result].sort((a, b) => {
+    if (sortBy === 'title') return a.title.localeCompare(b.title);
+    if (sortBy === 'size') return b.fileSizeBytes - a.fileSizeBytes;
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
+
+export function queryGlobalAssets(
+  libraryDb: LibraryDB,
+  query?: AssetQueryInput
+): GlobalAssetListResponse {
+  const all = libraryDb.listAssets();
+  const { categoryCounts, tagCounts } = computeCounts(all);
+  const filtered = applyQuery(all, query);
+  return {
+    assets: filtered,
+    categoryCounts,
+    tagCounts,
+    totalCount: all.length,
+  };
+}
+
+export async function importGlobalAssets(
+  libraryDir: string,
+  libraryDb: LibraryDB,
+  input: ImportGlobalAssetsInput
+): Promise<ImportAssetsResult> {
+  let imported = 0;
+  let deduplicated = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  const targetDir = RelativePathGuard.resolveInsideProject(libraryDir, input.category);
+  fs.mkdirSync(targetDir, { recursive: true });
+
+  for (const srcPath of input.filePaths) {
+    try {
+      const resolvedSrc = path.resolve(srcPath);
+      if (!fs.existsSync(resolvedSrc) || !fs.statSync(resolvedSrc).isFile()) {
+        skipped++;
+        errors.push(`File not found: ${path.basename(srcPath)}`);
+        continue;
+      }
+
+      const stat = fs.statSync(resolvedSrc);
+      const sha256 = await computeFileSha256(resolvedSrc);
+      const existing = libraryDb.getAsset(sha256);
+
+      if (existing) {
+        await libraryDb.upsertAsset({
+          sha256,
+          category: existing.category,
+          title: existing.title,
+          relPath: existing.relPath,
+          fileSizeBytes: existing.fileSizeBytes,
+          mimeType: existing.mimeType,
+          tags: input.tags,
+        });
+        deduplicated++;
+        continue;
+      }
+
+      const destAbs = allocateUniqueDestPath(targetDir, path.basename(resolvedSrc), sha256);
+      fs.copyFileSync(resolvedSrc, destAbs);
+      const relPath = RelativePathGuard.toProjectRelative(destAbs, libraryDir);
+      const mimeType = detectMimeType(destAbs);
+      const title = deriveTitleFromFileName(path.basename(resolvedSrc));
+
+      await libraryDb.upsertAsset({
+        sha256,
+        category: input.category,
+        title,
+        relPath,
+        fileSizeBytes: stat.size,
+        mimeType,
+        tags: input.tags,
+      });
+      imported++;
+    } catch (err) {
+      skipped++;
+      errors.push(
+        `${path.basename(srcPath)}: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+
+  return { imported, deduplicated, skipped, errors };
+}
+
+export async function deleteGlobalAsset(
+  libraryDir: string,
+  libraryDb: LibraryDB,
+  sha256: string,
+  deleteFile = false
+): Promise<boolean> {
+  const deleted = await libraryDb.deleteAsset(sha256);
+  if (!deleted) return false;
+  if (deleteFile) {
+    try {
+      const absPath = RelativePathGuard.resolveInsideProject(libraryDir, deleted.relPath);
+      if (fs.existsSync(absPath)) {
+        fs.unlinkSync(absPath);
+      }
+    } catch {
+      // Do not fail DB deletion if file is already absent.
+    }
+  }
+  return true;
+}
+
+export function queryProjectAssets(
+  projectDb: ProjectDB,
+  libraryDb: LibraryDB,
+  query?: AssetQueryInput
+): ProjectAssetListResponse {
+  const localStored = projectDb.listProjectAssets();
+  const localRecords: ProjectAssetRecord[] = localStored.map((item) => ({
+    id: item.id,
+    source: 'local',
+    sha256: item.sha256,
+    category: item.category,
+    globalCategory: null,
+    title: item.title,
+    fileName: item.relPath.split('/').pop() ?? item.relPath,
+    relPath: item.relPath,
+    fileSizeBytes: item.fileSizeBytes,
+    mimeType: item.mimeType,
+    metadataJson: item.metadataJson,
+    integrityState: item.integrityState,
+    tags: item.tags,
+    shotId: null,
+    linkId: null,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  }));
+
+  const links = projectDb.listLinks();
+  const linkedRecords: ProjectAssetRecord[] = links.map((link) => {
+    const globalAsset = libraryDb.getAsset(link.assetSha256);
+    const mappedCategory = mapGlobalToProjectCategory(
+      (globalAsset?.category ?? link.assetCategory) as GlobalAssetCategory
+    );
+    const relPath = globalAsset?.relPath ?? link.hintRelPath;
+    const fileName = relPath.split('/').pop() ?? relPath;
+    return {
+      id: `link:${link.id}`,
+      source: 'global_link',
+      sha256: link.assetSha256,
+      category: mappedCategory,
+      globalCategory: (globalAsset?.category ?? link.assetCategory) as GlobalAssetCategory,
+      title: globalAsset?.title ?? deriveTitleFromFileName(fileName),
+      fileName,
+      relPath,
+      fileSizeBytes: globalAsset?.fileSizeBytes ?? 0,
+      mimeType: globalAsset?.mimeType ?? detectMimeType(fileName),
+      metadataJson: globalAsset?.metadataJson ?? '{}',
+      integrityState: globalAsset ? globalAsset.integrityState : 'missing',
+      tags: globalAsset?.tags ?? [],
+      shotId: link.shotId,
+      linkId: link.id,
+      createdAt: link.createdAt,
+      updatedAt: globalAsset?.updatedAt ?? link.createdAt,
+    };
+  });
+
+  const combined = [...localRecords, ...linkedRecords];
+  const { categoryCounts, tagCounts } = computeCounts(combined);
+  const filtered = applyQuery(combined, query);
+
+  return {
+    assets: filtered,
+    categoryCounts,
+    tagCounts,
+    totalCount: combined.length,
+    localCount: localRecords.length,
+    linkedCount: linkedRecords.length,
+  };
+}
+
+export async function importProjectAssets(
+  projectRoot: string,
+  projectDb: ProjectDB,
+  input: ImportProjectAssetsInput
+): Promise<ImportAssetsResult> {
+  let imported = 0;
+  let deduplicated = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  const relCategoryDir = `01_brief/assets/${input.category}`;
+  const targetDir = RelativePathGuard.resolveInsideProject(projectRoot, relCategoryDir);
+  fs.mkdirSync(targetDir, { recursive: true });
+
+  for (const srcPath of input.filePaths) {
+    try {
+      const resolvedSrc = path.resolve(srcPath);
+      if (!fs.existsSync(resolvedSrc) || !fs.statSync(resolvedSrc).isFile()) {
+        skipped++;
+        errors.push(`File not found: ${path.basename(srcPath)}`);
+        continue;
+      }
+
+      const stat = fs.statSync(resolvedSrc);
+      const sha256 = await computeFileSha256(resolvedSrc);
+      const existing = projectDb.findProjectAssetBySha256(sha256);
+
+      if (existing) {
+        if (input.tags.length > 0) {
+          const mergedTags = Array.from(new Set([...existing.tags, ...input.tags]));
+          await projectDb.updateProjectAsset({ id: existing.id, tags: mergedTags });
+        }
+        deduplicated++;
+        continue;
+      }
+
+      const destAbs = allocateUniqueDestPath(targetDir, path.basename(resolvedSrc), sha256);
+      fs.copyFileSync(resolvedSrc, destAbs);
+      const relPath = RelativePathGuard.toProjectRelative(destAbs, projectRoot);
+      const mimeType = detectMimeType(destAbs);
+      const title = deriveTitleFromFileName(path.basename(resolvedSrc));
+
+      await projectDb.upsertProjectAsset({
+        id: `pa-${crypto.randomUUID().slice(0, 12)}`,
+        sha256,
+        category: input.category,
+        title,
+        relPath,
+        fileSizeBytes: stat.size,
+        mimeType,
+        tags: input.tags,
+      });
+      imported++;
+    } catch (err) {
+      skipped++;
+      errors.push(
+        `${path.basename(srcPath)}: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+
+  return { imported, deduplicated, skipped, errors };
+}
+
+export async function deleteProjectAsset(
+  projectRoot: string,
+  projectDb: ProjectDB,
+  id: string,
+  deleteFile = false
+): Promise<boolean> {
+  const deleted = await projectDb.deleteProjectAsset(id);
+  if (!deleted) return false;
+  if (deleteFile) {
+    try {
+      const absPath = RelativePathGuard.resolveInsideProject(projectRoot, deleted.relPath);
+      if (fs.existsSync(absPath)) {
+        fs.unlinkSync(absPath);
+      }
+    } catch {
+      // Ignore if file already missing.
+    }
+  }
+  return true;
+}
+
+export async function linkGlobalAssetToProject(
+  libraryDb: LibraryDB,
+  projectDb: ProjectDB,
+  projectId: string,
+  projectTitle: string,
+  input: LinkGlobalAssetInput
+): Promise<boolean> {
+  const asset = libraryDb.getAsset(input.sha256);
+  if (!asset) {
+    throw new Error('Asset not found in global library.');
+  }
+
+  const targetShotId = input.shotId ?? null;
+  const existing = projectDb
+    .listLinks()
+    .find((l) => l.assetSha256 === asset.sha256 && l.shotId === targetShotId);
+
+  if (!existing) {
+    await projectDb.addLink({
+      id: `lnk-${crypto.randomUUID().slice(0, 12)}`,
+      shotId: targetShotId,
+      assetSha256: asset.sha256,
+      assetCategory: asset.category,
+      hintRelPath: asset.relPath,
+    });
+  }
+
+  await libraryDb.upsertProjectRef({
+    assetSha256: asset.sha256,
+    projectId,
+    projectTitle,
+  });
+
+  return !existing;
+}
+
+export async function unlinkProjectAsset(
+  libraryDb: LibraryDB,
+  projectDb: ProjectDB,
+  projectId: string,
+  linkId: string
+): Promise<boolean> {
+  const res = await projectDb.deleteLink(linkId);
+  if (!res.deleted) return false;
+  if (res.assetSha256 && !projectDb.hasLinkForSha256(res.assetSha256)) {
+    await libraryDb.removeProjectRef(res.assetSha256, projectId);
+  }
+  return true;
+}
+
+export async function promoteProjectAssetToLibrary(
+  projectRoot: string,
+  projectDb: ProjectDB,
+  libraryDir: string,
+  libraryDb: LibraryDB,
+  projectId: string,
+  projectTitle: string,
+  input: PromoteProjectAssetInput
+): Promise<GlobalAssetRecord> {
+  const localAsset = projectDb.getProjectAsset(input.assetId);
+  if (!localAsset) {
+    throw new Error('Project asset not found.');
+  }
+
+  const srcAbs = RelativePathGuard.resolveInsideProject(projectRoot, localAsset.relPath);
+  if (!fs.existsSync(srcAbs)) {
+    throw new Error('Source file is missing on disk.');
+  }
+
+  const mergedTags = Array.from(new Set([...localAsset.tags, ...(input.extraTags ?? [])]));
+  const existing = libraryDb.getAsset(localAsset.sha256);
+
+  if (existing) {
+    const { record } = await libraryDb.upsertAsset({
+      sha256: existing.sha256,
+      category: existing.category,
+      title: existing.title,
+      relPath: existing.relPath,
+      fileSizeBytes: existing.fileSizeBytes,
+      mimeType: existing.mimeType,
+      tags: mergedTags,
+    });
+    await libraryDb.upsertProjectRef({
+      assetSha256: record.sha256,
+      projectId,
+      projectTitle,
+    });
+    return record;
+  }
+
+  const targetDir = RelativePathGuard.resolveInsideProject(libraryDir, input.targetCategory);
+  fs.mkdirSync(targetDir, { recursive: true });
+  const destAbs = allocateUniqueDestPath(targetDir, path.basename(srcAbs), localAsset.sha256);
+  fs.copyFileSync(srcAbs, destAbs);
+  const relPath = RelativePathGuard.toProjectRelative(destAbs, libraryDir);
+
+  const { record } = await libraryDb.upsertAsset({
+    sha256: localAsset.sha256,
+    category: input.targetCategory,
+    title: localAsset.title,
+    relPath,
+    fileSizeBytes: localAsset.fileSizeBytes,
+    mimeType: localAsset.mimeType,
+    metadataJson: localAsset.metadataJson,
+    tags: mergedTags,
+  });
+
+  await libraryDb.upsertProjectRef({
+    assetSha256: record.sha256,
+    projectId,
+    projectTitle,
+  });
+
+  return record;
+}
+
+export async function verifyGlobalChecksums(
+  libraryDir: string,
+  libraryDb: LibraryDB
+): Promise<VerifyChecksumsResult> {
+  const assets = libraryDb.listAssets();
+  let ok = 0;
+  let missing = 0;
+  let corrupted = 0;
+
+  for (const asset of assets) {
+    try {
+      const absPath = RelativePathGuard.resolveInsideProject(libraryDir, asset.relPath);
+      if (!fs.existsSync(absPath)) {
+        await libraryDb.setIntegrityState(asset.sha256, 'missing');
+        missing++;
+        continue;
+      }
+      const actualHash = await computeFileSha256(absPath);
+      if (actualHash === asset.sha256) {
+        await libraryDb.setIntegrityState(asset.sha256, 'ok');
+        ok++;
+      } else {
+        await libraryDb.setIntegrityState(asset.sha256, 'corrupted');
+        corrupted++;
+      }
+    } catch {
+      await libraryDb.setIntegrityState(asset.sha256, 'missing');
+      missing++;
+    }
+  }
+
+  return { total: assets.length, ok, missing, corrupted };
+}
+
+export async function verifyProjectAssetChecksums(
+  projectRoot: string,
+  projectDb: ProjectDB
+): Promise<VerifyChecksumsResult> {
+  const assets = projectDb.listProjectAssets();
+  let ok = 0;
+  let missing = 0;
+  let corrupted = 0;
+
+  for (const asset of assets) {
+    try {
+      const absPath = RelativePathGuard.resolveInsideProject(projectRoot, asset.relPath);
+      if (!fs.existsSync(absPath)) {
+        await projectDb.setProjectAssetIntegrity(asset.id, 'missing');
+        missing++;
+        continue;
+      }
+      const actualHash = await computeFileSha256(absPath);
+      if (actualHash === asset.sha256) {
+        await projectDb.setProjectAssetIntegrity(asset.id, 'ok');
+        ok++;
+      } else {
+        await projectDb.setProjectAssetIntegrity(asset.id, 'corrupted');
+        corrupted++;
+      }
+    } catch {
+      await projectDb.setProjectAssetIntegrity(asset.id, 'missing');
+      missing++;
+    }
+  }
+
+  return { total: assets.length, ok, missing, corrupted };
+}
+
+function collectFilesRecursive(rootDir: string, maxFiles = 5000): string[] {
+  const results: string[] = [];
+  const stack: string[] = [path.resolve(rootDir)];
+
+  while (stack.length > 0 && results.length < maxFiles) {
+    const current = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const fullPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.isFile()) {
+        results.push(fullPath);
+        if (results.length >= maxFiles) break;
+      }
+    }
+  }
+
+  return results;
+}
+
+export async function relinkGlobalOffline(
+  libraryDir: string,
+  libraryDb: LibraryDB,
+  scanRootDir: string
+): Promise<RelinkOfflineResult> {
+  const missingAssets = libraryDb
+    .listAssets()
+    .filter((a) => a.integrityState !== 'ok' || !fs.existsSync(path.join(libraryDir, a.relPath)));
+
+  if (missingAssets.length === 0) {
+    return { scannedFiles: 0, relinked: 0, stillMissing: 0 };
+  }
+
+  const missingBySha = new Map(missingAssets.map((a) => [a.sha256, a]));
+  const files = collectFilesRecursive(scanRootDir);
+  let relinked = 0;
+
+  for (const filePath of files) {
+    if (missingBySha.size === 0) break;
+    try {
+      const hash = await computeFileSha256(filePath);
+      const target = missingBySha.get(hash);
+      if (!target) continue;
+
+      let nextRelPath: string;
+      const resolvedLib = path.resolve(libraryDir);
+      const resolvedFile = path.resolve(filePath);
+      if (resolvedFile.startsWith(resolvedLib + path.sep)) {
+        nextRelPath = RelativePathGuard.toProjectRelative(resolvedFile, libraryDir);
+      } else {
+        const destDir = RelativePathGuard.resolveInsideProject(libraryDir, target.category);
+        fs.mkdirSync(destDir, { recursive: true });
+        const destAbs = allocateUniqueDestPath(destDir, path.basename(resolvedFile), hash);
+        fs.copyFileSync(resolvedFile, destAbs);
+        nextRelPath = RelativePathGuard.toProjectRelative(destAbs, libraryDir);
+      }
+
+      await libraryDb.setAssetRelPath(target.sha256, nextRelPath);
+      missingBySha.delete(hash);
+      relinked++;
+    } catch {
+      // Skip unreadable files safely.
+    }
+  }
+
+  return {
+    scannedFiles: files.length,
+    relinked,
+    stillMissing: missingBySha.size,
+  };
+}
+
+export async function relinkProjectAssetsOffline(
+  projectRoot: string,
+  projectDb: ProjectDB,
+  scanRootDir: string
+): Promise<RelinkOfflineResult> {
+  const missingAssets = projectDb
+    .listProjectAssets()
+    .filter((a) => a.integrityState !== 'ok' || !fs.existsSync(path.join(projectRoot, a.relPath)));
+
+  if (missingAssets.length === 0) {
+    return { scannedFiles: 0, relinked: 0, stillMissing: 0 };
+  }
+
+  const missingBySha = new Map<string, typeof missingAssets>();
+  for (const asset of missingAssets) {
+    const list = missingBySha.get(asset.sha256) ?? [];
+    list.push(asset);
+    missingBySha.set(asset.sha256, list);
+  }
+
+  const files = collectFilesRecursive(scanRootDir);
+  let relinked = 0;
+
+  for (const filePath of files) {
+    if (missingBySha.size === 0) break;
+    try {
+      const hash = await computeFileSha256(filePath);
+      const targets = missingBySha.get(hash);
+      if (!targets || targets.length === 0) continue;
+
+      const resolvedRoot = path.resolve(projectRoot);
+      const resolvedFile = path.resolve(filePath);
+
+      for (const target of targets) {
+        let nextRelPath: string;
+        if (resolvedFile.startsWith(resolvedRoot + path.sep)) {
+          nextRelPath = RelativePathGuard.toProjectRelative(resolvedFile, projectRoot);
+        } else {
+          const destDir = RelativePathGuard.resolveInsideProject(
+            projectRoot,
+            `01_brief/assets/${target.category}`
+          );
+          fs.mkdirSync(destDir, { recursive: true });
+          const destAbs = allocateUniqueDestPath(destDir, path.basename(resolvedFile), hash);
+          fs.copyFileSync(resolvedFile, destAbs);
+          nextRelPath = RelativePathGuard.toProjectRelative(destAbs, projectRoot);
+        }
+        await projectDb.setProjectAssetRelPath(target.id, nextRelPath);
+        relinked++;
+      }
+      missingBySha.delete(hash);
+    } catch {
+      // Skip unreadable files safely.
+    }
+  }
+
+  let stillMissing = 0;
+  for (const list of missingBySha.values()) {
+    stillMissing += list.length;
+  }
+
+  return {
+    scannedFiles: files.length,
+    relinked,
+    stillMissing,
+  };
+}

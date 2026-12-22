@@ -5,6 +5,7 @@ import type { AppLanguage } from '../i18n';
 export type WorkbenchRoute =
   | 'script'
   | 'workbench'
+  | 'shoot'
   | 'shot-studio'
   | 'assembly'
   | 'deliver'

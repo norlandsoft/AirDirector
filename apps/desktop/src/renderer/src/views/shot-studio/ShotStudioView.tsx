@@ -14,11 +14,11 @@ export function ShotStudioView(): React.JSX.Element {
       >
         <button
           type="button"
-          onClick={() => setActiveRoute('workbench')}
+          onClick={() => setActiveRoute('shoot')}
           className="flex items-center gap-1.5 text-xs font-medium text-slate-300 transition hover:text-blue-400"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span>{isZh ? '返回分镜' : 'Back to Storyboard'}</span>
+          <span>{isZh ? '返回拍摄' : 'Back to Shoot'}</span>
         </button>
         <span className="text-[11px] font-medium text-slate-400">
           {isZh ? '镜头精修与预演对比台' : 'Shot Studio & Previz Comparison'}

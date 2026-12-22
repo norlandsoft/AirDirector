@@ -1,4 +1,5 @@
 import {
+  Clapperboard,
   FileText,
   FolderPlus,
   Home,
@@ -28,10 +29,11 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
   const t = UI_MESSAGES[language];
   const isZh = language === 'zh';
 
-  // DaVinci-style 4-step project workflow (strictly inside a project)
+  // DaVinci-style 5-step project workflow (strictly inside a project)
   const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
     { id: 'script', label: t.nav.script, icon: FileText },
     { id: 'workbench', label: t.nav.storyboard, icon: Layers },
+    { id: 'shoot', label: t.nav.shoot, icon: Clapperboard },
     { id: 'assembly', label: t.nav.edit, icon: Scissors },
     { id: 'deliver', label: t.nav.deliver, icon: Send },
   ];
@@ -132,7 +134,7 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
         <nav className="flex items-center gap-1">
           {navItems.map(({ id, label, icon: Icon }) => {
             const active =
-              activeRoute === id || (id === 'workbench' && activeRoute === 'shot-studio');
+              activeRoute === id || (id === 'shoot' && activeRoute === 'shot-studio');
             return (
               <button
                 key={id}

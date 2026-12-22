@@ -4,6 +4,7 @@ export interface UiMessages {
   nav: {
     script: string;
     storyboard: string;
+    shoot: string;
     edit: string;
     deliver: string;
     assetPool: string;
@@ -76,6 +77,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
     nav: {
       script: '剧本',
       storyboard: '分镜',
+      shoot: '拍摄',
       edit: '剪辑',
       deliver: '交付',
       assetPool: '素材库',
@@ -147,6 +149,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
     nav: {
       script: 'Script',
       storyboard: 'Storyboard',
+      shoot: 'Shoot',
       edit: 'Edit',
       deliver: 'Deliver',
       assetPool: 'Library',

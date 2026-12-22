@@ -52,8 +52,6 @@ export function NewProjectModal({
 
   const selectedPreset = GENRE_PRESETS[preset];
   const isCustomDir = parentDir.trim() !== defaultDir.trim();
-  const folderSlugPreview = title.trim() ? generateSlug(title) : 'proj-xxxxxx';
-  const folderNamePreview = `${preset}-YYYYMMDD-${folderSlugPreview}`;
 
   const handleChooseDirectory = async (): Promise<void> => {
     const bridge = window.airDirector;
@@ -196,19 +194,6 @@ export function NewProjectModal({
               {isCustomDir
                 ? '将在所选目录下自动创建独立的规范化项目子目录。'
                 : '默认使用平台预设工作目录，并在其中创建独立子目录保存全部设置与资产。'}
-            </div>
-          </div>
-
-          {/* Standardized directory preview */}
-          <div className="mono rounded-lg border border-white/8 bg-[#11141b] px-3.5 py-2.5 text-[10px] leading-relaxed text-slate-400">
-            <div className="text-slate-300">
-              {parentDir.replace(/\/+$/, '')}/{folderNamePreview}/
-            </div>
-            <div className="mt-1 text-slate-500">
-              ├── 01_brief/ · 02_takes/ · 03_edit/ (proxies, segment_cache) · 04_out/ · archive/
-            </div>
-            <div className="text-slate-500">
-              └── project.json + project.db (SQLite WAL · 纯相对路径)
             </div>
           </div>
 

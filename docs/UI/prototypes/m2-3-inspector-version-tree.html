@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M2.3 右侧参数检查器、版本树 Diff 与锁定决策 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .insp { width:360px; background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-md); }
+    .ver-pill { flex:1; padding:8px 10px; border-radius:7px; border:1px solid var(--border-subtle); background:var(--bg-card); cursor:pointer; font-size:12px; text-align:left; }
+    .ver-pill.active { border-color:var(--accent-blue); background:var(--accent-blue-soft); }
+    .kv { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border-subtle); font-size:12px; }
+    .diff-box { background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:7px; padding:10px; font-family:var(--font-mono); font-size:11.5px; line-height:1.7; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M2.3</span> 右侧参数检查器、版本树 Diff 对比与锁定决策（Approve / Regenerate 2K）</div>
+    <div class="proto-meta">对应组件：<code>ShotStudioInspector.tsx</code> · <code>VersionDiffCard.tsx</code></div>
+  </div>
+
+  <div class="flex-row" style="align-items:flex-start;gap:18px">
+    <div class="insp">
+      <div class="panel-header"><span>Shot 02 Inspector</span><span class="pill pill-ok">SQLite Synced</span></div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px">
+        <div>
+          <div class="flex-between tiny" style="margin-bottom:5px"><span>PROMPT &amp; H3-CONTEXT-IR</span><span class="pill pill-blue">Context Locked</span></div>
+          <textarea class="textarea" rows="4">Low-angle handheld camera tracking Detective Chen walking through water-logged neon alleyway, heavy cinematic rain, anamorphic lens flares, 35mm focal length, photorealistic film look</textarea>
+        </div>
+
+        <div>
+          <div class="tiny" style="margin-bottom:6px">PARAMETERS</div>
+          <div class="kv"><span class="muted">Seed</span><span class="mono">849204812</span></div>
+          <div class="kv"><span class="muted">Motion Strength</span><span class="mono" id="msVal">6.5 / 10.0</span></div>
+          <input type="range" min="1" max="10" step="0.5" value="6.5" style="width:100%;margin:4px 0 8px" oninput="document.getElementById('msVal').textContent=this.value+' / 10.0'" />
+          <div class="kv"><span class="muted">Frame Rate / Duration</span><span class="mono">24fps · 8.0s (192f)</span></div>
+          <div class="kv"><span class="muted">Aspect / Resolution</span><span class="mono">2.39:1 · 3840×1606</span></div>
+        </div>
+
+        <div>
+          <div class="tiny" style="margin-bottom:6px">FILE &amp; METADATA（零绝对路径）</div>
+          <div class="kv"><span class="muted">Relative Path</span><span class="mono tiny">02_takes/ch02/shot_002_v02.mp4</span></div>
+          <div class="kv"><span class="muted">SHA-256</span><span class="mono tiny">c4e91f0a8b7d…3e21</span></div>
+          <div class="kv"><span class="muted">Cost</span><span class="mono">¥1.80 (MiniMax-H3 Master)</span></div>
+        </div>
+
+        <div>
+          <div class="tiny" style="margin-bottom:6px">VERSIONS（点击切换播放与 Diff）</div>
+          <div class="flex-row">
+            <div class="ver-pill" id="v1" onclick="selVer(1)"><strong>v01 (Draft)</strong><div class="tiny mono">4s · ¥0.45 · Pruned</div></div>
+            <div class="ver-pill active" id="v2" onclick="selVer(2)"><strong>✓ v02 (Master)</strong><div class="tiny mono">8s · ¥1.80 · Active</div></div>
+          </div>
+        </div>
+
+        <div class="grid-2" style="padding-top:6px">
+          <button class="btn">↻ Regenerate 2K</button>
+          <button class="btn btn-primary">✓ Approve Shot</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧：版本参数 Diff & 已清理废片复现说明 -->
+    <div style="flex:1;display:flex;flex-direction:column;gap:14px">
+      <div class="panel">
+        <div class="panel-header"><span>版本参数 Diff 对比（v01 Draft → v02 Master）</span></div>
+        <div class="panel-body">
+          <div class="diff-box">
+            <div style="color:#94a3b8">  seed:            849204812  (unchanged)</div>
+            <div style="color:#fca5a5">- tier:            h3_draft (1080p · 4s · ¥0.45)</div>
+            <div style="color:#86efac">+ tier:            h3_master (2K/4K · 8s · ¥1.80)</div>
+            <div style="color:#fca5a5">- motion_strength: 5.0</div>
+            <div style="color:#86efac">+ motion_strength: 6.5</div>
+            <div style="color:#86efac">+ anchor_previz:   02_takes/ch02/shot_002_previz.mp4</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><span>已归档清理废片（is_pruned = 1）的配方复现态</span><span class="pill pill-warn">实体已清理 · 配方完整</span></div>
+        <div class="panel-body">
+          <div class="tiny" style="margin-bottom:10px">
+            即使 <code>v01 (Draft)</code> 的物理视频已在智能归档时被清理以节省 SSD 空间，其 Prompt、<code>H3-Context-IR</code>、Seed 与锚点 SHA-256 仍完整保存在 <code>project.db</code> 中，支持一键按原配方复现。
+          </div>
+          <button class="btn btn-warn">按 v01 原配方重新生成</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>点击 <code>Approve Shot</code> 后更新 <code>shots.approved_take_id</code>，并立即广播变更至页面 01（镜头卡变为绿色 Approved）与页面 04（所属章节缓存条自动翻转为橙色 <code>Re-encode</code>）。
+  </div>
+</div>
+<script>
+function selVer(n) {
+  document.getElementById('v1').classList.toggle('active', n===1);
+  document.getElementById('v2').classList.toggle('active', n===2);
+}
+</script>
+</body>
+</html>

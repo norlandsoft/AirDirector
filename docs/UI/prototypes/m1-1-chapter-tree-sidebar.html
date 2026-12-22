@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M1.1 左侧章节树、Power Bins 快捷区与存储卷监控 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .sidebar-demo { width:270px; background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-md); display:flex; flex-direction:column; min-height:600px; }
+    .sec-head { display:flex; align-items:center; justify-content:space-between; padding:12px 14px 8px; font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--text-muted); }
+    .ch-item { padding:9px 14px; border-left:3px solid transparent; cursor:pointer; transition:.12s; }
+    .ch-item:hover { background:var(--bg-hover); }
+    .ch-item.active { background:var(--accent-blue-soft); border-left-color:var(--accent-blue); }
+    .pb-chip { display:flex; align-items:center; justify-content:space-between; padding:7px 10px; margin:0 12px 6px; background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:7px; font-size:12px; cursor:pointer; }
+    .pb-chip:hover { border-color:var(--accent-blue); color:#93c5fd; }
+    .vol-card { margin:10px 12px 12px; padding:10px; border-radius:8px; background:var(--bg-card); border:1px solid var(--border-subtle); }
+    .vol-card.warn { border-color:rgba(245,158,11,.55); background:rgba(245,158,11,.08); }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M1.1</span> 左侧折叠章节树、Power Bins 快捷挂载与存储卷监控</div>
+    <div class="proto-meta">对应组件：<code>WorkbenchSidebar.tsx</code> · 参考原图：<code>01_主工作台与章节分镜画布</code></div>
+  </div>
+
+  <div class="flex-row" style="align-items:flex-start;gap:24px">
+    <!-- 正常态侧栏 -->
+    <div class="sidebar-demo">
+      <div class="sec-head"><span>CHAPTER TREE (142 SHOTS)</span><button class="btn" style="padding:2px 7px">+</button></div>
+      <div class="ch-item">
+        <div class="flex-between"><strong>Ch01 Intro</strong><span class="mono tiny">03:20</span></div>
+        <div class="flex-between tiny" style="margin-top:2px"><span>21 Shots · 21 Approved</span><span style="color:var(--status-ok)">100%</span></div>
+      </div>
+      <div class="ch-item active">
+        <div class="flex-between"><strong style="color:#93c5fd">Ch02 Street Walk</strong><span class="mono tiny" style="color:#93c5fd">08:40</span></div>
+        <div class="flex-between tiny" style="margin-top:2px"><span>42 Shots · 31 Approved · 1 Gap</span><span class="pill pill-blue" style="padding:1px 6px">Active</span></div>
+      </div>
+      <div class="ch-item">
+        <div class="flex-between"><strong>Ch03 Scenery (60fps)</strong><span class="mono tiny">06:15</span></div>
+        <div class="flex-between tiny" style="margin-top:2px"><span>36 Shots · 28 Approved</span><span>78%</span></div>
+      </div>
+      <div class="ch-item">
+        <div class="flex-between"><strong>Ch04 Outro</strong><span class="mono tiny">06:00</span></div>
+        <div class="flex-between tiny" style="margin-top:2px"><span>43 Shots · 43 Approved</span><span style="color:var(--status-ok)">100%</span></div>
+      </div>
+
+      <div style="height:1px;background:var(--border-subtle);margin:10px 12px"></div>
+      <div class="sec-head"><span>POWER BINS (LOGICAL REF)</span><span class="tiny">点击挂载至创作坞</span></div>
+      <div class="pb-chip" onclick="toast('已挂载逻辑引用：Characters: Det. Chen（不复制大文件）')"><span>Characters: Det. Chen, Aiko</span><span class="tiny">+ Ref</span></div>
+      <div class="pb-chip" onclick="toast('已挂载逻辑引用：Godot Rig: Kyoto Alley')"><span>Sets: Kyoto Alley Godot</span><span class="tiny">+ Ref</span></div>
+      <div class="pb-chip" onclick="toast('已挂载逻辑引用：LUT: 35mm Kyoto')"><span>LUTs: 35mm Kyoto</span><span class="tiny">+ Ref</span></div>
+      <div class="pb-chip" onclick="toast('已挂载逻辑引用：Audio: Rain Synth')"><span>Audio: Rain Synth</span><span class="tiny">+ Ref</span></div>
+
+      <div style="margin-top:auto">
+        <div class="vol-card">
+          <div class="flex-between tiny"><span>Local SSD · 当前项目占用</span><span class="mono" style="color:var(--text-primary)">28.4 GB</span></div>
+          <div class="flex-between" style="margin-top:6px">
+            <div><strong style="font-size:12px">Storage: Local SSD</strong><div class="tiny mono">/opt/AirDirector · 可用 184 GB</div></div>
+            <span class="dot dot-ok"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧：低空间预警态 & 交互反馈说明 -->
+    <div style="flex:1;display:flex;flex-direction:column;gap:14px">
+      <div class="panel">
+        <div class="panel-header"><span>存储卷低空间预警状态（可用空间 &lt; 20 GB 时自动高亮）</span></div>
+        <div class="panel-body">
+          <div class="vol-card warn" style="margin:0;max-width:340px">
+            <div class="flex-between">
+              <strong style="color:#fcd34d;font-size:12px">⚠ 移动硬盘空间不足</strong>
+              <span class="pill pill-warn mono">剩余 14.2 GB</span>
+            </div>
+            <div class="tiny mono" style="margin-top:5px">External SSD: HardDrive_A · 建议执行智能归档瘦身</div>
+            <div style="margin-top:8px"><button class="btn btn-warn" style="padding:4px 10px">前往智能归档面板</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><span>逻辑引用交互反馈演示</span></div>
+        <div class="panel-body">
+          <div id="toastBox" class="mono tiny" style="padding:10px;background:var(--bg-input);border-radius:6px;color:#86efac">
+            点击左侧任意 Power Bins 标签，验证“零复制逻辑引用”挂载事件...
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>章节树支持拖拽重排并实时更新 <code>chapters.sort_order</code>；点击 Power Bins 标签仅向当前创作坞追加 <code>asset_sha256</code> 锚点胶囊，提交生成时写入 <code>links</code> 表而不拷贝物理文件。
+  </div>
+</div>
+<script>
+function toast(msg) { document.getElementById('toastBox').textContent = '✓ ' + msg; }
+</script>
+</body>
+</html>

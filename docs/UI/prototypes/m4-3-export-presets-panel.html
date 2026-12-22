@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M4.3 多规格导出预设与增量无损拼接进度面板 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .fmt-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:9px; padding:12px; cursor:pointer; margin-bottom:10px; transition:.15s; }
+    .fmt-card:hover { border-color:var(--border-strong); }
+    .fmt-card.selected { border-color:var(--accent-blue); background:var(--accent-blue-soft); }
+    .step-row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--border-subtle); font-size:12px; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M4.3</span> 4 套多规格导出预设与章节增量无损拼接进度面板</div>
+    <div class="proto-meta">对应组件：<code>ExportPresetsPanel.tsx</code> · <code>IncrementalExportProgress.tsx</code></div>
+  </div>
+
+  <div class="grid-2">
+    <!-- 左：4套多规格导出预设 -->
+    <div class="panel">
+      <div class="panel-header"><span>SELECT EXPORT FORMAT（4 套标准预设）</span><span class="pill pill-ok">VideoToolbox</span></div>
+      <div class="panel-body" id="presetList"></div>
+    </div>
+
+    <!-- 右：增量分段编码与 concat 无损拼接进度 -->
+    <div class="panel">
+      <div class="panel-header"><span>增量导出执行流水线</span><span class="pill pill-blue mono">Est: ~1m 45s (Fast Concat)</span></div>
+      <div class="panel-body">
+        <div class="step-row"><span>1. Ch01 Intro（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
+        <div class="step-row"><span>2. Ch02 Street Walk（VideoToolbox 增量编码）</span><span class="pill pill-warn mono">Encoding · 72%</span></div>
+        <div class="step-row"><span>3. Ch03 Scenery（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
+        <div class="step-row"><span>4. Ch04 Outro（命中缓存分段）</span><span class="pill pill-ok">Skipped · 0s</span></div>
+        <div class="step-row" style="border:none"><span>5. FFmpeg <code>concat -c copy</code> 秒级无损拼接</span><span class="pill">Waiting</span></div>
+
+        <div style="margin-top:12px;padding:10px;border-radius:8px;background:var(--bg-input);border:1px solid var(--border-subtle)">
+          <div class="tiny mono">输出路径（相对路径）：04_out/kyoto-rain_1080p30_master.mp4</div>
+          <div class="tiny mono" style="margin-top:4px;color:#93c5fd">预计耗时节省：对比整片重编节省 74%（仅重编 1 / 4 章节）</div>
+        </div>
+
+        <div class="flex-row" style="justify-content:flex-end;margin-top:14px">
+          <button class="btn btn-danger">中止导出</button>
+          <button class="btn btn-primary">开始增量导出</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>完整覆盖 PRD 规定的 4 套导出规格（<code>1080p30 Standard Master</code>、<code>4K60 Nature Master</code>、<code>1080p60 High-FPS</code>、<code>720p30 Review Copy</code>），并实时展示章节跳过/重编明细与 <code>concat -c copy</code> 无损拼接状态。
+  </div>
+</div>
+<script>
+const formats = [
+  { id:'1080p30', name:'1080p30 Standard Master（默认主力）', spec:'16:9 · 1920×1080 · H.264 15 Mbps · AAC 256k', size:'Est. 2.6 GB' },
+  { id:'4k60', name:'4K60 Nature Master（风光专用）', spec:'16:9 · 3840×2160 · HEVC 50 Mbps · 60fps', size:'Est. 4.4 GB' },
+  { id:'1080p60', name:'1080p60 High-FPS', spec:'16:9 · 1920×1080 · H.264/HEVC 25 Mbps · 60fps', size:'Est. 4.1 GB' },
+  { id:'720p30', name:'720p30 Review Copy（轻量审片）', spec:'16:9 · 1280×720 · H.264 4 Mbps · AAC 128k', size:'Est. ~600 MB' }
+];
+let sel = '1080p30';
+function render() {
+  document.getElementById('presetList').innerHTML = formats.map(f => `
+    <div class="fmt-card ${f.id===sel?'selected':''}" onclick="sel='${f.id}';render()">
+      <div class="flex-between"><strong>${f.name}</strong><span class="mono tiny" style="color:#93c5fd">${f.size}</span></div>
+      <div class="tiny mono" style="margin-top:4px">${f.spec}</div>
+    </div>`).join('');
+}
+render();
+</script>
+</body>
+</html>

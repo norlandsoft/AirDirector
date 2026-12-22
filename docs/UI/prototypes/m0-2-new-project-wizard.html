@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M0.2 新建项目与 6 大题材预设向导 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .preset-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:12px; cursor:pointer; transition:.15s; }
+    .preset-card:hover { border-color:var(--border-strong); background:var(--bg-hover); }
+    .preset-card.active { border-color:var(--accent-blue); background:var(--accent-blue-soft); }
+    .tree-box { background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:12px; font-family:var(--font-mono); font-size:12px; line-height:1.7; color:#cbd5e1; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M0.2</span> 新建项目与 6 大题材预设（Preset）向导</div>
+    <div class="proto-meta">对应组件：<code>NewProjectModal.tsx</code> · IPC：<code>project:create</code></div>
+  </div>
+
+  <div class="panel" style="max-width:980px;margin:0 auto;box-shadow:var(--shadow-float)">
+    <div class="panel-header">
+      <span>新建 AirDirector 项目 · 自动初始化 5 目录便携骨架</span>
+      <span class="tiny mono">Schema v2.2 · 零绝对路径</span>
+    </div>
+    <div class="panel-body">
+      <div class="tiny" style="margin-bottom:8px;letter-spacing:.06em">1. 选择题材预设（点击切换自动填充规格）</div>
+      <div class="grid-3" id="presetGrid"></div>
+
+      <div class="grid-2" style="margin-top:18px">
+        <div class="panel" style="background:var(--bg-panel)">
+          <div class="panel-header"><span>2. 项目规格与预算配置</span></div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:10px">
+            <div><label class="tiny">项目名称</label><input class="input" id="projTitle" value="京都雨夜" oninput="updateSlug()" /></div>
+            <div><label class="tiny">目录 Slug（自动生成）</label><input class="input mono" id="projSlug" value="film-20261221-kyoto-rain" /></div>
+            <div class="grid-2">
+              <div><label class="tiny">默认分辨率</label><input class="input mono" id="specRes" value="1920x1080 (16:9)" readonly /></div>
+              <div><label class="tiny">默认帧率 / 遮幅</label><input class="input mono" id="specFps" value="30fps · 2.39:1 遮幅" readonly /></div>
+            </div>
+            <div class="grid-2">
+              <div><label class="tiny">日预算上限 (CNY)</label><input class="input mono" value="50.00" /></div>
+              <div><label class="tiny">存放卷根目录（可切换外置盘）</label><input class="input mono" value="/opt/AirDirector/projects" /></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" style="background:var(--bg-panel)">
+          <div class="panel-header"><span>3. 将自动生成的 5 目录便携骨架</span><span class="pill pill-ok">跨盘零断链</span></div>
+          <div class="panel-body">
+            <div class="tree-box" id="treePreview"></div>
+            <div class="tiny" style="margin-top:10px">默认导出模板：<strong class="mono" style="color:#93c5fd" id="exportProfile">1080p30_standard_master</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex-between" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-subtle)">
+        <span class="tiny">初始化完成后自动创建 <code>project.json</code> 与 WAL 模式 <code>project.db</code></span>
+        <div class="flex-row">
+          <button class="btn">取消</button>
+          <button class="btn btn-primary">创建项目并进入工作台</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>6 大题材 Preset（<code>film</code>/<code>ad</code>/<code>nature</code>/<code>podcast</code>/<code>vlog</code>/<code>tutorial</code>）完全驱动 <code>project.json</code> 初始字段；选择 <code>nature</code> 时自动切换为 <strong>4K UHD 60fps</strong> 与 <code>4k60_nature_master</code> 导出模板。
+  </div>
+</div>
+<script>
+const presets = [
+  { id:'film', name:'影视剧 (Film)', spec:'1080p · 30/24fps · 2.39:1', dur:'20–40 分钟', focus:'分场分镜 · Godot锁机位 + Gemini定首尾帧', res:'1920x1080 (16:9)', fps:'30fps · 支持 2.39:1 遮幅', profile:'1080p30_standard_master' },
+  { id:'ad', name:'商业广告 (Ad)', spec:'1080p · 30fps · 16:9/9:16', dur:'1–5 分钟', focus:'锁定主视觉样片 · dsh 批量套版导出', res:'1920x1080 (16:9)', fps:'30fps · 支持 9:16 套版', profile:'1080p30_standard_master' },
+  { id:'nature', name:'风光素材 (Nature)', spec:'4K UHD · 60fps · 高码率', dur:'10 分钟', focus:'60fps 流畅动态 · 地点/光比打标回流公共库', res:'3840x2160 (4K UHD)', fps:'60fps · HEVC 高码率', profile:'4k60_nature_master' },
+  { id:'podcast', name:'视频播客 (Podcast)', spec:'1080p · 30fps', dur:'20–40 分钟', focus:'人声主轨驱动 · 本地 ASR 切分章节字幕', res:'1920x1080 (16:9)', fps:'30fps', profile:'1080p30_standard_master' },
+  { id:'vlog', name:'YouTube / VLog', spec:'1080p · 30/60fps', dur:'20–40 分钟', focus:'边拍边入 02_takes · 720p Proxy 极速挑片', res:'1920x1080 (16:9)', fps:'30fps (局部 60fps)', profile:'1080p60_high_fps' },
+  { id:'tutorial', name:'教学视频 (Tutorial)', spec:'1080p · 30fps', dur:'20–40 分钟', focus:'讲稿/录屏主轨 · 局部重录替换免全片返工', res:'1920x1080 (16:9)', fps:'30fps', profile:'1080p30_standard_master' }
+];
+let cur = presets[0];
+function render() {
+  document.getElementById('presetGrid').innerHTML = presets.map(p => `
+    <div class="preset-card ${p.id===cur.id?'active':''}" onclick="selectPreset('${p.id}')">
+      <div class="flex-between"><strong>${p.name}</strong><span class="pill mono">${p.id}</span></div>
+      <div class="tiny mono" style="margin:6px 0 4px;color:#93c5fd">${p.spec} · ${p.dur}</div>
+      <div class="tiny">${p.focus}</div>
+    </div>`).join('');
+  document.getElementById('specRes').value = cur.res;
+  document.getElementById('specFps').value = cur.fps;
+  document.getElementById('exportProfile').textContent = cur.profile;
+  updateSlug();
+}
+function selectPreset(id) { cur = presets.find(p => p.id===id); render(); }
+function updateSlug() {
+  const slug = `${cur.id}-20261221-kyoto-rain`;
+  document.getElementById('projSlug').value = slug;
+  document.getElementById('treePreview').textContent =
+`${slug}/
+├── project.json          # 预设(${cur.id}) / 规格 / 预算汇总
+├── project.db            # SQLite WAL 账本（纯相对路径）
+├── 01_brief/             # 剧本、逐字稿、Gemini 设定图、Godot 工程
+├── 02_takes/             # 按章节存放实拍、Previz、H3 生成片
+├── 03_edit/              # 720p Proxy、多轨音频、ASR 字幕、分段缓存
+├── 04_out/               # 最终交付成片与审片版
+└── archive/              # refs_snapshot/ 快照与 checksums.sha256`;
+}
+render();
+</script>
+</body>
+</html>

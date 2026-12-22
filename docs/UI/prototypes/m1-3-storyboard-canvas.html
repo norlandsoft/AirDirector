@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M1.3 分镜画布双视图（Grid/Table）与右侧详情抽屉 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .layout { display:grid; grid-template-columns:1fr 290px; gap:14px; }
+    .shot-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:9px; padding:9px; cursor:pointer; transition:.15s; }
+    .shot-card:hover { border-color:var(--border-strong); }
+    .shot-card.selected { border:2px solid var(--accent-blue); box-shadow:0 0 0 3px rgba(59,130,246,.18); }
+    .shot-card.gap { border:1.5px dashed rgba(245,158,11,.65); background:rgba(245,158,11,.06); }
+    .shot-table { width:100%; border-collapse:collapse; font-size:12px; }
+    .shot-table th, .shot-table td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--border-subtle); }
+    .shot-table th { color:var(--text-muted); font-size:11px; text-transform:uppercase; }
+    .shot-table tr:hover { background:var(--bg-hover); cursor:pointer; }
+    .kv { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border-subtle); font-size:12px; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M1.3</span> 分镜画布双视图（Grid 缩略图墙 / Table 紧凑分镜表）与右侧详情抽屉</div>
+    <div class="proto-meta">对应组件：<code>StoryboardCanvas.tsx</code> · <code>ShotQuickInspector.tsx</code>（TanStack Virtual）</div>
+  </div>
+
+  <div class="layout">
+    <div class="panel">
+      <div class="panel-header">
+        <div class="flex-row">
+          <span>CHAPTER 02 — STREET WALK (03:20 - 12:00) · 42 SHOTS</span>
+          <span class="pill pill-blue">All Shots</span>
+          <span class="pill">Godot Previz</span>
+          <span class="pill">Gemini Keys</span>
+          <span class="pill">H3 Renders</span>
+          <span class="pill pill-warn">Gaps (1)</span>
+        </div>
+        <div class="flex-row">
+          <button class="btn btn-primary" id="btnGrid" onclick="setMode('grid')">Grid</button>
+          <button class="btn" id="btnTable" onclick="setMode('table')">Table</button>
+          <button class="btn">+ Add Shot</button>
+        </div>
+      </div>
+
+      <div class="panel-body">
+        <!-- Grid 视图 -->
+        <div class="grid-3" id="gridView">
+          <div class="shot-card" onclick="selectShot('S012')">
+            <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S012 · GODOT PREVIZ</strong><span class="pill pill-ok">Approved</span></div>
+            <div class="thumb-film thumb-wireframe"></div>
+            <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_012_previz.mp4</div>
+            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.00</span><span>Godot MCP</span></div>
+          </div>
+
+          <div class="shot-card" onclick="selectShot('S013')">
+            <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S013 · GEMINI KEYFRAME</strong><span class="pill pill-blue">Anchor</span></div>
+            <div class="thumb-film thumb-kyoto"></div>
+            <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_013_key.png</div>
+            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.12</span><span>Gemini</span></div>
+          </div>
+
+          <div class="shot-card selected" onclick="selectShot('S014')">
+            <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S014 · MINIMAX-H3 DRAFT</strong><span class="pill pill-warn">Reviewing</span></div>
+            <div class="thumb-film thumb-neon"></div>
+            <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_014_v01.mp4</div>
+            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.45</span><span>H3 Draft</span></div>
+          </div>
+
+          <div class="shot-card">
+            <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S015 · 60fps B-ROLL</strong><span class="pill pill-ok">Approved</span></div>
+            <div class="thumb-film thumb-nature"></div>
+            <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_015_cam.mp4</div>
+            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.00</span><span>Camera Raw</span></div>
+          </div>
+
+          <div class="shot-card">
+            <div class="flex-between" style="margin-bottom:6px"><strong class="mono">S016 · H3 MASTER</strong><span class="pill pill-ok">Approved</span></div>
+            <div class="thumb-film thumb-kyoto"></div>
+            <div class="tiny mono" style="margin-top:6px">02_takes/ch02/shot_016_v02.mp4</div>
+            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥1.80</span><span>H3 Master</span></div>
+          </div>
+
+          <div class="shot-card gap">
+            <div class="flex-between" style="margin-bottom:6px"><strong class="mono" style="color:#fcd34d">S017 · B-ROLL GAP</strong><span class="pill pill-warn">Gap</span></div>
+            <div class="thumb-film" style="display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(245,158,11,.08);border:1px dashed rgba(245,158,11,.45)">
+              <div style="color:#fcd34d;font-weight:600">⚠ B-Roll Gap · 00:08</div>
+              <div class="tiny">05:12 - 05:20 · 等待生成</div>
+            </div>
+            <div class="tiny mono" style="margin-top:6px">（未绑定素材文件）</div>
+            <div class="flex-between tiny" style="margin-top:3px"><span class="mono">Cost: ¥0.00</span><span>点击绑定创作坞</span></div>
+          </div>
+        </div>
+
+        <!-- Table 视图 -->
+        <table class="shot-table" id="tableView" style="display:none">
+          <thead><tr><th>镜头</th><th>引擎档位</th><th>时长</th><th>相对路径</th><th>累计成本</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr><td class="mono"><strong>S012</strong></td><td>Godot MCP</td><td class="mono">4.0s</td><td class="mono tiny">02_takes/ch02/shot_012_previz.mp4</td><td class="mono">¥0.00</td><td><span class="pill pill-ok">Approved</span></td></tr>
+            <tr><td class="mono"><strong>S013</strong></td><td>Gemini Keyframe</td><td class="mono">—</td><td class="mono tiny">02_takes/ch02/shot_013_key.png</td><td class="mono">¥0.12</td><td><span class="pill pill-blue">Anchor</span></td></tr>
+            <tr style="background:var(--accent-blue-soft)"><td class="mono"><strong>S014</strong></td><td>H3 Draft (v01)</td><td class="mono">8.0s</td><td class="mono tiny">02_takes/ch02/shot_014_v01.mp4</td><td class="mono">¥0.45</td><td><span class="pill pill-warn">Reviewing</span></td></tr>
+            <tr><td class="mono"><strong>S015</strong></td><td>Camera Raw</td><td class="mono">6.5s</td><td class="mono tiny">02_takes/ch02/shot_015_cam.mp4</td><td class="mono">¥0.00</td><td><span class="pill pill-ok">Approved</span></td></tr>
+            <tr><td class="mono"><strong>S017</strong></td><td>—</td><td class="mono">8.0s</td><td class="mono tiny">（空镜缺口 05:12–05:20）</td><td class="mono">¥0.00</td><td><span class="pill pill-warn">Gap</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 右侧可折叠详情抽屉 -->
+    <div class="panel">
+      <div class="panel-header"><span id="inspTitle">Shot 014 Details</span><button class="btn" style="padding:2px 7px">进入精修台 →</button></div>
+      <div class="panel-body">
+        <div class="tiny" style="margin-bottom:4px">Prompt</div>
+        <div style="background:var(--bg-input);padding:8px;border-radius:6px;font-size:12px;margin-bottom:10px;border:1px solid var(--border-subtle)">
+          Low-angle handheld camera tracking Detective Chen walking through rain-slicked traditional Kyoto machiya alleyway, glowing amber lanterns, 1080p 30fps cinematic film look
+        </div>
+        <div class="kv"><span class="muted">Seed</span><span class="mono">849204812</span></div>
+        <div class="kv"><span class="muted">Motion Strength</span><span class="mono">6.5</span></div>
+        <div class="kv"><span class="muted">Frame-rate</span><span class="mono">30fps</span></div>
+        <div class="kv"><span class="muted">Duration</span><span class="mono">8.0s</span></div>
+        <div class="kv"><span class="muted">Relative Path</span><span class="mono tiny">02_takes/ch02/shot_014_v01.mp4</span></div>
+        <div class="kv"><span class="muted">SQLite</span><span style="color:var(--status-ok)">Synced</span></div>
+        <div class="kv" style="border:none"><span class="muted">Version</span><span class="mono">v01 (Draft)</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>支持 <strong>Grid / Table 一键切换</strong>（适配 100–250+ 镜头长视频）；Grid 模式悬停自动播放 720p Proxy 动图预览；双击任意镜头卡进入 M2 镜头精修与预演对比台。
+  </div>
+</div>
+<script>
+function setMode(m) {
+  document.getElementById('gridView').style.display = m==='grid' ? 'grid' : 'none';
+  document.getElementById('tableView').style.display = m==='table' ? 'table' : 'none';
+  document.getElementById('btnGrid').className = m==='grid' ? 'btn btn-primary' : 'btn';
+  document.getElementById('btnTable').className = m==='table' ? 'btn btn-primary' : 'btn';
+}
+function selectShot(id) { document.getElementById('inspTitle').textContent = `Shot ${id.slice(1)} Details`; }
+</script>
+</body>
+</html>

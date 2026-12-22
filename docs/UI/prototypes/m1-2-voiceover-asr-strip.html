@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M1.2 人声/ASR 脚本驱动条与 B-Roll Gap 定位 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .wave-strip { position:relative; height:64px; background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:8px; overflow:hidden; display:flex; align-items:center; padding:0 8px; gap:2px; }
+    .wbar { flex:1; background:#3b6ea5; border-radius:2px; opacity:.75; }
+    .ch-div { position:absolute; top:0; bottom:0; border-left:1px dashed rgba(255,255,255,.22); padding-left:5px; font-size:10px; color:var(--text-muted); font-family:var(--font-mono); padding-top:3px; pointer-events:none; }
+    .gap-zone { position:absolute; top:16px; bottom:8px; background:rgba(245,158,11,.22); border:1.5px solid var(--status-warn); border-radius:5px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:11px; font-weight:600; color:#fcd34d; transition:.15s; }
+    .gap-zone:hover, .gap-zone.selected { background:rgba(245,158,11,.36); box-shadow:0 0 12px rgba(245,158,11,.35); }
+    .asr-line { margin-top:10px; padding:8px 12px; background:var(--bg-card); border-radius:6px; font-size:12px; color:var(--text-secondary); }
+    .asr-gap-hl { color:#fcd34d; background:var(--status-warn-soft); padding:1px 6px; border-radius:4px; font-weight:600; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M1.2</span> 人声 / ASR 脚本驱动条与 B-Roll Gap 空镜缺口定位</div>
+    <div class="proto-meta">对应组件：<code>VoiceoverAsrStrip.tsx</code> · Canvas 波形 + ASR 区间差集检测</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <div class="flex-row">
+        <span>VOICEOVER &amp; ASR SCRIPT STRIP (24:15)</span>
+        <span class="pill pill-warn">检测到 2 处 B-Roll Gap</span>
+      </div>
+      <div class="flex-row">
+        <button class="btn">导入主音轨 / 重跑本地 ASR</button>
+        <span class="pill pill-ok">本地 Whisper 已同步</span>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="wave-strip" id="waveStrip">
+        <div class="ch-div" style="left:1%">[Ch01 00:00]</div>
+        <div class="ch-div" style="left:20%">[Ch02 03:20 - 12:00]</div>
+        <div class="ch-div" style="left:55%">[Ch03 12:00]</div>
+        <div class="ch-div" style="left:78%">[Ch04 18:15]</div>
+
+        <div class="gap-zone selected" style="left:29%;width:18%" onclick="selectGap(1)">
+          ⚠ B-ROLL GAP · 05:12 - 05:20 (00:08)
+        </div>
+        <div class="gap-zone" style="left:64%;width:11%" onclick="selectGap(2)">
+          ⚠ GAP · 14:40 (00:06)
+        </div>
+      </div>
+
+      <div class="asr-line" id="asrText">
+        “…as the rain intensified over the Gion machiya alleyway, Chen turned down the narrow street…
+        <span class="asr-gap-hl">[MISSING B-ROLL · 8s]</span>
+        …waiting under amber lanterns as footsteps echoed on wet stone…”
+      </div>
+
+      <div class="flex-between" style="margin-top:12px;padding:10px 12px;background:var(--accent-blue-soft);border:1px solid var(--border-accent);border-radius:8px">
+        <div class="tiny" style="color:#dbeafe" id="bindStatus">
+          已联动底部创作坞 → <strong>Target: Ch02 · Shot 017 (05:12–05:20)</strong> · 自动带入当前 ASR 文本作为 Prompt 上下文提示
+        </div>
+        <button class="btn btn-primary" style="padding:4px 10px">定位至画布空镜槽位</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>20–40 分钟音频由后台预提取 1000 点峰值数组渲染 Canvas 波形；点击任意橙色 <code>B-Roll Gap</code> 区间时，自动切换左侧章节、滚动画布至对应空位并同步更新底部悬浮创作坞的 Target 与 ASR 上下文。
+  </div>
+</div>
+<script>
+const strip = document.getElementById('waveStrip');
+for (let i = 0; i < 120; i++) {
+  const b = document.createElement('div');
+  b.className = 'wbar';
+  b.style.height = (14 + Math.abs(Math.sin(i * 0.45) * 34) + (i % 5) * 3) + 'px';
+  strip.appendChild(b);
+}
+function selectGap(n) {
+  document.querySelectorAll('.gap-zone').forEach((el, idx) => el.classList.toggle('selected', idx === n - 1));
+  if (n === 1) {
+    document.getElementById('bindStatus').innerHTML = '已联动底部创作坞 → <strong>Target: Ch02 · Shot 017 (05:12–05:20)</strong> · 自动带入当前 ASR 文本作为 Prompt 上下文提示';
+  } else {
+    document.getElementById('bindStatus').innerHTML = '已联动底部创作坞 → <strong>Target: Ch03 · Shot 094 (14:40–14:46)</strong> · 自动带入高帧率空镜上下文提示';
+  }
+}
+</script>
+</body>
+</html>

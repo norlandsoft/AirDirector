@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M3.3 跨盘校验与离线重绑向导（Verify & Relink Offline） — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .match-table { width:100%; border-collapse:collapse; font-size:12px; margin-top:10px; }
+    .match-table th, .match-table td { text-align:left; padding:8px; border-bottom:1px solid var(--border-subtle); }
+    .match-table th { color:var(--text-muted); font-size:11px; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M3.3</span> 跨盘完整性校验（Verify Checksums）与离线重绑向导（Relink Offline）</div>
+    <div class="proto-meta">对应组件：<code>VerifyChecksumsModal.tsx</code> · <code>RelinkOfflineWizard.tsx</code></div>
+  </div>
+
+  <div class="grid-2">
+    <!-- 左：Verify Checksums 报告 -->
+    <div class="panel">
+      <div class="panel-header"><span>Verify Checksums 完整性巡检报告</span><span class="pill pill-warn">发现 3 个离线资产</span></div>
+      <div class="panel-body">
+        <div class="grid-3" style="margin-bottom:12px">
+          <div style="background:var(--status-ok-soft);padding:10px;border-radius:8px;text-align:center">
+            <div class="mono" style="font-size:20px;font-weight:700;color:#86efac">139</div>
+            <div class="tiny">校验通过 (OK)</div>
+          </div>
+          <div style="background:var(--status-warn-soft);padding:10px;border-radius:8px;text-align:center">
+            <div class="mono" style="font-size:20px;font-weight:700;color:#fcd34d">3</div>
+            <div class="tiny">路径离线 (Missing)</div>
+          </div>
+          <div style="background:var(--status-danger-soft);padding:10px;border-radius:8px;text-align:center">
+            <div class="mono" style="font-size:20px;font-weight:700;color:#fca5a5">0</div>
+            <div class="tiny">哈希损坏 (Corrupted)</div>
+          </div>
+        </div>
+        <div class="tiny" style="margin-bottom:10px">
+          巡检原因：检测到外置盘挂载点由 <code>/Volumes/HardDrive_A</code> 变更为 <code>/Volumes/Studio_SSD_2</code>，可通过右侧 <strong>Relink Offline</strong> 按 SHA-256 一键无损恢复。
+        </div>
+        <button class="btn btn-primary" style="width:100%">启动 Relink Offline 跨盘重绑 →</button>
+      </div>
+    </div>
+
+    <!-- 右：Relink Offline SHA-256 精确匹配向导 -->
+    <div class="panel">
+      <div class="panel-header"><span>Relink Offline · 按 SHA-256 跨盘自动重绑</span><span class="pill pill-ok">100% 精确匹配</span></div>
+      <div class="panel-body">
+        <div class="flex-row">
+          <input class="input mono" value="/Volumes/Studio_SSD_2/AirDirector_Lib" readonly />
+          <button class="btn">选择新根目录...</button>
+          <button class="btn btn-primary">重新扫描</button>
+        </div>
+
+        <table class="match-table">
+          <thead><tr><th>离线资产</th><th>SHA-256 指纹</th><th>匹配状态</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">broll_kyoto_4k60.mp4</td><td class="mono tiny">3a4310a1…</td><td><span class="pill pill-ok">✓ SHA-256 命中</span></td></tr>
+            <tr><td class="mono">char_det_chen.png</td><td class="mono tiny">8a5f9046…</td><td><span class="pill pill-ok">✓ SHA-256 命中</span></td></tr>
+            <tr><td class="mono">lut_35mm_kyoto.cube</td><td class="mono tiny">d3516010…</td><td><span class="pill pill-ok">✓ SHA-256 命中</span></td></tr>
+          </tbody>
+        </table>
+
+        <div class="flex-between" style="margin-top:14px">
+          <span class="tiny">将原子更新 <code>library.db</code> 与当前项目 <code>links.hint_rel_path</code></span>
+          <button class="btn btn-primary">应用全部 3 项重绑</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>重绑引擎采用「文件大小预筛 → 流式 SHA-256 精确匹配」策略，即使文件被重命名或移动到新子目录也能 100% 准确找回，绝不依赖脆弱的绝对路径字符串。
+  </div>
+</div>
+</body>
+</html>

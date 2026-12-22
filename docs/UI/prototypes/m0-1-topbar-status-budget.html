@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M0.1 顶栏全局状态与成本护栏 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-md); }
+    .traffic { display:flex; gap:6px; margin-right:8px; }
+    .traffic span { width:11px; height:11px; border-radius:50%; display:block; }
+    .nav-tabs { display:flex; gap:4px; background:var(--bg-input); padding:3px; border-radius:8px; border:1px solid var(--border-subtle); }
+    .nav-tab { padding:5px 11px; border-radius:6px; font-size:12px; color:var(--text-secondary); cursor:pointer; }
+    .nav-tab.active { background:var(--accent-blue); color:#fff; font-weight:600; }
+    .popover-grid { display:grid; grid-template-columns:1.1fr 1fr; gap:16px; margin-top:16px; }
+    .bar-track { height:8px; border-radius:999px; background:#232938; overflow:hidden; margin:8px 0; }
+    .bar-fill { height:100%; border-radius:999px; transition:width .25s; }
+    .row-item { display:flex; align-items:center; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border-subtle); font-size:12px; }
+    .row-item:last-child { border-bottom:none; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M0.1</span> 顶栏全局状态、引擎心跳与成本护栏</div>
+    <div class="proto-meta">对应组件：<code>TopBar.tsx</code> · <code>BudgetPopover.tsx</code> · <code>EngineHealthPopover.tsx</code></div>
+  </div>
+
+  <!-- 顶栏原型 -->
+  <div class="topbar">
+    <div class="flex-row">
+      <div class="traffic">
+        <span style="background:#ff5f56"></span><span style="background:#ffbd2e"></span><span style="background:#27c93f"></span>
+      </div>
+      <div>
+        <div style="font-weight:700;font-size:13px">AirDirector</div>
+        <div class="tiny" style="letter-spacing:.08em">DIRECTOR WORKBENCH</div>
+      </div>
+      <div style="width:1px;height:24px;background:var(--border-subtle);margin:0 6px"></div>
+      <div style="cursor:pointer">
+        <div class="flex-row" style="gap:4px">
+          <span class="mono" style="font-weight:600">doc-20261220-kyoto-rain</span>
+          <span class="muted">▾</span>
+        </div>
+        <div class="tiny">Film · 1080p 30fps · 24:15 (142 Shots)</div>
+      </div>
+    </div>
+
+    <div class="nav-tabs">
+      <div class="nav-tab active">Storyboard</div>
+      <div class="nav-tab">Shot Studio</div>
+      <div class="nav-tab">Asset Pool</div>
+      <div class="nav-tab">Assembly &amp; Export</div>
+    </div>
+
+    <div class="flex-row" style="gap:6px">
+      <span class="pill pill-ok"><span class="dot dot-ok"></span>SQLite Synced</span>
+      <span class="pill pill-ok"><span class="dot dot-ok"></span>Godot MCP</span>
+      <span class="pill"><span class="dot dot-muted"></span>H3: Idle</span>
+      <span class="pill pill-ok"><span class="dot dot-ok"></span>Gemini</span>
+      <span class="pill pill-warn mono" id="budgetPill" style="cursor:pointer">Today: ¥14.20 / ¥50.00</span>
+    </div>
+
+    <div class="flex-row" style="gap:6px">
+      <button class="btn">Build 720p Proxy</button>
+      <button class="btn">Archive</button>
+      <button class="btn btn-primary">Export (FFmpeg)</button>
+    </div>
+  </div>
+
+  <!-- 展开浮层：成本护栏明细 + 引擎连通诊断 -->
+  <div class="popover-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <span>成本护栏明细与阈值控制（点击 Today 胶囊展开）</span>
+        <div class="flex-row">
+          <button class="btn" onclick="setSpend(14.2, 50)">正常 (28%)</button>
+          <button class="btn btn-warn" onclick="setSpend(42.5, 50)">80% 预警</button>
+          <button class="btn btn-danger" onclick="setSpend(50.0, 50)">100% 拦截</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="flex-between">
+          <div>
+            <div class="tiny">今日累计支出 / 日预算上限</div>
+            <div class="mono" style="font-size:20px;font-weight:700" id="spendText">¥14.20 / ¥50.00</div>
+          </div>
+          <span class="pill pill-ok" id="stateBadge">安全区间 · 正常放行</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" id="spendBar" style="width:28.4%;background:var(--status-ok)"></div></div>
+        <div class="flex-between tiny" style="margin-bottom:12px">
+          <span>本次会话支出：<strong class="mono" style="color:var(--text-primary)">¥6.80 / ¥30.00</strong></span>
+          <span>缓存去重已节省：<strong class="mono" style="color:var(--status-ok)">¥9.40（6 次命中）</strong></span>
+        </div>
+        <div class="row-item"><span>MiniMax-H3 (Master / Draft)</span><span class="mono">¥12.80 · 9 次调用</span></div>
+        <div class="row-item"><span>Gemini Keyframe 图像锚定</span><span class="mono">¥1.40 · 11 次调用</span></div>
+        <div class="row-item"><span>Godot MCP 3D Previz（本地）</span><span class="mono" style="color:var(--status-ok)">¥0.00 · 18 次</span></div>
+        <div class="grid-2" style="margin-top:12px">
+          <div><label class="tiny">日预算上限 (CNY)</label><input class="input mono" value="50.00" /></div>
+          <div><label class="tiny">单次会话上限 (CNY)</label><input class="input mono" value="30.00" /></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span>本地与云端引擎健康诊断（点击状态灯展开）</span>
+        <button class="btn">全部重连</button>
+      </div>
+      <div class="panel-body">
+        <div class="row-item">
+          <div><strong>SQLite Ledger (WAL)</strong><div class="tiny mono">project.db · 0 pending writes</div></div>
+          <span class="pill pill-ok"><span class="dot dot-ok"></span>Synced · 1ms</span>
+        </div>
+        <div class="row-item">
+          <div><strong>Godot MCP Server</strong><div class="tiny mono">stdio · 3D Camera Rig Ready</div></div>
+          <span class="pill pill-ok"><span class="dot dot-ok"></span>Active · 12ms</span>
+        </div>
+        <div class="row-item">
+          <div><strong>MiniMax-H3 Video API</strong><div class="tiny">Keychain 凭证已配置 · 队列空闲</div></div>
+          <span class="pill"><span class="dot dot-muted"></span>Idle</span>
+        </div>
+        <div class="row-item">
+          <div><strong>Gemini Image API</strong><div class="tiny">Keychain 凭证已配置</div></div>
+          <span class="pill pill-ok"><span class="dot dot-ok"></span>Ready · 180ms</span>
+        </div>
+        <div class="row-item">
+          <div><strong>FFmpeg (VideoToolbox)</strong><div class="tiny mono">h264_videotoolbox / hevc_videotoolbox</div></div>
+          <span class="pill pill-ok"><span class="dot dot-ok"></span>硬件加速可用</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>顶栏右侧严格保持 <strong>3 个高频动作按钮</strong>（Build 720p Proxy / Archive / Export），避免工具栏膨胀；macOS 下通过 <code>titleBarStyle: 'hiddenInset'</code> 将窗口红黄绿灯融入顶栏左侧；预算达 80% 胶囊变橙，达 100% 变红并阻断创作坞提交。
+  </div>
+</div>
+<script>
+function setSpend(cur, max) {
+  const pct = Math.min(100, (cur / max) * 100);
+  document.getElementById('spendText').textContent = `¥${cur.toFixed(2)} / ¥${max.toFixed(2)}`;
+  document.getElementById('budgetPill').textContent = `Today: ¥${cur.toFixed(2)} / ¥${max.toFixed(2)}`;
+  const bar = document.getElementById('spendBar');
+  const badge = document.getElementById('stateBadge');
+  const pill = document.getElementById('budgetPill');
+  bar.style.width = pct + '%';
+  if (pct >= 100) {
+    bar.style.background = 'var(--status-danger)';
+    badge.className = 'pill pill-danger'; badge.textContent = '已达上限 · 硬拦截生效';
+    pill.className = 'pill pill-danger mono';
+  } else if (pct >= 80) {
+    bar.style.background = 'var(--status-warn)';
+    badge.className = 'pill pill-warn'; badge.textContent = '80% 黄色预警';
+    pill.className = 'pill pill-warn mono';
+  } else {
+    bar.style.background = 'var(--status-ok)';
+    badge.className = 'pill pill-ok'; badge.textContent = '安全区间 · 正常放行';
+    pill.className = 'pill pill-ok mono';
+  }
+}
+</script>
+</body>
+</html>

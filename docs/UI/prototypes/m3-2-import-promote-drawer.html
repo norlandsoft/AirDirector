@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M3.2 资产入库/精选空镜回流与详情抽屉 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .dropzone { border:2px dashed rgba(59,130,246,.5); background:var(--accent-blue-soft); border-radius:10px; padding:20px; text-align:center; }
+    .ref-row { display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid var(--border-subtle); font-size:12px; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M3.2</span> 资产入库 / 4K60 精选空镜一键回流公共库与详情抽屉</div>
+    <div class="proto-meta">对应组件：<code>ImportPromoteModal.tsx</code> · <code>AssetDetailDrawer.tsx</code></div>
+  </div>
+
+  <div class="grid-2">
+    <!-- 左：入库与 4K60 回流去重 -->
+    <div class="panel">
+      <div class="panel-header"><span>导入素材 / 从当前项目精选回流公共库</span><span class="pill pill-ok">SHA-256 自动去重</span></div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px">
+        <div class="dropzone">
+          <div style="font-weight:600;color:#93c5fd">拖入本地文件，或将项目精选 4K60 空镜一键回流至 B-Roll Archive</div>
+          <div class="tiny" style="margin-top:4px">后台流式计算 SHA-256，命中已有资产自动合并标签，零磁盘重复占用</div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label class="tiny">目标分类</label>
+            <select class="select" style="margin-top:4px">
+              <option>B-Roll Archive (精选空镜)</option>
+              <option>Characters (角色设定)</option>
+              <option>Locations (场景地点)</option>
+              <option>LUTs &amp; Grading</option>
+              <option>Sound &amp; BGM</option>
+              <option>Godot Rigs</option>
+            </select>
+          </div>
+          <div>
+            <label class="tiny">多维标签（地点 / 光比 / 帧率 / 授权）</label>
+            <input class="input" style="margin-top:4px" value="#kyoto #rain #4k60 #night #original" />
+          </div>
+        </div>
+
+        <div style="padding:10px;border-radius:8px;background:var(--status-ok-soft);border:1px solid rgba(34,197,94,.35);font-size:12px">
+          <strong style="color:#86efac">✓ SHA-256 校验结果：</strong>
+          <code>broll_kyoto_rain_4k60.mp4</code> 为新资产（1.24 GB · 3840×2160 60fps），将入库至 <code>library/broll_archive/</code>。
+        </div>
+
+        <div class="flex-row" style="justify-content:flex-end">
+          <button class="btn">取消</button>
+          <button class="btn btn-primary">确认入库并打标</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右：资产详情与引用项目清单抽屉 -->
+    <div class="panel">
+      <div class="panel-header"><span>资产详情与跨项目引用清单</span><span class="pill pill-blue">Logical Ref: 4 Projects</span></div>
+      <div class="panel-body">
+        <div class="thumb-film thumb-nature" style="margin-bottom:10px"></div>
+        <div class="flex-between"><strong>broll_kyoto_4k60.mp4</strong><span class="pill pill-ok">Integrity: OK</span></div>
+        <div class="tiny mono" style="margin:4px 0 10px">SHA-256: 3a4310a1604a7096f1b2c4e8902a1d4f</div>
+        <div class="tiny" style="margin-bottom:6px;letter-spacing:.06em">正在逻辑引用此资产的项目（删除前安全校验依据）</div>
+        <div class="ref-row"><span class="mono">doc-20261220-kyoto-rain</span><span class="tiny">Ch03 · Shot 088</span></div>
+        <div class="ref-row"><span class="mono">nature-20261215-kansai-4k</span><span class="tiny">Ch01 · Shot 004</span></div>
+        <div class="ref-row"><span class="mono">ad-20261210-camera-launch</span><span class="tiny">Ch01 · Shot 011</span></div>
+        <div class="ref-row" style="border:none"><span class="mono">vlog-20261202-tokyo-walk</span><span class="tiny">Ch02 · Shot 039</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>特别适配 <code>Nature</code> 题材 4K60 风光项目，将高规格空镜沉淀至全局公共库后，其他项目均可通过 <code>+ Link</code> 零拷贝复用；详情抽屉读取 <code>library.db</code> 的 <code>project_refs</code> 表。
+  </div>
+</div>
+</body>
+</html>

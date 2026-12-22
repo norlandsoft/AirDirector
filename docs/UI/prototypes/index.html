@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>AirDirector 前端独立子功能原型浏览器（5 大模块 · 17 个子功能）</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    html, body { height:100%; overflow:hidden; }
+    .shell { display:grid; grid-template-columns:300px 1fr; height:100vh; }
+    .nav { background:var(--bg-surface); border-right:1px solid var(--border-subtle); display:flex; flex-direction:column; overflow-y:auto; }
+    .brand { padding:14px 16px; border-bottom:1px solid var(--border-subtle); }
+    .mod-group { padding:10px 10px 4px; }
+    .mod-title { font-size:11px; font-weight:700; letter-spacing:.06em; color:var(--text-muted); padding:4px 8px; }
+    .nav-item { display:flex; align-items:center; gap:8px; padding:7px 9px; border-radius:7px; cursor:pointer; font-size:12.5px; color:var(--text-secondary); margin-bottom:2px; }
+    .nav-item:hover { background:var(--bg-hover); color:var(--text-primary); }
+    .nav-item.active { background:var(--accent-blue-soft); color:#93c5fd; font-weight:600; }
+    .nav-code { font-family:var(--font-mono); font-size:10.5px; padding:1px 5px; border-radius:4px; background:var(--bg-card); color:var(--text-muted); }
+    .nav-item.active .nav-code { background:var(--accent-blue); color:#fff; }
+    .stage { display:flex; flex-direction:column; height:100vh; background:var(--bg-canvas); }
+    .stage-bar { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; background:var(--bg-surface); border-bottom:1px solid var(--border-subtle); }
+    iframe { flex:1; width:100%; border:none; background:var(--bg-canvas); }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="nav">
+    <div class="brand">
+      <div style="font-size:14px;font-weight:700">AirDirector 原型参考库</div>
+      <div class="tiny">Electron + React 19 · 5 大模块 · 17 独立子功能</div>
+    </div>
+    <div id="navList"></div>
+  </aside>
+  <main class="stage">
+    <div class="stage-bar">
+      <div class="flex-row">
+        <span class="proto-tag" id="curCode">M0.1</span>
+        <strong id="curTitle">顶栏全局状态与成本护栏</strong>
+      </div>
+      <div class="flex-row">
+        <a id="openStandalone" class="btn" href="m0-1-topbar-status-budget.html" target="_blank" style="text-decoration:none">在新标签页独立打开 ↗</a>
+      </div>
+    </div>
+    <iframe id="frame" src="m0-1-topbar-status-budget.html"></iframe>
+  </main>
+</div>
+<script>
+const modules = [
+  { name:'M0 · 全局壳与项目生命周期', items:[
+    { code:'M0.1', title:'顶栏全局状态与成本护栏', file:'m0-1-topbar-status-budget.html' },
+    { code:'M0.2', title:'新建项目与 6 大题材预设向导', file:'m0-2-new-project-wizard.html' },
+    { code:'M0.3', title:'系统设置、密钥与后台任务队列', file:'m0-3-settings-tasks-drawer.html' }
+  ]},
+  { name:'M1 · 主工作台与章节分镜画布', items:[
+    { code:'M1.1', title:'章节树、Power Bins 与存储卷监控', file:'m1-1-chapter-tree-sidebar.html' },
+    { code:'M1.2', title:'人声/ASR 驱动条与 B-Roll Gap', file:'m1-2-voiceover-asr-strip.html' },
+    { code:'M1.3', title:'分镜画布(Grid/Table)与详情抽屉', file:'m1-3-storyboard-canvas.html' },
+    { code:'M1.4', title:'悬浮创作坞与三道防呆护栏弹窗', file:'m1-4-floating-dock-guardrails.html' }
+  ]},
+  { name:'M2 · 镜头精修与预演对比台', items:[
+    { code:'M2.1', title:'50/50 帧同步分屏视口与机位 HUD', file:'m2-1-split-previz-viewport.html' },
+    { code:'M2.2', title:'底部微时间线与双轨审片控制条', file:'m2-2-micro-timeline-review.html' },
+    { code:'M2.3', title:'参数检查器、版本树 Diff 与锁定', file:'m2-3-inspector-version-tree.html' }
+  ]},
+  { name:'M3 · 全局公共素材库与 Power Bins', items:[
+    { code:'M3.1', title:'6 分类、智能标签与 4 列资产墙', file:'m3-1-powerbins-asset-grid.html' },
+    { code:'M3.2', title:'资产入库 / 4K60 回流与详情抽屉', file:'m3-2-import-promote-drawer.html' },
+    { code:'M3.3', title:'Verify Checksums 与 Relink 向导', file:'m3-3-verify-relink-wizard.html' }
+  ]},
+  { name:'M4 · 多规格合成与智能归档台', items:[
+    { code:'M4.1', title:'720p Proxy 监看器与立体声 VU 表', file:'m4-1-proxy-monitor-vumeter.html' },
+    { code:'M4.2', title:'章节缓存条与三轨极简时间线', file:'m4-2-chapter-cache-timeline.html' },
+    { code:'M4.3', title:'4 套导出预设与增量无损拼接进度', file:'m4-3-export-presets-panel.html' },
+    { code:'M4.4', title:'智能归档瘦身与删前清单确认弹窗', file:'m4-4-smart-archive-panel.html' }
+  ]}
+];
+let current = 'm0-1-topbar-status-budget.html';
+function renderNav() {
+  document.getElementById('navList').innerHTML = modules.map(m => `
+    <div class="mod-group">
+      <div class="mod-title">${m.name}</div>
+      ${m.items.map(it => `
+        <div class="nav-item ${it.file===current?'active':''}" onclick="openProto('${it.code}','${it.title}','${it.file}')">
+          <span class="nav-code">${it.code}</span><span>${it.title}</span>
+        </div>`).join('')}
+    </div>`).join('');
+}
+function openProto(code, title, file) {
+  current = file;
+  document.getElementById('curCode').textContent = code;
+  document.getElementById('curTitle').textContent = title;
+  document.getElementById('frame').src = file;
+  document.getElementById('openStandalone').href = file;
+  renderNav();
+}
+renderNav();
+</script>
+</body>
+</html>

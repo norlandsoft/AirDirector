@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M0.3 系统设置、密钥管理与后台任务队列抽屉 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .task-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px; margin-bottom:10px; }
+    .prog { height:6px; background:#232a3a; border-radius:999px; overflow:hidden; margin:7px 0; }
+    .prog > div { height:100%; border-radius:999px; background:var(--accent-blue); }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M0.3</span> 系统设置、Keychain 凭证管理与后台任务队列抽屉</div>
+    <div class="proto-meta">对应组件：<code>SettingsModal.tsx</code> · <code>TaskQueueDrawer.tsx</code> · IPC：<code>keychain:*</code> / <code>tasks:*</code></div>
+  </div>
+
+  <div class="grid-2">
+    <!-- 左：系统设置与安全凭证 -->
+    <div class="panel">
+      <div class="panel-header"><span>系统设置与安全凭证（macOS Keychain / safeStorage）</span><span class="pill pill-ok">零明文落盘</span></div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:12px">
+        <div>
+          <label class="tiny">全局工作根目录</label>
+          <div class="flex-row" style="margin-top:4px">
+            <input class="input mono" value="/opt/AirDirector" readonly />
+            <button class="btn">更改...</button>
+          </div>
+        </div>
+        <div>
+          <label class="tiny">全局公共素材库路径（Power Bins）</label>
+          <div class="flex-row" style="margin-top:4px">
+            <input class="input mono" value="/opt/AirDirector/library" readonly />
+            <button class="btn">切换外置盘...</button>
+          </div>
+        </div>
+        <div style="border-top:1px solid var(--border-subtle);padding-top:12px">
+          <div class="tiny" style="margin-bottom:8px">API 密钥管理（经 Electron safeStorage 加密存入系统钥匙串，严禁写入日志）</div>
+          <div class="flex-between" style="margin-bottom:8px">
+            <span>MiniMax-H3 API Key</span>
+            <div class="flex-row"><span class="pill pill-ok mono">已配置 · ••••9F2A</span><button class="btn">更新</button></div>
+          </div>
+          <div class="flex-between" style="margin-bottom:8px">
+            <span>Gemini API Key</span>
+            <div class="flex-row"><span class="pill pill-ok mono">已配置 · ••••4C1E</span><button class="btn">更新</button></div>
+          </div>
+          <div class="flex-between">
+            <span>Godot MCP Endpoint</span>
+            <div class="flex-row"><input class="input mono" style="width:190px" value="stdio://godot-mcp" /><button class="btn">测试</button></div>
+          </div>
+        </div>
+        <div style="border-top:1px solid var(--border-subtle);padding-top:12px">
+          <div class="flex-between">
+            <div><strong>FFmpeg 硬件编码自检</strong><div class="tiny mono">ffmpeg 7.1 · h264_videotoolbox &amp; hevc_videotoolbox OK</div></div>
+            <span class="pill pill-ok">VideoToolbox 启用</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右：后台异步任务队列抽屉 -->
+    <div class="panel">
+      <div class="panel-header">
+        <span>后台异步任务队列（Utility Process · 非阻塞主线程）</span>
+        <span class="pill pill-blue mono">运行中: 2 · 排队: 2</span>
+      </div>
+      <div class="panel-body">
+        <div class="task-card">
+          <div class="flex-between">
+            <div class="flex-row"><span class="pill pill-blue">P1 · Export</span><strong>Ch02 分段增量编码 (1080p30)</strong></div>
+            <button class="btn btn-danger" style="padding:3px 8px">取消</button>
+          </div>
+          <div class="prog"><div style="width:68%"></div></div>
+          <div class="flex-between tiny mono"><span>FFmpeg h264_videotoolbox · 2.4x realtime</span><span>68% · 剩余 22s</span></div>
+        </div>
+
+        <div class="task-card">
+          <div class="flex-between">
+            <div class="flex-row"><span class="pill pill-ok">P2 · MediaPrep</span><strong>批量构建 720p 硬件 Proxy（14 个素材）</strong></div>
+            <button class="btn" style="padding:3px 8px">暂停</button>
+          </div>
+          <div class="prog"><div style="width:43%;background:var(--status-ok)"></div></div>
+          <div class="flex-between tiny mono"><span>当前：02_takes/ch03/shot_088_60fps.mp4</span><span>6 / 14</span></div>
+        </div>
+
+        <div class="task-card">
+          <div class="flex-between">
+            <div class="flex-row"><span class="pill">P2 · ASR</span><strong>本地 ASR 人声切分（ch01_voiceover.wav）</strong></div>
+            <span class="pill pill-ok">已完成</span>
+          </div>
+          <div class="tiny mono" style="margin-top:4px">识别 24:15 音轨 · 生成 4 章节 &amp; 3 处 B-Roll Gap · 耗时 18.4s</div>
+        </div>
+
+        <div class="task-card">
+          <div class="flex-between">
+            <div class="flex-row"><span class="pill pill-warn">P3 · dsh Agent</span><strong>广告 16:9 → 9:16 批量套版队列</strong></div>
+            <span class="pill">等待中</span>
+          </div>
+          <div class="tiny mono" style="margin-top:4px">排队等待 FFmpeg 并发槽位（并发上限：2）</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>任务队列按 4 级优先级（<code>interactive &gt; export &gt; mediaPrep &gt; maintenance</code>）在 Utility Process 调度，并通过 IPC 事件流推送进度；所有取消按钮直连后台 <code>AbortController</code>。
+  </div>
+</div>
+</body>
+</html>

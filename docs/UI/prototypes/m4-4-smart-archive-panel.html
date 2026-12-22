@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M4.4 智能归档瘦身面板与删前清单确认弹窗 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .opt-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--border-subtle); }
+    .savings-bar { height:10px; border-radius:999px; background:#232938; overflow:hidden; margin:8px 0; display:flex; }
+    .file-list { max-height:170px; overflow:auto; background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:7px; padding:8px 10px; font-family:var(--font-mono); font-size:11.5px; line-height:1.8; color:#cbd5e1; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M4.4</span> 智能归档瘦身面板（4 项安全开关）与删前清单确认弹窗</div>
+    <div class="proto-meta">对应组件：<code>SmartArchivePanel.tsx</code> · <code>PruneConfirmModal.tsx</code> · IPC：<code>archive:planSlimming</code> / <code>archive:execute</code></div>
+  </div>
+
+  <div class="grid-2">
+    <!-- 左：智能归档瘦身面板 -->
+    <div class="panel">
+      <div class="panel-header"><span>SMART ARCHIVE STORAGE SAVINGS</span><span class="pill pill-ok">100% 独立便携包</span></div>
+      <div class="panel-body">
+        <div style="background:var(--bg-card);padding:12px;border-radius:8px;border:1px solid var(--border-subtle);margin-bottom:12px">
+          <div class="flex-between">
+            <span class="mono" style="font-size:15px;font-weight:700" id="savHead">Working: 28.4 GB → Archived: 11.2 GB</span>
+            <span class="pill pill-ok mono" id="savPct">节省 17.2 GB (60.5%)</span>
+          </div>
+          <div class="savings-bar">
+            <div id="keepBar" style="width:39.5%;background:var(--accent-blue)"></div>
+            <div id="dropBar" style="width:60.5%;background:var(--status-ok)"></div>
+          </div>
+          <div class="tiny">蓝色：归档保留母版与快照 · 绿色：预计释放空间（废片 + 代理 + 分段缓存）</div>
+        </div>
+
+        <div class="opt-row">
+          <div><strong>1. Prune Unapproved Takes</strong><div class="tiny">物理删除未锁定废片，完整保留 SQLite 配方与 Seed（可复现）</div></div>
+          <label class="switch"><input type="checkbox" id="o1" checked onchange="recalc()"><span class="switch-slider"></span></label>
+        </div>
+        <div class="opt-row">
+          <div><strong>2. Clean 720p Proxy &amp; Cache</strong><div class="tiny">清空 <code>03_edit/proxies/</code> 与章节分段缓存（随时可重建）</div></div>
+          <label class="switch"><input type="checkbox" id="o2" checked onchange="recalc()"><span class="switch-slider"></span></label>
+        </div>
+        <div class="opt-row">
+          <div><strong>3. SQLite WAL Checkpoint</strong><div class="tiny">自动执行 <code>PRAGMA wal_checkpoint(TRUNCATE)</code>，消除 -wal/-shm</div></div>
+          <label class="switch"><input type="checkbox" id="o3" checked onchange="recalc()"><span class="switch-slider"></span></label>
+        </div>
+        <div class="opt-row" style="border:none">
+          <div><strong>4. Pack archive/refs_snapshot/</strong><div class="tiny">物化拷贝公共库逻辑引用并生成 <code>archive/checksums.sha256</code></div></div>
+          <label class="switch"><input type="checkbox" id="o4" checked onchange="recalc()"><span class="switch-slider"></span></label>
+        </div>
+
+        <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:9px">执行智能归档与瘦身（先预览删前清单）</button>
+      </div>
+    </div>
+
+    <!-- 右：删前安全清单确认弹窗 -->
+    <div class="panel" style="border-color:rgba(245,158,11,.5)">
+      <div class="panel-header"><span>删前安全预览确认弹窗（AGENTS.md 安全铁律）</span><span class="pill pill-warn">白名单路径已校验</span></div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:10px">
+        <div class="tiny">以下 <strong>38 个文件</strong> 均位于当前项目允许的子目录内（<code>02_takes/</code> 非锁定废片与 <code>03_edit/</code> 临时缓存），删除前将先完成 <code>archive/refs_snapshot/</code> 物化拷贝：</div>
+        <div class="file-list">
+          [DEL] 02_takes/ch01/shot_004_v01_draft.mp4 (412 MB · 配方保留)<br>
+          [DEL] 02_takes/ch02/shot_014_v01_draft.mp4 (528 MB · 配方保留)<br>
+          [DEL] 02_takes/ch02/shot_019_v01_draft.mp4 (390 MB · 配方保留)<br>
+          [DEL] 03_edit/proxies/* (6.8 GB · 720p 硬件代理)<br>
+          [DEL] 03_edit/segment_cache/* (2.9 GB · 章节缓存)<br>
+          [PACK] archive/refs_snapshot/ (物化 12 项逻辑引用 · +0.6 GB)<br>
+          [SQL]  PRAGMA wal_checkpoint(TRUNCATE) → 校验无 -wal/-shm 残留
+        </div>
+        <div class="flex-between" style="margin-top:4px">
+          <span class="pill pill-ok">SQLite 配方保留率 100%</span>
+          <div class="flex-row">
+            <button class="btn">取消</button>
+            <button class="btn btn-warn">确认执行安全归档</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>严格按「物化快照 → 清理废片 → 清理 Proxy/缓存 → WAL Checkpoint」顺序执行；任意文件删除前必须经 <code>RelativePathGuard</code> 白名单校验并展示删前清单供用户确认。
+  </div>
+</div>
+<script>
+function recalc() {
+  const work = 28.4;
+  let saved = 0;
+  if (document.getElementById('o1').checked) saved += 8.1;
+  if (document.getElementById('o2').checked) saved += 9.7;
+  let add = document.getElementById('o4').checked ? 0.6 : 0;
+  const archived = Math.max(4.0, work - saved + add);
+  const netSave = work - archived;
+  const pct = Math.max(0, (netSave / work) * 100);
+  document.getElementById('savHead').textContent = `Working: ${work.toFixed(1)} GB → Archived: ${archived.toFixed(1)} GB`;
+  document.getElementById('savPct').textContent = `节省 ${netSave.toFixed(1)} GB (${pct.toFixed(1)}%)`;
+  document.getElementById('keepBar').style.width = (100 - pct) + '%';
+  document.getElementById('dropBar').style.width = pct + '%';
+}
+</script>
+</body>
+</html>

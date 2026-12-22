@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M2.2 底部微时间线与双轨审片控制条 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .wave-mini { height:38px; background:var(--bg-input); border-radius:6px; display:flex; align-items:center; gap:2px; padding:0 6px; position:relative; border:1px solid var(--border-subtle); }
+    .wave-mini span { flex:1; background:#3b82f6; opacity:.7; border-radius:2px; }
+    .filmstrip { display:grid; grid-template-columns:repeat(8,1fr); gap:4px; margin-top:8px; position:relative; }
+    .frame-cell { aspect-ratio:16/9; border-radius:5px; border:1px solid var(--border-subtle); position:relative; overflow:hidden; }
+    .frame-cell.active { border:2px solid var(--accent-blue); }
+    .frame-lbl { position:absolute; left:4px; top:3px; font-size:10px; background:rgba(0,0,0,.65); padding:1px 4px; border-radius:3px; }
+    .inout-bar { position:absolute; top:0; bottom:0; left:12.5%; width:75%; border:2px solid #22c55e; border-radius:6px; pointer-events:none; background:rgba(34,197,94,.06); }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M2.2</span> 底部微时间线、逐帧步进与 720p 硬件 Proxy 审片条</div>
+    <div class="proto-meta">对应组件：<code>MicroTimeline.tsx</code> · 快捷键：<code>Space</code> / <code>←</code> / <code>→</code> / <code>I</code> / <code>O</code></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <div class="flex-row">
+        <button class="btn" onclick="step(-1)">⏮ 上一帧 (←)</button>
+        <button class="btn btn-primary" id="playBtn" onclick="togglePlay()">▶ 播放 (Space)</button>
+        <button class="btn" onclick="step(1)">下一帧 (→) ⏭</button>
+        <button class="btn">设入点 [I]</button>
+        <button class="btn">设出点 [O]</button>
+      </div>
+      <div style="text-align:center">
+        <div class="mono" style="font-size:16px;font-weight:700" id="tc">00:00:04:12 / 00:00:08:00</div>
+        <div class="tiny mono" id="frameInfo">Frame 108 / 192 · 24fps · In: 01:00 · Out: 07:00</div>
+      </div>
+      <div class="flex-row">
+        <select class="select mono" style="width:76px"><option>1.0x</option><option>0.5x</option><option>2.0x</option></select>
+        <span class="pill pill-ok"><span class="dot dot-ok"></span>Proxy Active (720p)</span>
+      </div>
+    </div>
+
+    <div class="panel-body">
+      <div class="wave-mini" id="miniWave"></div>
+      <div class="filmstrip" id="filmstrip">
+        <div class="inout-bar"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>默认启用 <strong>720p 硬件 Proxy</strong> 保证 4K60 素材逐帧拖拽零卡顿；等距分帧缩略图由后台 FFmpeg 预生成雪碧图，前端按时间戳裁切显示；入出点变更持久化至 <code>shots.in_ms</code> / <code>shots.out_ms</code>。
+  </div>
+</div>
+<script>
+let frame = 108; const maxFrame = 192; const fps = 24; let playing = false;
+const mw = document.getElementById('miniWave');
+for (let i = 0; i < 96; i++) {
+  const s = document.createElement('span');
+  s.style.height = (8 + Math.abs(Math.cos(i * 0.35) * 24)) + 'px';
+  mw.appendChild(s);
+}
+const fs = document.getElementById('filmstrip');
+for (let i = 0; i < 8; i++) {
+  const d = document.createElement('div');
+  d.className = 'frame-cell ' + (i < 3 ? 'thumb-wireframe' : 'thumb-neon') + (i === 4 ? ' active' : '');
+  d.innerHTML = `<span class="frame-lbl mono">0${i}s</span>`;
+  fs.appendChild(d);
+}
+function renderTC() {
+  const sec = Math.floor(frame / fps), f = frame % fps;
+  document.getElementById('tc').textContent = `00:00:0${sec}:${String(f).padStart(2,'0')} / 00:00:08:00`;
+  document.getElementById('frameInfo').textContent = `Frame ${frame} / ${maxFrame} · 24fps · In: 01:00 · Out: 07:00`;
+}
+function step(d) { frame = Math.max(0, Math.min(maxFrame, frame + d)); renderTC(); }
+function togglePlay() { playing = !playing; document.getElementById('playBtn').textContent = playing ? '⏸ 暂停 (Space)' : '▶ 播放 (Space)'; }
+</script>
+</body>
+</html>

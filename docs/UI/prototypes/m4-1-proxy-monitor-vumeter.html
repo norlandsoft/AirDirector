@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M4.1 720p VideoToolbox 监看器与立体声 VU 电平表 — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .mon-grid { display:grid; grid-template-columns:1fr 64px; gap:12px; align-items:stretch; }
+    .vu-wrap { background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:8px; padding:8px 6px; display:flex; justify-content:space-around; align-items:flex-end; position:relative; }
+    .vu-col { width:14px; height:100%; background:#1a202c; border-radius:3px; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; }
+    .vu-bar { width:100%; border-radius:2px; background:linear-gradient(to top, #22c55e 0%, #22c55e 65%, #f59e0b 85%, #ef4444 100%); transition:height .15s; }
+    .vu-scale { display:flex; flex-direction:column; justify-content:space-between; font-size:9px; color:var(--text-muted); font-family:var(--font-mono); height:100%; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M4.1</span> 720p VideoToolbox 硬件 Proxy 监看器与实时立体声 VU 电平表</div>
+    <div class="proto-meta">对应组件：<code>ProxyMonitor.tsx</code> · <code>StereoVuMeter.tsx</code>（Web Audio API）</div>
+  </div>
+
+  <div class="panel" style="max-width:940px;margin:0 auto">
+    <div class="panel-header">
+      <span class="mono">720p H.264 Hardware Proxy · 4 Mbps (VideoToolbox)</span>
+      <div class="flex-row">
+        <span class="mono">00:14:22:08 / 00:24:30:00</span>
+        <span class="pill pill-ok"><span class="dot dot-ok"></span>Proxy Live</span>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="mon-grid">
+        <div class="thumb-film thumb-neon" style="max-height:420px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:18px">
+          <div style="background:rgba(0,0,0,.68);padding:5px 14px;border-radius:6px;font-size:14px">Det. Chen: “I know you're there...”</div>
+        </div>
+        <div class="vu-wrap">
+          <div class="vu-scale"><span>0</span><span>-6</span><span>-12</span><span>-24</span><span>-48</span></div>
+          <div class="vu-col"><div class="vu-bar" id="vuL" style="height:74%"></div></div>
+          <div class="vu-col"><div class="vu-bar" id="vuR" style="height:68%"></div></div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <input type="range" min="0" max="100" value="58" style="width:100%" />
+        <div class="flex-between" style="margin-top:8px">
+          <div class="flex-row"><button class="btn">↶</button><button class="btn">↷</button></div>
+          <div class="flex-row">
+            <button class="btn">⏮</button>
+            <button class="btn">⏪</button>
+            <button class="btn btn-primary" onclick="toggleVu()">⏸ / ▶</button>
+            <button class="btn">⏩</button>
+            <button class="btn">⏭</button>
+          </div>
+          <div class="flex-row tiny mono"><span>🔊 -6.2 dB</span><button class="btn">全屏</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>通过 <code>airmedia://</code> 流式播放 720p Proxy，接入 Web Audio API（<code>ChannelSplitterNode</code> + 双路 <code>AnalyserNode</code>）按 60fps 绘制立体声 dB 峰值，字幕轨 <code>S1</code> 实时叠加在监看画面下方。
+  </div>
+</div>
+<script>
+let live = true;
+setInterval(() => {
+  if (!live) return;
+  document.getElementById('vuL').style.height = (45 + Math.random() * 44) + '%';
+  document.getElementById('vuR').style.height = (42 + Math.random() * 44) + '%';
+}, 180);
+function toggleVu() { live = !live; }
+</script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>M2.1 50/50 帧级同步分屏对比视口与机位 HUD — AirDirector 原型</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .viewport-wrap { position:relative; aspect-ratio:16/9; max-height:460px; width:100%; border-radius:10px; overflow:hidden; border:1px solid var(--border-strong); user-select:none; }
+    .layer { position:absolute; inset:0; }
+    .layer-left { background:
+      linear-gradient(rgba(148,163,184,.18) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148,163,184,.18) 1px, transparent 1px),
+      radial-gradient(circle at 50% 58%, #2a3444, #0d121a);
+      background-size:32px 32px, 32px 32px, 100% 100%; }
+    .layer-right { background:
+      radial-gradient(circle at 28% 42%, rgba(236,72,153,.5), transparent 36%),
+      radial-gradient(circle at 74% 38%, rgba(34,211,238,.55), transparent 38%),
+      linear-gradient(180deg, #0b1020 0%, #1d1532 58%, #090d14 100%);
+      clip-path:inset(0 0 0 50%); }
+    .thirds { position:absolute; inset:0; pointer-events:none; background:
+      linear-gradient(to right, transparent 33.2%, rgba(255,255,255,.15) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.15) 66.6%, transparent 66.8%),
+      linear-gradient(to bottom, transparent 33.2%, rgba(255,255,255,.15) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.15) 66.6%, transparent 66.8%); }
+    .divider { position:absolute; top:0; bottom:0; left:50%; width:2px; background:#fff; box-shadow:0 0 12px rgba(0,0,0,.9); cursor:ew-resize; }
+    .handle { position:absolute; top:50%; left:-16px; width:34px; height:34px; margin-top:-17px; border-radius:50%; background:rgba(15,17,21,.9); border:2px solid #fff; color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
+    .hud-tag { position:absolute; top:12px; padding:4px 9px; border-radius:5px; background:rgba(15,17,21,.78); border:1px solid var(--border-strong); font-family:var(--font-mono); font-size:11px; }
+  </style>
+</head>
+<body>
+<div class="proto-page">
+  <div class="proto-banner">
+    <div class="proto-banner-title"><span class="proto-tag">M2.1</span> 50/50 帧级同步分屏对比视口与机位元数据 HUD</div>
+    <div class="proto-meta">对应组件：<code>SplitComparisonViewport.tsx</code> · 协议：<code>airmedia://project/...</code>（Range 206）</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <div><strong>GODOT MCP 3D PREVIZ</strong><div class="tiny mono">Camera: Cam_02 · 35mm Anamorphic · Focal: 35.0mm · Tilt: -4.2° · Grid: 1.0m</div></div>
+      <div class="flex-row">
+        <span class="pill pill-blue mono" id="pctPill">SPLIT COMPARISON · 50 / 50</span>
+        <label class="tiny flex-row" style="cursor:pointer"><input type="checkbox" checked onchange="toggleGrid(this.checked)" /> 三分法网格</label>
+      </div>
+      <div style="text-align:right"><strong>MINIMAX-H3 GENERATION</strong><div class="tiny mono">Model: H3-Master · Take v02 · 24fps · 2.39:1</div></div>
+    </div>
+
+    <div class="panel-body">
+      <div class="viewport-wrap" id="vp">
+        <div class="layer layer-left">
+          <div class="hud-tag" style="left:12px">GODOT MCP 3D PREVIZ · 35mm · Tilt -4.2°</div>
+          <svg viewBox="0 0 800 450" style="width:100%;height:100%;opacity:.55">
+            <line x1="0" y1="450" x2="400" y2="220" stroke="#94a3b8" stroke-width="1"/>
+            <line x1="800" y1="450" x2="400" y2="220" stroke="#94a3b8" stroke-width="1"/>
+            <rect x="372" y="185" width="56" height="125" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3"/>
+            <circle cx="400" cy="172" r="13" fill="none" stroke="#38bdf8" stroke-width="2"/>
+          </svg>
+        </div>
+        <div class="layer layer-right" id="rightLayer">
+          <div class="hud-tag" style="right:12px">MINIMAX-H3 MASTER · v02 · 2.39:1 · 24fps</div>
+        </div>
+        <div class="thirds" id="gridOverlay"></div>
+        <div class="divider" id="divider"><div class="handle">◂▸</div></div>
+      </div>
+
+      <div class="flex-between" style="margin-top:12px">
+        <span class="tiny">拖动下方滑块或直接拖动画布中线验证构图/走位一致性：</span>
+        <input type="range" min="0" max="100" value="50" style="width:320px" oninput="setSplit(this.value)" />
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-notes">
+    <strong>前端实现要点：</strong>左右双 <code>&lt;video&gt;</code> 元素共享统一播放时钟，通过 <code>requestVideoFrameCallback</code> 保持帧级同步（误差超过半帧自动校准）；右侧图层的 CSS <code>clip-path: inset(0 0 0 ${split}%)</code> 实现零重排 60fps 滑杆拖拽。
+  </div>
+</div>
+<script>
+function setSplit(val) {
+  document.getElementById('rightLayer').style.clipPath = `inset(0 0 0 ${val}%)`;
+  document.getElementById('divider').style.left = val + '%';
+  document.getElementById('pctPill').textContent = `SPLIT COMPARISON · ${val} / ${100 - val}`;
+}
+function toggleGrid(on) { document.getElementById('gridOverlay').style.display = on ? 'block' : 'none'; }
+</script>
+</body>
+</html>

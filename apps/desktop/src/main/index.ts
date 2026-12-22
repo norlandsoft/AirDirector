@@ -530,7 +530,7 @@ function createWindow(): void {
     backgroundColor: '#0f1115',
     ...(icon ? { icon } : {}),
     webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.cjs'),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,

@@ -3,7 +3,6 @@ import type { ChapterRecord, ProjectSummary } from '@airdirector/shared';
 import type { AppLanguage } from '../i18n';
 
 export type WorkbenchRoute =
-  | 'script'
   | 'workbench'
   | 'shoot'
   | 'shot-studio'

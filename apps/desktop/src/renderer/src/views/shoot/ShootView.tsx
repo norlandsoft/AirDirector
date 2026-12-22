@@ -225,10 +225,10 @@ export function ShootView(): React.JSX.Element {
               </span>
               <button
                 type="button"
-                onClick={() => setActiveRoute('script')}
+                onClick={() => setActiveRoute('workbench')}
                 className="text-[10px] text-blue-400 hover:underline"
               >
-                {isZh ? '去设定集管理' : 'Manage Cast'}
+                {isZh ? '去分镜管理设定' : 'Manage in Storyboard'}
               </button>
             </div>
             <div className="space-y-1.5">

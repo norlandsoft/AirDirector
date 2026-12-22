@@ -6,10 +6,7 @@ import {
   FileUp,
   ImagePlus,
   LayoutGrid,
-  Library,
   List,
-  MapPin,
-  UserRound,
 } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
 import appIcon from '../../assets/icon.png';
@@ -463,63 +460,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               >
                 <Clapperboard className="h-3.5 w-3.5" />
                 <span>{isZh ? '进入拍摄' : 'Go to Shoot'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Compact Project Cast & Sets Bar */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div
-              className="flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
-              style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-blue-400">
-                  <UserRound className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-slate-200">
-                    {isZh ? '角色定妆照' : 'Character Sheets'}
-                  </div>
-                  <div className="truncate text-[10px] text-slate-500">
-                    {isZh ? '大头特写 / 三视图 · 0 位角色' : '0 characters bound'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveRoute('project-assets')}
-                className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[10px] text-slate-300 hover:bg-[#242a38]"
-              >
-                <Library className="h-3 w-3 text-blue-400" />
-                <span>{isZh ? '管理' : 'Manage'}</span>
-              </button>
-            </div>
-
-            <div
-              className="flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
-              style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
-                  <MapPin className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-slate-200">
-                    {isZh ? '场景基准图' : 'Location Plates'}
-                  </div>
-                  <div className="truncate text-[10px] text-slate-500">
-                    {isZh ? '无人环境光影锚点 · 0 个场景' : '0 locations bound'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveRoute('project-assets')}
-                className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[10px] text-slate-300 hover:bg-[#242a38]"
-              >
-                <Library className="h-3 w-3 text-emerald-400" />
-                <span>{isZh ? '管理' : 'Manage'}</span>
               </button>
             </div>
           </div>

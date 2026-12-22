@@ -51,6 +51,7 @@ export function App(): React.JSX.Element {
     document.documentElement.setAttribute('lang', language === 'zh' ? 'zh-CN' : 'en');
     document.documentElement.style.setProperty('--font-sans', fontFamily);
     document.documentElement.style.setProperty('--ui-font-size', `${fontSize}px`);
+    document.documentElement.style.setProperty('--ui-font-scale', String(fontSize / 13));
   }, [language, fontFamily, fontSize]);
 
   useEffect(() => {

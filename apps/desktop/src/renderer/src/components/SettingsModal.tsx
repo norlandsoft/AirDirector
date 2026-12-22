@@ -64,8 +64,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
 
   const t = UI_MESSAGES[language].settings;
 
-  const isPresetFont = useMemo(
-    () => FONT_PRESETS.some((preset) => preset.value === fontFamily),
+  const selectedFontValue = useMemo(
+    () => (FONT_PRESETS.some((preset) => preset.value === fontFamily) ? fontFamily : FONT_PRESETS[0].value),
     [fontFamily]
   );
 
@@ -270,42 +270,26 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
                     }}
                   >
                     {/* Font Family */}
-                    <div className="space-y-2.5 p-4">
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <div className="text-xs font-medium text-slate-100">
-                            {t.display.fontFamilyLabel}
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-slate-400">
-                            {t.display.fontFamilyDesc}
-                          </div>
+                    <div className="flex items-center justify-between gap-4 p-4">
+                      <div>
+                        <div className="text-xs font-medium text-slate-100">
+                          {t.display.fontFamilyLabel}
                         </div>
-                        <SelectMenu
-                          value={isPresetFont ? fontFamily : '__custom__'}
-                          onChange={(val) => {
-                            if (val !== '__custom__') {
-                              setFontFamily(val);
-                            }
-                          }}
-                          ariaLabel={t.display.fontFamilyLabel}
-                          align="right"
-                          minMenuWidth={220}
-                          options={[
-                            ...FONT_PRESETS.map((preset) => ({
-                              value: preset.value,
-                              label: preset.label,
-                            })),
-                            { value: '__custom__', label: 'Custom Font...' },
-                          ]}
-                          triggerClassName="max-w-56 rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
-                        />
+                        <div className="mt-0.5 text-[11px] text-slate-400">
+                          {t.display.fontFamilyDesc}
+                        </div>
                       </div>
-                      <input
-                        type="text"
-                        value={fontFamily}
-                        onChange={(e) => setFontFamily(e.target.value)}
-                        placeholder={t.display.fontCustomPlaceholder}
-                        className="mono w-full rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-[11px] text-slate-200 outline-none focus:border-blue-500"
+                      <SelectMenu
+                        value={selectedFontValue}
+                        onChange={(val) => setFontFamily(val)}
+                        ariaLabel={t.display.fontFamilyLabel}
+                        align="right"
+                        minMenuWidth={220}
+                        options={FONT_PRESETS.map((preset) => ({
+                          value: preset.value,
+                          label: preset.label,
+                        }))}
+                        triggerClassName="max-w-56 rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
                       />
                     </div>
 

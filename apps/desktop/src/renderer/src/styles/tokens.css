@@ -41,6 +41,7 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
   --ui-font-size: 13px;
+  --ui-font-scale: 1;
 
   --shadow-float: 0 18px 42px rgba(0, 0, 0, 0.55);
 }
@@ -72,7 +73,18 @@
   --shadow-float: 0 14px 32px rgba(15, 23, 42, 0.12);
 }
 
-html,
+html {
+  height: 100%;
+  margin: 0;
+  font-size: calc(16px * var(--ui-font-scale));
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
 body,
 #root {
   height: 100%;
@@ -85,6 +97,17 @@ body,
   overflow: hidden;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
+
+/* Scale arbitrary pixel text utilities proportionally with --ui-font-scale (baseline 13px = 1) */
+.text-\[9px\] { font-size: calc(9px * var(--ui-font-scale)) !important; }
+.text-\[10px\] { font-size: calc(10px * var(--ui-font-scale)) !important; }
+.text-\[11px\] { font-size: calc(11px * var(--ui-font-scale)) !important; }
+.text-\[12px\] { font-size: calc(12px * var(--ui-font-scale)) !important; }
+.text-\[13px\] { font-size: calc(13px * var(--ui-font-scale)) !important; }
+.text-\[14px\] { font-size: calc(14px * var(--ui-font-scale)) !important; }
+.text-\[15px\] { font-size: calc(15px * var(--ui-font-scale)) !important; }
+.text-\[16px\] { font-size: calc(16px * var(--ui-font-scale)) !important; }
+.text-\[18px\] { font-size: calc(18px * var(--ui-font-scale)) !important; }
 
 .mono {
   font-family: var(--font-mono);

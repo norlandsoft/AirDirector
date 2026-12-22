@@ -30,8 +30,8 @@ export function NewProjectModal({
   const preset: PresetId = initialPreset ?? 'film';
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [defaultDir, setDefaultDir] = useState('/opt/AirDirector/projects');
-  const [parentDir, setParentDir] = useState('/opt/AirDirector/projects');
+  const [defaultDir, setDefaultDir] = useState('/opt/AirDirector/workspace/projects');
+  const [parentDir, setParentDir] = useState('/opt/AirDirector/workspace/projects');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,8 +42,8 @@ export function NewProjectModal({
     if (!bridge) return;
     void bridge.getDefaultProjectsDir().then((dir) => {
       if (dir) {
+        setParentDir((prev) => (!prev || prev === defaultDir ? dir : prev));
         setDefaultDir(dir);
-        setParentDir((prev) => prev || dir);
       }
     });
   }, [open]);

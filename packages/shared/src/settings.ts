@@ -158,3 +158,60 @@ export interface AgentRollbackResult {
   files: string[];
   message: string;
 }
+
+export const PLATFORM_WORKSPACE_SUBDIRS = [
+  'config',
+  'library',
+  'projects',
+  'cache',
+  'logs',
+] as const;
+
+export type PlatformWorkspaceSubdir = (typeof PLATFORM_WORKSPACE_SUBDIRS)[number];
+
+export const PLATFORM_LIBRARY_SUBDIRS = [
+  'characters',
+  'locations',
+  'luts',
+  'audio',
+  'godot_rigs',
+  'broll_archive',
+  'skills',
+  'references',
+] as const;
+
+export type PlatformLibrarySubdir = (typeof PLATFORM_LIBRARY_SUBDIRS)[number];
+
+export interface WorkspaceDirectoryEntry {
+  key: PlatformWorkspaceSubdir;
+  relPath: string;
+  absPath: string;
+  exists: boolean;
+}
+
+export interface WorkspaceConfigInfo {
+  workspaceDir: string;
+  defaultWorkspaceDir: string;
+  isDefault: boolean;
+  configDir: string;
+  settingsDbPath: string;
+  libraryDir: string;
+  libraryDbPath: string;
+  projectsDir: string;
+  cacheDir: string;
+  logsDir: string;
+  directories: WorkspaceDirectoryEntry[];
+}
+
+export const SetWorkspaceDirInputSchema = z.object({
+  workspaceDir: z.string().trim().min(1, '工作目录路径不能为空'),
+  migrateSettings: z.boolean().optional().default(true),
+});
+
+export type SetWorkspaceDirInput = z.input<typeof SetWorkspaceDirInputSchema>;
+
+export interface SetWorkspaceDirResult {
+  config: WorkspaceConfigInfo;
+  migratedSettings: boolean;
+  reloadedExistingSettings: boolean;
+}

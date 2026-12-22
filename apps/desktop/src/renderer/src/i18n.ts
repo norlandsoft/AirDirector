@@ -54,6 +54,37 @@ export interface UiMessages {
       previewText: string;
       resetDefaults: string;
     };
+    storage: {
+      subtitle: string;
+      workspaceCard: string;
+      badgeDefault: string;
+      badgeCustom: string;
+      workspacePathLabel: string;
+      workspacePathDesc: string;
+      chooseDir: string;
+      openInFinder: string;
+      migrateSettingsLabel: string;
+      defaultPathHint: string;
+      resetDefault: string;
+      applyPath: string;
+      saving: string;
+      loading: string;
+      electronOnly: string;
+      emptyPathError: string;
+      appliedSuccess: string;
+      appliedMigrated: string;
+      appliedReloaded: string;
+      resetSuccess: string;
+      layoutCard: string;
+      openDir: string;
+      subdirs: {
+        config: { title: string; desc: string };
+        library: { title: string; desc: string };
+        projects: { title: string; desc: string };
+        cache: { title: string; desc: string };
+        logs: { title: string; desc: string };
+      };
+    };
     comingSoonTitle: string;
     comingSoonDesc: string;
     done: string;
@@ -127,6 +158,52 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         previewText: 'AirDirector 导演工作台 · 00:01:24',
         resetDefaults: '恢复默认显示',
       },
+      storage: {
+        subtitle: '指定平台工作目录，集中管理设置库、公共资料库、默认项目区、缓存与运行日志。',
+        workspaceCard: '平台工作目录',
+        badgeDefault: '默认工作目录',
+        badgeCustom: '自定义工作目录',
+        workspacePathLabel: '工作目录路径',
+        workspacePathDesc: '缺省为应用根目录下的 workspace 子目录，切换后将自动初始化标准子目录结构。',
+        chooseDir: '选择目录',
+        openInFinder: '打开目录',
+        migrateSettingsLabel: '若目标目录尚无设置库，自动安全迁移当前设置库 (settings.db)',
+        defaultPathHint: '默认路径：',
+        resetDefault: '恢复默认目录',
+        applyPath: '应用路径',
+        saving: '应用中...',
+        loading: '正在读取平台工作目录配置...',
+        electronOnly: '当前处于浏览器预览模式，请在 Electron 桌面端修改工作目录。',
+        emptyPathError: '请输入或选择有效的工作目录路径。',
+        appliedSuccess: '平台工作目录已切换并完成子目录校验。',
+        appliedMigrated: '平台工作目录已切换，当前设置库已安全迁移至新目录。',
+        appliedReloaded: '平台工作目录已切换，并已载入目标目录中已有的设置库。',
+        resetSuccess: '已恢复至默认平台工作目录。',
+        layoutCard: '标准子目录规划',
+        openDir: '打开',
+        subdirs: {
+          config: {
+            title: '平台设置与配置库',
+            desc: '存放全局设置数据库 settings.db、外观偏好、算力工作站与项目位置索引。',
+          },
+          library: {
+            title: '全局公共资料库 (Power Bins)',
+            desc: '存放全局资产索引 library.db 及 8 大素材分类目录，供所有项目零复制逻辑引用。',
+          },
+          projects: {
+            title: '缺省独立项目区',
+            desc: '新建独立项目的默认存储目录，每个项目保持独立骨架与 project.db。',
+          },
+          cache: {
+            title: '平台临时缓存',
+            desc: '存放缩略图缓存、远程资产下载暂存及可随时重建的中间文件。',
+          },
+          logs: {
+            title: '运行与诊断日志',
+            desc: '存放平台结构化运行日志与外部引擎（ComfyUI / FFmpeg）诊断输出。',
+          },
+        },
+      },
       comingSoonTitle: '预留设置分区',
       comingSoonDesc: '后续版本将在此持续补充对应配置项。',
       done: '完成',
@@ -198,6 +275,55 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         previewLabel: 'Live Preview',
         previewText: 'AirDirector Workbench · 00:01:24',
         resetDefaults: 'Reset Display Defaults',
+      },
+      storage: {
+        subtitle:
+          'Configure the platform workspace directory storing settings DB, global asset library, default projects, cache, and logs.',
+        workspaceCard: 'PLATFORM WORKSPACE',
+        badgeDefault: 'Default Workspace',
+        badgeCustom: 'Custom Workspace',
+        workspacePathLabel: 'Workspace Directory',
+        workspacePathDesc:
+          'Defaults to the workspace/ subdirectory under the application root. Standardized subdirectories are initialized automatically.',
+        chooseDir: 'Choose Folder',
+        openInFinder: 'Open Folder',
+        migrateSettingsLabel:
+          'Automatically migrate current settings.db if the target workspace has none',
+        defaultPathHint: 'Default:',
+        resetDefault: 'Reset to Default',
+        applyPath: 'Apply Path',
+        saving: 'Applying...',
+        loading: 'Loading platform workspace configuration...',
+        electronOnly: 'Directory changes require the Electron desktop app.',
+        emptyPathError: 'Please enter or select a valid workspace directory path.',
+        appliedSuccess: 'Platform workspace updated and subdirectories verified.',
+        appliedMigrated: 'Platform workspace updated and settings.db safely migrated.',
+        appliedReloaded: 'Platform workspace updated and existing settings.db loaded.',
+        resetSuccess: 'Restored default platform workspace directory.',
+        layoutCard: 'STANDARD SUBDIRECTORY LAYOUT',
+        openDir: 'Open',
+        subdirs: {
+          config: {
+            title: 'Platform Settings & Config',
+            desc: 'Stores settings.db, display preferences, remote workstations, and project location registry.',
+          },
+          library: {
+            title: 'Global Asset Library (Power Bins)',
+            desc: 'Stores library.db and 8 asset category folders for zero-copy logical references across projects.',
+          },
+          projects: {
+            title: 'Default Projects Folder',
+            desc: 'Default parent folder for newly created isolated project workspaces.',
+          },
+          cache: {
+            title: 'Platform Cache',
+            desc: 'Stores thumbnails, remote download staging, and regenerable temporary files.',
+          },
+          logs: {
+            title: 'Application & Engine Logs',
+            desc: 'Stores structured runtime logs and external engine diagnostics.',
+          },
+        },
       },
       comingSoonTitle: 'Upcoming Section',
       comingSoonDesc: 'Additional configuration options will be added here in upcoming milestones.',

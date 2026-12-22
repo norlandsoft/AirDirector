@@ -36,6 +36,10 @@ const api: AirDirectorBridgeApi = {
   updateWorkstationAgent: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_UPDATE_AGENT, id),
   rollbackWorkstationAgent: (id) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_ROLLBACK_AGENT, id),
+  getWorkspaceConfig: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_GET_CONFIG),
+  setWorkspaceDir: (input) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SET_DIR, input),
+  resetWorkspaceDir: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_RESET_DEFAULT),
+  openWorkspacePath: (subdir) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_OPEN_PATH, subdir),
   onEngineHealth: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, statuses: EngineHealthStatus[]) => cb(statuses);
     ipcRenderer.on(IPC_CHANNELS.ENGINE_HEALTH_STREAM, listener);

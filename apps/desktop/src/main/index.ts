@@ -1,14 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, shell } from 'electron';
 import {
   CreateProjectInputSchema,
   IPC_CHANNELS,
+  PLATFORM_WORKSPACE_SUBDIRS,
+  SetWorkspaceDirInputSchema,
   type DisplaySettings,
+  type PlatformWorkspaceSubdir,
   type ProjectSummary,
   type RemoteServiceAction,
   type RemoteServiceActionResult,
+  type SetWorkspaceDirResult,
+  type WorkspaceConfigInfo,
   type WorkstationInput,
   type WorkstationTestResult,
 } from '@airdirector/shared';
@@ -23,18 +28,36 @@ import {
   RelativePathGuard,
   SettingsDB,
   createProjectScaffold,
+  ensurePlatformWorkspaceScaffold,
+  migrateSettingsDbFile,
+  readBootstrapWorkspaceDir,
   readProjectJson,
+  resolveWorkspaceLayout,
   scanProjects,
   toProjectSummary,
+  validateWorkspaceDirCandidate,
+  writeBootstrapWorkspaceDir,
 } from '@airdirector/core';
 
-const DEFAULT_PROJECTS_DIR = process.env.AIRDIRECTOR_PROJECTS_DIR
-  ? path.resolve(process.env.AIRDIRECTOR_PROJECTS_DIR)
-  : path.join('/opt/AirDirector', 'projects');
+function resolveAppRoot(): string {
+  const candidates = [path.resolve(app.getAppPath(), '../..'), '/opt/AirDirector'];
+  for (const candidate of candidates) {
+    if (fs.existsSync(path.join(candidate, 'pnpm-workspace.yaml'))) {
+      return candidate;
+    }
+  }
+  return '/opt/AirDirector';
+}
 
-const DEFAULT_CONFIG_DIR = process.env.AIRDIRECTOR_CONFIG_DIR
-  ? path.resolve(process.env.AIRDIRECTOR_CONFIG_DIR)
-  : path.join('/opt/AirDirector', 'config');
+function getDefaultWorkspaceDir(): string {
+  return process.env.AIRDIRECTOR_WORKSPACE_DIR
+    ? path.resolve(process.env.AIRDIRECTOR_WORKSPACE_DIR)
+    : path.join(resolveAppRoot(), 'workspace');
+}
+
+function getBootstrapFilePath(): string {
+  return path.join(app.getPath('userData'), 'workspace-bootstrap.json');
+}
 
 const MIME_TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
@@ -56,14 +79,105 @@ let mainWindow: BrowserWindow | null = null;
 let activeProjectId: string | null = null;
 let activeProjectRoot: string | null = null;
 let activeProjectDb: ProjectDB | null = null;
+let activeWorkspaceLayout: WorkspaceConfigInfo | null = null;
 let settingsDb: SettingsDB | null = null;
 let isQuitting = false;
 
+function getWorkspaceLayout(): WorkspaceConfigInfo {
+  if (!activeWorkspaceLayout) {
+    const defaultDir = getDefaultWorkspaceDir();
+    activeWorkspaceLayout = ensurePlatformWorkspaceScaffold(defaultDir, defaultDir);
+  }
+  return resolveWorkspaceLayout(activeWorkspaceLayout.workspaceDir, getDefaultWorkspaceDir());
+}
+
 function getSettingsDb(): SettingsDB {
   if (!settingsDb) {
-    settingsDb = new SettingsDB(path.join(DEFAULT_CONFIG_DIR, 'settings.db'));
+    const layout = getWorkspaceLayout();
+    settingsDb = new SettingsDB(layout.settingsDbPath);
   }
   return settingsDb;
+}
+
+async function initializePlatformWorkspace(): Promise<void> {
+  const defaultDir = getDefaultWorkspaceDir();
+  const customDir = process.env.AIRDIRECTOR_WORKSPACE_DIR
+    ? path.resolve(process.env.AIRDIRECTOR_WORKSPACE_DIR)
+    : readBootstrapWorkspaceDir(getBootstrapFilePath());
+  const targetDir = customDir ?? defaultDir;
+
+  try {
+    activeWorkspaceLayout = ensurePlatformWorkspaceScaffold(targetDir, defaultDir);
+  } catch {
+    // Fallback to default workspace if a custom external volume is currently unavailable.
+    activeWorkspaceLayout = ensurePlatformWorkspaceScaffold(defaultDir, defaultDir);
+  }
+
+  // One-time safe migration from legacy <appRoot>/config/settings.db into <workspace>/config/settings.db
+  const legacySettingsDbPath = process.env.AIRDIRECTOR_CONFIG_DIR
+    ? path.join(path.resolve(process.env.AIRDIRECTOR_CONFIG_DIR), 'settings.db')
+    : path.join(resolveAppRoot(), 'config', 'settings.db');
+  if (!fs.existsSync(activeWorkspaceLayout.settingsDbPath) && fs.existsSync(legacySettingsDbPath)) {
+    try {
+      await migrateSettingsDbFile(legacySettingsDbPath, activeWorkspaceLayout.settingsDbPath);
+    } catch {
+      // If legacy migration fails, continue with a fresh settings.db rather than blocking startup.
+    }
+  }
+
+  settingsDb = new SettingsDB(activeWorkspaceLayout.settingsDbPath);
+}
+
+async function switchWorkspaceDirectory(
+  targetDir: string,
+  options: { migrateSettings: boolean; persistAsCustom: boolean }
+): Promise<SetWorkspaceDirResult> {
+  const defaultDir = getDefaultWorkspaceDir();
+  const resolvedTarget = validateWorkspaceDirCandidate(targetDir);
+  const prevLayout = getWorkspaceLayout();
+
+  if (resolvedTarget === prevLayout.workspaceDir) {
+    activeWorkspaceLayout = ensurePlatformWorkspaceScaffold(resolvedTarget, defaultDir);
+    if (!options.persistAsCustom) {
+      writeBootstrapWorkspaceDir(getBootstrapFilePath(), null);
+    }
+    return {
+      config: getWorkspaceLayout(),
+      migratedSettings: false,
+      reloadedExistingSettings: false,
+    };
+  }
+
+  const nextLayout = ensurePlatformWorkspaceScaffold(resolvedTarget, defaultDir);
+  const targetHasExistingDb = fs.existsSync(nextLayout.settingsDbPath);
+
+  if (settingsDb) {
+    await settingsDb.closeSafely();
+    settingsDb = null;
+  }
+
+  let migratedSettings = false;
+  if (!targetHasExistingDb && options.migrateSettings) {
+    migratedSettings = await migrateSettingsDbFile(
+      prevLayout.settingsDbPath,
+      nextLayout.settingsDbPath
+    );
+  }
+
+  writeBootstrapWorkspaceDir(
+    getBootstrapFilePath(),
+    options.persistAsCustom && nextLayout.workspaceDir !== defaultDir ? nextLayout.workspaceDir : null
+  );
+
+  activeWorkspaceLayout = nextLayout;
+  settingsDb = new SettingsDB(nextLayout.settingsDbPath);
+  mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId ?? '');
+
+  return {
+    config: getWorkspaceLayout(),
+    migratedSettings,
+    reloadedExistingSettings: targetHasExistingDb,
+  };
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -297,8 +411,19 @@ function registerAirMediaProtocol(): void {
 function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.APP_LIST_PROJECTS, () => {
     const map = new Map<string, ProjectSummary>();
-    for (const summary of scanProjects(DEFAULT_PROJECTS_DIR)) {
+    const workspaceProjectsDir = getWorkspaceLayout().projectsDir;
+    for (const summary of scanProjects(workspaceProjectsDir)) {
       map.set(summary.projectId, summary);
+    }
+    const legacyProjectsDir = process.env.AIRDIRECTOR_PROJECTS_DIR
+      ? path.resolve(process.env.AIRDIRECTOR_PROJECTS_DIR)
+      : path.join(resolveAppRoot(), 'projects');
+    if (legacyProjectsDir !== workspaceProjectsDir && fs.existsSync(legacyProjectsDir)) {
+      for (const summary of scanProjects(legacyProjectsDir)) {
+        if (!map.has(summary.projectId)) {
+          map.set(summary.projectId, summary);
+        }
+      }
     }
     for (const loc of getSettingsDb().listProjectLocations()) {
       if (map.has(loc.projectId)) continue;
@@ -316,11 +441,13 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.APP_GET_ACTIVE_PROJECT, () => getActiveSummary());
 
-  ipcMain.handle(IPC_CHANNELS.APP_GET_DEFAULT_PROJECTS_DIR, () => DEFAULT_PROJECTS_DIR);
+  ipcMain.handle(IPC_CHANNELS.APP_GET_DEFAULT_PROJECTS_DIR, () => getWorkspaceLayout().projectsDir);
 
   ipcMain.handle(IPC_CHANNELS.PROJECT_CREATE, async (_event, rawInput: unknown) => {
     const input = CreateProjectInputSchema.parse(rawInput);
-    const targetParent = input.parentDir ? path.resolve(input.parentDir) : DEFAULT_PROJECTS_DIR;
+    const targetParent = input.parentDir
+      ? path.resolve(input.parentDir)
+      : getWorkspaceLayout().projectsDir;
     const created = await createProjectScaffold(targetParent, input);
     await getSettingsDb().registerProjectLocation(created.summary.projectId, created.projectRoot);
     await closeActiveProject();
@@ -336,10 +463,14 @@ function registerIpcHandlers(): void {
       throw new Error('Invalid project id.');
     }
     const registered = getSettingsDb().getProjectLocation(projectId);
+    const workspaceProjectPath = path.join(getWorkspaceLayout().projectsDir, projectId);
+    const legacyProjectPath = path.join(resolveAppRoot(), 'projects', projectId);
     const projectRoot =
       registered && fs.existsSync(path.join(registered, 'project.json'))
         ? registered
-        : path.join(DEFAULT_PROJECTS_DIR, projectId);
+        : fs.existsSync(path.join(workspaceProjectPath, 'project.json'))
+          ? workspaceProjectPath
+          : legacyProjectPath;
     const summary = toProjectSummary(projectRoot, readProjectJson(projectRoot));
     await closeActiveProject();
     activeProjectId = summary.projectId;
@@ -502,6 +633,42 @@ function registerIpcHandlers(): void {
     const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
     return agent.rollbackAgent();
   });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSPACE_GET_CONFIG, () => getWorkspaceLayout());
+
+  ipcMain.handle(IPC_CHANNELS.WORKSPACE_SET_DIR, async (_event, rawInput: unknown) => {
+    const parsed = SetWorkspaceDirInputSchema.parse(rawInput);
+    return switchWorkspaceDirectory(parsed.workspaceDir, {
+      migrateSettings: parsed.migrateSettings,
+      persistAsCustom: true,
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSPACE_RESET_DEFAULT, async () => {
+    return switchWorkspaceDirectory(getDefaultWorkspaceDir(), {
+      migrateSettings: true,
+      persistAsCustom: false,
+    });
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSPACE_OPEN_PATH,
+    async (_event, subdir?: PlatformWorkspaceSubdir) => {
+      const layout = getWorkspaceLayout();
+      let targetPath = layout.workspaceDir;
+      if (subdir) {
+        if (!PLATFORM_WORKSPACE_SUBDIRS.includes(subdir)) {
+          throw new Error(`Invalid workspace subdirectory: ${subdir}`);
+        }
+        targetPath = path.join(layout.workspaceDir, subdir);
+      }
+      if (!fs.existsSync(targetPath)) {
+        fs.mkdirSync(targetPath, { recursive: true });
+      }
+      const errMsg = await shell.openPath(targetPath);
+      return errMsg === '';
+    }
+  );
 }
 
 function resolveAppIcon(): Electron.NativeImage | undefined {
@@ -600,7 +767,8 @@ function setupApplicationMenu(): void {
 
 app.setName('AirDirector');
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await initializePlatformWorkspace();
   setupApplicationMenu();
   registerAirMediaProtocol();
   registerIpcHandlers();

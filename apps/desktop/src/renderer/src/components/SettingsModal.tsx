@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { UI_MESSAGES, type AppLanguage } from '../i18n';
 import { SelectMenu } from './SelectMenu';
+import { StorageSection } from './StorageSection';
 import { WorkstationsSection } from './WorkstationsSection';
 import {
   DEFAULT_FONT_FAMILY,
@@ -177,6 +178,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               <h2 className="text-base font-semibold text-slate-100">{activeNavLabel}</h2>
               {activeSection === 'display' && (
                 <p className="mt-0.5 text-xs text-slate-400">{t.display.subtitle}</p>
+              )}
+              {activeSection === 'storage' && (
+                <p className="mt-0.5 text-xs text-slate-400">{t.storage.subtitle}</p>
               )}
             </div>
             <button
@@ -358,6 +362,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               </>
             ) : activeSection === 'workstations' ? (
               <WorkstationsSection />
+            ) : activeSection === 'storage' ? (
+              <StorageSection />
             ) : (
               <div
                 className="rounded-xl border border-dashed p-8 text-center"

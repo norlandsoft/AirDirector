@@ -10,9 +10,13 @@ import type {
   AgentStatusInfo,
   AgentUpdateResult,
   DisplaySettings,
+  PlatformWorkspaceSubdir,
   RemoteServiceAction,
   RemoteServiceActionResult,
   RemoteSystemTelemetry,
+  SetWorkspaceDirInput,
+  SetWorkspaceDirResult,
+  WorkspaceConfigInfo,
   WorkstationInput,
   WorkstationRecord,
   WorkstationTestResult,
@@ -47,6 +51,10 @@ export const IPC_CHANNELS = {
   WORKSTATION_AGENT_STATUS: 'workstation:agentStatus',
   WORKSTATION_UPDATE_AGENT: 'workstation:updateAgent',
   WORKSTATION_ROLLBACK_AGENT: 'workstation:rollbackAgent',
+  WORKSPACE_GET_CONFIG: 'workspace:getConfig',
+  WORKSPACE_SET_DIR: 'workspace:setDir',
+  WORKSPACE_RESET_DEFAULT: 'workspace:resetDefault',
+  WORKSPACE_OPEN_PATH: 'workspace:openPath',
 } as const;
 
 export interface AirDirectorBridgeApi {
@@ -78,6 +86,10 @@ export interface AirDirectorBridgeApi {
   getWorkstationAgentStatus(id: string): Promise<AgentStatusInfo | null>;
   updateWorkstationAgent(id: string): Promise<AgentUpdateResult>;
   rollbackWorkstationAgent(id: string): Promise<AgentRollbackResult>;
+  getWorkspaceConfig(): Promise<WorkspaceConfigInfo>;
+  setWorkspaceDir(input: SetWorkspaceDirInput): Promise<SetWorkspaceDirResult>;
+  resetWorkspaceDir(): Promise<SetWorkspaceDirResult>;
+  openWorkspacePath(subdir?: PlatformWorkspaceSubdir): Promise<boolean>;
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;
   onTaskProgress(cb: (task: TaskProgress) => void): () => void;
   onProjectMutated(cb: (projectId: string) => void): () => void;

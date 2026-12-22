@@ -520,6 +520,51 @@ export class ProjectDB {
     });
   }
 
+  async reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.listShotsByChapter(chapterId);
+      if (existing.length === 0) return this.listAllShots();
+
+      const existingById = new Map(existing.map((s) => [s.id, s]));
+      const nextOrder: string[] = [];
+      const seen = new Set<string>();
+      for (const id of orderedShotIds) {
+        if (existingById.has(id) && !seen.has(id)) {
+          seen.add(id);
+          nextOrder.push(id);
+        }
+      }
+      for (const shot of existing) {
+        if (!seen.has(shot.id)) {
+          seen.add(shot.id);
+          nextOrder.push(shot.id);
+        }
+      }
+
+      const now = new Date().toISOString();
+      const setTempStmt = this.db.prepare('UPDATE shots SET shot_no = ? WHERE id = ?');
+      const setFinalStmt = this.db.prepare(
+        'UPDATE shots SET shot_no = ?, sort_order = ?, updated_at = ? WHERE id = ?'
+      );
+
+      this.db.exec('BEGIN TRANSACTION');
+      try {
+        nextOrder.forEach((id, idx) => {
+          setTempStmt.run(-(idx + 1), id);
+        });
+        nextOrder.forEach((id, idx) => {
+          setFinalStmt.run(idx + 1, idx + 1, now, id);
+        });
+        this.db.exec('COMMIT');
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+
+      return this.listAllShots();
+    });
+  }
+
   async importStoryboard(
     projectId: string,
     payload: StoryboardImportPayload

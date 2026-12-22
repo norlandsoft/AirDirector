@@ -53,21 +53,9 @@ function formatUpdatedAt(iso: string, isZh: boolean): string {
   return `${y}-${m}-${d}`;
 }
 
-function formatGroupCode(rawCode: string, preset: PresetId): string {
-  const trimmed = rawCode.trim();
-  if (preset !== 'film') return trimmed;
-  const scMatch = /^sc[-_]?(\d+)$/i.exec(trimmed);
-  if (scMatch) {
-    return `SC${scMatch[1].padStart(2, '0')}`;
-  }
-  const chMatch = /^ch[-_]?(\d+)$/i.exec(trimmed);
-  if (chMatch) {
-    return `SC${chMatch[1].padStart(2, '0')}`;
-  }
-  if (/^SC/i.test(trimmed)) {
-    return `SC${trimmed.slice(2)}`;
-  }
-  return `SC_${trimmed}`;
+function formatDisplayGroupCode(index: number, preset: PresetId): string {
+  const prefix = preset === 'film' ? 'SC' : preset === 'tutorial' ? 'SEC' : 'SEG';
+  return `${prefix}${String(index + 1).padStart(2, '0')}`;
 }
 
 function computeNextGroupCode(chapters: ChapterRecord[], preset: PresetId): string {
@@ -99,6 +87,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const shots = useAppStore((s) => s.shots);
+  const setShots = useAppStore((s) => s.setShots);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
@@ -112,6 +101,12 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     id: string;
     position: 'before' | 'after';
   } | null>(null);
+  const [draggingShotId, setDraggingShotId] = useState<string | null>(null);
+  const [shotDragOverState, setShotDragOverState] = useState<{
+    id: string;
+    position: 'before' | 'after';
+  } | null>(null);
+  const [shotError, setShotError] = useState<string | null>(null);
   const t = UI_MESSAGES[language].workbench;
 
   const preset = activeProject?.preset ?? 'film';
@@ -225,6 +220,68 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     } catch (err) {
       setChapters(chapters);
       setChapterError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDropShot = async (
+    targetShotId: string,
+    position: 'before' | 'after',
+    droppedSourceId?: string
+  ): Promise<void> => {
+    const sourceId = draggingShotId || droppedSourceId || null;
+    setDraggingShotId(null);
+    setShotDragOverState(null);
+    if (!sourceId || sourceId === targetShotId) return;
+
+    const sourceShot = shots.find((s) => s.id === sourceId);
+    const targetShot = shots.find((s) => s.id === targetShotId);
+    if (!sourceShot || !targetShot || sourceShot.chapterId !== targetShot.chapterId) return;
+
+    const targetChapterId = targetShot.chapterId;
+    const sameChapterShots = shots.filter((s) => s.chapterId === targetChapterId);
+    const fromIndex = sameChapterShots.findIndex((s) => s.id === sourceId);
+    if (fromIndex === -1) return;
+
+    const reorderedGroup = [...sameChapterShots];
+    const [moved] = reorderedGroup.splice(fromIndex, 1);
+    let insertIndex = reorderedGroup.findIndex((s) => s.id === targetShotId);
+    if (position === 'after') {
+      insertIndex += 1;
+    }
+    reorderedGroup.splice(insertIndex, 0, moved);
+
+    const unchanged = reorderedGroup.every((s, idx) => s.id === sameChapterShots[idx]?.id);
+    if (unchanged) return;
+
+    const renumberedGroup = reorderedGroup.map((s, idx) => ({
+      ...s,
+      shotNo: idx + 1,
+      sortOrder: idx + 1,
+    }));
+    let groupCursor = 0;
+    const optimisticShots = shots.map((s) =>
+      s.chapterId === targetChapterId ? renumberedGroup[groupCursor++] : s
+    );
+
+    setShotError(null);
+    setShots(optimisticShots);
+    try {
+      const bridge = window.airDirector;
+      if (!bridge || typeof bridge.reorderShots !== 'function') {
+        throw new Error(
+          isZh
+            ? '主进程尚未加载镜头排序接口，请重启应用（pnpm dev）。'
+            : 'Shot reorder IPC not loaded in main process. Please restart the app.'
+        );
+      }
+      const persisted = await bridge.reorderShots(
+        targetChapterId,
+        renumberedGroup.map((s) => s.id)
+      );
+      setShots(persisted);
+    } catch (err) {
+      setShots(shots);
+      setShotError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -630,9 +687,9 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                 {t.emptyChapters}
               </div>
             ) : (
-              chapters.map((ch) => {
+              chapters.map((ch, chapterIndex) => {
                 const count = shots.filter((s) => s.chapterId === ch.id).length;
-                const displayCode = formatGroupCode(ch.code, preset);
+                const displayCode = formatDisplayGroupCode(chapterIndex, preset);
                 const isDragging = draggingChapterId === ch.id;
                 const isDragOverBefore =
                   dragOverState?.id === ch.id && dragOverState.position === 'before';
@@ -757,6 +814,19 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           </div>
 
           {/* Storyboard Shot Sheet Grid (live from project.db) */}
+          {shotError && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <span>{shotError}</span>
+              <button
+                type="button"
+                onClick={() => setShotError(null)}
+                className="shrink-0 text-rose-300/70 hover:text-rose-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {chapterShots.length === 0 ? (
             <div
               className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-12 text-center"
@@ -772,7 +842,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {chapterShots.map((shot) => {
+              {chapterShots.map((shot, shotIndex) => {
                 const brief = shot.brief;
                 const statusLabel =
                   shot.status === 'approved'
@@ -789,18 +859,70 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       ? 'bg-blue-500/15 text-blue-300'
                       : 'bg-amber-500/15 text-amber-300';
                 const hasFrames = Boolean(brief?.startFrameRelPath);
+                const isDraggingShot = draggingShotId === shot.id;
+                const isShotDragOverBefore =
+                  shotDragOverState?.id === shot.id && shotDragOverState.position === 'before';
+                const isShotDragOverAfter =
+                  shotDragOverState?.id === shot.id && shotDragOverState.position === 'after';
 
                 return (
                   <div
                     key={shot.id}
-                    className="flex flex-col gap-2.5 rounded-xl border p-4 transition hover:border-blue-500/45"
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggingShotId(shot.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', shot.id);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (!draggingShotId || draggingShotId === shot.id) return;
+                      e.dataTransfer.dropEffect = 'move';
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position =
+                        e.clientX - rect.left < rect.width / 2 ? 'before' : 'after';
+                      setShotDragOverState((prev) =>
+                        prev?.id === shot.id && prev.position === position
+                          ? prev
+                          : { id: shot.id, position }
+                      );
+                    }}
+                    onDragLeave={() => {
+                      setShotDragOverState((prev) => (prev?.id === shot.id ? null : prev));
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const droppedId = e.dataTransfer.getData('text/plain') || undefined;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position =
+                        e.clientX - rect.left < rect.width / 2 ? 'before' : 'after';
+                      void handleDropShot(shot.id, position, droppedId);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingShotId(null);
+                      setShotDragOverState(null);
+                    }}
+                    className={`group relative flex flex-col gap-2.5 rounded-xl border p-4 transition hover:border-blue-500/45 ${
+                      isDraggingShot ? 'opacity-40' : ''
+                    } ${
+                      isShotDragOverBefore || isShotDragOverAfter
+                        ? 'border-blue-400/70 ring-1 ring-blue-400/50'
+                        : ''
+                    }`}
                     style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
                   >
+                    {isShotDragOverBefore && (
+                      <div className="pointer-events-none absolute bottom-2 top-2 -left-1.5 w-1 rounded-full bg-blue-400" />
+                    )}
+                    {isShotDragOverAfter && (
+                      <div className="pointer-events-none absolute bottom-2 top-2 -right-1.5 w-1 rounded-full bg-blue-400" />
+                    )}
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
+                          <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-600 transition group-hover:text-slate-400 active:cursor-grabbing" />
                           <span className="mono text-[10px] font-semibold text-blue-400">
-                            Shot {String(shot.shotNo).padStart(3, '0')}
+                            Shot {String(shotIndex + 1).padStart(3, '0')}
                           </span>
                           {brief?.framing && (
                             <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400">

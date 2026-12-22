@@ -302,6 +302,40 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
     await db.closeSafely();
     const reopened = new ProjectDB(path.join(created.projectRoot, 'project.db'));
     expect(reopened.listChapters().map((c) => c.code)).toEqual(['SC03', 'SC01', 'SC02']);
+
+    // Verify shot drag-and-drop reorder keeps shot IDs intact while renumbering shotNo & sortOrder
+    const chId = initial[0].id;
+    const s1 = await reopened.createShot({
+      id: `${chId}-s001`,
+      chapterId: chId,
+      shotNo: 1,
+      title: '全景建立',
+      sortOrder: 1,
+    });
+    const s2 = await reopened.createShot({
+      id: `${chId}-s002`,
+      chapterId: chId,
+      shotNo: 2,
+      title: '中景跟拍',
+      sortOrder: 2,
+    });
+    const s3 = await reopened.createShot({
+      id: `${chId}-s003`,
+      chapterId: chId,
+      shotNo: 3,
+      title: '特写回眸',
+      sortOrder: 3,
+    });
+
+    await reopened.reorderShots(chId, [s3.id, s1.id, s2.id]);
+    const orderedShots = reopened.listShotsByChapter(chId);
+    expect(orderedShots.map((s) => s.id)).toEqual([s3.id, s1.id, s2.id]);
+    expect(orderedShots.map((s) => s.shotNo)).toEqual([1, 2, 3]);
+    expect(orderedShots.map((s) => s.sortOrder)).toEqual([1, 2, 3]);
+
     await reopened.closeSafely();
+    const reopenedAgain = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+    expect(reopenedAgain.listShotsByChapter(chId).map((s) => s.id)).toEqual([s3.id, s1.id, s2.id]);
+    await reopenedAgain.closeSafely();
   });
 });

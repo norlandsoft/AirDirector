@@ -610,6 +610,26 @@ function registerIpcHandlers(): void {
     }
   );
 
+  ipcMain.handle(
+    IPC_CHANNELS.SHOT_REORDER,
+    async (_event, chapterId: unknown, orderedShotIds: unknown) => {
+      if (!activeProjectDb || !activeProjectId) {
+        throw new Error('No active project.');
+      }
+      if (
+        typeof chapterId !== 'string' ||
+        !chapterId.trim() ||
+        !Array.isArray(orderedShotIds) ||
+        !orderedShotIds.every((id) => typeof id === 'string')
+      ) {
+        throw new Error('Invalid shot order payload.');
+      }
+      const reordered = await activeProjectDb.reorderShots(chapterId, orderedShotIds);
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      return reordered;
+    }
+  );
+
   ipcMain.handle(IPC_CHANNELS.STORYBOARD_IMPORT, async (_event, rawPayload: unknown) => {
     if (!activeProjectDb || !activeProjectId) {
       throw new Error('No active project.');

@@ -58,6 +58,7 @@ export const IPC_CHANNELS = {
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
   SHOT_LIST_ALL: 'shot:listAll',
   SHOT_UPDATE_BRIEF: 'shot:updateBrief',
+  SHOT_REORDER: 'shot:reorder',
   STORYBOARD_IMPORT: 'storyboard:import',
   BUDGET_GET_SUMMARY: 'budget:getSummary',
   ENGINE_HEALTH_STREAM: 'engine:healthStream',
@@ -115,6 +116,7 @@ export interface AirDirectorBridgeApi {
   listShotsByChapter(chapterId: string): Promise<ShotRecord[]>;
   listAllShots(): Promise<ShotRecord[]>;
   updateShotBrief(shotId: string, patch: Partial<ShotBriefMeta>): Promise<ShotRecord | null>;
+  reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]>;
   importStoryboard(payload: StoryboardImportPayload): Promise<StoryboardImportResult>;
   getBudgetSummary(): Promise<BudgetSummary | null>;
   cancelTask(taskId: string): Promise<boolean>;

@@ -3,6 +3,7 @@ import {
   Film,
   FolderPlus,
   HardDriveDownload,
+  Home,
   Layers,
   Library,
   Settings,
@@ -23,8 +24,34 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
   const language = useAppStore((s) => s.language);
   const projects = useAppStore((s) => s.projects);
   const activeProject = useAppStore((s) => s.activeProject);
+  const resetProjectState = useAppStore((s) => s.resetProjectState);
 
   const t = UI_MESSAGES[language];
+
+  const handleCloseProject = async (): Promise<void> => {
+    await window.airDirector?.closeProject();
+    resetProjectState();
+    setActiveRoute('workbench');
+  };
+
+  // Minimal draggable titlebar on the initial home screen (no project open)
+  if (!activeProject) {
+    return (
+      <header className="titlebar-drag flex h-11 shrink-0 items-center justify-end bg-transparent px-4 pl-24">
+        <div className="titlebar-no-drag flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title={t.topbar.settings}
+            aria-label={t.topbar.settings}
+            className="flex items-center justify-center rounded-full border border-white/10 bg-[#1d222e]/80 p-1.5 text-slate-300 backdrop-blur-md transition hover:bg-[#242a38]"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </header>
+    );
+  }
   const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
     { id: 'workbench', label: t.nav.storyboard, icon: Layers },
     { id: 'shot-studio', label: t.nav.shotStudio, icon: SlidersHorizontal },
@@ -60,6 +87,15 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
       }}
     >
       <div className="titlebar-no-drag flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handleCloseProject()}
+          title={language === 'zh' ? '返回项目首页' : 'Back to Home'}
+          aria-label={language === 'zh' ? '返回项目首页' : 'Back to Home'}
+          className="flex items-center justify-center rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 transition hover:bg-[#242a38]"
+        >
+          <Home className="h-3.5 w-3.5" />
+        </button>
         <nav className="flex items-center gap-1">
           {navItems.map(({ id, label, icon: Icon }) => {
             const active = activeRoute === id;

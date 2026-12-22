@@ -1,10 +1,29 @@
 import { useState } from 'react';
-import { ArrowRight, Clock, FolderPlus, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  Clock,
+  FolderPlus,
+  LayoutGrid,
+  List,
+  Sparkles,
+} from 'lucide-react';
 import { GENRE_PRESETS, type PresetId } from '@airdirector/shared';
+import appIcon from '../../assets/icon.png';
 import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
 import { SelectMenu } from '../../components/SelectMenu';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
+
+type ProjectsViewMode = 'grid' | 'list';
+const PROJECTS_VIEW_KEY = 'airdirector.homeProjectsView';
+
+function loadProjectsViewMode(): ProjectsViewMode {
+  try {
+    return window.localStorage.getItem(PROJECTS_VIEW_KEY) === 'list' ? 'list' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
 
 interface WorkbenchViewProps {
   onOpenNewProject: (preset?: PresetId) => void;
@@ -34,7 +53,17 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const [selectedTier, setSelectedTier] = useState('h3_draft');
+  const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
   const t = UI_MESSAGES[language].workbench;
+
+  const switchProjectsView = (mode: ProjectsViewMode): void => {
+    setProjectsView(mode);
+    try {
+      window.localStorage.setItem(PROJECTS_VIEW_KEY, mode);
+    } catch {
+      // Ignore storage errors.
+    }
+  };
 
   const handleOpenProject = async (projectId: string): Promise<void> => {
     const bridge = window.airDirector;
@@ -42,28 +71,49 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     await bridge.openProject(projectId);
   };
 
-  // Home screen when no project is open: clean New Project presets + existing projects grid
+  // Initial Home Screen (no project open):
+  // Top: AirDirector Hero Title Area | Middle: Create New Project | Bottom: Existing Projects (Grid/List)
   if (!activeProject) {
     return (
-      <div className="h-full overflow-y-auto px-6 py-8 md:px-10">
+      <div className="home-ambient-bg h-full overflow-y-auto px-6 pb-12 pt-4 md:px-10">
         <div className="mx-auto max-w-5xl space-y-10">
-          {/* New Project Section */}
+          {/* Top: AirDirector Brand Title Area */}
+          <header className="flex flex-col items-center py-6 text-center">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-[#151820]/80 shadow-xl ring-1 ring-blue-500/20">
+              <img
+                src={appIcon}
+                alt="AirDirector"
+                className="h-full w-full object-cover"
+                draggable={false}
+              />
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight text-slate-100 md:text-4xl">
+              AirDirector
+            </h1>
+            <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-400 md:text-[13px]">
+              {isZh
+                ? '本地优先 · 独立隔离的 AI 导演创作工作台'
+                : 'Local-first, isolated AI director workbench for long-form & cinematic creation'}
+            </p>
+          </header>
+
+          {/* Middle: Project Creation */}
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-xl font-semibold tracking-tight text-slate-100">
-                  {isZh ? '新建项目' : 'New Project'}
-                </h1>
-                <p className="mt-1 text-xs text-slate-400">
+                <h2 className="text-base font-semibold tracking-tight text-slate-100">
+                  {isZh ? '新建项目' : 'Create Project'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-400">
                   {isZh
-                    ? '选择一个创作类型快速创建独立项目空间'
-                    : 'Choose a preset below to create an isolated project workspace'}
+                    ? '选择一种创作类型，快速初始化规范化的独立项目空间'
+                    : 'Choose a studio preset to initialize an isolated project workspace'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onOpenNewProject()}
-                className="flex items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-500/15 px-4 py-2 text-xs font-medium text-blue-300 transition hover:bg-blue-500/25"
+                className="flex items-center gap-1.5 rounded-full border border-blue-500/40 bg-blue-500/15 px-4 py-1.5 text-xs font-medium text-blue-300 transition hover:bg-blue-500/25"
               >
                 <FolderPlus className="h-3.5 w-3.5" />
                 <span>{t.newProjectBtn}</span>
@@ -82,88 +132,195 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             </div>
           </section>
 
-          {/* Existing Projects Section (shown only when projects exist) */}
+          {/* Bottom: Existing Projects (Grid / List Toggle) */}
           {projects.length > 0 && (
             <section className="space-y-4">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-slate-100">
-                  {isZh ? '已有项目' : 'Recent Projects'}
-                </h2>
-                <span
-                  className="mono rounded-full px-2 py-0.5 text-[10px] font-medium"
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold tracking-tight text-slate-100">
+                    {isZh ? '已有项目' : 'Existing Projects'}
+                  </h2>
+                  <span
+                    className="mono rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    style={{
+                      background: 'var(--bg-hover)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {projects.length}
+                  </span>
+                </div>
+
+                {/* Grid / List Toggle */}
+                <div
+                  className="inline-flex items-center rounded-full border p-0.5"
                   style={{
-                    background: 'var(--bg-hover)',
-                    color: 'var(--text-secondary)',
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
                   }}
                 >
-                  {projects.length}
-                </span>
+                  <button
+                    type="button"
+                    onClick={() => switchProjectsView('grid')}
+                    title={isZh ? '卡片视图' : 'Card View'}
+                    aria-label={isZh ? '卡片视图' : 'Card View'}
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                      projectsView === 'grid'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    <span>{isZh ? '卡片' : 'Cards'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchProjectsView('list')}
+                    title={isZh ? '列表视图' : 'List View'}
+                    aria-label={isZh ? '列表视图' : 'List View'}
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                      projectsView === 'list'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <List className="h-3.5 w-3.5" />
+                    <span>{isZh ? '列表' : 'List'}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                {projects.map((project) => {
-                  const preset = GENRE_PRESETS[project.preset];
-                  const cover = PRESET_COVERS[project.preset];
-                  const specLabel = `${project.videoSpec.height >= 2160 ? '4K' : '1080p'} · ${project.videoSpec.fps}fps`;
-                  return (
-                    <button
-                      key={project.projectId}
-                      type="button"
-                      onClick={() => void handleOpenProject(project.projectId)}
-                      className="group flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-blue-500/50"
-                      style={{
-                        background: 'var(--bg-surface)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      <div className="relative h-28 w-full overflow-hidden">
-                        <img
-                          src={cover}
-                          alt={project.title}
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          draggable={false}
-                        />
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0"
-                          style={{
-                            background:
-                              'linear-gradient(0deg, rgba(8,11,18,0.68) 0%, rgba(8,11,18,0.12) 60%, rgba(8,11,18,0) 100%)',
-                          }}
-                        />
-                        <div className="absolute left-3 right-3 top-2.5 flex items-center justify-between gap-2">
-                          <span className="rounded-full border border-white/20 bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-md">
-                            {preset.label}
-                          </span>
-                          <span className="mono rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[10px] text-white/90 backdrop-blur-md">
-                            {specLabel}
+              {projectsView === 'grid' ? (
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {projects.map((project) => {
+                    const preset = GENRE_PRESETS[project.preset];
+                    const cover = PRESET_COVERS[project.preset];
+                    const specLabel = `${project.videoSpec.height >= 2160 ? '4K' : '1080p'} · ${project.videoSpec.fps}fps`;
+                    return (
+                      <button
+                        key={project.projectId}
+                        type="button"
+                        onClick={() => void handleOpenProject(project.projectId)}
+                        className="group flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-blue-500/50"
+                        style={{
+                          background: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <div className="relative h-28 w-full overflow-hidden">
+                          <img
+                            src={cover}
+                            alt={project.title}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            draggable={false}
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0"
+                            style={{
+                              background:
+                                'linear-gradient(0deg, rgba(8,11,18,0.68) 0%, rgba(8,11,18,0.12) 60%, rgba(8,11,18,0) 100%)',
+                            }}
+                          />
+                          <div className="absolute left-3 right-3 top-2.5 flex items-center justify-between gap-2">
+                            <span className="rounded-full border border-white/20 bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-md">
+                              {preset.label}
+                            </span>
+                            <span className="mono rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[10px] text-white/90 backdrop-blur-md">
+                              {specLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 p-3.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-semibold text-slate-100">
+                              {project.title}
+                            </div>
+                            {project.description && (
+                              <div className="mt-0.5 line-clamp-1 text-[11px] text-slate-400">
+                                {project.description}
+                              </div>
+                            )}
+                            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                              <Clock className="h-3 w-3 shrink-0" />
+                              <span>{formatUpdatedAt(project.updatedAt, isZh)}</span>
+                            </div>
+                          </div>
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 text-slate-400 transition group-hover:border-blue-500/40 group-hover:bg-blue-500/15 group-hover:text-blue-400">
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </span>
                         </div>
-                      </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className="divide-y overflow-hidden rounded-2xl border"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  {projects.map((project) => {
+                    const preset = GENRE_PRESETS[project.preset];
+                    const cover = PRESET_COVERS[project.preset];
+                    const specLabel = `${project.videoSpec.height >= 2160 ? '4K' : '1080p'} · ${project.videoSpec.fps}fps`;
+                    return (
+                      <button
+                        key={project.projectId}
+                        type="button"
+                        onClick={() => void handleOpenProject(project.projectId)}
+                        className="group flex w-full items-center gap-4 px-4 py-3 text-left transition hover:bg-white/5"
+                      >
+                        <div className="h-12 w-20 shrink-0 overflow-hidden rounded-lg">
+                          <img
+                            src={cover}
+                            alt={project.title}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            draggable={false}
+                          />
+                        </div>
 
-                      <div className="flex items-center justify-between gap-2 p-3.5">
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-semibold text-slate-100">
-                            {project.title}
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-slate-100">
+                              {project.title}
+                            </span>
+                            <span
+                              className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                              style={{
+                                background: 'var(--accent-blue-soft)',
+                                color: 'var(--accent-blue)',
+                              }}
+                            >
+                              {preset.label}
+                            </span>
                           </div>
                           {project.description && (
-                            <div className="mt-0.5 line-clamp-1 text-[11px] text-slate-400">
+                            <div className="mt-0.5 truncate text-[11px] text-slate-400">
                               {project.description}
                             </div>
                           )}
-                          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+                        </div>
+
+                        <div className="hidden shrink-0 items-center gap-5 text-[11px] text-slate-400 sm:flex">
+                          <span className="mono">{specLabel}</span>
+                          <span className="flex min-w-20 items-center justify-end gap-1">
                             <Clock className="h-3 w-3 shrink-0" />
                             <span>{formatUpdatedAt(project.updatedAt, isZh)}</span>
-                          </div>
+                          </span>
                         </div>
+
                         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 text-slate-400 transition group-hover:border-blue-500/40 group-hover:bg-blue-500/15 group-hover:text-blue-400">
                           <ArrowRight className="h-3.5 w-3.5" />
                         </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
         </div>

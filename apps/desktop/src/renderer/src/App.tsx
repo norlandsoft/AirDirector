@@ -23,6 +23,7 @@ export function App(): React.JSX.Element {
   const fontFamily = useAppStore((s) => s.fontFamily);
   const fontSize = useAppStore((s) => s.fontSize);
   const activeRoute = useAppStore((s) => s.activeRoute);
+  const activeProject = useAppStore((s) => s.activeProject);
   const setProjects = useAppStore((s) => s.setProjects);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const setChapters = useAppStore((s) => s.setChapters);
@@ -80,12 +81,15 @@ export function App(): React.JSX.Element {
         onOpenSettings={() => setSettingsOpen(true)}
       />
       <main className="flex-1 min-h-0 overflow-hidden">
-        {activeRoute === 'workbench' && (
+        {!activeProject || activeRoute === 'workbench' ? (
           <WorkbenchView onOpenNewProject={openNewProject} />
+        ) : activeRoute === 'shot-studio' ? (
+          <ShotStudioView />
+        ) : activeRoute === 'asset-pool' ? (
+          <AssetPoolView />
+        ) : (
+          <AssemblyView />
         )}
-        {activeRoute === 'shot-studio' && <ShotStudioView />}
-        {activeRoute === 'asset-pool' && <AssetPoolView />}
-        {activeRoute === 'assembly' && <AssemblyView />}
       </main>
       <NewProjectModal
         open={newProjectOpen}

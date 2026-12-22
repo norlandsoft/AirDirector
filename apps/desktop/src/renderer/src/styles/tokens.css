@@ -144,3 +144,15 @@ body,
 [data-theme="light"] .preset-card-selected {
   box-shadow: 0 0 0 2.5px var(--accent-blue), 0 12px 28px rgba(37, 99, 235, 0.24) !important;
 }
+
+/* Home screen subtle ambient hero gradient */
+.home-ambient-bg {
+  background:
+    radial-gradient(60% 42% at 50% 0%, rgba(59, 130, 246, 0.14) 0%, rgba(99, 102, 241, 0.06) 42%, transparent 78%),
+    var(--bg-canvas);
+}
+[data-theme="light"] .home-ambient-bg {
+  background:
+    radial-gradient(65% 44% at 50% 0%, rgba(59, 130, 246, 0.11) 0%, rgba(14, 165, 233, 0.05) 45%, transparent 80%),
+    var(--bg-canvas);
+}

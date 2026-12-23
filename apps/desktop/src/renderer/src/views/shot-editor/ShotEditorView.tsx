@@ -9,7 +9,6 @@ import {
   FileText,
   FolderOpen,
   ImagePlus,
-  Layers,
   Save,
   Search,
   Sliders,
@@ -86,7 +85,6 @@ export function ShotEditorView(): React.JSX.Element {
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [durationSec, setDurationSec] = useState(5);
-  const [continuityOverride, setContinuityOverride] = useState('');
   const [shootMode, setShootMode] = useState<ShootMode>('frames');
   const [startFrameRelPath, setStartFrameRelPath] = useState<string | null>(null);
   const [startFrameSource, setStartFrameSource] = useState<'local' | 'global_link'>('local');
@@ -123,14 +121,6 @@ export function ShotEditorView(): React.JSX.Element {
     setPrompt(b.prompt ?? '');
     const clampedDuration = Math.min(15, Math.max(3, Math.round(b.durationSec ?? 5)));
     setDurationSec(clampedDuration);
-    const legacyParts = [
-      b.characterNames?.length ? `角色：${b.characterNames.join('、')}` : '',
-      b.locationName ? `场景：${b.locationName}` : '',
-      b.propNote ? `服化道：${b.propNote}` : '',
-    ].filter(Boolean);
-    setContinuityOverride(
-      b.continuityNote !== undefined ? b.continuityNote : legacyParts.join('；')
-    );
     setShootMode(b.shootMode ?? (b.startFrameRelPath || b.endFrameRelPath ? 'frames' : 'ingredients'));
     setStartFrameRelPath(b.startFrameRelPath ?? null);
     setStartFrameSource(b.startFrameSource ?? 'local');
@@ -229,7 +219,6 @@ export function ShotEditorView(): React.JSX.Element {
       title: title.trim() || `Shot ${String(shot.shotNo).padStart(3, '0')}`,
       prompt: prompt.trim(),
       durationSec: cleanDuration,
-      continuityNote: continuityOverride.trim(),
       shootMode,
       engine: 'comfyui',
       ...(startFrameRelPath
@@ -265,7 +254,6 @@ export function ShotEditorView(): React.JSX.Element {
       setSaving(false);
     }
   }, [
-    continuityOverride,
     durationSec,
     endFrameRelPath,
     endFrameSource,
@@ -571,73 +559,6 @@ export function ShotEditorView(): React.JSX.Element {
               </div>
             }
           />
-
-          {/* Card 3: Continuity Note (Inherits from Scene by default; single-shot Override supported) */}
-          {(() => {
-            const inheritedContinuity = chapter?.continuityNote ?? '';
-            const isOverridden = continuityOverride.trim().length > 0;
-            const displayedContinuity = isOverridden ? continuityOverride : inheritedContinuity;
-            return (
-              <section
-                className="rounded-xl border p-4 space-y-2.5"
-                style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-blue-400" />
-                    <h2 className="text-xs font-semibold text-slate-100">
-                      {isZh ? '场记' : 'Continuity Note'}
-                    </h2>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                        isOverridden
-                          ? 'bg-amber-500/15 text-amber-300'
-                          : 'bg-emerald-500/15 text-emerald-300'
-                      }`}
-                    >
-                      {isOverridden
-                        ? isZh
-                          ? '单镜覆写'
-                          : 'Shot Override'
-                        : isZh
-                          ? `继承自 ${sceneCode || '本场'}`
-                          : `Inherited from ${sceneCode || 'Scene'}`}
-                    </span>
-                  </div>
-                  {isOverridden && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setContinuityOverride('');
-                        setDirty(true);
-                      }}
-                      className="text-[11px] text-blue-400 hover:underline"
-                    >
-                      {isZh ? '恢复继承本场' : 'Reset to Scene'}
-                    </button>
-                  )}
-                </div>
-
-                <textarea
-                  rows={3}
-                  value={displayedContinuity}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setContinuityOverride(
-                      next.trim() === inheritedContinuity.trim() ? '' : next
-                    );
-                    setDirty(true);
-                  }}
-                  placeholder={
-                    isZh
-                      ? '默认继承本场场记；直接在此编辑可对该镜头进行临时覆写...'
-                      : 'Inherits scene continuity note; edit here to override for this shot...'
-                  }
-                  className="w-full resize-y rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                />
-              </section>
-            );
-          })()}
         </div>
 
         {/* Right: Generation Parameters Inspector (Duration + Seed) */}

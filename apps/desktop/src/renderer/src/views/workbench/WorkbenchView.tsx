@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowRight,
   AudioWaveform,
@@ -145,9 +145,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     position: 'before' | 'after';
   } | null>(null);
   const [shotError, setShotError] = useState<string | null>(null);
-  const [chapterContinuity, setChapterContinuity] = useState('');
-  const [continuitySaving, setContinuitySaving] = useState(false);
-  const [continuitySaved, setContinuitySaved] = useState(false);
   const [addingShot, setAddingShot] = useState(false);
   const [newShotTitle, setNewShotTitle] = useState('');
   const [newShotFraming, setNewShotFraming] = useState('');
@@ -176,41 +173,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     showGroupSidebar && selectedChapterId
       ? shots.filter((s) => s.chapterId === selectedChapterId)
       : shots;
-
-  const activeChapter =
-    chapters.find((c) => c.id === selectedChapterId) ?? chapters[0] ?? null;
-  const activeChapterIndex = activeChapter
-    ? chapters.findIndex((c) => c.id === activeChapter.id)
-    : -1;
-  const activeChapterCode =
-    activeChapterIndex >= 0
-      ? `${groupUnit}${String(activeChapterIndex + 1).padStart(2, '0')}`
-      : activeChapter?.code ?? '';
-
-  useEffect(() => {
-    setChapterContinuity(activeChapter?.continuityNote ?? '');
-    setContinuitySaved(false);
-  }, [activeChapter?.id, activeChapter?.continuityNote]);
-
-  const handleSaveChapterContinuity = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !activeChapter) return;
-    const trimmed = chapterContinuity.trim();
-    if (trimmed === (activeChapter.continuityNote ?? '').trim()) return;
-    setContinuitySaving(true);
-    try {
-      const updated = await bridge.updateChapterContinuity(activeChapter.id, trimmed);
-      if (updated) {
-        setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
-        setContinuitySaved(true);
-        window.setTimeout(() => setContinuitySaved(false), 1800);
-      }
-    } catch (err) {
-      setShotError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setContinuitySaving(false);
-    }
-  };
 
   const handleOpenShotEditor = (shotId: string, chapterId: string): void => {
     setSelectedChapterId(chapterId);
@@ -964,55 +926,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               </button>
             </div>
           </div>
-
-          {/* Scene Continuity Note (Primary Entry: single paragraph, inherited by all shots in this scene) */}
-          {activeChapter && (
-            <div
-              className="rounded-xl border px-4 py-3 space-y-2"
-              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-slate-100">
-                    {isZh ? '本场场记' : 'Scene Continuity'}
-                  </span>
-                  {activeChapterCode && (
-                    <span className="mono rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-300">
-                      {activeChapterCode} · {activeChapter.title}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                  {continuitySaving ? (
-                    <span className="text-blue-300">{isZh ? '保存中...' : 'Saving...'}</span>
-                  ) : continuitySaved ? (
-                    <span className="text-emerald-400">{isZh ? '已保存' : 'Saved'}</span>
-                  ) : (
-                    <span>
-                      {isZh
-                        ? '本场镜头与拍摄默认自动继承，支持单镜临时覆写'
-                        : 'Inherited by all shots & Shoot view (overridable per shot)'}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <textarea
-                rows={2}
-                value={chapterContinuity}
-                onChange={(e) => {
-                  setChapterContinuity(e.target.value);
-                  if (continuitySaved) setContinuitySaved(false);
-                }}
-                onBlur={() => void handleSaveChapterContinuity()}
-                placeholder={
-                  isZh
-                    ? '整段记录本场时间、天气光影、人物妆造与道具连戏要点（例如：深夜小雨、冷蓝霓虹湿反光；林夏穿黑色风衣持透明长柄伞，左袖微湿）...'
-                    : 'Write a single paragraph for scene time, lighting, wardrobe & prop continuity...'
-                }
-                className="w-full resize-y rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-              />
-            </div>
-          )}
 
           {/* Storyboard Shot Sheet Grid (live from project.db) */}
           {shotError && (

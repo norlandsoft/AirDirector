@@ -124,8 +124,9 @@ export function PageHeroHeader({
         </div>
         <div className="flex min-w-0 items-baseline gap-7">
           <h1
-            className="shrink-0 text-[18px] font-bold leading-tight tracking-tight"
+            className="shrink-0 text-[22px] font-normal leading-tight tracking-[0.04em]"
             style={{
+              fontFamily: 'var(--font-display)',
               color: 'var(--text-primary)',
               textShadow: 'var(--hero-title-glow)',
             }}

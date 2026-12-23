@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   DisplaySettingsSchema,
   WorkstationInputSchema,
+  inferWorkstationProvider,
   type DisplaySettings,
   type TelaMode,
   type WorkstationInput,
@@ -169,11 +170,50 @@ export class SettingsDB {
     return this.writeQueue.enqueue(() => {
       const now = new Date().toISOString();
       const existing = this.getWorkstation(id);
+      const inferredProvider =
+        rawInput.provider ?? inferWorkstationProvider(normalizedBase, normalizedAgent);
 
-      if (input.isDefault) {
+      const resolvedServiceType = rawInput.serviceType ?? existing?.serviceType ?? input.serviceType;
+      const resolvedTelaUrl = rawInput.telaUrl !== undefined ? normalizedTela : (existing?.telaUrl ?? '');
+      const resolvedTelaMode = rawInput.telaMode ?? existing?.telaMode ?? input.telaMode;
+      const resolvedGpuModel =
+        rawInput.gpuModel !== undefined ? input.gpuModel.trim() : (existing?.gpuModel ?? '');
+      const resolvedHourlyRate =
+        rawInput.hourlyRateCny !== undefined
+          ? input.hourlyRateCny
+          : (existing?.hourlyRateCny ?? input.hourlyRateCny);
+      const resolvedMaxConcurrent =
+        rawInput.maxConcurrentPerNode !== undefined
+          ? input.maxConcurrentPerNode
+          : (existing?.maxConcurrentPerNode ?? input.maxConcurrentPerNode);
+      const resolvedServiceStatus =
+        rawInput.serviceStatus ?? existing?.serviceStatus ?? input.serviceStatus;
+      const resolvedSshHost =
+        rawInput.sshHost !== undefined ? input.sshHost.trim() : (existing?.sshHost ?? '');
+      const resolvedSshPort =
+        rawInput.sshPort !== undefined ? (input.sshPort ?? null) : (existing?.sshPort ?? null);
+      const resolvedAuthToken =
+        rawInput.authToken !== undefined ? input.authToken : (existing?.authToken ?? '');
+      const resolvedEnabled =
+        rawInput.enabled !== undefined ? input.enabled : (existing?.enabled ?? true);
+      const resolvedNotes =
+        rawInput.notes !== undefined ? input.notes.trim() : (existing?.notes ?? '');
+
+      let resolvedIsDefault =
+        rawInput.isDefault !== undefined ? input.isDefault : (existing?.isDefault ?? false);
+      if (!existing && rawInput.isDefault === undefined) {
+        const countRow = this.db
+          .prepare('SELECT COUNT(*) AS cnt FROM workstations')
+          .get() as { cnt: number };
+        if (countRow.cnt === 0) {
+          resolvedIsDefault = true;
+        }
+      }
+
+      if (resolvedIsDefault) {
         this.db
           .prepare('UPDATE workstations SET is_default = 0 WHERE service_type = ? AND id != ?')
-          .run(input.serviceType, id);
+          .run(resolvedServiceType, id);
       }
 
       if (existing) {
@@ -189,22 +229,22 @@ export class SettingsDB {
           )
           .run(
             input.name.trim(),
-            input.provider,
-            input.serviceType,
+            inferredProvider,
+            resolvedServiceType,
             normalizedBase,
             normalizedAgent,
-            normalizedTela,
-            input.telaMode,
-            input.gpuModel.trim(),
-            input.hourlyRateCny,
-            input.maxConcurrentPerNode,
-            input.serviceStatus,
-            input.sshHost.trim(),
-            input.sshPort ?? null,
-            input.authToken,
-            input.enabled ? 1 : 0,
-            input.isDefault ? 1 : 0,
-            input.notes.trim(),
+            resolvedTelaUrl,
+            resolvedTelaMode,
+            resolvedGpuModel,
+            resolvedHourlyRate,
+            resolvedMaxConcurrent,
+            resolvedServiceStatus,
+            resolvedSshHost,
+            resolvedSshPort,
+            resolvedAuthToken,
+            resolvedEnabled ? 1 : 0,
+            resolvedIsDefault ? 1 : 0,
+            resolvedNotes,
             now,
             id
           );
@@ -220,22 +260,22 @@ export class SettingsDB {
           .run(
             id,
             input.name.trim(),
-            input.provider,
-            input.serviceType,
+            inferredProvider,
+            resolvedServiceType,
             normalizedBase,
             normalizedAgent,
-            normalizedTela,
-            input.telaMode,
-            input.gpuModel.trim(),
-            input.hourlyRateCny,
-            input.maxConcurrentPerNode,
-            input.serviceStatus,
-            input.sshHost.trim(),
-            input.sshPort ?? null,
-            input.authToken,
-            input.enabled ? 1 : 0,
-            input.isDefault ? 1 : 0,
-            input.notes.trim(),
+            resolvedTelaUrl,
+            resolvedTelaMode,
+            resolvedGpuModel,
+            resolvedHourlyRate,
+            resolvedMaxConcurrent,
+            resolvedServiceStatus,
+            resolvedSshHost,
+            resolvedSshPort,
+            resolvedAuthToken,
+            resolvedEnabled ? 1 : 0,
+            resolvedIsDefault ? 1 : 0,
+            resolvedNotes,
             now,
             now
           );
@@ -250,26 +290,34 @@ export class SettingsDB {
     status: 'online' | 'offline',
     latencyMs: number | null,
     checkedAt: string,
-    serviceStatus?: WorkstationServiceStatus
+    serviceStatus?: WorkstationServiceStatus,
+    detected?: {
+      gpuModel?: string;
+      provider?: WorkstationProvider;
+      telaMode?: TelaMode;
+    }
   ): Promise<void> {
     await this.writeQueue.enqueue(() => {
+      const sets: string[] = ['last_status = ?', 'last_latency_ms = ?', 'last_checked_at = ?'];
+      const params: unknown[] = [status, latencyMs, checkedAt];
       if (serviceStatus) {
-        this.db
-          .prepare(
-            `UPDATE workstations
-             SET last_status = ?, last_latency_ms = ?, last_checked_at = ?, service_status = ?
-             WHERE id = ?`
-          )
-          .run(status, latencyMs, checkedAt, serviceStatus, id);
-      } else {
-        this.db
-          .prepare(
-            `UPDATE workstations
-             SET last_status = ?, last_latency_ms = ?, last_checked_at = ?
-             WHERE id = ?`
-          )
-          .run(status, latencyMs, checkedAt, id);
+        sets.push('service_status = ?');
+        params.push(serviceStatus);
       }
+      if (detected?.gpuModel) {
+        sets.push('gpu_model = ?');
+        params.push(detected.gpuModel);
+      }
+      if (detected?.provider) {
+        sets.push('provider = ?');
+        params.push(detected.provider);
+      }
+      if (detected?.telaMode) {
+        sets.push('tela_mode = ?');
+        params.push(detected.telaMode);
+      }
+      params.push(id);
+      this.db.prepare(`UPDATE workstations SET ${sets.join(', ')} WHERE id = ?`).run(...params);
     });
   }
 
@@ -335,7 +383,7 @@ export class SettingsDB {
       agentUrl: String(r.agent_url ?? ''),
       telaUrl: String(r.tela_url ?? ''),
       telaMode: (r.tela_mode ? String(r.tela_mode) : 'embedded') as TelaMode,
-      gpuModel: String(r.gpu_model ?? 'RTX 5090 32GB'),
+      gpuModel: String(r.gpu_model ?? ''),
       hourlyRateCny: Number(r.hourly_rate_cny ?? 0),
       maxConcurrentPerNode: Number(r.max_concurrent_per_node ?? 1),
       serviceStatus: (r.service_status ? String(r.service_status) : 'unknown') as WorkstationServiceStatus,

@@ -21,6 +21,27 @@ export type DisplaySettings = z.infer<typeof DisplaySettingsSchema>;
 export const WorkstationProviderSchema = z.enum(['autodl', 'runpod', 'local', 'custom']);
 export type WorkstationProvider = z.infer<typeof WorkstationProviderSchema>;
 
+export function inferWorkstationProvider(baseUrl: string, agentUrl = ''): WorkstationProvider {
+  const urls = [baseUrl, agentUrl].filter(Boolean);
+  for (const raw of urls) {
+    try {
+      const host = new URL(raw).hostname.toLowerCase();
+      if (host.endsWith('.seetacloud.com') || host === 'seetacloud.com' || host.includes('autodl')) {
+        return 'autodl';
+      }
+      if (host.endsWith('.runpod.net') || host.endsWith('.runpod.io') || host.includes('runpod')) {
+        return 'runpod';
+      }
+      if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0') {
+        return 'local';
+      }
+    } catch {
+      // Ignore invalid URL during inference
+    }
+  }
+  return 'custom';
+}
+
 export const WorkstationServiceTypeSchema = z.enum(['comfyui', 'tela', 'custom']);
 export type WorkstationServiceType = z.infer<typeof WorkstationServiceTypeSchema>;
 
@@ -41,8 +62,8 @@ const OptionalHttpUrlSchema = z
 export const WorkstationInputSchema = z.object({
   id: z.string().min(1).max(128).optional(),
   name: z.string().min(1).max(100),
-  provider: WorkstationProviderSchema,
-  serviceType: WorkstationServiceTypeSchema,
+  provider: WorkstationProviderSchema.optional(),
+  serviceType: WorkstationServiceTypeSchema.optional().default('comfyui'),
   /** Primary ComfyUI / data-plane URL (e.g. :6006). Kept in sync with `comfyUrl`. */
   baseUrl: z
     .string()
@@ -51,12 +72,12 @@ export const WorkstationInputSchema = z.object({
       (u) => u.startsWith('http://') || u.startsWith('https://'),
       '仅支持 http:// 或 https:// 协议'
     ),
-  /** Control-plane Python Agent URL (e.g. :6008). Replaces legacy SSH channel. */
+  /** Control-plane Python Agent URL (e.g. :6008). Also relays other local services. */
   agentUrl: OptionalHttpUrlSchema.optional().default(''),
-  /** Optional standalone Tela inference service URL (e.g. :6009). */
+  /** Optional standalone Tela inference service URL (legacy; normally relayed via Agent). */
   telaUrl: OptionalHttpUrlSchema.optional().default(''),
   telaMode: TelaModeSchema.optional().default('embedded'),
-  gpuModel: z.string().max(100).optional().default('RTX 5090 32GB'),
+  gpuModel: z.string().max(100).optional().default(''),
   hourlyRateCny: z.number().nonnegative().optional().default(0),
   maxConcurrentPerNode: z.number().int().min(1).max(4).optional().default(1),
   serviceStatus: WorkstationServiceStatusSchema.optional().default('unknown'),
@@ -64,12 +85,12 @@ export const WorkstationInputSchema = z.object({
   sshHost: z.string().max(255).optional().default(''),
   sshPort: z.number().int().min(1).max(65535).nullable().optional().default(null),
   authToken: z.string().max(512).optional().default(''),
-  enabled: z.boolean().default(true),
-  isDefault: z.boolean().default(false),
+  enabled: z.boolean().optional().default(true),
+  isDefault: z.boolean().optional().default(false),
   notes: z.string().max(500).optional().default(''),
 });
 
-export type WorkstationInput = z.infer<typeof WorkstationInputSchema>;
+export type WorkstationInput = z.input<typeof WorkstationInputSchema>;
 
 export interface WorkstationRecord {
   id: string;
@@ -114,6 +135,9 @@ export interface WorkstationTestResult {
   agent?: ChannelProbeStatus;
   comfy?: ChannelProbeStatus;
   tela?: ChannelProbeStatus;
+  detectedGpuModel?: string;
+  detectedTelaMode?: TelaMode;
+  detectedProvider?: WorkstationProvider;
 }
 
 export type RemoteServiceAction = 'start' | 'stop' | 'restart' | 'free_vram';

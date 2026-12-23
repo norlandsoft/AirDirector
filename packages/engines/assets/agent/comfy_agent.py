@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import http.client
 import io
 import json
 import os
@@ -43,6 +44,7 @@ import secrets
 import shlex
 import shutil
 import signal
+import socket
 import stat as stat_mod
 import subprocess
 import sys
@@ -54,8 +56,14 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airfactory-agent/1.1.0"
+AGENT_VERSION = "airfactory-agent/1.2.0"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
+PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
+PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
+HOP_BY_HOP_HEADERS = {
+    "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+    "te", "trailers", "transfer-encoding", "upgrade", "host",
+}
 WRITE_MAX_BODY = 8 * 1024 * 1024         # 文本写入上限 8MB
 DOWNLOAD_CHUNK = 1 << 20                 # 下载流式块 1MB
 EXEC_MAX_LINES = 4000                    # exec 输出行数上限
@@ -118,6 +126,9 @@ CONFIG_DEFAULTS = {
     # ComfyUI 额外启动参数：显卡/驱动差异要靠它调整（如 --disable-cuda-malloc、
     # --reserve-vram 1），避免为一次实例级调参改 agent 代码重新部署。
     "comfy_extra_args": [],
+    # 本机服务中转映射（AutoDL 仅开放 2 个端口给 ComfyUI 与 Agent，其余本机服务经 Agent 中转）
+    "proxy_services": {"tela": 6009},
+    "proxy_timeout_sec": 300,
 }
 
 
@@ -148,6 +159,19 @@ class Config:
         # 额外启动参数：只接受字符串数组，空串与空白项直接丢弃
         self.comfy_extra_args = [str(x) for x in data.get("comfy_extra_args", [])
                                  if str(x).strip()]
+        raw_proxy = data.get("proxy_services", CONFIG_DEFAULTS["proxy_services"])
+        self.proxy_services = {}
+        if isinstance(raw_proxy, dict):
+            for k, v in raw_proxy.items():
+                try:
+                    p = int(v)
+                    if 1 <= p <= 65535 and str(k).strip():
+                        self.proxy_services[str(k).strip()] = p
+                except (TypeError, ValueError):
+                    pass
+        if not self.proxy_services:
+            self.proxy_services = dict(CONFIG_DEFAULTS["proxy_services"])
+        self.proxy_timeout_sec = int(data.get("proxy_timeout_sec", CONFIG_DEFAULTS["proxy_timeout_sec"]))
         # 环境变量覆盖（平台/部署脚本注入场景）
 
         self.comfy_dir = os.path.abspath(os.path.expanduser(
@@ -202,6 +226,8 @@ class Config:
             "node_timeout_sec": self.node_timeout_sec,
             "exec_timeout_sec": self.exec_timeout_sec,
             "comfy_extra_args": self.comfy_extra_args,
+            "proxy_services": self.proxy_services,
+            "proxy_timeout_sec": self.proxy_timeout_sec,
         }
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -2192,6 +2218,8 @@ def route_info(app: App, handler: "AgentHandler", params: dict):
         "customNodesDir": nodes_dir(cfg),
         "python": {"path": python, "version": python_version},
         "gpuAvailable": bool(shutil.which("nvidia-smi")),
+        "proxySupported": True,
+        "proxyServices": cfg.proxy_services,
         "configPath": cfg.path,
     }
 
@@ -2444,10 +2472,98 @@ def route_files_write(app: App, handler: "AgentHandler", params: dict):
     return write_file(handler, app.cfg, app.rt, rel, overwrite)
 
 
+def resolve_proxy_target(cfg: Config, target: str) -> tuple:
+    """解析本机中转目标：支持命名服务（如 tela）或 1024-65535 回环端口，严禁转发到外部主机。"""
+    name = (target or "").strip()
+    if not name:
+        raise HttpError(400, "bad_request", "中转目标不能为空")
+    if name in cfg.proxy_services:
+        port = cfg.proxy_services[name]
+    elif name.isdigit():
+        port = int(name)
+        if port < 1024 or port > 65535:
+            raise HttpError(400, "bad_request", f"中转端口超出允许范围（1024-65535）：{port}")
+    else:
+        raise HttpError(400, "bad_request", f"未知的中转服务：{name}")
+    if port == cfg.listen_port:
+        raise HttpError(400, "bad_request", "禁止中转到 Agent 自身端口")
+    return name, port
+
+
+def probe_loopback_port(port: int, timeout: float = 0.4) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def route_proxy_services(app: App, handler: "AgentHandler", params: dict):
+    services = {}
+    for name, port in app.cfg.proxy_services.items():
+        services[name] = {
+            "port": port,
+            "reachable": probe_loopback_port(port),
+        }
+    return {"services": services}
+
+
+def handle_proxy(app: App, handler: "AgentHandler", method: str,
+                 target: str, subpath: str, query: str) -> None:
+    """HTTP 本机服务中转：严格仅连接 127.0.0.1:<port>，用于 AutoDL 双端口场景代理其余本机服务。"""
+    name, port = resolve_proxy_target(app.cfg, target)
+    upstream_path = subpath if subpath.startswith("/") else ("/" + subpath)
+    if query:
+        upstream_path = f"{upstream_path}?{query}"
+
+    body = None
+    if method in ("POST", "PUT", "PATCH", "DELETE"):
+        body = handler.read_body(PROXY_MAX_BODY)
+
+    req_headers = {}
+    for k, v in handler.headers.items():
+        lk = k.lower()
+        if lk in HOP_BY_HOP_HEADERS:
+            continue
+        req_headers[k] = v
+    req_headers["Host"] = f"127.0.0.1:{port}"
+    if body is not None:
+        req_headers["Content-Length"] = str(len(body))
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=app.cfg.proxy_timeout_sec)
+    try:
+        conn.request(method, upstream_path, body=body, headers=req_headers)
+        resp = conn.getresponse()
+        resp_body = resp.read() if method != "HEAD" else b""
+        resp_headers = []
+        for k, v in resp.getheaders():
+            if k.lower() in HOP_BY_HOP_HEADERS or k.lower() == "content-length":
+                continue
+            resp_headers.append((k, v))
+        resp_headers.append(("Content-Length", str(len(resp_body))))
+        resp_headers.append(("X-AirDirector-Proxy-Target", f"{name}:{port}"))
+        handler.send_raw_headers(resp.status, resp_headers)
+        if resp_body and method != "HEAD":
+            handler.wfile.write(resp_body)
+        return resp.status
+    except (TimeoutError, socket.timeout):
+        raise HttpError(504, "upstream_timeout",
+                        f"本机服务 {name} (127.0.0.1:{port}) 响应超时")
+    except (ConnectionRefusedError, OSError, http.client.HTTPException) as exc:
+        raise HttpError(502, "upstream_unreachable",
+                        f"本机服务 {name} (127.0.0.1:{port}) 不可达：{exc}")
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 GET_ROUTES = {
     "/health": route_health,
     "/api/info": route_info,
     "/api/system": route_system,
+    "/api/proxy/services": route_proxy_services,
     "/api/service/status": route_service_status,
     "/api/service/logs": route_service_logs,
     "/api/service/version": route_service_version,
@@ -2567,21 +2683,37 @@ class AgentHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._dispatch("POST")
 
+    def do_PUT(self):
+        self._dispatch("PUT")
+
+    def do_PATCH(self):
+        self._dispatch("PATCH")
+
     def do_DELETE(self):
         self._dispatch("DELETE")
 
+    def do_HEAD(self):
+        self._dispatch("HEAD")
+
     def _dispatch(self, method: str) -> None:
         began = time.time()
-        path = urllib.parse.urlsplit(self.path).path
+        split = urllib.parse.urlsplit(self.path)
+        path = split.path
         status = 500
         self._body_consumed = 0
         try:
+            app = get_app(self)
+            if path.startswith("/api/proxy/") and path != "/api/proxy/services":
+                rest = path[len("/api/proxy/"):]
+                target, _, subpath = rest.partition("/")
+                status = handle_proxy(app, self, method, target, "/" + subpath, split.query)
+                return
             routes = GET_ROUTES if method == "GET" else (
-                POST_ROUTES if method == "POST" else DELETE_ROUTES)
+                POST_ROUTES if method == "POST" else (
+                    DELETE_ROUTES if method == "DELETE" else {}))
             fn = routes.get(path)
             if fn is None:
                 raise HttpError(404, "not_found", f"接口不存在：{method} {path}")
-            app = get_app(self)
             params = query_params(self)
             result = fn(app, self, params)
             if result is None:
@@ -2618,7 +2750,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             # 路由没读请求体时（stop/park/404 等）必须排空：keep-alive 连接里残留的 JSON
             # 会被下一条请求当成请求行，经 AutoDL 端口映射复用后端连接时尤其致命
             length_text = self.headers.get("Content-Length")
-            if method in ("POST", "DELETE") and length_text:
+            if method in ("POST", "PUT", "PATCH", "DELETE") and length_text:
                 try:
                     remaining = max(0, int(length_text) - self._body_consumed)
                 except ValueError:

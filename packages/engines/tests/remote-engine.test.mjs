@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  AgentClient,
   ComfyClient,
   ComfyWatchdogService,
   GpuJobScheduler,
+  TelaEngineAdapter,
   WATCHDOG_COOLDOWN_MS,
   computeWorkflowShape,
   packAgentBundle,
@@ -144,5 +146,69 @@ describe('Agent bundle packager', () => {
     // ZIP magic bytes: PK\x03\x04
     assert.equal(buf[0], 0x50);
     assert.equal(buf[1], 0x4b);
+  });
+});
+
+describe('AgentClient telemetry parsing & local-service relay', () => {
+  it('parses comfy_agent.py /api/system payload and builds Agent relay URLs for Tela', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls = [];
+    globalThis.fetch = async (url) => {
+      const s = String(url);
+      requestedUrls.push(s);
+      if (s.endsWith('/api/system')) {
+        return new Response(
+          JSON.stringify({
+            gpu: [
+              {
+                index: 0,
+                name: 'NVIDIA GeForce RTX 5090',
+                memoryTotalMiB: 32768,
+                memoryUsedMiB: 2048,
+                utilizationPercent: 12,
+                temperatureC: 44,
+              },
+            ],
+            disk: [
+              { path: '/', totalBytes: 30 * 1024 ** 3, freeBytes: 15 * 1024 ** 3 },
+              { path: '/root/autodl-fs', totalBytes: 500 * 1024 ** 3, freeBytes: 300 * 1024 ** 3 },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.endsWith('/api/proxy/tela/health')) {
+        return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+    try {
+      const agent = new AgentClient({
+        agentUrl: 'https://uu126024-demo.bjb2.seetacloud.com:8443/',
+      });
+      const tel = await agent.getSystemTelemetry();
+      assert.equal(tel.gpuName, 'NVIDIA GeForce RTX 5090');
+      assert.equal(tel.vramTotalGb, 32);
+      assert.equal(tel.vramUsedGb, 2);
+      assert.equal(tel.gpuTempC, 44);
+      assert.equal(tel.gpuUtilPercent, 12);
+      assert.equal(tel.autodlFsAvailable, true);
+      assert.equal(
+        agent.buildProxyUrl('tela', '/health'),
+        'https://uu126024-demo.bjb2.seetacloud.com:8443/api/proxy/tela/health'
+      );
+
+      const tela = new TelaEngineAdapter({
+        mode: 'standalone',
+        comfyUrl: 'https://u126024-demo.bjb2.seetacloud.com:8443',
+        agentUrl: 'https://uu126024-demo.bjb2.seetacloud.com:8443',
+      });
+      const probe = await tela.probe();
+      assert.equal(probe.reachable, true);
+      assert.ok(probe.message.includes('Agent relay'));
+      assert.ok(requestedUrls.some((u) => u.endsWith('/api/proxy/tela/health')));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

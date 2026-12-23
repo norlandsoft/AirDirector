@@ -17,48 +17,23 @@ import {
 } from 'lucide-react';
 import type {
   RemoteServiceAction,
-  TelaMode,
   WorkstationInput,
   WorkstationProvider,
   WorkstationRecord,
-  WorkstationServiceType,
 } from '@airdirector/shared';
 import { useAppStore } from '../stores/useAppStore';
-import { SelectMenu } from './SelectMenu';
 
 interface FormState {
   id?: string;
   name: string;
-  provider: WorkstationProvider;
-  serviceType: WorkstationServiceType;
-  baseUrl: string;
   agentUrl: string;
-  telaUrl: string;
-  telaMode: TelaMode;
-  gpuModel: string;
-  hourlyRateCny: string;
-  maxConcurrentPerNode: string;
-  authToken: string;
-  enabled: boolean;
-  isDefault: boolean;
-  notes: string;
+  baseUrl: string;
 }
 
 const EMPTY_FORM: FormState = {
   name: '',
-  provider: 'autodl',
-  serviceType: 'comfyui',
-  baseUrl: 'https://',
   agentUrl: '',
-  telaUrl: '',
-  telaMode: 'embedded',
-  gpuModel: 'RTX 5090 32GB',
-  hourlyRateCny: '2.50',
-  maxConcurrentPerNode: '1',
-  authToken: '',
-  enabled: true,
-  isDefault: false,
-  notes: '',
+  baseUrl: '',
 };
 
 const PROVIDER_LABELS: Record<WorkstationProvider, string> = {
@@ -105,19 +80,8 @@ export function WorkstationsSection(): React.JSX.Element {
     setEditing({
       id: ws.id,
       name: ws.name,
-      provider: ws.provider,
-      serviceType: ws.serviceType,
-      baseUrl: ws.baseUrl,
       agentUrl: ws.agentUrl,
-      telaUrl: ws.telaUrl,
-      telaMode: ws.telaMode,
-      gpuModel: ws.gpuModel,
-      hourlyRateCny: String(ws.hourlyRateCny),
-      maxConcurrentPerNode: String(ws.maxConcurrentPerNode),
-      authToken: ws.authToken,
-      enabled: ws.enabled,
-      isDefault: ws.isDefault,
-      notes: ws.notes,
+      baseUrl: ws.baseUrl,
     });
   };
 
@@ -137,35 +101,30 @@ export function WorkstationsSection(): React.JSX.Element {
     const payload: WorkstationInput = {
       id: editing.id,
       name: editing.name.trim(),
-      provider: editing.provider,
-      serviceType: editing.serviceType,
-      baseUrl: editing.baseUrl.trim(),
       agentUrl: editing.agentUrl.trim(),
-      telaUrl: editing.telaUrl.trim(),
-      telaMode: editing.telaMode,
-      gpuModel: editing.gpuModel.trim() || 'RTX 5090 32GB',
-      hourlyRateCny: Math.max(0, Number(editing.hourlyRateCny) || 0),
-      maxConcurrentPerNode: Math.max(1, Math.min(4, Math.round(Number(editing.maxConcurrentPerNode) || 1))),
-      serviceStatus: 'unknown',
-      sshHost: '',
-      sshPort: null,
-      authToken: editing.authToken,
-      enabled: editing.enabled,
-      isDefault: editing.isDefault,
-      notes: editing.notes.trim(),
+      baseUrl: editing.baseUrl.trim(),
     };
 
     setSaving(true);
     try {
-      await bridge.upsertWorkstation(payload);
+      const saved = await bridge.upsertWorkstation(payload);
       setEditing(null);
       await load();
       setFeedback({
         type: 'ok',
-        text: zh
-          ? '双通道工作站配置已保存至本地 settings.db（SQLite WAL）。'
-          : 'Workstation saved to local settings.db.',
+        text: zh ? '工作站已保存，正在自动探测节点信息...' : 'Workstation saved. Auto-probing node specs...',
       });
+      setBusyId(saved.id);
+      try {
+        const res = await bridge.testWorkstation(saved.id);
+        await load();
+        setFeedback({
+          type: res.online ? 'ok' : 'err',
+          text: `${zh ? '已保存 · ' : 'Saved · '}${res.message}${res.latencyMs ? ` · ${res.latencyMs} ms` : ''}`,
+        });
+      } finally {
+        setBusyId(null);
+      }
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -263,8 +222,8 @@ export function WorkstationsSection(): React.JSX.Element {
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-slate-400">
           {zh
-            ? '管理面 Agent (:6008) + 数据面 ComfyUI (:6006) + Tela 双引擎直连架构（零 SSH 依赖），配置保存于本地 settings.db。'
-            : 'Dual-channel HTTP/WS architecture: Control-plane Agent (:6008) + Data-plane ComfyUI (:6006) + Tela (zero SSH).'}
+            ? '仅需填写名称、Agent 地址与 ComfyUI API 地址；GPU 规格与其余本机服务（通过 Agent 中转）均自动探测。'
+            : 'Only Name, Agent URL, and ComfyUI API URL are required. GPU specs and other local services (relayed via Agent) are auto-detected.'}
         </p>
         {!editing && (
           <button
@@ -314,183 +273,54 @@ export function WorkstationsSection(): React.JSX.Element {
                 : 'New Workstation'}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-3">
             <div>
               <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? '节点名称' : 'Name'}
+                {zh ? '名称 *' : 'Name *'}
               </label>
               <input
                 type="text"
                 required
                 value={editing.name}
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-                placeholder="AutoDL-RTX5090-主节点"
+                placeholder={zh ? '北京B区服务器' : 'Beijing-B GPU Server'}
                 className="w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">
-                  {zh ? '服务商' : 'Provider'}
-                </label>
-                <SelectMenu
-                  value={editing.provider}
-                  onChange={(val) =>
-                    setEditing({ ...editing, provider: val as WorkstationProvider })
-                  }
-                  ariaLabel={zh ? '服务商' : 'Provider'}
-                  className="w-full"
-                  triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
-                  options={[
-                    { value: 'autodl', label: 'AutoDL' },
-                    { value: 'runpod', label: 'RunPod' },
-                    { value: 'local', label: zh ? '本地 GPU' : 'Local GPU' },
-                    { value: 'custom', label: zh ? '自定义' : 'Custom' },
-                  ]}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">
-                  {zh ? 'GPU 规格' : 'GPU Model'}
-                </label>
-                <input
-                  type="text"
-                  value={editing.gpuModel}
-                  onChange={(e) => setEditing({ ...editing, gpuModel: e.target.value })}
-                  placeholder="RTX 5090 32GB"
-                  className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-                />
-              </div>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? '管理面 Agent URL (:6008)' : 'Control-plane Agent URL (:6008)'}
+                {zh ? 'Agent 地址 *' : 'Agent URL *'}
               </label>
               <input
                 type="url"
+                required
                 value={editing.agentUrl}
                 onChange={(e) => setEditing({ ...editing, agentUrl: e.target.value })}
-                placeholder="https://u12345-xxxx.seetacloud.com:6008"
+                placeholder="https://uu126024-xxxx.bjb2.seetacloud.com:8443"
                 className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
               />
             </div>
+
             <div>
               <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? '数据面 ComfyUI URL (:6006) *' : 'Data-plane ComfyUI URL (:6006) *'}
+                {zh ? 'ComfyUI API 地址 *' : 'ComfyUI API URL *'}
               </label>
               <input
                 type="url"
                 required
                 value={editing.baseUrl}
                 onChange={(e) => setEditing({ ...editing, baseUrl: e.target.value })}
-                placeholder="https://u12345-xxxx.seetacloud.com:6006"
+                placeholder="https://u126024-xxxx.bjb2.seetacloud.com:8443"
                 className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? 'Tela 接入模式' : 'Tela Engine Mode'}
-              </label>
-              <SelectMenu
-                value={editing.telaMode}
-                onChange={(val) => setEditing({ ...editing, telaMode: val as TelaMode })}
-                ariaLabel={zh ? 'Tela 接入模式' : 'Tela Engine Mode'}
-                className="w-full"
-                triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
-                options={[
-                  {
-                    value: 'embedded',
-                    label: zh ? '模式 A：ComfyUI 内嵌节点' : 'Mode A: Embedded (:6006)',
-                  },
-                  {
-                    value: 'standalone',
-                    label: zh ? '模式 B：独立服务 (:6009)' : 'Mode B: Standalone (:6009)',
-                  },
-                ]}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? 'Tela 独立服务 URL (:6009，模式 B 必填)' : 'Tela Standalone URL (:6009)'}
-              </label>
-              <input
-                type="url"
-                disabled={editing.telaMode === 'embedded'}
-                value={editing.telaUrl}
-                onChange={(e) => setEditing({ ...editing, telaUrl: e.target.value })}
-                placeholder="https://u12345-xxxx.seetacloud.com:6009"
-                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500 disabled:opacity-40"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? '机时费率 (¥/小时)' : 'Hourly Rate (CNY/h)'}
-              </label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                value={editing.hourlyRateCny}
-                onChange={(e) => setEditing({ ...editing, hourlyRateCny: e.target.value })}
-                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? '单卡并发上限（推荐 1）' : 'Max Concurrent / GPU'}
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={4}
-                value={editing.maxConcurrentPerNode}
-                onChange={(e) => setEditing({ ...editing, maxConcurrentPerNode: e.target.value })}
-                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? '鉴权令牌（可选）' : 'Auth Token (optional)'}
-              </label>
-              <input
-                type="password"
-                value={editing.authToken}
-                onChange={(e) => setEditing({ ...editing, authToken: e.target.value })}
-                placeholder="Bearer token"
-                autoComplete="off"
-                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-300">
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={editing.enabled}
-                onChange={(e) => setEditing({ ...editing, enabled: e.target.checked })}
-                className="accent-blue-500"
-              />
-              <span>{zh ? '启用该工作站' : 'Enabled'}</span>
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={editing.isDefault}
-                onChange={(e) => setEditing({ ...editing, isDefault: e.target.checked })}
-                className="accent-blue-500"
-              />
-              <span>{zh ? '设为默认算力节点' : 'Set as default node'}</span>
-            </label>
+            <p className="text-[11px] text-slate-500">
+              {zh
+                ? 'AutoDL 仅开放 2 个端口（分别用于 Agent 与 ComfyUI），其余本机服务将自动通过 Agent 中转访问；保存后自动探测 GPU 与服务状态。'
+                : 'AutoDL exposes 2 ports (Agent & ComfyUI); other local services are relayed via Agent automatically. GPU & service status are auto-probed after saving.'}
+            </p>
           </div>
 
           <div className="flex justify-end gap-2 border-t border-white/10 pt-3">
@@ -524,8 +354,8 @@ export function WorkstationsSection(): React.JSX.Element {
           </div>
           <p className="mt-1 text-[11px] text-slate-500">
             {zh
-              ? '点击「添加工作站」录入 AutoDL 实例的 Agent (:6008) 与 ComfyUI (:6006) 地址。'
-              : 'Click "Add Workstation" to add AutoDL Agent (:6008) and ComfyUI (:6006) endpoints.'}
+              ? '点击「添加工作站」录入名称、Agent 地址与 ComfyUI API 地址即可。'
+              : 'Click "Add Workstation" to enter Name, Agent URL, and ComfyUI API URL.'}
           </p>
         </div>
       ) : (
@@ -549,10 +379,17 @@ export function WorkstationsSection(): React.JSX.Element {
                   />
                   <span className="text-xs font-semibold text-slate-100">{ws.name}</span>
                   <span className="mono rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300">
-                    {PROVIDER_LABELS[ws.provider]} · {ws.gpuModel}
+                    {PROVIDER_LABELS[ws.provider]}
+                    {ws.gpuModel ? ` · ${ws.gpuModel}` : zh ? ' · 待探测' : ' · Auto-detect'}
                   </span>
                   <span className="mono rounded border border-blue-500/35 bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300">
-                    Tela: {ws.telaMode}
+                    {ws.telaMode === 'standalone'
+                      ? zh
+                        ? 'Tela: Agent 中转'
+                        : 'Tela: Agent Relay'
+                      : zh
+                        ? 'Tela: 内嵌'
+                        : 'Tela: Embedded'}
                   </span>
                   {ws.hourlyRateCny > 0 && (
                     <span className="mono text-[10px] text-amber-300">
@@ -661,9 +498,8 @@ export function WorkstationsSection(): React.JSX.Element {
               </div>
 
               <div className="mono space-y-0.5 text-[10px] text-slate-400">
-                <div>ComfyUI (:6006): {ws.baseUrl}</div>
-                {ws.agentUrl && <div>Agent (:6008): {ws.agentUrl}</div>}
-                {ws.telaMode === 'standalone' && ws.telaUrl && <div>Tela (:6009): {ws.telaUrl}</div>}
+                {ws.agentUrl && <div>Agent: {ws.agentUrl}</div>}
+                <div>ComfyUI API: {ws.baseUrl}</div>
               </div>
             </div>
           ))}

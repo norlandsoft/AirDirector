@@ -17,12 +17,14 @@ import {
   StoryboardImportPayloadSchema,
   UpdateGlobalAssetInputSchema,
   UpdateProjectAssetInputSchema,
+  inferWorkstationProvider,
   type DisplaySettings,
   type PlatformWorkspaceSubdir,
   type ProjectSummary,
   type RemoteServiceAction,
   type RemoteServiceActionResult,
   type SetWorkspaceDirResult,
+  type TelaMode,
   type WorkspaceConfigInfo,
   type WorkstationInput,
   type WorkstationTestResult,
@@ -267,6 +269,20 @@ async function closeAllOnQuit(): Promise<void> {
   }
 }
 
+function formatDetectedGpu(gpuName?: string, vramTotalGb?: number): string | undefined {
+  if (!gpuName) return undefined;
+  // Normalize ComfyUI device strings such as "cuda:0 NVIDIA GeForce RTX 5090 : cudaMallocAsync"
+  const cleaned = gpuName
+    .replace(/^cuda:\d+\s+/i, '')
+    .replace(/\s*:\s*cuda\w+$/i, '')
+    .trim();
+  if (!cleaned) return undefined;
+  if (vramTotalGb && vramTotalGb > 0 && !/\d+\s*gb/i.test(cleaned)) {
+    return `${cleaned} ${Math.round(vramTotalGb)}GB`;
+  }
+  return cleaned;
+}
+
 async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResult> {
   const db = getSettingsDb();
   const ws = db.getWorkstation(id);
@@ -290,28 +306,77 @@ async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResul
     mode: ws.telaMode,
     comfyUrl: ws.baseUrl,
     telaUrl: ws.telaUrl || undefined,
+    agentUrl: ws.agentUrl || undefined,
     authToken: ws.authToken,
   });
 
-  const [comfy, agent, tela] = await Promise.all([
+  const [comfy, agent] = await Promise.all([
     comfyClient.probe(5000),
     agentClient ? agentClient.probe() : Promise.resolve(undefined),
-    telaAdapter.probe(),
   ]);
 
+  let detectedGpuModel: string | undefined;
+  let detectedTelaMode: TelaMode = 'embedded';
+  let tela = await telaAdapter.probe();
+
+  if (agentClient && agent?.reachable) {
+    const [telemetry, proxyServices] = await Promise.all([
+      agentClient.getSystemTelemetry().catch(() => null),
+      agentClient.listProxyServices().catch(() => null),
+    ]);
+    if (telemetry?.gpuName) {
+      detectedGpuModel = formatDetectedGpu(telemetry.gpuName, telemetry.vramTotalGb);
+    }
+    if (proxyServices?.tela?.reachable) {
+      detectedTelaMode = 'standalone';
+      tela = {
+        reachable: true,
+        statusCode: 200,
+        latencyMs: agent.latencyMs,
+        message: `Tela online via Agent relay (127.0.0.1:${proxyServices.tela.port})`,
+      };
+    } else {
+      detectedTelaMode = 'embedded';
+      tela = {
+        reachable: comfy.reachable,
+        statusCode: comfy.statusCode,
+        latencyMs: comfy.latencyMs,
+        message: 'Embedded mode (shares ComfyUI queue)',
+      };
+    }
+  }
+
+  if (!detectedGpuModel && comfy.reachable) {
+    const stats = await comfyClient.getSystemStats(5000);
+    if (stats?.gpuName) {
+      detectedGpuModel = formatDetectedGpu(stats.gpuName, stats.vramTotalGb);
+    }
+  }
+
+  const detectedProvider = inferWorkstationProvider(ws.baseUrl, ws.agentUrl);
   const online = comfy.reachable || Boolean(agent?.reachable);
   const latencyMs = comfy.latencyMs ?? agent?.latencyMs ?? 0;
   const parts: string[] = [];
   if (agent) parts.push(`Agent: ${agent.reachable ? 'OK' : 'Offline'}`);
   parts.push(`ComfyUI: ${comfy.reachable ? 'OK' : 'Offline'}`);
-  if (ws.telaMode === 'standalone') parts.push(`Tela: ${tela.reachable ? 'OK' : 'Offline'}`);
+  if (detectedTelaMode === 'standalone') {
+    parts.push('Tela: Agent Relay OK');
+  }
+  if (detectedGpuModel) {
+    parts.push(detectedGpuModel);
+  }
 
   await db.updateWorkstationStatus(
     id,
     online ? 'online' : 'offline',
     online ? latencyMs : null,
     checkedAt,
-    comfy.reachable ? 'running' : 'stopped'
+    comfy.reachable ? 'running' : 'stopped',
+    {
+      gpuModel: detectedGpuModel,
+      provider: detectedProvider,
+      telaMode: detectedTelaMode,
+    }
   );
 
   return {
@@ -324,6 +389,9 @@ async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResul
     agent,
     comfy,
     tela,
+    detectedGpuModel,
+    detectedTelaMode,
+    detectedProvider,
   };
 }
 

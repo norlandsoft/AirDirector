@@ -91,16 +91,109 @@ export class AgentClient {
       throw new Error(`Agent /api/system failed (HTTP ${res.status})`);
     }
     const raw = (await res.json()) as Record<string, unknown>;
+    const gpuList = Array.isArray(raw.gpu) ? (raw.gpu as Array<Record<string, unknown>>) : [];
+    const primaryGpu = gpuList[0];
+
+    const gpuName =
+      typeof primaryGpu?.name === 'string' && primaryGpu.name.trim()
+        ? primaryGpu.name.trim()
+        : typeof raw.gpu_name === 'string'
+          ? raw.gpu_name
+          : undefined;
+    const vramUsedGb =
+      typeof primaryGpu?.memoryUsedMiB === 'number'
+        ? Number((primaryGpu.memoryUsedMiB / 1024).toFixed(1))
+        : typeof raw.vram_used_gb === 'number'
+          ? raw.vram_used_gb
+          : undefined;
+    const vramTotalGb =
+      typeof primaryGpu?.memoryTotalMiB === 'number'
+        ? Number((primaryGpu.memoryTotalMiB / 1024).toFixed(1))
+        : typeof raw.vram_total_gb === 'number'
+          ? raw.vram_total_gb
+          : undefined;
+    const gpuTempC =
+      typeof primaryGpu?.temperatureC === 'number'
+        ? primaryGpu.temperatureC
+        : typeof raw.gpu_temp_c === 'number'
+          ? raw.gpu_temp_c
+          : undefined;
+    const gpuUtilPercent =
+      typeof primaryGpu?.utilizationPercent === 'number'
+        ? primaryGpu.utilizationPercent
+        : typeof raw.gpu_util_percent === 'number'
+          ? raw.gpu_util_percent
+          : undefined;
+
+    const rawDisks = Array.isArray(raw.disk) ? (raw.disk as Array<Record<string, unknown>>) : [];
+    const disks =
+      rawDisks.length > 0
+        ? rawDisks
+            .filter((d) => typeof d.path === 'string')
+            .map((d) => ({
+              mount: String(d.path),
+              freeGb:
+                typeof d.freeBytes === 'number'
+                  ? Number((d.freeBytes / 1024 ** 3).toFixed(1))
+                  : 0,
+              totalGb:
+                typeof d.totalBytes === 'number'
+                  ? Number((d.totalBytes / 1024 ** 3).toFixed(1))
+                  : 0,
+            }))
+        : undefined;
+
+    const autodlFsAvailable =
+      typeof raw.autodl_fs_available === 'boolean'
+        ? raw.autodl_fs_available
+        : disks
+          ? disks.some((d) => d.mount === '/root/autodl-fs')
+          : undefined;
+
     return {
-      gpuName: typeof raw.gpu_name === 'string' ? raw.gpu_name : undefined,
-      vramUsedGb: typeof raw.vram_used_gb === 'number' ? raw.vram_used_gb : undefined,
-      vramTotalGb: typeof raw.vram_total_gb === 'number' ? raw.vram_total_gb : undefined,
-      gpuTempC: typeof raw.gpu_temp_c === 'number' ? raw.gpu_temp_c : undefined,
-      gpuUtilPercent: typeof raw.gpu_util_percent === 'number' ? raw.gpu_util_percent : undefined,
-      autodlFsAvailable:
-        typeof raw.autodl_fs_available === 'boolean' ? raw.autodl_fs_available : undefined,
+      gpuName,
+      vramUsedGb,
+      vramTotalGb,
+      gpuTempC,
+      gpuUtilPercent,
+      disks,
+      autodlFsAvailable,
       raw,
     };
+  }
+
+  /**
+   * Builds a relay URL through Agent `/api/proxy/<target>/<path>` so local services
+   * on AutoDL (beyond the 2 open ports for ComfyUI + Agent) are accessed transparently.
+   */
+  buildProxyUrl(target: string | number, pathname = '/'): string {
+    const cleanTarget = encodeURIComponent(String(target));
+    const cleanPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
+    return `${this.baseUrl}/api/proxy/${cleanTarget}${cleanPath}`;
+  }
+
+  async proxyRequest(
+    target: string | number,
+    pathname: string,
+    init?: RequestInit,
+    timeoutOverrideMs?: number
+  ): Promise<Response> {
+    const cleanTarget = encodeURIComponent(String(target));
+    const cleanPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
+    return this.request(`/api/proxy/${cleanTarget}${cleanPath}`, init, timeoutOverrideMs);
+  }
+
+  async listProxyServices(): Promise<Record<string, { port: number; reachable: boolean }> | null> {
+    try {
+      const res = await this.request('/api/proxy/services', { method: 'GET' }, 5000);
+      if (!res.ok) return null;
+      const raw = (await res.json()) as {
+        services?: Record<string, { port: number; reachable: boolean }>;
+      };
+      return raw.services ?? null;
+    } catch {
+      return null;
+    }
   }
 
   async startService(): Promise<boolean> {

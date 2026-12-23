@@ -265,6 +265,44 @@ describe('SettingsDB (display settings & workstations)', () => {
     await sdb.closeSafely();
     expect(fs.existsSync(`${dbPath}-wal`)).toBe(false);
   });
+
+  it('supports minimal 3-field workstation upsert, provider inference, and preserving auto-probed specs', async () => {
+    const dir = makeTempDir();
+    const dbPath = path.join(dir, 'settings-minimal.db');
+    const sdb = new SettingsDB(dbPath);
+
+    const ws = await sdb.upsertWorkstation({
+      name: '北京B区服务器',
+      agentUrl: 'https://uu126024-demo.bjb2.seetacloud.com:8443/',
+      baseUrl: 'https://u126024-demo.bjb2.seetacloud.com:8443/',
+    });
+    expect(ws.provider).toBe('autodl');
+    expect(ws.serviceType).toBe('comfyui');
+    expect(ws.agentUrl).toBe('https://uu126024-demo.bjb2.seetacloud.com:8443');
+    expect(ws.baseUrl).toBe('https://u126024-demo.bjb2.seetacloud.com:8443');
+    expect(ws.isDefault).toBe(true);
+    expect(ws.gpuModel).toBe('');
+
+    await sdb.updateWorkstationStatus(ws.id, 'online', 35, new Date().toISOString(), 'running', {
+      gpuModel: 'NVIDIA GeForce RTX 5090 32GB',
+      provider: 'autodl',
+      telaMode: 'standalone',
+    });
+
+    // Editing only the 3 fields must preserve auto-probed gpuModel & telaMode
+    const edited = await sdb.upsertWorkstation({
+      id: ws.id,
+      name: '北京B区主节点',
+      agentUrl: 'https://uu126024-demo.bjb2.seetacloud.com:8443',
+      baseUrl: 'https://u126024-demo.bjb2.seetacloud.com:8443',
+    });
+    expect(edited.name).toBe('北京B区主节点');
+    expect(edited.gpuModel).toBe('NVIDIA GeForce RTX 5090 32GB');
+    expect(edited.telaMode).toBe('standalone');
+    expect(edited.isDefault).toBe(true);
+
+    await sdb.closeSafely();
+  });
 });
 
 describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () => {

@@ -86,6 +86,40 @@ export class ComfyClient {
     }
   }
 
+  async getSystemStats(timeoutMs = 5000): Promise<{
+    gpuName?: string;
+    vramTotalGb?: number;
+    vramFreeGb?: number;
+    comfyuiVersion?: string;
+  } | null> {
+    try {
+      const res = await this.request('/system_stats', { method: 'GET' }, timeoutMs);
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        system?: { comfyui_version?: string };
+        devices?: Array<{ name?: string; vram_total?: number; vram_free?: number }>;
+      };
+      const primary = Array.isArray(data.devices) ? data.devices[0] : undefined;
+      return {
+        gpuName: typeof primary?.name === 'string' ? primary.name.trim() : undefined,
+        vramTotalGb:
+          typeof primary?.vram_total === 'number'
+            ? Number((primary.vram_total / 1024 ** 3).toFixed(1))
+            : undefined,
+        vramFreeGb:
+          typeof primary?.vram_free === 'number'
+            ? Number((primary.vram_free / 1024 ** 3).toFixed(1))
+            : undefined,
+        comfyuiVersion:
+          typeof data.system?.comfyui_version === 'string'
+            ? data.system.comfyui_version
+            : undefined,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async getQueueCount(): Promise<{ running: number; pending: number } | null> {
     try {
       const res = await this.request('/queue', { method: 'GET' }, 10000);

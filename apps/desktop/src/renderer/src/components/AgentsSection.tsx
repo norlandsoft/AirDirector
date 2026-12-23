@@ -88,21 +88,6 @@ function getAuthModeOptions(
   ];
 }
 
-const PROVIDER_DESCRIPTIONS: Record<AgentCliProvider, { zh: string; en: string }> = {
-  dsh: {
-    zh: 'DeepSeek Harness 本地 Headless CLI，适合脚本分析、代码与批量编排任务。',
-    en: 'DeepSeek Harness headless CLI for scripting, review, and batch automation.',
-  },
-  antigravity: {
-    zh: 'Antigravity CLI（agy），已与 Gemini CLI 合并，用于执行复杂创作、剧本分析与工程任务。',
-    en: 'Antigravity CLI (agy, merged with Gemini CLI) for creative, script, and engineering workflows.',
-  },
-  codex: {
-    zh: 'OpenAI Codex CLI，通过 exec 模式非交互执行代码、脚本与自动化任务。',
-    en: 'OpenAI Codex CLI in non-interactive exec mode for automation tasks.',
-  },
-};
-
 function parseArgsText(text: string): string[] {
   const tokens: string[] = [];
   let current = '';
@@ -568,7 +553,6 @@ export function AgentsSection(): React.JSX.Element {
             const isDefault = settings.defaultAgentId === id;
             const isExpanded = expandedId === id;
             const isProbing = probingId === id || probingId === 'all';
-            const desc = PROVIDER_DESCRIPTIONS[id][zh ? 'zh' : 'en'];
 
             return (
               <div
@@ -656,8 +640,6 @@ export function AgentsSection(): React.JSX.Element {
                           </span>
                         )}
                       </div>
-
-                      <p className="mt-1 text-[11px] text-slate-400">{desc}</p>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500">
                         <span className="mono text-slate-400">

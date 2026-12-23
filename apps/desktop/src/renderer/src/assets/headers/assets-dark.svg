@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 120" fill="none">
+  <defs>
+    <linearGradient id="bg-fade" x1="0" y1="0" x2="640" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#17233a"/>
+      <stop offset="48%" stop-color="#131926"/>
+      <stop offset="85%" stop-color="#12151c"/>
+      <stop offset="100%" stop-color="#12151c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="120" cy="40" r="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.32"/>
+      <stop offset="60%" stop-color="#06b6d4" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#12151c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="card-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2b3d5e" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#162033" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="accent-line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="right-mask-grad" x1="0" y1="0" x2="640" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.85"/>
+      <stop offset="82%" stop-color="#ffffff" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="fade-right">
+      <rect width="640" height="120" fill="url(#right-mask-grad)"/>
+    </mask>
+  </defs>
+
+  <rect width="640" height="120" fill="url(#bg-fade)"/>
+  <g mask="url(#fade-right)">
+    <rect width="640" height="120" fill="url(#glow)"/>
+    <!-- Subtle architectural perspective grid -->
+    <g stroke="#60a5fa" stroke-opacity="0.09" stroke-width="1">
+      <line x1="0" y1="24" x2="480" y2="24"/>
+      <line x1="0" y1="60" x2="480" y2="60"/>
+      <line x1="0" y1="96" x2="480" y2="96"/>
+      <line x1="60" y1="0" x2="60" y2="120"/>
+      <line x1="140" y1="0" x2="140" y2="120"/>
+      <line x1="220" y1="0" x2="220" y2="120"/>
+      <line x1="300" y1="0" x2="300" y2="120"/>
+      <line x1="380" y1="0" x2="380" y2="120"/>
+    </g>
+
+    <!-- Layered Project Folder & Lookbook Card -->
+    <g transform="translate(22, 16)">
+      <!-- Back folder tab -->
+      <path d="M8 10 C8 6 11 4 15 4 L52 4 C56 4 59 6 62 10 L66 15 L128 15 C133 15 136 18 136 23 L136 78 C136 83 133 86 128 86 L16 86 C11 86 8 83 8 78 Z" fill="url(#card-grad)" stroke="#60a5fa" stroke-opacity="0.32" stroke-width="1.2"/>
+      <!-- Inner lookbook portrait frame -->
+      <rect x="20" y="25" width="44" height="50" rx="5" fill="#0f172a" fill-opacity="0.65" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1"/>
+      <circle cx="42" cy="43" r="8.5" fill="#60a5fa" fill-opacity="0.5"/>
+      <path d="M29 67 C29 58 35 54 42 54 C49 54 55 58 55 67" fill="#38bdf8" fill-opacity="0.38"/>
+      <!-- Swatch / Palette strip -->
+      <rect x="74" y="26" width="48" height="10" rx="3" fill="#3b82f6" fill-opacity="0.55"/>
+      <rect x="74" y="40" width="36" height="10" rx="3" fill="#06b6d4" fill-opacity="0.45"/>
+      <rect x="74" y="54" width="42" height="10" rx="3" fill="#818cf8" fill-opacity="0.4"/>
+      <rect x="74" y="68" width="26" height="6" rx="2" fill="#94a3b8" fill-opacity="0.35"/>
+    </g>
+
+    <!-- Camera Lens Aperture Ring (Prop / Cinematography Asset) -->
+    <g transform="translate(232, 60)">
+      <circle r="38" fill="#111827" fill-opacity="0.55" stroke="#60a5fa" stroke-opacity="0.38" stroke-width="1.4"/>
+      <circle r="27" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="6 4"/>
+      <circle r="15" fill="#3b82f6" fill-opacity="0.22" stroke="#93c5fd" stroke-opacity="0.55" stroke-width="1.2"/>
+      <circle r="5" fill="#60a5fa" fill-opacity="0.7"/>
+      <path d="M-15 0 L-27 -10 M15 0 L27 10 M0 -15 L10 -27 M0 15 L-10 27" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1"/>
+    </g>
+
+    <!-- Floating Scene Blueprint Card -->
+    <g transform="translate(306, 22)">
+      <rect width="114" height="68" rx="8" fill="url(#card-grad)" stroke="#60a5fa" stroke-opacity="0.25" stroke-width="1"/>
+      <path d="M12 52 L38 26 L58 44 L76 30 L102 52 Z" fill="#38bdf8" fill-opacity="0.22" stroke="#60a5fa" stroke-opacity="0.4" stroke-width="1"/>
+      <circle cx="88" cy="20" r="5" fill="#fbbf24" fill-opacity="0.45"/>
+    </g>
+
+    <!-- Decorative horizon beam -->
+    <line x1="0" y1="114" x2="460" y2="114" stroke="url(#accent-line)" stroke-width="1.5"/>
+  </g>
+</svg>

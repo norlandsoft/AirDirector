@@ -53,7 +53,6 @@ import {
   HeroMetaPill,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
-import { PRESET_COVERS } from '../../components/PresetCard';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
@@ -560,32 +559,25 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         ? '项目资产分类'
         : 'ASSET BINS';
 
-  const bannerCoverUrl =
-    scope === 'project' && activeProject
-      ? PRESET_COVERS[activeProject.preset]
-      : PRESET_COVERS.film;
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeroHeader
-        coverUrl={bannerCoverUrl}
-        icon={<Library className="h-4 w-4" />}
-        title={activeCategoryLabel}
+        themeKey={scope === 'global' ? 'library' : 'assets'}
+        icon={<Library className="h-4.5 w-4.5" />}
+        title={
+          scope === 'global'
+            ? isZh
+              ? '公共素材库'
+              : 'Shared Library'
+            : isZh
+              ? '资产'
+              : 'Assets'
+        }
+        subtitle={activeCategoryLabel}
         badges={
-          <>
-            <HeroMetaPill accent>
-              {scope === 'global'
-                ? isZh
-                  ? '全局素材库'
-                  : 'Global Library'
-                : isZh
-                  ? '项目资产'
-                  : 'Project Assets'}
-            </HeroMetaPill>
-            <HeroMetaPill mono>
-              {visibleAssets.length} {isZh ? '项' : 'items'}
-            </HeroMetaPill>
-          </>
+          <HeroMetaPill mono>
+            {visibleAssets.length} {isZh ? '项' : 'items'}
+          </HeroMetaPill>
         }
         actions={
           <>

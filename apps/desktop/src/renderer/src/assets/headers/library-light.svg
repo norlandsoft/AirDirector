@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 120" fill="none">
+  <defs>
+    <linearGradient id="lib-bg-l" x1="0" y1="0" x2="640" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d1fae5"/>
+      <stop offset="44%" stop-color="#eef2ff"/>
+      <stop offset="82%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#f8fafc"/>
+    </linearGradient>
+    <radialGradient id="lib-glow-l" cx="130" cy="45" r="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.20"/>
+      <stop offset="55%" stop-color="#6366f1" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#f8fafc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lib-mask-l" x1="0" y1="0" x2="640" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="56%" stop-color="#ffffff" stop-opacity="0.88"/>
+      <stop offset="84%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="lib-fade-l">
+      <rect width="640" height="120" fill="url(#lib-mask-l)"/>
+    </mask>
+  </defs>
+
+  <rect width="640" height="120" fill="url(#lib-bg-l)"/>
+  <g mask="url(#lib-fade-l)">
+    <rect width="640" height="120" fill="url(#lib-glow-l)"/>
+    <g transform="translate(22, 18)">
+      <rect x="0" y="0" width="78" height="36" rx="7" fill="#ffffff" fill-opacity="0.88" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.2"/>
+      <rect x="8" y="8" width="20" height="20" rx="4" fill="#10b981" fill-opacity="0.3"/>
+      <rect x="35" y="10" width="32" height="5" rx="2.5" fill="#64748b" fill-opacity="0.35"/>
+      <rect x="35" y="20" width="22" height="4" rx="2" fill="#059669" fill-opacity="0.45"/>
+
+      <rect x="16" y="46" width="78" height="36" rx="7" fill="#ffffff" fill-opacity="0.88" stroke="#6366f1" stroke-opacity="0.45" stroke-width="1.2"/>
+      <rect x="24" y="54" width="20" height="20" rx="4" fill="#6366f1" fill-opacity="0.3"/>
+      <rect x="51" y="56" width="32" height="5" rx="2.5" fill="#64748b" fill-opacity="0.35"/>
+      <rect x="51" y="66" width="24" height="4" rx="2" fill="#4f46e5" fill-opacity="0.45"/>
+    </g>
+
+    <g stroke="#059669" stroke-opacity="0.4" stroke-width="1.3">
+      <path d="M100 36 C145 36, 150 62, 196 62" fill="none"/>
+      <path d="M116 82 C152 82, 158 62, 196 62" fill="none" stroke="#4f46e5" stroke-opacity="0.4"/>
+      <path d="M196 62 L274 34" fill="none"/>
+      <path d="M196 62 L286 84" fill="none" stroke="#4f46e5" stroke-opacity="0.35"/>
+      <path d="M274 34 L366 56" fill="none" stroke-dasharray="4 4"/>
+    </g>
+
+    <g transform="translate(196, 62)">
+      <circle r="24" fill="#ffffff" fill-opacity="0.85" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.4"/>
+      <circle r="13" fill="#10b981" fill-opacity="0.18" stroke="#059669" stroke-opacity="0.45" stroke-width="1"/>
+      <circle r="4.5" fill="#059669"/>
+    </g>
+
+    <g transform="translate(270, 18)">
+      <rect width="122" height="82" rx="8" fill="#ffffff" fill-opacity="0.72" stroke="#6366f1" stroke-opacity="0.32" stroke-width="1"/>
+      <g fill="#10b981" fill-opacity="0.4">
+        <rect x="8" y="8" width="6" height="8" rx="1.5"/>
+        <rect x="8" y="24" width="6" height="8" rx="1.5"/>
+        <rect x="8" y="40" width="6" height="8" rx="1.5"/>
+        <rect x="8" y="56" width="6" height="8" rx="1.5"/>
+        <rect x="108" y="8" width="6" height="8" rx="1.5"/>
+        <rect x="108" y="24" width="6" height="8" rx="1.5"/>
+        <rect x="108" y="40" width="6" height="8" rx="1.5"/>
+        <rect x="108" y="56" width="6" height="8" rx="1.5"/>
+      </g>
+      <rect x="22" y="10" width="78" height="28" rx="4" fill="#6366f1" fill-opacity="0.15" stroke="#6366f1" stroke-opacity="0.35"/>
+      <rect x="22" y="44" width="78" height="28" rx="4" fill="#10b981" fill-opacity="0.15" stroke="#10b981" stroke-opacity="0.35"/>
+    </g>
+  </g>
+</svg>

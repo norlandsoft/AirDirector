@@ -684,22 +684,22 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     activeChapterIndex >= 0
       ? `${groupUnit}${String(activeChapterIndex + 1).padStart(2, '0')}`
       : activeChapter?.code ?? '';
-  const coverUrl = PRESET_COVERS[activeProject.preset];
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeroHeader
-        coverUrl={coverUrl}
-        icon={<Layers className="h-4 w-4" />}
-        title={isZh ? '分镜画布' : 'Storyboard'}
+        themeKey="storyboard"
+        icon={<Layers className="h-4.5 w-4.5" />}
+        title={isZh ? '分镜' : 'Storyboard'}
+        subtitle={
+          showGroupSidebar && activeChapter
+            ? `${activeChapterCode} · ${activeChapter.title}`
+            : isZh
+              ? '全部镜头'
+              : 'All Shots'
+        }
         badges={
           <>
-            {showGroupSidebar && activeChapter && (
-              <HeroMetaPill accent>
-                <span className="mono font-semibold">{activeChapterCode}</span>
-                <span className="max-w-44 truncate">{activeChapter.title}</span>
-              </HeroMetaPill>
-            )}
             {showGroupSidebar && (
               <HeroMetaPill mono>
                 {chapters.length} {groupUnit}

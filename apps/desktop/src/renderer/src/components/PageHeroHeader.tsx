@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import assetsDark from '../assets/headers/assets-dark.svg';
-import assetsLight from '../assets/headers/assets-light.svg';
-import libraryDark from '../assets/headers/library-dark.svg';
-import libraryLight from '../assets/headers/library-light.svg';
-import storyboardDark from '../assets/headers/storyboard-dark.svg';
-import storyboardLight from '../assets/headers/storyboard-light.svg';
+import assetsDark from '../assets/headers/assets-dark.jpg';
+import assetsLight from '../assets/headers/assets-light.jpg';
+import libraryDark from '../assets/headers/library-dark.jpg';
+import libraryLight from '../assets/headers/library-light.jpg';
+import storyboardDark from '../assets/headers/storyboard-dark.jpg';
+import storyboardLight from '../assets/headers/storyboard-light.jpg';
 import { useAppStore } from '../stores/useAppStore';
 
 export type PageHeroThemeKey = 'assets' | 'library' | 'storyboard';
@@ -67,21 +67,29 @@ export function PageHeroHeader({
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Left-anchored module illustration fading smoothly into solid background color on the right */}
+      {/* Left-anchored studio photograph fading smoothly into solid background color on the right */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 w-[56%] min-w-[300px] max-w-[620px] overflow-hidden"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[56%] min-w-[300px] max-w-[640px] overflow-hidden"
         style={{
           maskImage:
-            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 52%, rgba(0,0,0,0.35) 80%, transparent 100%)',
+            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.88) 48%, rgba(0,0,0,0.28) 78%, transparent 100%)',
           WebkitMaskImage:
-            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 52%, rgba(0,0,0,0.35) 80%, transparent 100%)',
+            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.88) 48%, rgba(0,0,0,0.28) 78%, transparent 100%)',
         }}
       >
         <img
           src={bannerUrl}
           alt=""
           className="h-full w-full object-cover object-left"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: isLight
+              ? 'linear-gradient(90deg, rgba(248, 250, 252, 0.24) 0%, rgba(248, 250, 252, 0.52) 55%, var(--bg-strip) 100%)'
+              : 'linear-gradient(90deg, rgba(18, 21, 28, 0.26) 0%, rgba(18, 21, 28, 0.56) 55%, var(--bg-strip) 100%)',
+          }}
         />
       </div>
 

@@ -96,14 +96,14 @@ export function PageHeroHeader({
         <img
           src={bannerUrl}
           alt=""
-          className="h-full w-full scale-105 object-cover object-left blur-[3px]"
+          className="h-full w-full scale-[1.02] object-cover object-left blur-[1px]"
         />
         <div
           className="absolute inset-0"
           style={{
             background: isLight
-              ? 'linear-gradient(90deg, rgba(248, 250, 252, 0.46) 0%, rgba(248, 250, 252, 0.36) 61.5%, var(--bg-strip) 100%)'
-              : 'linear-gradient(90deg, rgba(18, 21, 28, 0.46) 0%, rgba(18, 21, 28, 0.36) 61.5%, var(--bg-strip) 100%)',
+              ? 'linear-gradient(90deg, rgba(248, 250, 252, 0.52) 0%, rgba(248, 250, 252, 0.24) 38%, rgba(248, 250, 252, 0.30) 61.5%, var(--bg-strip) 100%)'
+              : 'linear-gradient(90deg, rgba(18, 21, 28, 0.56) 0%, rgba(18, 21, 28, 0.24) 38%, rgba(18, 21, 28, 0.32) 61.5%, var(--bg-strip) 100%)',
           }}
         />
       </div>

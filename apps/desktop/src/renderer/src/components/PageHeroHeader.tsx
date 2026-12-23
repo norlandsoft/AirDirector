@@ -82,28 +82,28 @@ export function PageHeroHeader({
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Left-anchored studio photograph covering 35% of window width, fading from 30% (85.7% of box) to 35% */}
+      {/* Left-anchored studio photograph covering 65% of window width, slightly blurred, fading smoothly from 40% (61.5% of box) to 65% */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 w-[35%] min-w-[240px] overflow-hidden"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[65%] min-w-[360px] overflow-hidden"
         style={{
           maskImage:
-            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 85.7%, transparent 100%)',
+            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 61.5%, rgba(0,0,0,0.45) 82%, transparent 100%)',
           WebkitMaskImage:
-            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 85.7%, transparent 100%)',
+            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 61.5%, rgba(0,0,0,0.45) 82%, transparent 100%)',
         }}
       >
         <img
           src={bannerUrl}
           alt=""
-          className="h-full w-full object-cover object-left"
+          className="h-full w-full scale-105 object-cover object-left blur-[3px]"
         />
         <div
           className="absolute inset-0"
           style={{
             background: isLight
-              ? 'linear-gradient(90deg, rgba(248, 250, 252, 0.22) 0%, rgba(248, 250, 252, 0.36) 85.7%, var(--bg-strip) 100%)'
-              : 'linear-gradient(90deg, rgba(18, 21, 28, 0.24) 0%, rgba(18, 21, 28, 0.40) 85.7%, var(--bg-strip) 100%)',
+              ? 'linear-gradient(90deg, rgba(248, 250, 252, 0.46) 0%, rgba(248, 250, 252, 0.36) 61.5%, var(--bg-strip) 100%)'
+              : 'linear-gradient(90deg, rgba(18, 21, 28, 0.46) 0%, rgba(18, 21, 28, 0.36) 61.5%, var(--bg-strip) 100%)',
           }}
         />
       </div>

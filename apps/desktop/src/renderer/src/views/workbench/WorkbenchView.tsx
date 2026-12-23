@@ -670,7 +670,47 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
 
   // Active Project Workbench
   return (
-    <div className="flex h-full min-h-0">
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Full-Width Top Header Bar */}
+      <div
+        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-3"
+        style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-slate-100">
+            {activeProject.title}
+            <span className="mono ml-2 text-[10px] font-normal text-slate-500">
+              {activeProject.projectId}
+            </span>
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-400">
+            {isZh
+              ? '导入 Gemini 生成的剧本与分镜脚本，绑定定妆照/场景图后，直接送往「拍摄」用 H3 / Tela 出片。'
+              : 'Import Gemini-generated script & storyboard, bind cast/set assets, then shoot with H3 / Tela.'}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-[#242a38]"
+          >
+            <FileUp className="h-3.5 w-3.5 text-blue-400" />
+            <span>{isZh ? '导入剧本 / 分镜' : 'Import Script'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveRoute('shoot')}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+          >
+            <Clapperboard className="h-3.5 w-3.5" />
+            <span>{isZh ? '进入拍摄' : 'Go to Shoot'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main Split Body: Left Scene Sidebar + Right Storyboard Canvas */}
+      <div className="flex flex-1 min-h-0">
       {/* Preset-adaptive group sidebar (hidden for flat reel types: nature / ad) */}
       {showGroupSidebar && sidebarCollapsed && (
         <CollapsedSidebarRail
@@ -897,47 +937,8 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
 
       {/* Main Canvas */}
       <section className="relative flex flex-1 flex-col min-w-0">
-        {/* M1.3: Gemini Script/Storyboard Import + Cast/Set Prep -> Send to Shoot */}
+        {/* M1.3: Storyboard Shot Sheet Grid (live from project.db) */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Import Action Header */}
-          <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div>
-              <div className="text-xs font-semibold text-slate-100">
-                {activeProject.title}
-                <span className="mono ml-2 text-[10px] font-normal text-slate-500">
-                  {activeProject.projectId}
-                </span>
-              </div>
-              <div className="mt-0.5 text-[11px] text-slate-400">
-                {isZh
-                  ? '导入 Gemini 生成的剧本与分镜脚本，绑定定妆照/场景图后，直接送往「拍摄」用 H3 / Tela 出片。'
-                  : 'Import Gemini-generated script & storyboard, bind cast/set assets, then shoot with H3 / Tela.'}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setImportOpen(true)}
-                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-[#242a38]"
-              >
-                <FileUp className="h-3.5 w-3.5 text-blue-400" />
-                <span>{isZh ? '导入剧本 / 分镜' : 'Import Script'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveRoute('shoot')}
-                className="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
-              >
-                <Clapperboard className="h-3.5 w-3.5" />
-                <span>{isZh ? '进入拍摄' : 'Go to Shoot'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Storyboard Shot Sheet Grid (live from project.db) */}
           {shotError && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               <span>{shotError}</span>
@@ -1335,6 +1336,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           </div>
         </div>
       </section>
+      </div>
 
       <ImportStoryboardModal
         open={importOpen}

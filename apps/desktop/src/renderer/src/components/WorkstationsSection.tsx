@@ -219,13 +219,8 @@ export function WorkstationsSection(): React.JSX.Element {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-slate-400">
-          {zh
-            ? '仅需填写名称、Agent 地址与 ComfyUI API 地址；GPU 规格与其余本机服务（通过 Agent 中转）均自动探测。'
-            : 'Only Name, Agent URL, and ComfyUI API URL are required. GPU specs and other local services (relayed via Agent) are auto-detected.'}
-        </p>
-        {!editing && (
+      {!editing && (
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={() => {
@@ -237,8 +232,8 @@ export function WorkstationsSection(): React.JSX.Element {
             <Plus className="h-3.5 w-3.5" />
             <span>{zh ? '添加工作站' : 'Add Workstation'}</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -315,12 +310,6 @@ export function WorkstationsSection(): React.JSX.Element {
                 className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
               />
             </div>
-
-            <p className="text-[11px] text-slate-500">
-              {zh
-                ? 'AutoDL 仅开放 2 个端口（分别用于 Agent 与 ComfyUI），其余本机服务将自动通过 Agent 中转访问；保存后自动探测 GPU 与服务状态。'
-                : 'AutoDL exposes 2 ports (Agent & ComfyUI); other local services are relayed via Agent automatically. GPU & service status are auto-probed after saving.'}
-            </p>
           </div>
 
           <div className="flex justify-end gap-2 border-t border-white/10 pt-3">

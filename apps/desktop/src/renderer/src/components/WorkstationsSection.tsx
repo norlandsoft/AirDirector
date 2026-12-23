@@ -285,21 +285,7 @@ export function WorkstationsSection(): React.JSX.Element {
 
             <div>
               <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? 'Agent 地址 *' : 'Agent URL *'}
-              </label>
-              <input
-                type="url"
-                required
-                value={editing.agentUrl}
-                onChange={(e) => setEditing({ ...editing, agentUrl: e.target.value })}
-                placeholder="https://uu126024-xxxx.bjb2.seetacloud.com:8443"
-                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? 'ComfyUI API 地址 *' : 'ComfyUI API URL *'}
+                {zh ? 'ComfyUI API 地址 (:6006) *' : 'ComfyUI API URL (:6006) *'}
               </label>
               <input
                 type="url"
@@ -307,6 +293,20 @@ export function WorkstationsSection(): React.JSX.Element {
                 value={editing.baseUrl}
                 onChange={(e) => setEditing({ ...editing, baseUrl: e.target.value })}
                 placeholder="https://u126024-xxxx.bjb2.seetacloud.com:8443"
+                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] text-slate-400">
+                {zh ? 'Agent 地址 (:6008) *' : 'Agent URL (:6008) *'}
+              </label>
+              <input
+                type="url"
+                required
+                value={editing.agentUrl}
+                onChange={(e) => setEditing({ ...editing, agentUrl: e.target.value })}
+                placeholder="https://uu126024-xxxx.bjb2.seetacloud.com:8443"
                 className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
               />
             </div>
@@ -487,8 +487,8 @@ export function WorkstationsSection(): React.JSX.Element {
               </div>
 
               <div className="mono space-y-0.5 text-[10px] text-slate-400">
-                {ws.agentUrl && <div>Agent: {ws.agentUrl}</div>}
-                <div>ComfyUI API: {ws.baseUrl}</div>
+                <div>ComfyUI API (:6006): {ws.baseUrl}</div>
+                {ws.agentUrl && <div>Agent (:6008): {ws.agentUrl}</div>}
               </div>
             </div>
           ))}

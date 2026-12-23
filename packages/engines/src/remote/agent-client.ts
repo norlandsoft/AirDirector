@@ -217,7 +217,16 @@ export class AgentClient {
     if (!res.ok) {
       throw new Error(`Agent logs failed (HTTP ${res.status})`);
     }
-    return res.text();
+    const text = await res.text();
+    try {
+      const parsed = JSON.parse(text) as { lines?: unknown };
+      if (Array.isArray(parsed.lines)) {
+        return parsed.lines.map(String).join('\n');
+      }
+    } catch {
+      // Plain-text log fallback
+    }
+    return text;
   }
 
   async listModels(): Promise<unknown> {
@@ -244,11 +253,23 @@ export class AgentClient {
       throw new Error(`Agent /api/agent/status failed (HTTP ${res.status})`);
     }
     const raw = (await res.json()) as Record<string, unknown>;
+    const lastUpdateObj =
+      raw.lastUpdate && typeof raw.lastUpdate === 'object'
+        ? (raw.lastUpdate as Record<string, unknown>)
+        : null;
     return {
       agent: typeof raw.agent === 'string' ? raw.agent : 'unknown',
       uptimeSec: typeof raw.uptimeSec === 'number' ? raw.uptimeSec : undefined,
-      hasBackup: typeof raw.hasBackup === 'boolean' ? raw.hasBackup : undefined,
-      lastUpdateAt: typeof raw.lastUpdateAt === 'string' ? raw.lastUpdateAt : null,
+      hasBackup:
+        typeof raw.hasBackup === 'boolean'
+          ? raw.hasBackup
+          : Boolean(raw.backup),
+      lastUpdateAt:
+        typeof raw.lastUpdateAt === 'string'
+          ? raw.lastUpdateAt
+          : typeof lastUpdateObj?.at === 'string'
+            ? lastUpdateObj.at
+            : null,
       raw,
     };
   }

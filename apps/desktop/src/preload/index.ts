@@ -92,6 +92,12 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.on(IPC_CHANNELS.PROJECT_MUTATED, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.PROJECT_MUTATED, listener);
   },
+  isFullScreen: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_IS_FULLSCREEN),
+  onFullScreenChange: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, isFullScreen: boolean) => cb(isFullScreen);
+    ipcRenderer.on(IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED, listener);
+  },
 };
 
 contextBridge.exposeInMainWorld('airDirector', api);

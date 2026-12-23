@@ -103,6 +103,8 @@ export const IPC_CHANNELS = {
   WORKSPACE_SET_DIR: 'workspace:setDir',
   WORKSPACE_RESET_DEFAULT: 'workspace:resetDefault',
   WORKSPACE_OPEN_PATH: 'workspace:openPath',
+  WINDOW_IS_FULLSCREEN: 'window:isFullScreen',
+  WINDOW_FULLSCREEN_CHANGED: 'window:fullScreenChanged',
 } as const;
 
 export interface AirDirectorBridgeApi {
@@ -173,6 +175,8 @@ export interface AirDirectorBridgeApi {
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;
   onTaskProgress(cb: (task: TaskProgress) => void): () => void;
   onProjectMutated(cb: (projectId: string) => void): () => void;
+  isFullScreen(): Promise<boolean>;
+  onFullScreenChange(cb: (isFullScreen: boolean) => void): () => void;
 }
 
 declare global {

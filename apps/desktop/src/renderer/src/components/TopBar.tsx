@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   Clapperboard,
   FolderKanban,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { UI_MESSAGES } from '../i18n';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
+import { PRESET_COVERS } from './PresetCard';
 
 interface TopBarProps {
   onOpenSettings: () => void;
@@ -25,6 +27,22 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
   const resetProjectState = useAppStore((s) => s.resetProjectState);
+
+  const [isFullScreen, setIsFullScreen] = useState(false);
+
+  useEffect(() => {
+    const bridge = window.airDirector;
+    if (!bridge?.isFullScreen || !bridge?.onFullScreenChange) return;
+    let active = true;
+    void bridge.isFullScreen().then((fs) => {
+      if (active) setIsFullScreen(fs);
+    });
+    const unsub = bridge.onFullScreenChange((fs) => setIsFullScreen(fs));
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   const t = UI_MESSAGES[language];
   const isZh = language === 'zh';
@@ -57,7 +75,11 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
   // Exposes ONLY global, project-independent modules: Library + Settings
   if (!activeProject) {
     return (
-      <header className="titlebar-drag flex h-11 shrink-0 items-center justify-end bg-transparent px-4 pl-24">
+      <header
+        className={`titlebar-drag flex h-11 shrink-0 items-center justify-end bg-transparent px-4 transition-[padding] duration-200 ${
+          isFullScreen ? 'pl-4' : 'pl-24'
+        }`}
+      >
         <div className="titlebar-no-drag flex items-center gap-2">
           <button
             type="button"
@@ -92,59 +114,101 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
     );
   }
 
+  const hasSidebar =
+    activeRoute === 'project-assets' ||
+    activeRoute === 'asset-pool' ||
+    activeRoute === 'shoot' ||
+    activeRoute === 'assembly' ||
+    (activeRoute === 'workbench' &&
+      activeProject.preset !== 'nature' &&
+      activeProject.preset !== 'ad');
+
+  const projectCoverUrl = PRESET_COVERS[activeProject.preset];
+
   return (
     <header
-      className="titlebar-drag flex h-12 shrink-0 items-center justify-between border-b px-4 pl-24"
+      className={`titlebar-drag flex h-12 shrink-0 items-center justify-between border-b px-4 transition-[padding] duration-200 ${
+        isFullScreen ? 'pl-4' : 'pl-24'
+      }`}
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Left: Sidebar Toggle + Home + 5-step Project Workflow */}
-      <div className="titlebar-no-drag flex items-center gap-2">
-        <button
-          type="button"
-          onClick={toggleSidebar}
-          title={
-            sidebarCollapsed
-              ? isZh
-                ? '显示侧边栏'
-                : 'Show Sidebar'
-              : isZh
-                ? '折叠侧边栏'
-                : 'Hide Sidebar'
-          }
-          aria-label={
-            sidebarCollapsed
-              ? isZh
-                ? '显示侧边栏'
-                : 'Show Sidebar'
-              : isZh
-                ? '折叠侧边栏'
-                : 'Hide Sidebar'
-          }
-          className={`flex items-center justify-center rounded-md border p-1.5 transition ${
-            sidebarCollapsed
-              ? 'border-blue-500/40 bg-blue-500/15 text-blue-300 hover:bg-blue-500/25'
-              : 'border-white/10 bg-[#1d222e] text-slate-300 hover:bg-[#242a38]'
-          }`}
-        >
-          {sidebarCollapsed ? (
-            <PanelLeftOpen className="h-3.5 w-3.5" />
-          ) : (
-            <PanelLeftClose className="h-3.5 w-3.5" />
-          )}
-        </button>
+      {/* Left: Dynamic Sidebar Toggle + Home + Project Banner + 5-step Project Workflow */}
+      <div className="titlebar-no-drag flex items-center gap-2 min-w-0">
+        {hasSidebar && (
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={
+              sidebarCollapsed
+                ? isZh
+                  ? '显示侧边栏'
+                  : 'Show Sidebar'
+                : isZh
+                  ? '折叠侧边栏'
+                  : 'Hide Sidebar'
+            }
+            aria-label={
+              sidebarCollapsed
+                ? isZh
+                  ? '显示侧边栏'
+                  : 'Show Sidebar'
+                : isZh
+                  ? '折叠侧边栏'
+                  : 'Hide Sidebar'
+            }
+            className={`flex items-center justify-center rounded-md border p-1.5 transition ${
+              sidebarCollapsed
+                ? 'border-blue-500/40 bg-blue-500/15 text-blue-300 hover:bg-blue-500/25'
+                : 'border-white/10 bg-[#1d222e] text-slate-300 hover:bg-[#242a38]'
+            }`}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-3.5 w-3.5" />
+            ) : (
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
 
         <button
           type="button"
           onClick={() => void handleCloseProject()}
           title={isZh ? '返回项目首页' : 'Back to Home'}
           aria-label={isZh ? '返回项目首页' : 'Back to Home'}
-          className="flex items-center justify-center rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 transition hover:bg-[#242a38]"
+          className="flex shrink-0 items-center justify-center rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 transition hover:bg-[#242a38]"
         >
           <Home className="h-3.5 w-3.5" />
         </button>
+
+        {/* Current Project Visual Badge (Cover Image + Title) */}
+        <div
+          title={`${activeProject.title} (${activeProject.projectId})`}
+          className="group relative flex h-7 max-w-48 shrink-0 items-center gap-1.5 overflow-hidden rounded-md border border-white/15 px-2.5 shadow-sm select-none"
+        >
+          <img
+            src={projectCoverUrl}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover opacity-75 transition-transform duration-300 group-hover:scale-110"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0a0d14]/85 via-[#0a0d14]/55 to-[#0a0d14]/75"
+          />
+          <span className="relative h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
+          <span className="relative truncate text-[11px] font-semibold tracking-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+            {activeProject.title}
+          </span>
+        </div>
+
+        <span
+          aria-hidden="true"
+          className="mx-0.5 h-4 w-px shrink-0"
+          style={{ background: 'var(--border-subtle)' }}
+        />
 
         <nav className="flex items-center gap-1">
           {navItems.map(({ id, label, icon: Icon }) => {
@@ -171,21 +235,8 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
         </nav>
       </div>
 
-      {/* Right: Current Project Badge | Divider | Global Modules (Library + Settings) */}
+      {/* Right: Global Modules (Library + Settings) */}
       <div className="titlebar-no-drag flex items-center gap-2">
-        <div
-          className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-200 md:flex"
-          title={activeProject.projectId}
-        >
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-          <span className="max-w-44 truncate">{activeProject.title}</span>
-        </div>
-
-        <span
-          aria-hidden="true"
-          className="mx-0.5 h-4 w-px"
-          style={{ background: 'var(--border-subtle)' }}
-        />
 
         <button
           type="button"

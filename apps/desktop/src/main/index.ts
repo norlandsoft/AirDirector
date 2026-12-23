@@ -1119,6 +1119,10 @@ function registerIpcHandlers(): void {
     });
   });
 
+  ipcMain.handle(IPC_CHANNELS.WINDOW_IS_FULLSCREEN, () => {
+    return Boolean(mainWindow?.isFullScreen());
+  });
+
   ipcMain.handle(
     IPC_CHANNELS.WORKSPACE_OPEN_PATH,
     async (_event, subdir?: PlatformWorkspaceSubdir) => {
@@ -1207,6 +1211,14 @@ function createWindow(): void {
           });
         }
       });
+  });
+
+  mainWindow.on('enter-full-screen', () => {
+    mainWindow?.webContents.send(IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED, true);
+  });
+
+  mainWindow.on('leave-full-screen', () => {
+    mainWindow?.webContents.send(IPC_CHANNELS.WINDOW_FULLSCREEN_CHANGED, false);
   });
 
   mainWindow.on('closed', () => {

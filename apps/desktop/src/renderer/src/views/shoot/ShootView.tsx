@@ -12,6 +12,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ShootMode, ShotRecord } from '@airdirector/shared';
+import {
+  HeroActionButton,
+  HeroMetaPill,
+  PageHeroHeader,
+} from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
@@ -139,9 +144,39 @@ export function ShootView(): React.JSX.Element {
     setSelectedShotId(shot.id);
   };
 
+  const activeShotSubtitle = activeShot
+    ? `${activeChapter?.code ?? 'SC'} · Shot ${String(activeShot.shotNo).padStart(3, '0')}${activeShot.title ? ` · ${activeShot.title}` : ''}`
+    : isZh
+      ? '尚未选择镜头'
+      : 'No shot selected';
+
   return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeroHeader
+        themeKey="shoot"
+        icon={<Clapperboard className="h-4.5 w-4.5" />}
+        title={isZh ? '拍摄' : 'Shoot'}
+        subtitle={activeShotSubtitle}
+        badges={
+          <>
+            <HeroMetaPill accent mono>
+              {mode === 'ingredients' ? 'ComfyUI · V78' : 'ComfyUI · V80'}
+            </HeroMetaPill>
+            <HeroMetaPill mono>
+              {approvedCount}/{shots.length} {isZh ? '已锁定' : 'Approved'}
+            </HeroMetaPill>
+          </>
+        }
+        actions={
+          <HeroActionButton onClick={() => setActiveRoute('shot-studio')}>
+            <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
+            <span>{isZh ? '镜头精修对比台' : 'Shot Studio'}</span>
+          </HeroActionButton>
+        }
+      />
+
     <div
-      className={`grid h-full min-h-0 grid-cols-1 ${
+      className={`grid flex-1 min-h-0 grid-cols-1 ${
         sidebarCollapsed ? 'lg:grid-cols-[40px_1fr_340px]' : 'lg:grid-cols-[256px_1fr_340px]'
       }`}
     >
@@ -555,6 +590,7 @@ export function ShootView(): React.JSX.Element {
           </button>
         </div>
       </aside>
+    </div>
     </div>
   );
 }

@@ -1,5 +1,10 @@
-import { Archive, Film, FolderUp, Sparkles } from 'lucide-react';
+import { Archive, Film, FolderUp, Send, Sparkles } from 'lucide-react';
 import { EXPORT_PROFILES, type ExportProfileId } from '@airdirector/shared';
+import {
+  HeroActionButton,
+  HeroMetaPill,
+  PageHeroHeader,
+} from '../../components/PageHeroHeader';
 import { useAppStore } from '../../stores/useAppStore';
 
 const ARCHIVE_SWITCHES = [
@@ -14,26 +19,39 @@ export function DeliverView(): React.JSX.Element {
   const activeProject = useAppStore((s) => s.activeProject);
   const isZh = language === 'zh';
 
+  const defaultProfile = activeProject
+    ? EXPORT_PROFILES[activeProject.defaultExportProfile]
+    : undefined;
+
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeroHeader
+        themeKey="deliver"
+        icon={<Send className="h-4.5 w-4.5" />}
+        title={isZh ? '交付' : 'Deliver'}
+        subtitle={
+          defaultProfile
+            ? defaultProfile.label
+            : isZh
+              ? '母版导出与归档'
+              : 'Master Export & Archive'
+        }
+        badges={
+          <HeroMetaPill accent mono>
+            FFmpeg concat -c copy
+          </HeroMetaPill>
+        }
+        actions={
+          <HeroActionButton variant="primary" onClick={() => undefined}>
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{isZh ? '开始增量导出成片' : 'Start Incremental Export'}</span>
+          </HeroActionButton>
+        }
+      />
+
+    <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
       {/* Left: Export Presets & DaVinci Resolve Handoff */}
       <section className="flex flex-col gap-5 overflow-y-auto border-r p-6" style={{ borderColor: 'var(--border-subtle)' }}>
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h1 className="text-base font-semibold text-slate-100">
-              {isZh ? '导出与交付' : 'Export & Deliver'}
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-400">
-              {isZh
-                ? `项目：${activeProject?.title ?? '-'} · 选择母版规格执行章节级增量渲染与无损拼接`
-                : `Project: ${activeProject?.title ?? '-'} · Select a master profile for incremental export`}
-            </p>
-          </div>
-          <span className="mono rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-0.5 text-[10px] text-emerald-300">
-            FFmpeg concat -c copy
-          </span>
-        </div>
-
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {(Object.keys(EXPORT_PROFILES) as ExportProfileId[]).map((id) => {
             const p = EXPORT_PROFILES[id];
@@ -140,6 +158,7 @@ export function DeliverView(): React.JSX.Element {
           </button>
         </div>
       </aside>
+    </div>
     </div>
   );
 }

@@ -28,6 +28,11 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { ShotRecord } from '@airdirector/shared';
+import {
+  HeroActionButton,
+  HeroMetaPill,
+  PageHeroHeader,
+} from '../../components/PageHeroHeader';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -200,6 +205,35 @@ export function AssemblyView(): React.JSX.Element {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <PageHeroHeader
+        themeKey="assembly"
+        icon={<Film className="h-4.5 w-4.5" />}
+        title={isZh ? '剪辑' : 'Edit'}
+        subtitle={
+          activeClip
+            ? `${activeClip.chapterCode} · Shot ${String(activeClip.shot.shotNo).padStart(3, '0')}${activeClip.shot.title ? ` · ${activeClip.shot.title}` : ''}`
+            : isZh
+              ? '全片粗剪时间线'
+              : 'Master Timeline'
+        }
+        badges={
+          <>
+            <HeroMetaPill mono>
+              {clips.length} {isZh ? '片段' : 'CLIPS'}
+            </HeroMetaPill>
+            <HeroMetaPill mono>
+              {totalDurationSec.toFixed(1)}s · {fps}fps
+            </HeroMetaPill>
+          </>
+        }
+        actions={
+          <HeroActionButton variant="primary" onClick={() => setActiveRoute('deliver')}>
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>{isZh ? '前往交付' : 'Go to Deliver'}</span>
+          </HeroActionButton>
+        }
+      />
+
       {/* Top Workspace: Left Takes Pool | Center Proxy Monitor | Right Stereo VU */}
       <div
         className={`grid flex-1 min-h-0 grid-cols-1 border-b ${

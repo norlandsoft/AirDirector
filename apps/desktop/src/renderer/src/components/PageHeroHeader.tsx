@@ -1,18 +1,33 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import assetsDark from '../assets/headers/assets-dark.jpg';
 import assetsLight from '../assets/headers/assets-light.jpg';
+import assemblyDark from '../assets/headers/assembly-dark.jpg';
+import assemblyLight from '../assets/headers/assembly-light.jpg';
+import deliverDark from '../assets/headers/deliver-dark.jpg';
+import deliverLight from '../assets/headers/deliver-light.jpg';
 import libraryDark from '../assets/headers/library-dark.jpg';
 import libraryLight from '../assets/headers/library-light.jpg';
+import shootDark from '../assets/headers/shoot-dark.jpg';
+import shootLight from '../assets/headers/shoot-light.jpg';
 import storyboardDark from '../assets/headers/storyboard-dark.jpg';
 import storyboardLight from '../assets/headers/storyboard-light.jpg';
 import { useAppStore } from '../stores/useAppStore';
 
-export type PageHeroThemeKey = 'assets' | 'library' | 'storyboard';
+export type PageHeroThemeKey =
+  | 'assets'
+  | 'library'
+  | 'storyboard'
+  | 'shoot'
+  | 'assembly'
+  | 'deliver';
 
 const HERO_BANNERS: Record<PageHeroThemeKey, { dark: string; light: string }> = {
   assets: { dark: assetsDark, light: assetsLight },
   library: { dark: libraryDark, light: libraryLight },
   storyboard: { dark: storyboardDark, light: storyboardLight },
+  shoot: { dark: shootDark, light: shootLight },
+  assembly: { dark: assemblyDark, light: assemblyLight },
+  deliver: { dark: deliverDark, light: deliverLight },
 };
 
 function useIsLightTheme(): boolean {
@@ -67,15 +82,15 @@ export function PageHeroHeader({
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Left-anchored studio photograph fading smoothly into solid background color on the right */}
+      {/* Left-anchored studio photograph covering 35% of window width, fading from 30% (85.7% of box) to 35% */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 w-[56%] min-w-[300px] max-w-[640px] overflow-hidden"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[35%] min-w-[240px] overflow-hidden"
         style={{
           maskImage:
-            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.88) 48%, rgba(0,0,0,0.28) 78%, transparent 100%)',
+            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 85.7%, transparent 100%)',
           WebkitMaskImage:
-            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.88) 48%, rgba(0,0,0,0.28) 78%, transparent 100%)',
+            'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 85.7%, transparent 100%)',
         }}
       >
         <img
@@ -87,8 +102,8 @@ export function PageHeroHeader({
           className="absolute inset-0"
           style={{
             background: isLight
-              ? 'linear-gradient(90deg, rgba(248, 250, 252, 0.24) 0%, rgba(248, 250, 252, 0.52) 55%, var(--bg-strip) 100%)'
-              : 'linear-gradient(90deg, rgba(18, 21, 28, 0.26) 0%, rgba(18, 21, 28, 0.56) 55%, var(--bg-strip) 100%)',
+              ? 'linear-gradient(90deg, rgba(248, 250, 252, 0.22) 0%, rgba(248, 250, 252, 0.36) 85.7%, var(--bg-strip) 100%)'
+              : 'linear-gradient(90deg, rgba(18, 21, 28, 0.24) 0%, rgba(18, 21, 28, 0.40) 85.7%, var(--bg-strip) 100%)',
           }}
         />
       </div>

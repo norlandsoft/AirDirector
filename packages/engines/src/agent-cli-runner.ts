@@ -16,7 +16,6 @@ const PROBE_TIMEOUT_MS = 5000;
 const FALLBACK_EXECUTABLES: Record<AgentCliProvider, string[]> = {
   dsh: ['dsh'],
   antigravity: ['agy', 'antigravity'],
-  gemini: ['gemini'],
   codex: ['codex'],
 };
 

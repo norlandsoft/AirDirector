@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe('SettingsDB agent CLI settings', () => {
-  it('returns default profiles for all 4 CLIs and persists partial updates', async () => {
+  it('returns default profiles for all 3 CLIs and persists partial updates', async () => {
     const dir = createTempDir();
     const dbPath = path.join(dir, 'settings.db');
     const db = new SettingsDB(dbPath);
@@ -31,18 +31,16 @@ describe('SettingsDB agent CLI settings', () => {
       'antigravity',
       'codex',
       'dsh',
-      'gemini',
     ]);
     expect(defaults.agents.dsh.executable).toBe('dsh');
     expect(defaults.agents.antigravity.executable).toBe('agy');
-    expect(defaults.agents.gemini.executable).toBe('gemini');
     expect(defaults.agents.codex.executable).toBe('codex');
 
     const updated = await db.setAgentCliSettings({
-      defaultAgentId: 'gemini',
+      defaultAgentId: 'antigravity',
       agents: {
-        gemini: {
-          executable: '/opt/homebrew/bin/gemini',
+        antigravity: {
+          executable: '/opt/homebrew/bin/agy',
           args: ['-p', '{{prompt}}'],
           promptMode: 'arg',
           timeoutSec: 240,
@@ -53,9 +51,9 @@ describe('SettingsDB agent CLI settings', () => {
       },
     });
 
-    expect(updated.defaultAgentId).toBe('gemini');
-    expect(updated.agents.gemini.executable).toBe('/opt/homebrew/bin/gemini');
-    expect(updated.agents.gemini.timeoutSec).toBe(240);
+    expect(updated.defaultAgentId).toBe('antigravity');
+    expect(updated.agents.antigravity.executable).toBe('/opt/homebrew/bin/agy');
+    expect(updated.agents.antigravity.timeoutSec).toBe(240);
     expect(updated.agents.codex.enabled).toBe(false);
     // Unmodified agent retains defaults
     expect(updated.agents.dsh.executable).toBe('dsh');
@@ -65,8 +63,8 @@ describe('SettingsDB agent CLI settings', () => {
     // Reopen and verify persistence
     const reopened = new SettingsDB(dbPath);
     const persisted = reopened.getAgentCliSettings();
-    expect(persisted.defaultAgentId).toBe('gemini');
-    expect(persisted.agents.gemini.executable).toBe('/opt/homebrew/bin/gemini');
+    expect(persisted.defaultAgentId).toBe('antigravity');
+    expect(persisted.agents.antigravity.executable).toBe('/opt/homebrew/bin/agy');
     expect(persisted.agents.codex.enabled).toBe(false);
     await reopened.closeSafely();
   });

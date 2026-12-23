@@ -171,8 +171,15 @@ export class SettingsDB {
           }
         }
       }
+      const rawDefaultId = parsed.defaultAgentId as string | undefined;
+      const migratedDefaultId =
+        rawDefaultId === 'gemini'
+          ? 'antigravity'
+          : rawDefaultId && AGENT_CLI_PROVIDERS.includes(rawDefaultId as AgentCliSettings['defaultAgentId'])
+            ? (rawDefaultId as AgentCliSettings['defaultAgentId'])
+            : defaults.defaultAgentId;
       return AgentCliSettingsSchema.parse({
-        defaultAgentId: parsed.defaultAgentId ?? defaults.defaultAgentId,
+        defaultAgentId: migratedDefaultId,
         agents: mergedAgents,
       });
     } catch {

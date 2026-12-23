@@ -24,10 +24,10 @@ describe('AgentCliRunner', () => {
 
     const argInv = buildCliInvocation(
       {
-        id: 'gemini',
-        name: 'Gemini CLI',
+        id: 'antigravity',
+        name: 'Antigravity CLI',
         enabled: true,
-        executable: 'gemini',
+        executable: 'agy',
         args: ['-p', '{{prompt}}'],
         promptMode: 'arg',
         timeoutSec: 60,
@@ -70,7 +70,7 @@ describe('AgentCliRunner', () => {
       assert.equal(stdinRes.stdout, 'ECHO:check shot pacing');
 
       const argProfile = {
-        id: 'gemini',
+        id: 'antigravity',
         name: 'Mock Arg CLI',
         enabled: true,
         executable: process.execPath,

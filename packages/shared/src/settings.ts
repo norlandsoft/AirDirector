@@ -243,13 +243,12 @@ export interface SetWorkspaceDirResult {
   reloadedExistingSettings: boolean;
 }
 
-export const AgentCliProviderSchema = z.enum(['dsh', 'antigravity', 'gemini', 'codex']);
+export const AgentCliProviderSchema = z.enum(['dsh', 'antigravity', 'codex']);
 export type AgentCliProvider = z.infer<typeof AgentCliProviderSchema>;
 
 export const AGENT_CLI_PROVIDERS: readonly AgentCliProvider[] = [
   'dsh',
   'antigravity',
-  'gemini',
   'codex',
 ] as const;
 
@@ -287,15 +286,6 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
     promptMode: 'arg',
     timeoutSec: 180,
   },
-  gemini: {
-    id: 'gemini',
-    name: 'Gemini CLI',
-    enabled: true,
-    executable: 'gemini',
-    args: ['-p', '{{prompt}}'],
-    promptMode: 'arg',
-    timeoutSec: 180,
-  },
   codex: {
     id: 'codex',
     name: 'Codex CLI',
@@ -316,10 +306,6 @@ export function createDefaultAgentCliSettings(): AgentCliSettings {
         ...DEFAULT_AGENT_CLI_PROFILES.antigravity,
         args: [...DEFAULT_AGENT_CLI_PROFILES.antigravity.args],
       },
-      gemini: {
-        ...DEFAULT_AGENT_CLI_PROFILES.gemini,
-        args: [...DEFAULT_AGENT_CLI_PROFILES.gemini.args],
-      },
       codex: {
         ...DEFAULT_AGENT_CLI_PROFILES.codex,
         args: [...DEFAULT_AGENT_CLI_PROFILES.codex.args],
@@ -334,7 +320,6 @@ export const AgentCliSettingsSchema = z.object({
     .object({
       dsh: AgentCliProfileSchema.default(DEFAULT_AGENT_CLI_PROFILES.dsh),
       antigravity: AgentCliProfileSchema.default(DEFAULT_AGENT_CLI_PROFILES.antigravity),
-      gemini: AgentCliProfileSchema.default(DEFAULT_AGENT_CLI_PROFILES.gemini),
       codex: AgentCliProfileSchema.default(DEFAULT_AGENT_CLI_PROFILES.codex),
     })
     .default(DEFAULT_AGENT_CLI_PROFILES),
@@ -348,7 +333,6 @@ export const AgentCliSettingsPatchSchema = z.object({
     .object({
       dsh: AgentCliProfileSchema.partial().optional(),
       antigravity: AgentCliProfileSchema.partial().optional(),
-      gemini: AgentCliProfileSchema.partial().optional(),
       codex: AgentCliProfileSchema.partial().optional(),
     })
     .optional(),

@@ -42,12 +42,8 @@ const PROVIDER_DESCRIPTIONS: Record<AgentCliProvider, { zh: string; en: string }
     en: 'DeepSeek Harness headless CLI for scripting, review, and batch automation.',
   },
   antigravity: {
-    zh: 'Antigravity CLI（agy），调用 Antigravity 智能体执行复杂创作与工程任务。',
-    en: 'Antigravity CLI (agy) for invoking Antigravity agent workflows.',
-  },
-  gemini: {
-    zh: 'Google Gemini CLI，适合长文本剧本分析、分镜拆解与多模态提示词优化。',
-    en: 'Google Gemini CLI for long-context script analysis and prompt engineering.',
+    zh: 'Antigravity CLI（agy），已与 Gemini CLI 合并，用于执行复杂创作、剧本分析与工程任务。',
+    en: 'Antigravity CLI (agy, merged with Gemini CLI) for creative, script, and engineering workflows.',
   },
   codex: {
     zh: 'OpenAI Codex CLI，通过 exec 模式非交互执行代码、脚本与自动化任务。',

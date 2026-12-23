@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clapperboard,
-  Dices,
   FileText,
   FolderOpen,
   ImagePlus,
@@ -89,7 +88,6 @@ export function ShotEditorView(): React.JSX.Element {
   const [durationSec, setDurationSec] = useState(5);
   const [continuityOverride, setContinuityOverride] = useState('');
   const [shootMode, setShootMode] = useState<ShootMode>('frames');
-  const [seedText, setSeedText] = useState('');
   const [startFrameRelPath, setStartFrameRelPath] = useState<string | null>(null);
   const [startFrameSource, setStartFrameSource] = useState<'local' | 'global_link'>('local');
   const [endFrameRelPath, setEndFrameRelPath] = useState<string | null>(null);
@@ -134,7 +132,6 @@ export function ShotEditorView(): React.JSX.Element {
       b.continuityNote !== undefined ? b.continuityNote : legacyParts.join('；')
     );
     setShootMode(b.shootMode ?? (b.startFrameRelPath || b.endFrameRelPath ? 'frames' : 'ingredients'));
-    setSeedText(b.seed !== undefined && b.seed !== null ? String(b.seed) : '');
     setStartFrameRelPath(b.startFrameRelPath ?? null);
     setStartFrameSource(b.startFrameSource ?? 'local');
     setEndFrameRelPath(b.endFrameRelPath ?? null);
@@ -224,13 +221,9 @@ export function ShotEditorView(): React.JSX.Element {
     if (!bridge || !shot || saving) return false;
 
     const cleanDuration = Math.min(15, Math.max(3, Math.round(durationSec)));
-    const parsedSeed = seedText.trim() === '' ? null : Number(seedText.trim());
-    const cleanSeed =
-      parsedSeed !== null && Number.isInteger(parsedSeed) && parsedSeed >= 0 ? parsedSeed : null;
 
     const hadStartFrame = Boolean(shot.brief?.startFrameRelPath);
     const hadEndFrame = Boolean(shot.brief?.endFrameRelPath);
-    const hadSeed = shot.brief?.seed !== undefined && shot.brief?.seed !== null;
 
     const patch: Partial<ShotBriefMeta> & { title?: string } = {
       title: title.trim() || `Shot ${String(shot.shotNo).padStart(3, '0')}`,
@@ -239,7 +232,6 @@ export function ShotEditorView(): React.JSX.Element {
       continuityNote: continuityOverride.trim(),
       shootMode,
       engine: 'comfyui',
-      ...(cleanSeed !== null ? { seed: cleanSeed } : hadSeed ? { seed: null } : {}),
       ...(startFrameRelPath
         ? { startFrameRelPath, startFrameSource }
         : hadStartFrame
@@ -281,7 +273,6 @@ export function ShotEditorView(): React.JSX.Element {
     prompt,
     referenceAssets,
     saving,
-    seedText,
     shootMode,
     shot,
     startFrameRelPath,
@@ -687,37 +678,6 @@ export function ShotEditorView(): React.JSX.Element {
                 <div className="flex justify-between text-[10px] text-slate-500 mono">
                   <span>3s</span>
                   <span>15s</span>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400">
-                  {isZh ? '随机种子 (Seed，留空为随机)' : 'Seed (empty = random)'}
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="number"
-                    min={0}
-                    step={1}
-                    value={seedText}
-                    onChange={(e) => {
-                      setSeedText(e.target.value);
-                      setDirty(true);
-                    }}
-                    placeholder={isZh ? '自动随机' : 'Random'}
-                    className="mono flex-1 rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSeedText(String(Math.floor(Math.random() * 2147483647)));
-                      setDirty(true);
-                    }}
-                    title={isZh ? '生成随机种子' : 'Generate Random Seed'}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#11141b] text-slate-300 hover:border-blue-500/50 hover:text-blue-300"
-                  >
-                    <Dices className="h-3.5 w-3.5" />
-                  </button>
                 </div>
               </div>
             </div>

@@ -255,6 +255,9 @@ export const AGENT_CLI_PROVIDERS: readonly AgentCliProvider[] = [
 export const AgentCliPromptModeSchema = z.enum(['stdin', 'arg']);
 export type AgentCliPromptMode = z.infer<typeof AgentCliPromptModeSchema>;
 
+export const AgentCliAuthModeSchema = z.enum(['api_key', 'oauth_login', 'desktop_account']);
+export type AgentCliAuthMode = z.infer<typeof AgentCliAuthModeSchema>;
+
 export const AgentCliProfileSchema = z.object({
   id: AgentCliProviderSchema,
   name: z.string().trim().min(1).max(80),
@@ -262,6 +265,8 @@ export const AgentCliProfileSchema = z.object({
   executable: z.string().trim().min(1).max(512),
   args: z.array(z.string().max(1024)).max(32).default([]),
   promptMode: AgentCliPromptModeSchema.default('stdin'),
+  authMode: AgentCliAuthModeSchema.default('api_key'),
+  authEnvVar: z.string().trim().max(64).default(''),
   timeoutSec: z.number().int().min(5).max(1800).default(180),
 });
 
@@ -275,6 +280,8 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
     executable: 'dsh',
     args: ['--profile', 'headless', '-'],
     promptMode: 'stdin',
+    authMode: 'api_key',
+    authEnvVar: 'DEEPSEEK_API_KEY',
     timeoutSec: 180,
   },
   antigravity: {
@@ -284,6 +291,8 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
     executable: 'agy',
     args: ['-p', '{{prompt}}'],
     promptMode: 'arg',
+    authMode: 'oauth_login',
+    authEnvVar: 'GEMINI_API_KEY',
     timeoutSec: 180,
   },
   codex: {
@@ -293,6 +302,8 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
     executable: 'codex',
     args: ['exec', '-'],
     promptMode: 'stdin',
+    authMode: 'api_key',
+    authEnvVar: 'OPENAI_API_KEY',
     timeoutSec: 180,
   },
 };
@@ -360,6 +371,23 @@ export interface AgentCliInstallResult {
   stderr: string;
   message: string;
 }
+
+export interface AgentCliAuthStatus {
+  agentId: AgentCliProvider;
+  authMode: AgentCliAuthMode;
+  authEnvVar: string;
+  hasStoredSecret: boolean;
+  secretHint: string | null;
+  envVarDetected: boolean;
+  secureStorageAvailable: boolean;
+}
+
+export const SetAgentCliSecretInputSchema = z.object({
+  agentId: AgentCliProviderSchema,
+  secret: z.string().max(4096),
+});
+
+export type SetAgentCliSecretInput = z.input<typeof SetAgentCliSecretInputSchema>;
 
 export const AgentCliRunRequestSchema = z.object({
   runId: z.string().trim().min(1).max(128).optional(),

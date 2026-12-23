@@ -85,6 +85,26 @@ describe('AgentCliRunner', () => {
       });
       assert.equal(argRes.ok, true);
       assert.equal(argRes.stdout, 'ARG:draft script outline');
+
+      const envProfile = {
+        id: 'dsh',
+        name: 'Mock Auth Env CLI',
+        enabled: true,
+        executable: process.execPath,
+        args: ['-e', 'process.stdout.write("KEY:" + (process.env.DEEPSEEK_API_KEY || ""))'],
+        promptMode: 'stdin',
+        authMode: 'api_key',
+        authEnvVar: 'DEEPSEEK_API_KEY',
+        timeoutSec: 15,
+      };
+      const envRes = await runner.run(envProfile, {
+        prompt: 'ping',
+        cwd: tmpDir,
+        extraEnv: { DEEPSEEK_API_KEY: 'sk-test-token-1234' },
+      });
+      assert.equal(envRes.ok, true);
+      assert.equal(envRes.stdout, 'KEY:sk-test-token-1234');
+      assert.ok(!envRes.commandPreview.includes('sk-test-token-1234'));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

@@ -7,19 +7,25 @@ import {
   ChevronUp,
   Copy,
   Download,
+  ExternalLink,
+  KeyRound,
   Loader2,
   Play,
   PlugZap,
   RotateCcw,
+  ShieldCheck,
   Square,
   Star,
   Terminal,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import {
   AGENT_CLI_PROVIDERS,
   DEFAULT_AGENT_CLI_PROFILES,
   createDefaultAgentCliSettings,
+  type AgentCliAuthMode,
+  type AgentCliAuthStatus,
   type AgentCliProbeResult,
   type AgentCliProfile,
   type AgentCliPromptMode,
@@ -34,8 +40,52 @@ interface ProfileDraft {
   executable: string;
   argsText: string;
   promptMode: AgentCliPromptMode;
+  authMode: AgentCliAuthMode;
+  authEnvVar: string;
   timeoutSec: string;
   enabled: boolean;
+}
+
+function getAuthModeOptions(
+  provider: AgentCliProvider,
+  zh: boolean
+): Array<{ value: AgentCliAuthMode; label: string }> {
+  if (provider === 'dsh') {
+    return [
+      {
+        value: 'api_key',
+        label: zh ? 'API Token / Key (DEEPSEEK_API_KEY)' : 'API Token / Key (DEEPSEEK_API_KEY)',
+      },
+      {
+        value: 'desktop_account',
+        label: zh
+          ? '复用 DeepSeek Harness 桌面端账号（免 Key）'
+          : 'Reuse DeepSeek Harness Desktop Account',
+      },
+    ];
+  }
+  if (provider === 'antigravity') {
+    return [
+      {
+        value: 'oauth_login',
+        label: zh ? '官方账号 OAuth 登录 (agy)' : 'Google OAuth Login (agy)',
+      },
+      {
+        value: 'api_key',
+        label: zh ? 'API Key (GEMINI_API_KEY)' : 'API Key (GEMINI_API_KEY)',
+      },
+    ];
+  }
+  return [
+    {
+      value: 'api_key',
+      label: zh ? 'API Key (OPENAI_API_KEY)' : 'API Key (OPENAI_API_KEY)',
+    },
+    {
+      value: 'oauth_login',
+      label: zh ? 'ChatGPT 账号登录 (codex login)' : 'ChatGPT Account Login (codex login)',
+    },
+  ];
 }
 
 const PROVIDER_DESCRIPTIONS: Record<AgentCliProvider, { zh: string; en: string }> = {
@@ -91,6 +141,8 @@ function toDraft(profile: AgentCliProfile): ProfileDraft {
     executable: profile.executable,
     argsText: formatArgsText(profile.args),
     promptMode: profile.promptMode,
+    authMode: profile.authMode,
+    authEnvVar: profile.authEnvVar,
     timeoutSec: String(profile.timeoutSec),
     enabled: profile.enabled,
   };
@@ -106,6 +158,11 @@ export function AgentsSection(): React.JSX.Element {
   );
   const [loading, setLoading] = useState(true);
   const [probes, setProbes] = useState<Partial<Record<AgentCliProvider, AgentCliProbeResult>>>({});
+  const [authStatuses, setAuthStatuses] = useState<
+    Partial<Record<AgentCliProvider, AgentCliAuthStatus>>
+  >({});
+  const [secretInput, setSecretInput] = useState('');
+  const [savingSecretId, setSavingSecretId] = useState<AgentCliProvider | null>(null);
   const [probingId, setProbingId] = useState<AgentCliProvider | 'all' | null>(null);
   const [installingId, setInstallingId] = useState<AgentCliProvider | null>(null);
   const [expandedId, setExpandedId] = useState<AgentCliProvider | null>(null);
@@ -143,6 +200,17 @@ export function AgentsSection(): React.JSX.Element {
     }
   }, []);
 
+  const loadAuthStatuses = useCallback(async () => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    try {
+      const statuses = await bridge.getAgentCliAuthStatus();
+      setAuthStatuses(statuses);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     const bridge = window.airDirector;
@@ -150,12 +218,12 @@ export function AgentsSection(): React.JSX.Element {
       setLoading(false);
       return;
     }
-    void bridge
-      .getAgentCliSettings()
-      .then((loaded) => {
+    void Promise.all([bridge.getAgentCliSettings(), bridge.getAgentCliAuthStatus()])
+      .then(([loaded, statuses]) => {
         if (!active) return;
         setSettings(loaded);
         setSelectedAgentId(loaded.defaultAgentId);
+        setAuthStatuses(statuses);
         setLoading(false);
         void probeAgents();
       })
@@ -209,6 +277,7 @@ export function AgentsSection(): React.JSX.Element {
   };
 
   const handleToggleExpand = (agentId: AgentCliProvider): void => {
+    setSecretInput('');
     if (expandedId === agentId) {
       setExpandedId(null);
       setDraft(null);
@@ -216,6 +285,52 @@ export function AgentsSection(): React.JSX.Element {
     }
     setExpandedId(agentId);
     setDraft(toDraft(settings.agents[agentId]));
+  };
+
+  const handleSaveSecret = async (agentId: AgentCliProvider, clear = false): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    const value = clear ? '' : secretInput.trim();
+    if (!clear && !value) {
+      setFeedback({
+        type: 'err',
+        text: zh ? '请输入有效的 API Token / Key。' : 'Please enter a valid API Token / Key.',
+      });
+      return;
+    }
+    setSavingSecretId(agentId);
+    setFeedback(null);
+    try {
+      const status = await bridge.setAgentCliSecret({ agentId, secret: value });
+      setAuthStatuses((prev) => ({ ...prev, [agentId]: status }));
+      setSecretInput('');
+      setFeedback({
+        type: 'ok',
+        text: clear
+          ? zh
+            ? `已清除 ${settings.agents[agentId].name} 的本地加密密钥。`
+            : `Cleared stored secret for ${settings.agents[agentId].name}.`
+          : zh
+            ? `${settings.agents[agentId].name} Token Key 已通过系统钥匙串加密保存。`
+            : `Saved encrypted Token Key for ${settings.agents[agentId].name}.`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSavingSecretId(null);
+    }
+  };
+
+  const handleOpenLogin = async (agentId: AgentCliProvider): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    setFeedback(null);
+    try {
+      const res = await bridge.openAgentCliLogin(agentId);
+      setFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   const handleInstallAgent = async (agentId: AgentCliProvider): Promise<void> => {
@@ -268,6 +383,8 @@ export function AgentsSection(): React.JSX.Element {
             executable,
             args: parseArgsText(draft.argsText),
             promptMode: draft.promptMode,
+            authMode: draft.authMode,
+            authEnvVar: draft.authEnvVar.trim() || DEFAULT_AGENT_CLI_PROFILES[agentId].authEnvVar,
             timeoutSec,
             enabled: draft.enabled,
           },
@@ -275,6 +392,7 @@ export function AgentsSection(): React.JSX.Element {
       });
       setSettings(next);
       setDraft(toDraft(next.agents[agentId]));
+      await loadAuthStatuses();
       setFeedback({
         type: 'ok',
         text: zh
@@ -302,6 +420,8 @@ export function AgentsSection(): React.JSX.Element {
             executable: def.executable,
             args: [...def.args],
             promptMode: def.promptMode,
+            authMode: def.authMode,
+            authEnvVar: def.authEnvVar,
             timeoutSec: def.timeoutSec,
             enabled: true,
           },
@@ -311,6 +431,7 @@ export function AgentsSection(): React.JSX.Element {
       if (expandedId === agentId) {
         setDraft(toDraft(next.agents[agentId]));
       }
+      await loadAuthStatuses();
       setFeedback({
         type: 'ok',
         text: zh
@@ -442,6 +563,7 @@ export function AgentsSection(): React.JSX.Element {
           {AGENT_CLI_PROVIDERS.map((id) => {
             const profile = settings.agents[id];
             const probe = probes[id];
+            const auth = authStatuses[id];
             const isDefault = settings.defaultAgentId === id;
             const isExpanded = expandedId === id;
             const isProbing = probingId === id || probingId === 'all';
@@ -501,6 +623,35 @@ export function AgentsSection(): React.JSX.Element {
                               : zh
                                 ? '未检测'
                                 : 'Unchecked'}
+                          </span>
+                        )}
+
+                        {profile.authMode === 'api_key' ? (
+                          auth?.hasStoredSecret ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
+                              <KeyRound className="h-2.5 w-2.5" />
+                              {zh ? `Key 已存 (${auth.secretHint ?? '••••'})` : `Key (${auth.secretHint ?? '••••'})`}
+                            </span>
+                          ) : auth?.envVarDetected ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
+                              <KeyRound className="h-2.5 w-2.5" />
+                              {zh ? `环境变量 ${profile.authEnvVar}` : `Env ${profile.authEnvVar}`}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300">
+                              <KeyRound className="h-2.5 w-2.5" />
+                              {zh ? '未配置 Key' : 'Key Missing'}
+                            </span>
+                          )
+                        ) : profile.authMode === 'desktop_account' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[10px] text-blue-300">
+                            <ShieldCheck className="h-2.5 w-2.5" />
+                            {zh ? '复用桌面端账号' : 'Desktop Account'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[10px] text-blue-300">
+                            <ShieldCheck className="h-2.5 w-2.5" />
+                            {zh ? '账号 OAuth 登录' : 'OAuth Login'}
                           </span>
                         )}
                       </div>
@@ -578,6 +729,122 @@ export function AgentsSection(): React.JSX.Element {
                     className="space-y-3 border-t px-3.5 py-3"
                     style={{ borderColor: 'var(--border-subtle)', background: 'rgba(17, 20, 27, 0.55)' }}
                   >
+                    {/* Per-agent Authentication Section */}
+                    <div className="space-y-2.5 rounded-lg border border-white/10 bg-[#11141b]/80 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+                          <KeyRound className="h-3.5 w-3.5 text-blue-400" />
+                          {zh ? '鉴权方式与凭证' : 'Authentication & Credentials'}
+                        </div>
+                        <SelectMenu
+                          value={draft.authMode}
+                          onChange={(val) => {
+                            const nextMode = val as AgentCliAuthMode;
+                            setDraft({ ...draft, authMode: nextMode });
+                            const bridge = window.airDirector;
+                            if (bridge) {
+                              void bridge
+                                .setAgentCliSettings({
+                                  agents: { [id]: { authMode: nextMode } },
+                                })
+                                .then((updated) => {
+                                  setSettings(updated);
+                                  return loadAuthStatuses();
+                                });
+                            }
+                          }}
+                          ariaLabel={zh ? '鉴权方式' : 'Authentication Mode'}
+                          align="right"
+                          minMenuWidth={240}
+                          options={getAuthModeOptions(id, zh)}
+                          triggerClassName="rounded-lg border border-white/10 bg-[#181d27] px-2.5 py-1 text-[11px] text-slate-100 hover:border-white/20 focus:border-blue-500"
+                        />
+                      </div>
+
+                      {draft.authMode === 'api_key' && (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="password"
+                              value={secretInput}
+                              onChange={(e) => setSecretInput(e.target.value)}
+                              placeholder={
+                                auth?.hasStoredSecret
+                                  ? zh
+                                    ? `已加密保存 (${auth.secretHint ?? '••••'})，输入新 Key 可覆盖`
+                                    : `Stored (${auth.secretHint ?? '••••'}) — enter new key to replace`
+                                  : zh
+                                    ? `输入 ${draft.authEnvVar || DEFAULT_AGENT_CLI_PROFILES[id].authEnvVar} Token Key...`
+                                    : `Enter ${draft.authEnvVar || DEFAULT_AGENT_CLI_PROFILES[id].authEnvVar} Token Key...`
+                              }
+                              className="mono flex-1 min-w-[200px] rounded-lg border border-white/10 bg-[#0d1017] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingSecretId === id || !secretInput.trim()}
+                              onClick={() => void handleSaveSecret(id, false)}
+                              className="rounded-md bg-blue-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                            >
+                              {savingSecretId === id
+                                ? zh
+                                  ? '保存中...'
+                                  : 'Saving...'
+                                : zh
+                                  ? '保存 Key'
+                                  : 'Save Key'}
+                            </button>
+                            {auth?.hasStoredSecret && (
+                              <button
+                                type="button"
+                                disabled={savingSecretId === id}
+                                onClick={() => void handleSaveSecret(id, true)}
+                                title={zh ? '清除已保存的 Key' : 'Clear stored key'}
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                {zh ? '清除' : 'Clear'}
+                              </button>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {zh
+                              ? `经系统钥匙串加密保存（零明文落盘），执行时自动注入环境变量 ${draft.authEnvVar || DEFAULT_AGENT_CLI_PROFILES[id].authEnvVar}。`
+                              : `Encrypted via OS keychain (no plaintext on disk) and injected as ${draft.authEnvVar || DEFAULT_AGENT_CLI_PROFILES[id].authEnvVar}.`}
+                          </div>
+                        </div>
+                      )}
+
+                      {draft.authMode === 'desktop_account' && (
+                        <div className="text-[11px] text-slate-300">
+                          {zh
+                            ? '执行 DSH headless 时自动挂载 deepseek-account 凭据配置，直接复用本机 DeepSeek Harness 桌面端已登录账号，无需填写 Token Key。'
+                            : 'Automatically mounts the deepseek-account patch to reuse your signed-in DeepSeek Harness desktop account without an API key.'}
+                        </div>
+                      )}
+
+                      {draft.authMode === 'oauth_login' && (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] text-slate-300">
+                            {id === 'antigravity'
+                              ? zh
+                                ? '通过官方 Google 账号在浏览器/终端完成授权登录。'
+                                : 'Authenticate via your Google account in Terminal / Browser.'
+                              : zh
+                                ? '通过官方 ChatGPT 账号执行 codex login 完成授权登录。'
+                                : 'Authenticate via ChatGPT account using codex login.'}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenLogin(id)}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/15 px-2.5 py-1 text-[11px] font-medium text-blue-300 hover:bg-blue-500/25"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            {zh ? '打开终端登录' : 'Open Terminal Login'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-[11px] font-medium text-slate-300">

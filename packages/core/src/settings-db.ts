@@ -220,6 +220,44 @@ export class SettingsDB {
     });
   }
 
+  getEncryptedSecret(secretKey: string): { encrypted: string; hint: string } | null {
+    const row = this.db
+      .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+      .get(`secret:${secretKey}`) as { value_json: string } | undefined;
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.value_json) as { encrypted?: unknown; hint?: unknown };
+      if (typeof parsed.encrypted === 'string' && parsed.encrypted.length > 0) {
+        return {
+          encrypted: parsed.encrypted,
+          hint: typeof parsed.hint === 'string' ? parsed.hint : '••••',
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setEncryptedSecret(secretKey: string, encrypted: string, hint: string): Promise<void> {
+    await this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO app_settings (key, value_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+        )
+        .run(`secret:${secretKey}`, JSON.stringify({ encrypted, hint }), now);
+    });
+  }
+
+  async deleteEncryptedSecret(secretKey: string): Promise<void> {
+    await this.writeQueue.enqueue(() => {
+      this.db.prepare('DELETE FROM app_settings WHERE key = ?').run(`secret:${secretKey}`);
+    });
+  }
+
   listWorkstations(): WorkstationRecord[] {
     const rows = this.db
       .prepare(

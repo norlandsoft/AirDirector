@@ -29,6 +29,7 @@ import type {
   StoryboardImportResult,
 } from './project.js';
 import type {
+  AgentCliAuthStatus,
   AgentCliInstallResult,
   AgentCliProbeResult,
   AgentCliProvider,
@@ -44,6 +45,7 @@ import type {
   RemoteServiceAction,
   RemoteServiceActionResult,
   RemoteSystemTelemetry,
+  SetAgentCliSecretInput,
   SetWorkspaceDirInput,
   SetWorkspaceDirResult,
   WorkspaceConfigInfo,
@@ -114,6 +116,9 @@ export const IPC_CHANNELS = {
   AGENTS_SET_SETTINGS: 'agents:setSettings',
   AGENTS_PROBE: 'agents:probe',
   AGENTS_INSTALL: 'agents:install',
+  AGENTS_GET_AUTH_STATUS: 'agents:getAuthStatus',
+  AGENTS_SET_SECRET: 'agents:setSecret',
+  AGENTS_OPEN_LOGIN: 'agents:openLogin',
   AGENTS_RUN_TASK: 'agents:runTask',
   AGENTS_CANCEL_RUN: 'agents:cancelRun',
   WINDOW_IS_FULLSCREEN: 'window:isFullScreen',
@@ -189,6 +194,9 @@ export interface AirDirectorBridgeApi {
   setAgentCliSettings(patch: AgentCliSettingsPatch): Promise<AgentCliSettings>;
   probeAgentCli(agentId?: AgentCliProvider): Promise<AgentCliProbeResult[]>;
   installAgentCli(agentId: AgentCliProvider): Promise<AgentCliInstallResult>;
+  getAgentCliAuthStatus(): Promise<Record<AgentCliProvider, AgentCliAuthStatus>>;
+  setAgentCliSecret(input: SetAgentCliSecretInput): Promise<AgentCliAuthStatus>;
+  openAgentCliLogin(agentId: AgentCliProvider): Promise<{ ok: boolean; message: string }>;
   runAgentCliTask(request: AgentCliRunRequest): Promise<AgentCliRunResult>;
   cancelAgentCliRun(runId: string): Promise<boolean>;
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;

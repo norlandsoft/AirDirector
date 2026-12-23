@@ -269,7 +269,7 @@ export class AgentCliRunner {
         });
       };
 
-      const env = {
+      const env: NodeJS.ProcessEnv = {
         ...process.env,
         PATH: buildAugmentedPath(process.env.PATH),
       };
@@ -322,12 +322,16 @@ export class AgentCliRunner {
       prompt: string;
       cwd: string;
       timeoutSec?: number;
+      extraEnv?: Record<string, string>;
+      extraLeadingArgs?: string[];
     }
   ): Promise<AgentCliRunResult> {
     const runId = options.runId?.trim() || `cli-${crypto.randomUUID().slice(0, 8)}`;
     const started = Date.now();
     const resolvedCwd = path.resolve(options.cwd);
-    const { args, stdinText } = buildCliInvocation(profile, options.prompt);
+    const inv = buildCliInvocation(profile, options.prompt);
+    const args = [...(options.extraLeadingArgs ?? []), ...inv.args];
+    const stdinText = inv.stdinText;
     const commandPreview = formatCommandPreview(profile.executable, args, profile.promptMode);
 
     if (!profile.enabled) {
@@ -390,8 +394,9 @@ export class AgentCliRunner {
       let timedOut = false;
       let settled = false;
 
-      const env = {
+      const env: NodeJS.ProcessEnv = {
         ...process.env,
+        ...(options.extraEnv ?? {}),
         PATH: buildAugmentedPath(process.env.PATH),
       };
 
@@ -692,7 +697,7 @@ export class AgentCliRunner {
         resolve({ exitCode, stdout, stderr });
       };
 
-      const env = {
+      const env: NodeJS.ProcessEnv = {
         ...process.env,
         PATH: buildAugmentedPath(process.env.PATH),
       };

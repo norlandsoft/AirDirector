@@ -66,6 +66,17 @@ describe('SettingsDB agent CLI settings', () => {
     expect(persisted.defaultAgentId).toBe('antigravity');
     expect(persisted.agents.antigravity.executable).toBe('/opt/homebrew/bin/agy');
     expect(persisted.agents.codex.enabled).toBe(false);
+
+    // Encrypted secret storage CRUD
+    expect(reopened.getEncryptedSecret('agent_cli:dsh')).toBeNull();
+    await reopened.setEncryptedSecret('agent_cli:dsh', 'ZW5jcnlwdGVk', '••••9a1b');
+    expect(reopened.getEncryptedSecret('agent_cli:dsh')).toEqual({
+      encrypted: 'ZW5jcnlwdGVk',
+      hint: '••••9a1b',
+    });
+    await reopened.deleteEncryptedSecret('agent_cli:dsh');
+    expect(reopened.getEncryptedSecret('agent_cli:dsh')).toBeNull();
+
     await reopened.closeSafely();
   });
 });

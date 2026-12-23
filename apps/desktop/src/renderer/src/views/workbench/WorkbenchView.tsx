@@ -8,6 +8,7 @@ import {
   FileText,
   FileUp,
   GripVertical,
+  Layers,
   ImagePlus,
   LayoutGrid,
   List,
@@ -669,31 +670,76 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   }
 
   // Active Project Workbench
+  const activeChapter =
+    chapters.find((c) => c.id === selectedChapterId) ?? chapters[0] ?? null;
+  const activeChapterIndex = activeChapter
+    ? chapters.findIndex((c) => c.id === activeChapter.id)
+    : -1;
+  const activeChapterCode =
+    activeChapterIndex >= 0
+      ? `${groupUnit}${String(activeChapterIndex + 1).padStart(2, '0')}`
+      : activeChapter?.code ?? '';
+  const coverUrl = PRESET_COVERS[activeProject.preset];
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Full-Width Top Header Bar */}
+      {/* Full-Width Atmospheric Header Banner */}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-3"
+        className="relative flex shrink-0 flex-wrap items-center justify-between gap-3 overflow-hidden border-b px-5 py-3"
         style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="min-w-0">
-          <div className="text-xs font-semibold text-slate-100">
-            {activeProject.title}
-            <span className="mono ml-2 text-[10px] font-normal text-slate-500">
-              {activeProject.projectId}
+        <img
+          src={coverUrl}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover opacity-[0.14] blur-[2px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 45% 120% at 8% 0%, rgba(59, 130, 246, 0.16), transparent 65%), radial-gradient(ellipse 35% 120% at 92% 100%, rgba(99, 102, 241, 0.12), transparent 65%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-blue-400/30 to-transparent"
+        />
+
+        <div className="relative flex min-w-0 flex-wrap items-center gap-2.5">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/15 text-blue-300 shadow-sm backdrop-blur-sm">
+            <Layers className="h-3.5 w-3.5" />
+          </div>
+          <h1 className="text-sm font-semibold tracking-tight text-slate-100">
+            {isZh ? '分镜画布' : 'Storyboard'}
+          </h1>
+          {showGroupSidebar && activeChapter && (
+            <span className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-slate-200 backdrop-blur-sm">
+              <span className="mono font-semibold text-blue-300">{activeChapterCode}</span>
+              <span className="max-w-44 truncate">{activeChapter.title}</span>
+            </span>
+          )}
+          <div className="hidden items-center gap-1.5 sm:flex">
+            {showGroupSidebar && (
+              <span className="mono rounded-full border border-white/8 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">
+                {chapters.length} {groupUnit}
+              </span>
+            )}
+            <span className="mono rounded-full border border-white/8 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">
+              {chapterShots.length} {isZh ? '镜' : 'SHOTS'}
+            </span>
+            <span className="mono rounded-full border border-white/8 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">
+              {activeProject.videoSpec.aspect_ratio} · {activeProject.videoSpec.fps}fps
             </span>
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-400">
-            {isZh
-              ? '导入 Gemini 生成的剧本与分镜脚本，绑定定妆照/场景图后，直接送往「拍摄」用 H3 / Tela 出片。'
-              : 'Import Gemini-generated script & storyboard, bind cast/set assets, then shoot with H3 / Tela.'}
-          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+
+        <div className="relative flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setImportOpen(true)}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-[#242a38]"
+            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/12 bg-[#1a202e]/85 px-3 py-1.5 text-xs font-medium text-slate-200 shadow-sm backdrop-blur-md transition hover:border-blue-400/35 hover:bg-[#22293b]"
           >
             <FileUp className="h-3.5 w-3.5 text-blue-400" />
             <span>{isZh ? '导入剧本 / 分镜' : 'Import Script'}</span>
@@ -701,7 +747,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           <button
             type="button"
             onClick={() => setActiveRoute('shoot')}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-[0_2px_12px_rgba(37,99,235,0.35)] transition hover:brightness-110"
           >
             <Clapperboard className="h-3.5 w-3.5" />
             <span>{isZh ? '进入拍摄' : 'Go to Shoot'}</span>

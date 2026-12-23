@@ -48,6 +48,7 @@ import type {
   VerifyChecksumsResult,
 } from '@airdirector/shared';
 import { mapProjectToGlobalCategory } from '@airdirector/shared';
+import { PRESET_COVERS } from '../../components/PresetCard';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
@@ -554,44 +555,63 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         ? '项目资产分类'
         : 'ASSET BINS';
 
+  const bannerCoverUrl =
+    scope === 'project' && activeProject ? PRESET_COVERS[activeProject.preset] : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Full-Width Top Header Bar */}
+      {/* Full-Width Atmospheric Header Banner */}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-3"
+        className="relative flex shrink-0 flex-wrap items-center justify-between gap-3 overflow-hidden border-b px-5 py-3"
         style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span className="font-medium text-slate-300">
-              {scope === 'global'
-                ? isZh
-                  ? '全局素材库'
-                  : 'Global Shared'
-                : activeProject?.title ?? (isZh ? '当前项目' : 'Project')}
-            </span>
-            <span>/</span>
-            <span className="font-semibold text-slate-100">{activeCategoryLabel}</span>
-            <span className="mono text-[11px] text-slate-500">
-              ({visibleAssets.length} {isZh ? '项' : 'items'})
-            </span>
+        {bannerCoverUrl && (
+          <img
+            src={bannerCoverUrl}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover opacity-[0.14] blur-[2px]"
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 45% 120% at 8% 0%, rgba(59, 130, 246, 0.16), transparent 65%), radial-gradient(ellipse 35% 120% at 92% 100%, rgba(16, 185, 129, 0.10), transparent 65%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-blue-400/30 to-transparent"
+        />
+
+        <div className="relative flex min-w-0 flex-wrap items-center gap-2.5">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/15 text-blue-300 shadow-sm backdrop-blur-sm">
+            <Library className="h-3.5 w-3.5" />
           </div>
-          <p className="mt-0.5 text-[11px] text-slate-400">
+          <h1 className="text-sm font-semibold tracking-tight text-slate-100">
+            {activeCategoryLabel}
+          </h1>
+          <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[10px] font-medium text-slate-300 backdrop-blur-sm">
             {scope === 'global'
               ? isZh
-                ? '保存演员三视图、服装、道具、场地等通用资产，跨项目以 SHA-256 逻辑引用复用。'
-                : 'Global reusable assets (cast turnarounds, wardrobe, props, locations) shared across projects via SHA-256 logical links.'
+                ? '全局素材库'
+                : 'Global Library'
               : isZh
-                ? '集中管理本项目的定妆照、空白场景、机位设计等输入资产，以及从全局素材库引用的资产。'
-                : 'Project-specific inputs (makeup, blank scenes, camera designs) plus logical references from Global Library.'}
-          </p>
+                ? '项目资产'
+                : 'Project Assets'}
+          </span>
+          <span className="mono rounded-full border border-white/8 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">
+            {visibleAssets.length} {isZh ? '项' : 'items'}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void handleVerifyChecksums()}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-[#242a38]"
+            className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1a202e]/85 px-3 py-1.5 text-xs text-slate-200 shadow-sm backdrop-blur-md transition hover:border-emerald-400/35 hover:bg-[#22293b]"
           >
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
             <span>{isZh ? '哈希校验' : 'Verify Checksums'}</span>
@@ -599,7 +619,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           <button
             type="button"
             onClick={() => void handleRelinkOffline()}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-[#242a38]"
+            className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1a202e]/85 px-3 py-1.5 text-xs text-slate-200 shadow-sm backdrop-blur-md transition hover:border-amber-400/35 hover:bg-[#22293b]"
           >
             <FolderSearch className="h-3.5 w-3.5 text-amber-400" />
             <span>{isZh ? '离线重绑' : 'Relink Offline'}</span>
@@ -607,10 +627,10 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           <button
             type="button"
             onClick={openImportModal}
-            className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-500"
+            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-[0_2px_12px_rgba(37,99,235,0.35)] transition hover:brightness-110"
           >
             <Upload className="h-3.5 w-3.5" />
-            <span>{isZh ? '+ 导入资产' : '+ Import Asset'}</span>
+            <span>{isZh ? '导入资产' : 'Import Asset'}</span>
           </button>
         </div>
       </div>

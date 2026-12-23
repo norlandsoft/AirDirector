@@ -140,8 +140,6 @@ export function ShotEditorView(): React.JSX.Element {
   const [durationSec, setDurationSec] = useState(5);
   const [continuityOverride, setContinuityOverride] = useState('');
   const [shootMode, setShootMode] = useState<ShootMode>('frames');
-  const [motionStrength, setMotionStrength] = useState(0.5);
-  const [cfgScale, setCfgScale] = useState(7.0);
   const [seedText, setSeedText] = useState('');
   const [startFrameRelPath, setStartFrameRelPath] = useState<string | null>(null);
   const [startFrameSource, setStartFrameSource] = useState<'local' | 'global_link'>('local');
@@ -192,8 +190,6 @@ export function ShotEditorView(): React.JSX.Element {
       b.continuityNote !== undefined ? b.continuityNote : legacyParts.join('；')
     );
     setShootMode(b.shootMode ?? (b.startFrameRelPath || b.endFrameRelPath ? 'frames' : 'ingredients'));
-    setMotionStrength(b.motionStrength ?? 0.5);
-    setCfgScale(b.cfgScale ?? 7.0);
     setSeedText(b.seed !== undefined && b.seed !== null ? String(b.seed) : '');
     setStartFrameRelPath(b.startFrameRelPath ?? null);
     setStartFrameSource(b.startFrameSource ?? 'local');
@@ -304,8 +300,6 @@ export function ShotEditorView(): React.JSX.Element {
       continuityNote: continuityOverride.trim(),
       shootMode,
       engine: 'comfyui',
-      motionStrength,
-      cfgScale,
       ...(cleanSeed !== null ? { seed: cleanSeed } : hadSeed ? { seed: null } : {}),
       ...(startFrameRelPath
         ? { startFrameRelPath, startFrameSource }
@@ -342,7 +336,6 @@ export function ShotEditorView(): React.JSX.Element {
   }, [
     cameraAngle,
     cameraMove,
-    cfgScale,
     continuityOverride,
     durationSec,
     endFrameRelPath,
@@ -351,7 +344,6 @@ export function ShotEditorView(): React.JSX.Element {
     isZh,
     lensMm,
     lighting,
-    motionStrength,
     prompt,
     referenceAssets,
     saving,
@@ -871,52 +863,6 @@ export function ShotEditorView(): React.JSX.Element {
             </div>
 
             <div className="space-y-3.5 rounded-xl border p-3.5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">{isZh ? '运动幅度' : 'Motion Strength'}</span>
-                  <span className="mono font-medium text-blue-300">
-                    {motionStrength.toFixed(2)}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={motionStrength}
-                  onChange={(e) => {
-                    setMotionStrength(Number(e.target.value));
-                    setDirty(true);
-                  }}
-                  className="w-full accent-blue-500"
-                />
-                <div className="flex justify-between text-[10px] text-slate-500">
-                  <span>{isZh ? '微动 / 稳定' : 'Subtle'}</span>
-                  <span>{isZh ? '大幅动态' : 'Dynamic'}</span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">
-                    {isZh ? '提示词遵循度 (CFG)' : 'Prompt Guidance (CFG)'}
-                  </span>
-                  <span className="mono font-medium text-blue-300">{cfgScale.toFixed(1)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={15}
-                  step={0.5}
-                  value={cfgScale}
-                  onChange={(e) => {
-                    setCfgScale(Number(e.target.value));
-                    setDirty(true);
-                  }}
-                  className="w-full accent-blue-500"
-                />
-              </div>
-
               <div className="space-y-1">
                 <label className="block text-[11px] text-slate-400">
                   {isZh ? '随机种子 (Seed，留空为随机)' : 'Seed (empty = random)'}

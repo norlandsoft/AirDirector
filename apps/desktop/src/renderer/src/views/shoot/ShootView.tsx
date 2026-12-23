@@ -34,7 +34,6 @@ export function ShootView(): React.JSX.Element {
   const [prompt, setPrompt] = useState('');
   const [continuityOverride, setContinuityOverride] = useState('');
   const [durationSec, setDurationSec] = useState('5');
-  const [motionStrength, setMotionStrength] = useState('0.6');
   const [saving, setSaving] = useState(false);
 
   const chapterById = useMemo(() => new Map(chapters.map((c) => [c.id, c])), [chapters]);
@@ -66,7 +65,6 @@ export function ShootView(): React.JSX.Element {
     setPrompt(brief?.prompt ?? '');
     setContinuityOverride(brief?.continuityNote ?? '');
     setDurationSec(String(brief?.durationSec ?? 5));
-    setMotionStrength(String(brief?.motionStrength ?? 0.6));
     const inferredMode: ShootMode =
       brief?.shootMode ?? (brief?.startFrameRelPath ? 'frames' : 'ingredients');
     setMode(inferredMode);
@@ -564,52 +562,28 @@ export function ShootView(): React.JSX.Element {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <div>
-            <label className="mb-1 block text-[11px] text-slate-400">
-              {isZh ? '时长 (秒)' : 'Duration (s)'}
-            </label>
-            <SelectMenu
-              className="w-full"
-              value={durationSec}
-              onChange={(v) => {
-                setDurationSec(v);
-                void persistBriefPatch({ durationSec: Number(v) });
-              }}
-              ariaLabel="Duration"
-              minMenuWidth={110}
-              options={[
-                { value: '3', label: '3 秒' },
-                { value: '4', label: '4 秒' },
-                { value: '5', label: '5 秒' },
-                { value: '8', label: '8 秒' },
-                { value: '10', label: '10 秒' },
-              ]}
-              triggerClassName="mono rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] text-slate-400">
-              {isZh ? '运动强度' : 'Motion'}
-            </label>
-            <SelectMenu
-              className="w-full"
-              value={motionStrength}
-              onChange={(v) => {
-                setMotionStrength(v);
-                void persistBriefPatch({ motionStrength: Number(v) });
-              }}
-              ariaLabel="Motion strength"
-              minMenuWidth={110}
-              options={[
-                { value: '0.3', label: '0.3 · 微动' },
-                { value: '0.5', label: '0.5 · 平稳' },
-                { value: '0.6', label: '0.6 · 标准' },
-                { value: '0.9', label: '0.9 · 剧烈' },
-              ]}
-              triggerClassName="mono rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100"
-            />
-          </div>
+        <div>
+          <label className="mb-1 block text-[11px] text-slate-400">
+            {isZh ? '时长 (秒)' : 'Duration (s)'}
+          </label>
+          <SelectMenu
+            className="w-full"
+            value={durationSec}
+            onChange={(v) => {
+              setDurationSec(v);
+              void persistBriefPatch({ durationSec: Number(v) });
+            }}
+            ariaLabel="Duration"
+            minMenuWidth={110}
+            options={[
+              { value: '3', label: '3 秒' },
+              { value: '4', label: '4 秒' },
+              { value: '5', label: '5 秒' },
+              { value: '8', label: '8 秒' },
+              { value: '10', label: '10 秒' },
+            ]}
+            triggerClassName="mono rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100"
+          />
         </div>
 
         <div className="rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-[10px] text-slate-500">

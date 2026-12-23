@@ -48,6 +48,11 @@ import type {
   VerifyChecksumsResult,
 } from '@airdirector/shared';
 import { mapProjectToGlobalCategory } from '@airdirector/shared';
+import {
+  HeroActionButton,
+  HeroMetaPill,
+  PageHeroHeader,
+} from '../../components/PageHeroHeader';
 import { PRESET_COVERS } from '../../components/PresetCard';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
@@ -556,84 +561,49 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         : 'ASSET BINS';
 
   const bannerCoverUrl =
-    scope === 'project' && activeProject ? PRESET_COVERS[activeProject.preset] : null;
+    scope === 'project' && activeProject
+      ? PRESET_COVERS[activeProject.preset]
+      : PRESET_COVERS.film;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Full-Width Atmospheric Header Banner */}
-      <div
-        className="relative flex shrink-0 flex-wrap items-center justify-between gap-3 overflow-hidden border-b px-5 py-3"
-        style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
-      >
-        {bannerCoverUrl && (
-          <img
-            src={bannerCoverUrl}
-            alt=""
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover opacity-[0.14] blur-[2px]"
-          />
-        )}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse 45% 120% at 8% 0%, rgba(59, 130, 246, 0.16), transparent 65%), radial-gradient(ellipse 35% 120% at 92% 100%, rgba(16, 185, 129, 0.10), transparent 65%)',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-blue-400/30 to-transparent"
-        />
-
-        <div className="relative flex min-w-0 flex-wrap items-center gap-2.5">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/15 text-blue-300 shadow-sm backdrop-blur-sm">
-            <Library className="h-3.5 w-3.5" />
-          </div>
-          <h1 className="text-sm font-semibold tracking-tight text-slate-100">
-            {activeCategoryLabel}
-          </h1>
-          <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[10px] font-medium text-slate-300 backdrop-blur-sm">
-            {scope === 'global'
-              ? isZh
-                ? '全局素材库'
-                : 'Global Library'
-              : isZh
-                ? '项目资产'
-                : 'Project Assets'}
-          </span>
-          <span className="mono rounded-full border border-white/8 bg-white/[0.03] px-2 py-0.5 text-[10px] text-slate-400">
-            {visibleAssets.length} {isZh ? '项' : 'items'}
-          </span>
-        </div>
-
-        <div className="relative flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleVerifyChecksums()}
-            className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1a202e]/85 px-3 py-1.5 text-xs text-slate-200 shadow-sm backdrop-blur-md transition hover:border-emerald-400/35 hover:bg-[#22293b]"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-            <span>{isZh ? '哈希校验' : 'Verify Checksums'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleRelinkOffline()}
-            className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1a202e]/85 px-3 py-1.5 text-xs text-slate-200 shadow-sm backdrop-blur-md transition hover:border-amber-400/35 hover:bg-[#22293b]"
-          >
-            <FolderSearch className="h-3.5 w-3.5 text-amber-400" />
-            <span>{isZh ? '离线重绑' : 'Relink Offline'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={openImportModal}
-            className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-[0_2px_12px_rgba(37,99,235,0.35)] transition hover:brightness-110"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            <span>{isZh ? '导入资产' : 'Import Asset'}</span>
-          </button>
-        </div>
-      </div>
+      <PageHeroHeader
+        coverUrl={bannerCoverUrl}
+        icon={<Library className="h-4 w-4" />}
+        title={activeCategoryLabel}
+        badges={
+          <>
+            <HeroMetaPill accent>
+              {scope === 'global'
+                ? isZh
+                  ? '全局素材库'
+                  : 'Global Library'
+                : isZh
+                  ? '项目资产'
+                  : 'Project Assets'}
+            </HeroMetaPill>
+            <HeroMetaPill mono>
+              {visibleAssets.length} {isZh ? '项' : 'items'}
+            </HeroMetaPill>
+          </>
+        }
+        actions={
+          <>
+            <HeroActionButton onClick={() => void handleVerifyChecksums()}>
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+              <span>{isZh ? '哈希校验' : 'Verify Checksums'}</span>
+            </HeroActionButton>
+            <HeroActionButton onClick={() => void handleRelinkOffline()}>
+              <FolderSearch className="h-3.5 w-3.5 text-amber-400" />
+              <span>{isZh ? '离线重绑' : 'Relink Offline'}</span>
+            </HeroActionButton>
+            <HeroActionButton variant="primary" onClick={openImportModal}>
+              <Upload className="h-3.5 w-3.5" />
+              <span>{isZh ? '导入资产' : 'Import Asset'}</span>
+            </HeroActionButton>
+          </>
+        }
+      />
 
       {/* Main Split Body: Left Sidebar + Right Asset Grid */}
       <div className="flex flex-1 min-h-0">

@@ -48,6 +48,15 @@
   --ui-font-scale: 1;
 
   --shadow-float: 0 18px 42px rgba(0, 0, 0, 0.55);
+
+  --hero-img-opacity: 0.72;
+  --hero-scrim: linear-gradient(90deg, rgba(14, 18, 26, 0.36) 0%, rgba(18, 21, 28, 0.72) 55%, var(--bg-strip) 100%);
+  --hero-pill-bg: rgba(15, 20, 30, 0.58);
+  --hero-pill-border: rgba(255, 255, 255, 0.14);
+  --hero-btn-bg: rgba(26, 32, 46, 0.85);
+  --hero-btn-hover: rgba(36, 44, 62, 0.95);
+  --hero-btn-border: rgba(255, 255, 255, 0.12);
+  --hero-title-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
 }
 
 [data-theme="light"] {
@@ -79,6 +88,15 @@
   --accent-blue-soft: rgba(37, 99, 235, 0.1);
 
   --shadow-float: 0 14px 32px rgba(15, 23, 42, 0.12);
+
+  --hero-img-opacity: 0.52;
+  --hero-scrim: linear-gradient(90deg, rgba(248, 250, 252, 0.42) 0%, rgba(248, 250, 252, 0.78) 55%, var(--bg-strip) 100%);
+  --hero-pill-bg: rgba(255, 255, 255, 0.78);
+  --hero-pill-border: rgba(15, 23, 42, 0.12);
+  --hero-btn-bg: rgba(255, 255, 255, 0.9);
+  --hero-btn-hover: #ffffff;
+  --hero-btn-border: rgba(15, 23, 42, 0.12);
+  --hero-title-shadow: 0 1px 6px rgba(255, 255, 255, 0.85);
 }
 
 html {

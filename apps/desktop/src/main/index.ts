@@ -20,20 +20,28 @@ import {
   AgentCliRunRequestSchema,
   AgentCliSettingsPatchSchema,
   AssetQueryInputSchema,
+  CommitSplitUnitsInputSchema,
   CreateProjectInputSchema,
+  CreateScriptUnitInputSchema,
   IPC_CHANNELS,
   ImportGlobalAssetsInputSchema,
   ImportProjectAssetsInputSchema,
   LinkGlobalAssetInputSchema,
+  LockUnitInputSchema,
+  MergeUnitsInputSchema,
   PLATFORM_WORKSPACE_SUBDIRS,
   ProjectScriptDocSchema,
   PromoteProjectAssetInputSchema,
+  SaveScriptIndexPatchSchema,
+  SaveUnitContentInputSchema,
   SetAgentCliSecretInputSchema,
   SetWorkspaceDirInputSchema,
   ShotBriefSchema,
+  SplitUnitInputSchema,
   StoryboardImportPayloadSchema,
   UpdateGlobalAssetInputSchema,
   UpdateProjectAssetInputSchema,
+  UpdateScriptUnitMetaInputSchema,
   inferWorkstationProvider,
   type AgentCliAuthStatus,
   type AgentCliProvider,
@@ -59,6 +67,7 @@ import {
 import {
   LibraryDB,
   ProjectDB,
+  ProjectScriptService,
   RelativePathGuard,
   SettingsDB,
   createProjectScaffold,
@@ -835,6 +844,171 @@ function registerIpcHandlers(): void {
     }
     writeJsonAtomic(scriptPath, parsed);
     return parsed;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_GET_INDEX, () => {
+    if (!activeProjectRoot) return null;
+    return ProjectScriptService.getIndex(activeProjectRoot);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_SAVE_INDEX, (_event, rawPatch: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const patch = SaveScriptIndexPatchSchema.parse(rawPatch);
+    return ProjectScriptService.saveIndexMeta(activeProjectRoot, patch);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_READ_UNIT, (_event, unitId: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    if (typeof unitId !== 'string' || !unitId.trim()) {
+      throw new Error('Invalid script unitId.');
+    }
+    return ProjectScriptService.readUnitContent(activeProjectRoot, unitId);
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SCRIPT_READ_UNIT_VERSION,
+    (_event, unitId: unknown, version: unknown) => {
+      if (!activeProjectRoot) {
+        throw new Error('No active project.');
+      }
+      if (typeof unitId !== 'string' || !unitId.trim() || typeof version !== 'number') {
+        throw new Error('Invalid script version request.');
+      }
+      return ProjectScriptService.readUnitScriptVersion(activeProjectRoot, unitId, version);
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_SAVE_UNIT, (_event, rawInput: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const input = SaveUnitContentInputSchema.parse(rawInput);
+    return ProjectScriptService.saveUnitContent(activeProjectRoot, input);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_CREATE_UNIT, (_event, rawInput: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const input = CreateScriptUnitInputSchema.parse(rawInput);
+    return ProjectScriptService.createUnit(activeProjectRoot, input);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_UPDATE_UNIT_META, (_event, rawInput: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const input = UpdateScriptUnitMetaInputSchema.parse(rawInput);
+    return ProjectScriptService.updateUnitMeta(activeProjectRoot, input);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_DELETE_UNIT, (_event, unitId: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    if (typeof unitId !== 'string' || !unitId.trim()) {
+      throw new Error('Invalid script unitId.');
+    }
+    return ProjectScriptService.deleteUnit(activeProjectRoot, unitId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_REORDER_UNITS, (_event, orderedIds: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    if (!Array.isArray(orderedIds) || !orderedIds.every((id) => typeof id === 'string')) {
+      throw new Error('Invalid chapter order payload.');
+    }
+    return ProjectScriptService.reorderUnits(activeProjectRoot, orderedIds);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_MERGE_UNITS, (_event, rawInput: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const input = MergeUnitsInputSchema.parse(rawInput);
+    return ProjectScriptService.mergeUnits(activeProjectRoot, input);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_SPLIT_UNIT, (_event, rawInput: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const input = SplitUnitInputSchema.parse(rawInput);
+    return ProjectScriptService.splitUnit(activeProjectRoot, input);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_LOCK_UNIT, (_event, rawInput: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const input = LockUnitInputSchema.parse(rawInput);
+    return ProjectScriptService.lockUnit(activeProjectRoot, input);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_IMPORT_TEXT_FILES, async () => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const options: Electron.OpenDialogOptions = {
+      title: '选择外部小说或短文纯文本文件 (.txt / .md)',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '纯文本小说/文章', extensions: ['txt', 'md', 'markdown', 'text'] },
+      ],
+    };
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || result.filePaths.length === 0) {
+      return [];
+    }
+    const sortedPaths = [...result.filePaths].sort((a, b) =>
+      path.basename(a).localeCompare(path.basename(b), 'zh-CN', { numeric: true })
+    );
+    return sortedPaths.map((filePath) =>
+      ProjectScriptService.archiveImportedTextFile(activeProjectRoot!, filePath)
+    );
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SCRIPT_ARCHIVE_PASTED_TEXT,
+    (_event, rawInput: unknown) => {
+      if (!activeProjectRoot) {
+        throw new Error('No active project.');
+      }
+      if (
+        typeof rawInput !== 'object' ||
+        rawInput === null ||
+        typeof (rawInput as { text?: unknown }).text !== 'string'
+      ) {
+        throw new Error('Invalid pasted text payload.');
+      }
+      const { fileName, text } = rawInput as { fileName?: string; text: string };
+      return ProjectScriptService.archivePastedText(activeProjectRoot, {
+        ...(typeof fileName === 'string' ? { fileName } : {}),
+        text,
+      });
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_COMMIT_SPLIT_UNITS, (_event, rawInput: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const input = CommitSplitUnitsInputSchema.parse(rawInput);
+    return ProjectScriptService.commitSplitUnits(activeProjectRoot, input);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_EXPORT_SHOOTING_JSON, () => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    return ProjectScriptService.exportShootingScriptV1_1(activeProjectRoot);
   });
 
   ipcMain.handle(IPC_CHANNELS.STORYBOARD_IMPORT, async (_event, rawPayload: unknown) => {

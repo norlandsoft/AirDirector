@@ -28,6 +28,26 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_REORDER, chapterId, orderedShotIds),
   getProjectScript: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET),
   saveProjectScript: (doc) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_SAVE, doc),
+  getScriptIndex: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET_INDEX),
+  saveScriptIndex: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_SAVE_INDEX, patch),
+  readScriptUnit: (unitId) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_READ_UNIT, unitId),
+  readScriptUnitVersion: (unitId, version) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_READ_UNIT_VERSION, unitId, version),
+  saveScriptUnit: (input) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_SAVE_UNIT, input),
+  createScriptUnit: (input) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_CREATE_UNIT, input),
+  updateScriptUnitMeta: (input) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_UPDATE_UNIT_META, input),
+  deleteScriptUnit: (unitId) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_DELETE_UNIT, unitId),
+  reorderScriptUnits: (orderedUnitIds) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_REORDER_UNITS, orderedUnitIds),
+  mergeScriptUnits: (input) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_MERGE_UNITS, input),
+  splitScriptUnit: (input) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_SPLIT_UNIT, input),
+  lockScriptUnit: (input) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_LOCK_UNIT, input),
+  importScriptTextFiles: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_IMPORT_TEXT_FILES),
+  archivePastedScriptText: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_ARCHIVE_PASTED_TEXT, input),
+  commitSplitScriptUnits: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_COMMIT_SPLIT_UNITS, input),
+  exportShootingScriptJson: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_EXPORT_SHOOTING_JSON),
   importStoryboard: (payload) => ipcRenderer.invoke(IPC_CHANNELS.STORYBOARD_IMPORT, payload),
   getBudgetSummary: () => ipcRenderer.invoke(IPC_CHANNELS.BUDGET_GET_SUMMARY),
   cancelTask: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_CANCEL, taskId),

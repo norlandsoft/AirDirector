@@ -21,6 +21,20 @@ import type {
   TaskProgress,
 } from './engine.js';
 import type {
+  CommitSplitUnitsInput,
+  CreateScriptUnitInput,
+  ExportShootingScriptResult,
+  ImportedTextFilePayload,
+  LockUnitInput,
+  MergeUnitsInput,
+  ProjectScriptIndexV2,
+  SaveScriptIndexPatch,
+  SaveUnitContentInput,
+  ScriptUnitContent,
+  SplitUnitInput,
+  UpdateScriptUnitMetaInput,
+} from './script.js';
+import type {
   ChapterRecord,
   ProjectScriptDoc,
   ProjectScriptDocInput,
@@ -74,6 +88,22 @@ export const IPC_CHANNELS = {
   SHOT_REORDER: 'shot:reorder',
   SCRIPT_GET: 'script:get',
   SCRIPT_SAVE: 'script:save',
+  SCRIPT_GET_INDEX: 'script:getIndex',
+  SCRIPT_SAVE_INDEX: 'script:saveIndex',
+  SCRIPT_READ_UNIT: 'script:readUnitContent',
+  SCRIPT_READ_UNIT_VERSION: 'script:readUnitScriptVersion',
+  SCRIPT_SAVE_UNIT: 'script:saveUnitContent',
+  SCRIPT_CREATE_UNIT: 'script:createUnit',
+  SCRIPT_UPDATE_UNIT_META: 'script:updateUnitMeta',
+  SCRIPT_DELETE_UNIT: 'script:deleteUnit',
+  SCRIPT_REORDER_UNITS: 'script:reorderUnits',
+  SCRIPT_MERGE_UNITS: 'script:mergeUnits',
+  SCRIPT_SPLIT_UNIT: 'script:splitUnit',
+  SCRIPT_LOCK_UNIT: 'script:lockUnit',
+  SCRIPT_IMPORT_TEXT_FILES: 'script:importTextFiles',
+  SCRIPT_ARCHIVE_PASTED_TEXT: 'script:archivePastedText',
+  SCRIPT_COMMIT_SPLIT_UNITS: 'script:commitSplitUnits',
+  SCRIPT_EXPORT_SHOOTING_JSON: 'script:exportShootingJson',
   STORYBOARD_IMPORT: 'storyboard:import',
   BUDGET_GET_SUMMARY: 'budget:getSummary',
   ENGINE_HEALTH_STREAM: 'engine:healthStream',
@@ -154,6 +184,37 @@ export interface AirDirectorBridgeApi {
   reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]>;
   getProjectScript(): Promise<ProjectScriptDoc | null>;
   saveProjectScript(doc: ProjectScriptDocInput): Promise<ProjectScriptDoc>;
+  getScriptIndex(): Promise<ProjectScriptIndexV2 | null>;
+  saveScriptIndex(patch: SaveScriptIndexPatch): Promise<ProjectScriptIndexV2>;
+  readScriptUnit(unitId: string): Promise<ScriptUnitContent>;
+  readScriptUnitVersion(unitId: string, version: number): Promise<string>;
+  saveScriptUnit(input: SaveUnitContentInput): Promise<{
+    index: ProjectScriptIndexV2;
+    content: ScriptUnitContent;
+  }>;
+  createScriptUnit(input: CreateScriptUnitInput): Promise<{
+    index: ProjectScriptIndexV2;
+    unitId: string;
+  }>;
+  updateScriptUnitMeta(input: UpdateScriptUnitMetaInput): Promise<ProjectScriptIndexV2>;
+  deleteScriptUnit(unitId: string): Promise<ProjectScriptIndexV2>;
+  reorderScriptUnits(orderedUnitIds: string[]): Promise<ProjectScriptIndexV2>;
+  mergeScriptUnits(input: MergeUnitsInput): Promise<ProjectScriptIndexV2>;
+  splitScriptUnit(input: SplitUnitInput): Promise<{
+    index: ProjectScriptIndexV2;
+    newUnitId: string;
+  }>;
+  lockScriptUnit(input: LockUnitInput): Promise<{
+    index: ProjectScriptIndexV2;
+    content: ScriptUnitContent;
+  }>;
+  importScriptTextFiles(): Promise<ImportedTextFilePayload[]>;
+  archivePastedScriptText(input: {
+    fileName?: string;
+    text: string;
+  }): Promise<ImportedTextFilePayload>;
+  commitSplitScriptUnits(input: CommitSplitUnitsInput): Promise<ProjectScriptIndexV2>;
+  exportShootingScriptJson(): Promise<ExportShootingScriptResult>;
   importStoryboard(payload: StoryboardImportPayload): Promise<StoryboardImportResult>;
   getBudgetSummary(): Promise<BudgetSummary | null>;
   cancelTask(taskId: string): Promise<boolean>;

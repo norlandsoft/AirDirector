@@ -2,7 +2,6 @@ import { Archive, Film, FolderUp, Send, Sparkles } from 'lucide-react';
 import { EXPORT_PROFILES, type ExportProfileId } from '@airdirector/shared';
 import {
   HeroActionButton,
-  HeroMetaPill,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { useAppStore } from '../../stores/useAppStore';
@@ -35,11 +34,6 @@ export function DeliverView(): React.JSX.Element {
             : isZh
               ? '母版导出与归档'
               : 'Master Export & Archive'
-        }
-        badges={
-          <HeroMetaPill accent mono>
-            FFmpeg concat -c copy
-          </HeroMetaPill>
         }
         actions={
           <HeroActionButton variant="primary" onClick={() => undefined}>

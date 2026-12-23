@@ -25,7 +25,6 @@ import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
 import { ImportStoryboardModal } from '../../components/ImportStoryboardModal';
 import {
   HeroActionButton,
-  HeroMetaPill,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
@@ -697,21 +696,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             : isZh
               ? '全部镜头'
               : 'All Shots'
-        }
-        badges={
-          <>
-            {showGroupSidebar && (
-              <HeroMetaPill mono>
-                {chapters.length} {groupUnit}
-              </HeroMetaPill>
-            )}
-            <HeroMetaPill mono>
-              {chapterShots.length} {isZh ? '镜' : 'SHOTS'}
-            </HeroMetaPill>
-            <HeroMetaPill mono>
-              {activeProject.videoSpec.aspect_ratio} · {activeProject.videoSpec.fps}fps
-            </HeroMetaPill>
-          </>
         }
         actions={
           <>

@@ -24,7 +24,6 @@ import {
 } from '@airdirector/shared';
 import {
   HeroActionButton,
-  HeroMetaPill,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
@@ -496,8 +495,6 @@ export function ScriptView(): React.JSX.Element {
     return { chapters, shots };
   }, [previewPayload]);
 
-  const presetLabel = activeProject ? GENRE_PRESETS[activeProject.preset]?.label : '';
-
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center text-xs text-slate-400">
@@ -513,24 +510,13 @@ export function ScriptView(): React.JSX.Element {
         icon={<BookOpenText className="h-5 w-5" />}
         title={zh ? '剧本' : 'Script'}
         subtitle={
-          activeProject
-            ? `${activeProject.title} · ${presetLabel} · ${activeProject.videoSpec.aspect_ratio}`
-            : undefined
-        }
-        badges={
-          <>
-            <HeroMetaPill mono>
-              {zh ? `${stats.totalChars} 字` : `${stats.totalChars} chars`}
-            </HeroMetaPill>
-            {stats.scriptChars > 0 && (
-              <HeroMetaPill mono>
-                {zh ? `约 ${stats.estMinutes} 分钟` : `~${stats.estMinutes} min`}
-              </HeroMetaPill>
-            )}
-            <HeroMetaPill accent={dirty}>
-              {dirty ? (zh ? '未保存' : 'Unsaved') : zh ? '已保存' : 'Saved'}
-            </HeroMetaPill>
-          </>
+          activeTab === 'story'
+            ? zh
+              ? '故事大纲'
+              : 'Story Outline'
+            : zh
+              ? '完整剧本'
+              : 'Full Script'
         }
         actions={
           <>

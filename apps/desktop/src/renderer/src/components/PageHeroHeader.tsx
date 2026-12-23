@@ -55,10 +55,8 @@ interface PageHeroHeaderProps {
   icon: ReactNode;
   /** Fixed module title (e.g. 资产 / 公共素材库 / 分镜). */
   title: string;
-  /** Dynamic subtitle reflecting the active sub-page / category / scene selection. */
+  /** Current page / sub-view name shown after a clean horizontal gap. */
   subtitle?: string;
-  /** Optional compact metadata pills (e.g. item count, shot count, aspect ratio). */
-  badges?: ReactNode;
   /** Right-aligned action buttons. */
   actions?: ReactNode;
 }
@@ -68,7 +66,6 @@ export function PageHeroHeader({
   icon,
   title,
   subtitle,
-  badges,
   actions,
 }: PageHeroHeaderProps): React.JSX.Element {
   const isLight = useIsLightTheme();
@@ -114,8 +111,8 @@ export function PageHeroHeader({
         className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-blue-500/40 via-indigo-400/20 to-transparent"
       />
 
-      {/* Left: Beautified Icon + Fixed Title + Dynamic Subtitle + Compact Pills */}
-      <div className="relative z-10 flex min-w-0 items-center gap-3">
+      {/* Left: Beautified Icon + Clean Title + Spaced Current Page Name */}
+      <div className="relative z-10 flex min-w-0 items-center gap-3.5">
         <div
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-blue-500 shadow-sm backdrop-blur-md"
           style={{
@@ -125,35 +122,26 @@ export function PageHeroHeader({
         >
           {icon}
         </div>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1
-              className="truncate text-[16px] font-bold leading-tight tracking-tight"
+        <div className="flex min-w-0 items-baseline gap-7">
+          <h1
+            className="shrink-0 text-[18px] font-bold leading-tight tracking-tight"
+            style={{
+              color: 'var(--text-primary)',
+              textShadow: 'var(--hero-title-glow)',
+            }}
+          >
+            {title}
+          </h1>
+          {subtitle && (
+            <span
+              className="truncate text-[14px] font-medium leading-tight"
               style={{
-                color: 'var(--text-primary)',
-                textShadow: 'var(--hero-title-shadow)',
+                color: 'var(--hero-subtitle-color)',
+                textShadow: 'var(--hero-subtitle-glow)',
               }}
             >
-              {title}
-            </h1>
-            {badges && <div className="flex flex-wrap items-center gap-1.5">{badges}</div>}
-          </div>
-          {subtitle && (
-            <div className="mt-0.5 flex items-center gap-1.5 text-[12px] font-medium">
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{ background: 'var(--accent-blue)' }}
-              />
-              <span
-                className="truncate"
-                style={{
-                  color: 'var(--text-secondary)',
-                  textShadow: 'var(--hero-title-shadow)',
-                }}
-              >
-                {subtitle}
-              </span>
-            </div>
+              {subtitle}
+            </span>
           )}
         </div>
       </div>
@@ -163,31 +151,6 @@ export function PageHeroHeader({
         <div className="relative z-10 flex flex-wrap items-center gap-2">{actions}</div>
       )}
     </div>
-  );
-}
-
-export function HeroMetaPill({
-  children,
-  accent,
-  mono,
-}: {
-  children: ReactNode;
-  accent?: boolean;
-  mono?: boolean;
-}): React.JSX.Element {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md ${
-        mono ? 'mono text-[10px]' : ''
-      }`}
-      style={{
-        background: accent ? 'var(--accent-blue-soft)' : 'var(--hero-pill-bg)',
-        borderColor: accent ? 'var(--border-accent)' : 'var(--hero-pill-border)',
-        color: accent ? 'var(--accent-blue)' : 'var(--text-secondary)',
-      }}
-    >
-      {children}
-    </span>
   );
 }
 

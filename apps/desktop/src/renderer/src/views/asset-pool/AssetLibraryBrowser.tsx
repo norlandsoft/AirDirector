@@ -50,7 +50,6 @@ import type {
 import { mapProjectToGlobalCategory } from '@airdirector/shared';
 import {
   HeroActionButton,
-  HeroMetaPill,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
@@ -574,11 +573,6 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               : 'Assets'
         }
         subtitle={activeCategoryLabel}
-        badges={
-          <HeroMetaPill mono>
-            {visibleAssets.length} {isZh ? '项' : 'items'}
-          </HeroMetaPill>
-        }
         actions={
           <>
             <HeroActionButton onClick={() => void handleVerifyChecksums()}>

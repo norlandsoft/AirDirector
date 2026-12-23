@@ -14,7 +14,6 @@ import {
 import type { ShootMode, ShotRecord } from '@airdirector/shared';
 import {
   HeroActionButton,
-  HeroMetaPill,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
@@ -157,16 +156,6 @@ export function ShootView(): React.JSX.Element {
         icon={<Clapperboard className="h-4.5 w-4.5" />}
         title={isZh ? '拍摄' : 'Shoot'}
         subtitle={activeShotSubtitle}
-        badges={
-          <>
-            <HeroMetaPill accent mono>
-              {mode === 'ingredients' ? 'ComfyUI · V78' : 'ComfyUI · V80'}
-            </HeroMetaPill>
-            <HeroMetaPill mono>
-              {approvedCount}/{shots.length} {isZh ? '已锁定' : 'Approved'}
-            </HeroMetaPill>
-          </>
-        }
         actions={
           <HeroActionButton onClick={() => setActiveRoute('shot-studio')}>
             <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />

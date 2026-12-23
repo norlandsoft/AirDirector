@@ -30,7 +30,6 @@ import {
 import type { ShotRecord } from '@airdirector/shared';
 import {
   HeroActionButton,
-  HeroMetaPill,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
@@ -215,16 +214,6 @@ export function AssemblyView(): React.JSX.Element {
             : isZh
               ? '全片粗剪时间线'
               : 'Master Timeline'
-        }
-        badges={
-          <>
-            <HeroMetaPill mono>
-              {clips.length} {isZh ? '片段' : 'CLIPS'}
-            </HeroMetaPill>
-            <HeroMetaPill mono>
-              {totalDurationSec.toFixed(1)}s · {fps}fps
-            </HeroMetaPill>
-          </>
         }
         actions={
           <HeroActionButton variant="primary" onClick={() => setActiveRoute('deliver')}>

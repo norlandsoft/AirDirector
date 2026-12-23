@@ -1,7 +1,6 @@
 import {
   Clapperboard,
   FolderKanban,
-  FolderPlus,
   Home,
   Layers,
   Library,
@@ -13,20 +12,17 @@ import {
 } from 'lucide-react';
 import { UI_MESSAGES } from '../i18n';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
-import { SelectMenu } from './SelectMenu';
 
 interface TopBarProps {
-  onOpenNewProject: () => void;
   onOpenSettings: () => void;
 }
 
-export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React.JSX.Element {
+export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const language = useAppStore((s) => s.language);
-  const projects = useAppStore((s) => s.projects);
   const activeProject = useAppStore((s) => s.activeProject);
   const resetProjectState = useAppStore((s) => s.resetProjectState);
 
@@ -46,13 +42,6 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
   const handleCloseProject = async (): Promise<void> => {
     await window.airDirector?.closeProject();
     resetProjectState();
-    setActiveRoute('workbench');
-  };
-
-  const handleSelectProject = async (projectId: string): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !projectId) return;
-    await bridge.openProject(projectId);
     setActiveRoute('workbench');
   };
 
@@ -102,19 +91,6 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
       </header>
     );
   }
-
-  const projectOptions = projects.map((p) => ({
-    value: p.projectId,
-    label: p.title,
-    description: p.projectId,
-    leading: (
-      <span
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-          activeProject.projectId === p.projectId ? 'bg-emerald-400' : 'bg-slate-500'
-        }`}
-      />
-    ),
-  }));
 
   return (
     <header
@@ -195,28 +171,14 @@ export function TopBar({ onOpenNewProject, onOpenSettings }: TopBarProps): React
         </nav>
       </div>
 
-      {/* Right: Project Switcher | Divider | Global Modules (Library + Settings) */}
+      {/* Right: Current Project Badge | Divider | Global Modules (Library + Settings) */}
       <div className="titlebar-no-drag flex items-center gap-2">
-        <div className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#1d222e] py-0.5 pl-2.5 pr-1 text-[11px] text-slate-300 md:flex">
+        <div
+          className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-200 md:flex"
+          title={activeProject.projectId}
+        >
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-          <SelectMenu
-            value={activeProject.projectId}
-            onChange={(id) => void handleSelectProject(id)}
-            options={projectOptions}
-            placeholder={t.topbar.selectProject}
-            ariaLabel={t.topbar.selectProject}
-            minMenuWidth={200}
-            align="right"
-            triggerClassName="max-w-44 py-0.5 text-[11px] text-slate-200"
-          />
-          <button
-            type="button"
-            onClick={onOpenNewProject}
-            title={t.topbar.newProject}
-            className="rounded-full p-0.5 text-blue-300 hover:bg-blue-500/20"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-          </button>
+          <span className="max-w-44 truncate">{activeProject.title}</span>
         </div>
 
         <span

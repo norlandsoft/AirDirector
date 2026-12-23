@@ -84,10 +84,7 @@ export function App(): React.JSX.Element {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0f1115] text-[#eef2f7]">
-      <TopBar
-        onOpenNewProject={() => openNewProject()}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
+      <TopBar onOpenSettings={() => setSettingsOpen(true)} />
       <main className="flex-1 min-h-0 overflow-hidden">
         {activeRoute === 'asset-pool' ? (
           <AssetPoolView />

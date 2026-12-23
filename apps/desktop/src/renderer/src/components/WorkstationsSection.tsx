@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
+  Check,
   CheckCircle2,
+  Copy,
   FileText,
   MemoryStick,
   Pencil,
@@ -52,8 +54,21 @@ export function WorkstationsSection(): React.JSX.Element {
   const [editing, setEditing] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [logsModal, setLogsModal] = useState<{ title: string; content: string } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const handleCopy = async (key: string, text: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1500);
+    } catch {
+      setFeedback({ type: 'err', text: zh ? '复制失败，请手动选中复制' : 'Failed to copy URL.' });
+    }
+  };
 
   const load = useCallback(async () => {
     const bridge = window.airDirector;
@@ -486,9 +501,50 @@ export function WorkstationsSection(): React.JSX.Element {
                 </div>
               </div>
 
-              <div className="mono space-y-0.5 text-[10px] text-slate-400">
-                <div>ComfyUI API (:6006): {ws.baseUrl}</div>
-                {ws.agentUrl && <div>Agent (:6008): {ws.agentUrl}</div>}
+              <div className="space-y-2 pt-0.5">
+                <div className="space-y-0.5">
+                  <div className="text-[10px] text-slate-500">ComfyUI API (:6006)</div>
+                  <div className="flex items-center justify-between gap-2 rounded-md bg-white/[0.03] px-2 py-1">
+                    <span className="mono break-all select-all text-[11px] text-slate-300">
+                      {ws.baseUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(`${ws.id}:comfy`, ws.baseUrl)}
+                      title={zh ? '复制 ComfyUI 地址' : 'Copy ComfyUI URL'}
+                      className="shrink-0 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
+                    >
+                      {copiedKey === `${ws.id}:comfy` ? (
+                        <Check className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {ws.agentUrl && (
+                  <div className="space-y-0.5">
+                    <div className="text-[10px] text-slate-500">Agent (:6008)</div>
+                    <div className="flex items-center justify-between gap-2 rounded-md bg-white/[0.03] px-2 py-1">
+                      <span className="mono break-all select-all text-[11px] text-slate-300">
+                        {ws.agentUrl}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(`${ws.id}:agent`, ws.agentUrl)}
+                        title={zh ? '复制 Agent 地址' : 'Copy Agent URL'}
+                        className="shrink-0 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
+                      >
+                        {copiedKey === `${ws.id}:agent` ? (
+                          <Check className="h-3 w-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ))}

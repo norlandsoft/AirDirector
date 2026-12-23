@@ -656,6 +656,29 @@ function registerIpcHandlers(): void {
     return reordered;
   });
 
+  ipcMain.handle(
+    IPC_CHANNELS.CHAPTER_UPDATE_CONTINUITY,
+    async (_event, chapterId: unknown, continuityNote: unknown) => {
+      if (!activeProjectDb || !activeProjectId) {
+        throw new Error('No active project.');
+      }
+      if (typeof chapterId !== 'string' || !chapterId.trim()) {
+        throw new Error('chapterId is required.');
+      }
+      if (typeof continuityNote !== 'string') {
+        throw new Error('continuityNote must be a string.');
+      }
+      const updated = await activeProjectDb.updateChapterContinuity(
+        chapterId,
+        continuityNote.slice(0, 4000)
+      );
+      if (updated) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return updated;
+    }
+  );
+
   ipcMain.handle(IPC_CHANNELS.SHOT_LIST_BY_CHAPTER, (_event, chapterId: string) => {
     return activeProjectDb ? activeProjectDb.listShotsByChapter(chapterId) : [];
   });

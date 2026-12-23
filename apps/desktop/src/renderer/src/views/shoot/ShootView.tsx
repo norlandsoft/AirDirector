@@ -47,6 +47,7 @@ export function ShootView(): React.JSX.Element {
   const [mode, setMode] = useState<ShootMode>('ingredients');
   const [engine, setEngine] = useState<ShootEngineId>('minimax_h3_draft');
   const [prompt, setPrompt] = useState('');
+  const [continuityOverride, setContinuityOverride] = useState('');
   const [durationSec, setDurationSec] = useState('5');
   const [motionStrength, setMotionStrength] = useState('0.6');
   const [saving, setSaving] = useState(false);
@@ -73,10 +74,12 @@ export function ShootView(): React.JSX.Element {
   useEffect(() => {
     if (!activeShot) {
       setPrompt('');
+      setContinuityOverride('');
       return;
     }
     const brief = activeShot.brief;
     setPrompt(brief?.prompt ?? '');
+    setContinuityOverride(brief?.continuityNote ?? '');
     setDurationSec(String(brief?.durationSec ?? 5));
     setMotionStrength(String(brief?.motionStrength ?? 0.6));
     const inferredMode: ShootMode =
@@ -485,6 +488,72 @@ export function ShootView(): React.JSX.Element {
             triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs text-slate-100 hover:border-white/20"
           />
         </div>
+
+        {/* Continuity Note (auto-inherited from Scene, supports single-shot temporary override) */}
+        {(() => {
+          const inheritedContinuity = activeChapter?.continuityNote ?? '';
+          const isOverridden = continuityOverride.trim().length > 0;
+          const displayedContinuity = isOverridden ? continuityOverride : inheritedContinuity;
+          return (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[11px] font-medium text-slate-300">
+                    {isZh ? '场记' : 'Continuity'}
+                  </label>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${
+                      isOverridden
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : 'bg-emerald-500/15 text-emerald-300'
+                    }`}
+                  >
+                    {isOverridden
+                      ? isZh
+                        ? '单镜覆写'
+                        : 'Override'
+                      : isZh
+                        ? '继承本场'
+                        : 'Inherited'}
+                  </span>
+                </div>
+                {isOverridden && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContinuityOverride('');
+                      void persistBriefPatch({ continuityNote: '' });
+                    }}
+                    className="text-[10px] text-blue-400 hover:underline"
+                  >
+                    {isZh ? '恢复继承' : 'Reset'}
+                  </button>
+                )}
+              </div>
+              <textarea
+                rows={2}
+                value={displayedContinuity}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setContinuityOverride(
+                    next.trim() === inheritedContinuity.trim() ? '' : next
+                  );
+                }}
+                onBlur={() => {
+                  if (activeShot && continuityOverride.trim() !== (activeShot.brief?.continuityNote ?? '')) {
+                    void persistBriefPatch({ continuityNote: continuityOverride.trim() });
+                  }
+                }}
+                placeholder={
+                  isZh
+                    ? '默认自动继承本场场记，直接编辑即可临时覆写本镜...'
+                    : 'Auto-inherited from scene; edit to override for this shot...'
+                }
+                className="w-full resize-none rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+              />
+            </div>
+          );
+        })()}
 
         {/* Prompt (auto-saved back to the same Shot brief on blur) */}
         <div>

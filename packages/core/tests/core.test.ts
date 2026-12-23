@@ -414,6 +414,21 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
     expect(cleared?.brief?.startFrameRelPath).toBeUndefined();
     expect(cleared?.brief?.seed).toBeUndefined();
 
+    // Verify scene-level continuity note & single-shot override/reset
+    const updatedChapter = await reopenedAgain.updateChapterContinuity(
+      chId,
+      '深夜小雨、冷蓝霓虹湿反光；林夏穿黑色风衣持透明长柄伞。'
+    );
+    expect(updatedChapter?.continuityNote).toBe(
+      '深夜小雨、冷蓝霓虹湿反光；林夏穿黑色风衣持透明长柄伞。'
+    );
+    const overriddenShot = await reopenedAgain.updateShotBrief(s1.id, {
+      continuityNote: '本镜临时收起雨伞，风衣肩部雨滴反光。',
+    });
+    expect(overriddenShot?.brief?.continuityNote).toBe('本镜临时收起雨伞，风衣肩部雨滴反光。');
+    const resetShot = await reopenedAgain.updateShotBrief(s1.id, { continuityNote: '' });
+    expect(resetShot?.brief?.continuityNote).toBe('');
+
     await reopenedAgain.closeSafely();
   });
 });

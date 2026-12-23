@@ -145,9 +145,7 @@ export function ShotEditorView(): React.JSX.Element {
   const [lensMm, setLensMm] = useState('');
   const [lighting, setLighting] = useState('');
   const [durationSec, setDurationSec] = useState(5);
-  const [characterNamesText, setCharacterNamesText] = useState('');
-  const [locationName, setLocationName] = useState('');
-  const [propNote, setPropNote] = useState('');
+  const [continuityOverride, setContinuityOverride] = useState('');
   const [shootMode, setShootMode] = useState<ShootMode>('frames');
   const [engine, setEngine] = useState<'auto' | 'minimax-h3' | 'tela' | 'comfyui'>('auto');
   const [motionStrength, setMotionStrength] = useState(0.5);
@@ -193,9 +191,14 @@ export function ShotEditorView(): React.JSX.Element {
     setLighting(b.lighting ?? '');
     const clampedDuration = Math.min(15, Math.max(3, Math.round(b.durationSec ?? 5)));
     setDurationSec(clampedDuration);
-    setCharacterNamesText((b.characterNames ?? []).join(', '));
-    setLocationName(b.locationName ?? '');
-    setPropNote(b.propNote ?? '');
+    const legacyParts = [
+      b.characterNames?.length ? `角色：${b.characterNames.join('、')}` : '',
+      b.locationName ? `场景：${b.locationName}` : '',
+      b.propNote ? `服化道：${b.propNote}` : '',
+    ].filter(Boolean);
+    setContinuityOverride(
+      b.continuityNote !== undefined ? b.continuityNote : legacyParts.join('；')
+    );
     setShootMode(b.shootMode ?? (b.startFrameRelPath || b.endFrameRelPath ? 'frames' : 'ingredients'));
     setEngine(b.engine ?? 'auto');
     setMotionStrength(b.motionStrength ?? 0.5);
@@ -293,10 +296,6 @@ export function ShotEditorView(): React.JSX.Element {
     const parsedSeed = seedText.trim() === '' ? null : Number(seedText.trim());
     const cleanSeed =
       parsedSeed !== null && Number.isInteger(parsedSeed) && parsedSeed >= 0 ? parsedSeed : null;
-    const characterNames = characterNamesText
-      .split(/[,，、;；]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
 
     const hadStartFrame = Boolean(shot.brief?.startFrameRelPath);
     const hadEndFrame = Boolean(shot.brief?.endFrameRelPath);
@@ -311,9 +310,7 @@ export function ShotEditorView(): React.JSX.Element {
       lensMm: lensMm.trim(),
       lighting: lighting.trim(),
       durationSec: cleanDuration,
-      characterNames,
-      locationName: locationName.trim(),
-      propNote: propNote.trim(),
+      continuityNote: continuityOverride.trim(),
       shootMode,
       engine,
       motionStrength,
@@ -355,7 +352,7 @@ export function ShotEditorView(): React.JSX.Element {
     cameraAngle,
     cameraMove,
     cfgScale,
-    characterNamesText,
+    continuityOverride,
     durationSec,
     endFrameRelPath,
     endFrameSource,
@@ -364,10 +361,8 @@ export function ShotEditorView(): React.JSX.Element {
     isZh,
     lensMm,
     lighting,
-    locationName,
     motionStrength,
     prompt,
-    propNote,
     referenceAssets,
     saving,
     seedText,
@@ -670,69 +665,72 @@ export function ShotEditorView(): React.JSX.Element {
             }
           />
 
-          {/* Card 3: Cast, Location & Props */}
-          <section
-            className="rounded-xl border p-4 space-y-3"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-blue-400" />
-              <h2 className="text-xs font-semibold text-slate-100">
-                {isZh ? '场记要素（角色 / 场景 / 道具）' : 'Cast, Location & Props'}
-              </h2>
-            </div>
+          {/* Card 3: Continuity Note (Inherits from Scene by default; single-shot Override supported) */}
+          {(() => {
+            const inheritedContinuity = chapter?.continuityNote ?? '';
+            const isOverridden = continuityOverride.trim().length > 0;
+            const displayedContinuity = isOverridden ? continuityOverride : inheritedContinuity;
+            return (
+              <section
+                className="rounded-xl border p-4 space-y-2.5"
+                style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-blue-400" />
+                    <h2 className="text-xs font-semibold text-slate-100">
+                      {isZh ? '场记' : 'Continuity Note'}
+                    </h2>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                        isOverridden
+                          ? 'bg-amber-500/15 text-amber-300'
+                          : 'bg-emerald-500/15 text-emerald-300'
+                      }`}
+                    >
+                      {isOverridden
+                        ? isZh
+                          ? '单镜覆写'
+                          : 'Shot Override'
+                        : isZh
+                          ? `继承自 ${sceneCode || '本场'}`
+                          : `Inherited from ${sceneCode || 'Scene'}`}
+                    </span>
+                  </div>
+                  {isOverridden && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContinuityOverride('');
+                        setDirty(true);
+                      }}
+                      className="text-[11px] text-blue-400 hover:underline"
+                    >
+                      {isZh ? '恢复继承本场' : 'Reset to Scene'}
+                    </button>
+                  )}
+                </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-medium text-slate-300">
-                  {isZh ? '出场角色（逗号分隔）' : 'Characters (comma separated)'}
-                </label>
-                <input
-                  type="text"
-                  value={characterNamesText}
+                <textarea
+                  rows={3}
+                  value={displayedContinuity}
                   onChange={(e) => {
-                    setCharacterNamesText(e.target.value);
+                    const next = e.target.value;
+                    setContinuityOverride(
+                      next.trim() === inheritedContinuity.trim() ? '' : next
+                    );
                     setDirty(true);
                   }}
-                  placeholder={isZh ? '例如：林夏, 陈默' : 'e.g. Iris, Chen'}
-                  className="w-full rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
+                  placeholder={
+                    isZh
+                      ? '默认继承本场场记；直接在此编辑可对该镜头进行临时覆写...'
+                      : 'Inherits scene continuity note; edit here to override for this shot...'
+                  }
+                  className="w-full resize-y rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
                 />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-medium text-slate-300">
-                  {isZh ? '拍摄地点 / 场景名' : 'Location / Set'}
-                </label>
-                <input
-                  type="text"
-                  value={locationName}
-                  onChange={(e) => {
-                    setLocationName(e.target.value);
-                    setDirty(true);
-                  }}
-                  placeholder={isZh ? '例如：京都雨夜街角' : 'e.g. Rainy alley corner'}
-                  className="w-full rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-slate-300">
-                {isZh ? '服装与道具备注' : 'Wardrobe & Props Note'}
-              </label>
-              <input
-                type="text"
-                value={propNote}
-                onChange={(e) => {
-                  setPropNote(e.target.value);
-                  setDirty(true);
-                }}
-                placeholder={
-                  isZh ? '例如：黑色风衣、透明长柄伞、复古怀表...' : 'e.g. Black trench coat, transparent umbrella...'
-                }
-                className="w-full rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-              />
-            </div>
-          </section>
+              </section>
+            );
+          })()}
         </div>
 
         {/* Right: Technical Camera & Engine Parameters Inspector */}

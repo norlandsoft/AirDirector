@@ -110,6 +110,7 @@ export interface ChapterRecord {
   id: string;
   code: string;
   title: string;
+  continuityNote: string;
   sortOrder: number;
   cacheStatus: CacheStatus;
   cacheRelPath: string | null;
@@ -150,6 +151,8 @@ export const ShotBriefSchema = z.object({
   durationSec: z.number().positive().max(60).optional(),
   dialogue: z.string().max(2000).optional(),
   audioNote: z.string().max(500).optional(),
+  /** Single-shot continuity override (plain paragraph). Empty/omitted inherits from Chapter. */
+  continuityNote: z.string().max(4000).optional(),
   characterNames: z.array(z.string().min(1).max(64)).max(12).optional(),
   locationName: z.string().max(120).optional(),
   propNote: z.string().max(240).optional(),
@@ -191,6 +194,7 @@ export const StoryboardImportChapterSchema = z.object({
     .max(32)
     .regex(/^[a-zA-Z0-9_-]+$/, 'chapter code must be alphanumeric/hyphen/underscore'),
   title: z.string().min(1).max(200),
+  continuityNote: z.string().max(4000).optional(),
   shots: z.array(StoryboardImportShotSchema).min(1),
 });
 

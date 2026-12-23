@@ -295,12 +295,20 @@ export class ProjectDB {
         .run(2, now);
     }
     this.ensureShotBriefColumn();
+    this.ensureChapterContinuityColumn();
   }
 
   private ensureShotBriefColumn(): void {
     const cols = this.db.prepare('PRAGMA table_info(shots)').all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === 'brief_json')) {
       this.db.exec("ALTER TABLE shots ADD COLUMN brief_json TEXT NOT NULL DEFAULT '{}'");
+    }
+  }
+
+  private ensureChapterContinuityColumn(): void {
+    const cols = this.db.prepare('PRAGMA table_info(chapters)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'continuity_note')) {
+      this.db.exec("ALTER TABLE chapters ADD COLUMN continuity_note TEXT NOT NULL DEFAULT ''");
     }
   }
 
@@ -346,19 +354,22 @@ export class ProjectDB {
     code: string;
     title: string;
     sortOrder: number;
+    continuityNote?: string;
   }): Promise<ChapterRecord> {
     return this.writeQueue.enqueue(() => {
       const now = new Date().toISOString();
+      const continuityNote = (input.continuityNote ?? '').trim();
       this.db
         .prepare(
-          `INSERT INTO chapters (id, code, title, sort_order, cache_status, updated_at)
-           VALUES (?, ?, ?, ?, 'reencode', ?)`
+          `INSERT INTO chapters (id, code, title, continuity_note, sort_order, cache_status, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'reencode', ?)`
         )
-        .run(input.id, input.code, input.title, input.sortOrder, now);
+        .run(input.id, input.code, input.title, continuityNote, input.sortOrder, now);
       return {
         id: input.id,
         code: input.code,
         title: input.title,
+        continuityNote,
         sortOrder: input.sortOrder,
         cacheStatus: 'reencode',
         cacheRelPath: null,
@@ -371,7 +382,7 @@ export class ProjectDB {
   listChapters(): ChapterRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT id, code, title, sort_order, cache_status, cache_rel_path, cache_hash, updated_at
+        `SELECT id, code, title, continuity_note, sort_order, cache_status, cache_rel_path, cache_hash, updated_at
          FROM chapters ORDER BY sort_order ASC`
       )
       .all() as Array<Record<string, unknown>>;
@@ -379,12 +390,31 @@ export class ProjectDB {
       id: String(r.id),
       code: String(r.code),
       title: String(r.title),
+      continuityNote: String(r.continuity_note ?? ''),
       sortOrder: Number(r.sort_order),
       cacheStatus: r.cache_status as CacheStatus,
       cacheRelPath: r.cache_rel_path ? String(r.cache_rel_path) : null,
       cacheHash: r.cache_hash ? String(r.cache_hash) : null,
       updatedAt: String(r.updated_at),
     }));
+  }
+
+  async updateChapterContinuity(
+    chapterId: string,
+    continuityNote: string
+  ): Promise<ChapterRecord | null> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.db
+        .prepare('SELECT id FROM chapters WHERE id = ?')
+        .get(chapterId) as { id: string } | undefined;
+      if (!existing) return null;
+      const now = new Date().toISOString();
+      const cleaned = continuityNote.slice(0, 4000);
+      this.db
+        .prepare('UPDATE chapters SET continuity_note = ?, updated_at = ? WHERE id = ?')
+        .run(cleaned, now, chapterId);
+      return this.listChapters().find((c) => c.id === chapterId) ?? null;
+    });
   }
 
   async reorderChapters(orderedIds: string[]): Promise<ChapterRecord[]> {

@@ -1618,14 +1618,14 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   </>
                 )}
 
-                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/8">
+                <div className="mt-auto flex flex-nowrap items-center justify-between gap-2 border-t border-white/8 pt-3">
                   {selectedAsset.source === 'global_link' && selectedAsset.linkId ? (
                     <button
                       type="button"
                       onClick={() =>
                         void handleUnlinkFromProject(selectedAsset.linkId!, selectedAsset.title)
                       }
-                      className="flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
+                      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
                     >
                       <Unlink className="h-3.5 w-3.5" />
                       <span>{isZh ? '取消引用' : 'Unlink'}</span>
@@ -1633,22 +1633,24 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   ) : (
                     <button
                       type="button"
+                      title={isZh ? '删除资产（含文件）' : 'Delete Asset & File'}
                       onClick={() => void handleDeleteAsset(selectedAsset, true)}
-                      className="flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
+                      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      <span>{isZh ? '删除资产（含文件）' : 'Delete Asset & File'}</span>
+                      <span>{isZh ? '删除' : 'Delete'}</span>
                     </button>
                   )}
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     {selectedAsset.source === 'local' && (
                       <button
                         type="button"
+                        title={isZh ? '沉淀到全局素材库' : 'Promote to Global Library'}
                         onClick={() => void handlePromoteToGlobal(selectedAsset)}
-                        className="rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs text-slate-200 hover:bg-[#242a38]"
+                        className="whitespace-nowrap rounded-lg border border-white/10 bg-[#1d222e] px-2.5 py-1.5 text-xs text-slate-200 hover:bg-[#242a38]"
                       >
-                        {isZh ? '沉淀到全局素材库' : 'Promote to Global'}
+                        {isZh ? '存入全局库' : 'To Global'}
                       </button>
                     )}
                     {selectedAsset.source !== 'global_link' && (
@@ -1656,7 +1658,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                         type="button"
                         disabled={savingDetail}
                         onClick={() => void handleSaveDetail()}
-                        className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-40"
+                        className="whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-40"
                       >
                         {savingDetail ? (isZh ? '保存中...' : 'Saving...') : isZh ? '保存' : 'Save'}
                       </button>

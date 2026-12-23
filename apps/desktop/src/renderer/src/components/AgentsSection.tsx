@@ -343,7 +343,8 @@ export function AgentsSection(): React.JSX.Element {
       if (res.ok) {
         setFeedback({ type: 'ok', text: res.message });
       } else {
-        const detail = res.stderr.trim().split(/\r?\n/).slice(-3).join(' | ');
+        const combined = [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join('\n');
+        const detail = combined.split(/\r?\n/).slice(-3).join(' | ');
         setFeedback({
           type: 'err',
           text: detail ? `${res.message}: ${detail}` : res.message,

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import type {
   AgentCliInstallResult,
   AgentCliProbeResult,
@@ -13,7 +13,58 @@ import type {
 
 const MAX_OUTPUT_BYTES = 1024 * 1024; // 1 MiB per stream
 const PROBE_TIMEOUT_MS = 5000;
-const INSTALL_TIMEOUT_MS = 300_000; // 5 min for CLI installation
+const INSTALL_TIMEOUT_MS = 600_000; // 10 min for large CLI packages (~110MB)
+
+function resolveMacSystemProxyEnv(baseEnv: NodeJS.ProcessEnv): Record<string, string> {
+  if (process.platform !== 'darwin') return {};
+  const hasHttp = Boolean(baseEnv.http_proxy || baseEnv.HTTP_PROXY);
+  const hasHttps = Boolean(baseEnv.https_proxy || baseEnv.HTTPS_PROXY);
+  const hasAll = Boolean(baseEnv.all_proxy || baseEnv.ALL_PROXY);
+  if (hasHttp && hasHttps) return {};
+
+  try {
+    const out = execFileSync('/usr/sbin/scutil', ['--proxy'], {
+      encoding: 'utf8',
+      timeout: 2000,
+    });
+    const getVal = (key: string): string | null => {
+      const m = out.match(new RegExp(`^\\s*${key}\\s*:\\s*(.+)$`, 'm'));
+      return m ? m[1].trim() : null;
+    };
+
+    const injected: Record<string, string> = {};
+    if (!hasHttp && getVal('HTTPEnable') === '1') {
+      const host = getVal('HTTPProxy');
+      const port = getVal('HTTPPort');
+      if (host && port) {
+        const url = `http://${host}:${port}`;
+        injected.http_proxy = url;
+        injected.HTTP_PROXY = url;
+      }
+    }
+    if (!hasHttps && getVal('HTTPSEnable') === '1') {
+      const host = getVal('HTTPSProxy');
+      const port = getVal('HTTPSPort');
+      if (host && port) {
+        const url = `http://${host}:${port}`;
+        injected.https_proxy = url;
+        injected.HTTPS_PROXY = url;
+      }
+    }
+    if (!hasAll && getVal('SOCKSEnable') === '1') {
+      const host = getVal('SOCKSProxy');
+      const port = getVal('SOCKSPort');
+      if (host && port) {
+        const url = `socks5://${host}:${port}`;
+        injected.all_proxy = url;
+        injected.ALL_PROXY = url;
+      }
+    }
+    return injected;
+  } catch {
+    return {};
+  }
+}
 
 const FALLBACK_EXECUTABLES: Record<AgentCliProvider, string[]> = {
   dsh: ['dsh'],
@@ -396,6 +447,7 @@ export class AgentCliRunner {
 
       const env: NodeJS.ProcessEnv = {
         ...process.env,
+        ...resolveMacSystemProxyEnv(process.env),
         ...(options.extraEnv ?? {}),
         PATH: buildAugmentedPath(process.env.PATH),
       };
@@ -575,7 +627,7 @@ export class AgentCliRunner {
       try {
         const dl = await this.execSimple(
           curlBin,
-          ['-fsSL', '-o', tmpScript, 'https://antigravity.google/cli/install.sh'],
+          ['-fsSL', '--connect-timeout', '20', '-o', tmpScript, 'https://antigravity.google/cli/install.sh'],
           60_000
         );
         if (dl.exitCode !== 0) {
@@ -699,6 +751,7 @@ export class AgentCliRunner {
 
       const env: NodeJS.ProcessEnv = {
         ...process.env,
+        ...resolveMacSystemProxyEnv(process.env),
         PATH: buildAugmentedPath(process.env.PATH),
       };
 

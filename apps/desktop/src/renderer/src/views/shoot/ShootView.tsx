@@ -16,20 +16,6 @@ import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
 
 type QueueFilter = 'all' | 'pending' | 'review' | 'approved';
-type ShootEngineId =
-  | 'minimax_h3_draft'
-  | 'minimax_h3_master'
-  | 'tela_video'
-  | 'gemini_keyframe'
-  | 'godot_previz';
-
-const ENGINE_OPTIONS: Array<{ value: ShootEngineId; label: string; badge: string }> = [
-  { value: 'minimax_h3_draft', label: 'MiniMax-H3 · 草稿档 (Draft)', badge: 'H3 Draft' },
-  { value: 'minimax_h3_master', label: 'MiniMax-H3 · 高阶母版 (Master)', badge: 'H3 Master' },
-  { value: 'tela_video', label: 'Tela · 视频生成 (RTX 5090)', badge: 'Tela' },
-  { value: 'gemini_keyframe', label: 'Gemini · 首尾帧锚定 (Keyframe)', badge: 'Gemini' },
-  { value: 'godot_previz', label: 'Godot · 3D 机位预演 (Previz)', badge: 'Godot' },
-];
 
 export function ShootView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
@@ -45,7 +31,6 @@ export function ShootView(): React.JSX.Element {
 
   const [filter, setFilter] = useState<QueueFilter>('all');
   const [mode, setMode] = useState<ShootMode>('ingredients');
-  const [engine, setEngine] = useState<ShootEngineId>('minimax_h3_draft');
   const [prompt, setPrompt] = useState('');
   const [continuityOverride, setContinuityOverride] = useState('');
   const [durationSec, setDurationSec] = useState('5');
@@ -118,7 +103,14 @@ export function ShootView(): React.JSX.Element {
   const approvedCount = shots.filter((s) => s.status === 'approved').length;
   const reviewCount = shots.filter((s) => s.status === 'reviewing').length;
   const pendingCount = shots.length - approvedCount - reviewCount;
-  const selectedEngine = ENGINE_OPTIONS.find((e) => e.value === engine) ?? ENGINE_OPTIONS[0];
+  const activeWorkflowLabel =
+    mode === 'ingredients'
+      ? isZh
+        ? 'ComfyUI · V78（参考生视频）'
+        : 'ComfyUI · V78 (Reference)'
+      : isZh
+        ? 'ComfyUI · V80（首尾帧生视频）'
+        : 'ComfyUI · V80 (Start/End Frames)';
   const activeChapter = activeShot ? chapterById.get(activeShot.chapterId) : null;
 
   const ingredientSlots = [
@@ -300,7 +292,7 @@ export function ShootView(): React.JSX.Element {
               </button>
             </div>
             <span className="mono rounded-full border border-blue-500/35 bg-blue-500/12 px-2.5 py-0.5 text-[10px] font-medium text-blue-300">
-              {selectedEngine.badge}
+              {mode === 'ingredients' ? 'ComfyUI · V78' : 'ComfyUI · V80'}
             </span>
           </div>
         </div>
@@ -315,8 +307,8 @@ export function ShootView(): React.JSX.Element {
           </div>
           <div className="mt-3 text-xs font-medium text-slate-200">
             {isZh
-              ? `当前引擎：${selectedEngine.label}`
-              : `Active Engine: ${selectedEngine.label}`}
+              ? `当前工作流：${activeWorkflowLabel}`
+              : `Active Workflow: ${activeWorkflowLabel}`}
           </div>
           <p className="mt-1 max-w-md text-[11px] leading-relaxed text-slate-500">
             {mode === 'ingredients'
@@ -472,22 +464,6 @@ export function ShootView(): React.JSX.Element {
             </div>
           </div>
         )}
-
-        {/* Engine Selection */}
-        <div>
-          <label className="mb-1.5 block text-[11px] font-medium text-slate-300">
-            {isZh ? '生成引擎' : 'Generation Engine'}
-          </label>
-          <SelectMenu
-            className="w-full"
-            value={engine}
-            onChange={(v) => setEngine(v as ShootEngineId)}
-            ariaLabel={isZh ? '生成引擎' : 'Generation Engine'}
-            minMenuWidth={240}
-            options={ENGINE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-            triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs text-slate-100 hover:border-white/20"
-          />
-        </div>
 
         {/* Continuity Note (auto-inherited from Scene, supports single-shot temporary override) */}
         {(() => {

@@ -72,13 +72,6 @@ const LENS_OPTIONS = [
   { value: '135mm', zh: '135mm 长焦压缩', en: '135mm Telephoto' },
 ];
 
-const ENGINE_OPTIONS = [
-  { value: 'auto', zh: '自动调度（推荐）', en: 'Auto Route' },
-  { value: 'minimax-h3', zh: 'MiniMax-H3 云端', en: 'MiniMax-H3 Cloud' },
-  { value: 'tela', zh: 'Tela 本地算力', en: 'Tela Local' },
-  { value: 'comfyui', zh: 'ComfyUI 工作流', en: 'ComfyUI Workflow' },
-];
-
 type PickerTarget = 'start' | 'end' | 'reference' | null;
 
 function encodeRelPath(relPath: string): string {
@@ -147,7 +140,6 @@ export function ShotEditorView(): React.JSX.Element {
   const [durationSec, setDurationSec] = useState(5);
   const [continuityOverride, setContinuityOverride] = useState('');
   const [shootMode, setShootMode] = useState<ShootMode>('frames');
-  const [engine, setEngine] = useState<'auto' | 'minimax-h3' | 'tela' | 'comfyui'>('auto');
   const [motionStrength, setMotionStrength] = useState(0.5);
   const [cfgScale, setCfgScale] = useState(7.0);
   const [seedText, setSeedText] = useState('');
@@ -200,7 +192,6 @@ export function ShotEditorView(): React.JSX.Element {
       b.continuityNote !== undefined ? b.continuityNote : legacyParts.join('；')
     );
     setShootMode(b.shootMode ?? (b.startFrameRelPath || b.endFrameRelPath ? 'frames' : 'ingredients'));
-    setEngine(b.engine ?? 'auto');
     setMotionStrength(b.motionStrength ?? 0.5);
     setCfgScale(b.cfgScale ?? 7.0);
     setSeedText(b.seed !== undefined && b.seed !== null ? String(b.seed) : '');
@@ -312,7 +303,7 @@ export function ShotEditorView(): React.JSX.Element {
       durationSec: cleanDuration,
       continuityNote: continuityOverride.trim(),
       shootMode,
-      engine,
+      engine: 'comfyui',
       motionStrength,
       cfgScale,
       ...(cleanSeed !== null ? { seed: cleanSeed } : hadSeed ? { seed: null } : {}),
@@ -356,7 +347,6 @@ export function ShotEditorView(): React.JSX.Element {
     durationSec,
     endFrameRelPath,
     endFrameSource,
-    engine,
     framing,
     isZh,
     lensMm,
@@ -868,34 +858,19 @@ export function ShotEditorView(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Generation Engine & Control */}
+          {/* Generation Controls (ComfyUI: V78 for Ingredients / V80 for Frames) */}
           <div className="space-y-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400">
-              <Sliders className="h-3.5 w-3.5 text-blue-400" />
-              <span>{isZh ? '生成引擎与控制参数' : 'ENGINE & CONTROLS'}</span>
+            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wider text-slate-400">
+              <div className="flex items-center gap-1.5">
+                <Sliders className="h-3.5 w-3.5 text-blue-400" />
+                <span>{isZh ? '生成控制参数' : 'GENERATION CONTROLS'}</span>
+              </div>
+              <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-normal text-slate-400">
+                {shootMode === 'ingredients' ? 'ComfyUI · V78' : 'ComfyUI · V80'}
+              </span>
             </div>
 
             <div className="space-y-3.5 rounded-xl border p-3.5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
-              <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400">
-                  {isZh ? '目标拍摄引擎' : 'Target Engine'}
-                </label>
-                <SelectMenu
-                  value={engine}
-                  onChange={(val) => {
-                    setEngine(val as 'auto' | 'minimax-h3' | 'tela' | 'comfyui');
-                    setDirty(true);
-                  }}
-                  ariaLabel={isZh ? '目标拍摄引擎' : 'Target Engine'}
-                  className="w-full"
-                  triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
-                  options={ENGINE_OPTIONS.map((opt) => ({
-                    value: opt.value,
-                    label: isZh ? opt.zh : opt.en,
-                  }))}
-                />
-              </div>
-
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-400">{isZh ? '运动幅度' : 'Motion Strength'}</span>

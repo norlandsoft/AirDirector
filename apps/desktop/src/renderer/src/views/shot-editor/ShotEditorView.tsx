@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   AudioWaveform,
-  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -25,52 +24,7 @@ import type {
   ShotReferenceRole,
 } from '@airdirector/shared';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
-import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
-
-const FRAMING_OPTIONS = [
-  { value: '', zh: '不限景别', en: 'Any Framing', code: '' },
-  { value: 'EWS', zh: '大远景', en: 'Extreme Wide', code: 'EWS' },
-  { value: 'WS', zh: '全景', en: 'Wide Shot', code: 'WS' },
-  { value: 'MS', zh: '中景', en: 'Medium Shot', code: 'MS' },
-  { value: 'MCU', zh: '中近景', en: 'Medium Close-Up', code: 'MCU' },
-  { value: 'CU', zh: '特写', en: 'Close-Up', code: 'CU' },
-  { value: 'ECU', zh: '大特写', en: 'Extreme Close-Up', code: 'ECU' },
-  { value: 'OTS', zh: '过肩镜头', en: 'Over-the-Shoulder', code: 'OTS' },
-];
-
-const CAMERA_ANGLE_OPTIONS = [
-  { value: '', zh: '默认平视', en: 'Eye Level' },
-  { value: '平视', zh: '平视', en: 'Eye Level' },
-  { value: '俯拍', zh: '俯拍', en: 'High Angle' },
-  { value: '仰拍', zh: '仰拍', en: 'Low Angle' },
-  { value: '鸟瞰', zh: '鸟瞰顶拍', en: "Bird's Eye" },
-  { value: '荷兰角', zh: '倾斜荷兰角', en: 'Dutch Angle' },
-  { value: '主观视角', zh: '第一人称主观', en: 'POV' },
-];
-
-const CAMERA_MOVE_OPTIONS = [
-  { value: '', zh: '未指定', en: 'Unspecified' },
-  { value: '固定机位', zh: '固定机位', en: 'Static' },
-  { value: '缓慢推进', zh: '缓慢推进', en: 'Slow Push In' },
-  { value: '缓慢拉远', zh: '缓慢拉远', en: 'Slow Pull Out' },
-  { value: '左摇', zh: '左摇', en: 'Pan Left' },
-  { value: '右摇', zh: '右摇', en: 'Pan Right' },
-  { value: '跟拍', zh: '移动跟拍', en: 'Tracking' },
-  { value: '环绕', zh: '环绕运镜', en: 'Orbit' },
-  { value: '升降', zh: '升降摇臂', en: 'Crane / Boom' },
-  { value: '手持', zh: '手持呼吸感', en: 'Handheld' },
-];
-
-const LENS_OPTIONS = [
-  { value: '', zh: '默认焦段', en: 'Default' },
-  { value: '16mm', zh: '16mm 超广角', en: '16mm Ultra-Wide' },
-  { value: '24mm', zh: '24mm 广角', en: '24mm Wide' },
-  { value: '35mm', zh: '35mm 电影人文', en: '35mm Cinema' },
-  { value: '50mm', zh: '50mm 标准视角', en: '50mm Standard' },
-  { value: '85mm', zh: '85mm 人像特写', en: '85mm Portrait' },
-  { value: '135mm', zh: '135mm 长焦压缩', en: '135mm Telephoto' },
-];
 
 type PickerTarget = 'start' | 'end' | 'reference' | null;
 
@@ -132,11 +86,6 @@ export function ShotEditorView(): React.JSX.Element {
   // Editable form state
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [framing, setFraming] = useState('');
-  const [cameraAngle, setCameraAngle] = useState('');
-  const [cameraMove, setCameraMove] = useState('');
-  const [lensMm, setLensMm] = useState('');
-  const [lighting, setLighting] = useState('');
   const [durationSec, setDurationSec] = useState(5);
   const [continuityOverride, setContinuityOverride] = useState('');
   const [shootMode, setShootMode] = useState<ShootMode>('frames');
@@ -174,11 +123,6 @@ export function ShotEditorView(): React.JSX.Element {
     const b = shot.brief ?? {};
     setTitle(shot.title ?? `Shot ${String(shot.shotNo).padStart(3, '0')}`);
     setPrompt(b.prompt ?? '');
-    setFraming(b.framing ?? '');
-    setCameraAngle(b.cameraAngle ?? '');
-    setCameraMove(b.cameraMove ?? '');
-    setLensMm(b.lensMm ?? '');
-    setLighting(b.lighting ?? '');
     const clampedDuration = Math.min(15, Math.max(3, Math.round(b.durationSec ?? 5)));
     setDurationSec(clampedDuration);
     const legacyParts = [
@@ -291,11 +235,6 @@ export function ShotEditorView(): React.JSX.Element {
     const patch: Partial<ShotBriefMeta> & { title?: string } = {
       title: title.trim() || `Shot ${String(shot.shotNo).padStart(3, '0')}`,
       prompt: prompt.trim(),
-      framing: framing.trim(),
-      cameraAngle: cameraAngle.trim(),
-      cameraMove: cameraMove.trim(),
-      lensMm: lensMm.trim(),
-      lighting: lighting.trim(),
       durationSec: cleanDuration,
       continuityNote: continuityOverride.trim(),
       shootMode,
@@ -334,16 +273,11 @@ export function ShotEditorView(): React.JSX.Element {
       setSaving(false);
     }
   }, [
-    cameraAngle,
-    cameraMove,
     continuityOverride,
     durationSec,
     endFrameRelPath,
     endFrameSource,
-    framing,
     isZh,
-    lensMm,
-    lighting,
     prompt,
     referenceAssets,
     saving,
@@ -715,116 +649,24 @@ export function ShotEditorView(): React.JSX.Element {
           })()}
         </div>
 
-        {/* Right: Technical Camera & Engine Parameters Inspector */}
+        {/* Right: Generation Parameters Inspector (Duration + Seed) */}
         <aside
           className="overflow-y-auto border-t p-4 space-y-5 lg:border-l lg:border-t-0"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
-          {/* Camera & Cinematography */}
+          {/* Generation Controls (ComfyUI: V78 for Ingredients / V80 for Frames) */}
           <div className="space-y-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400">
-              <Camera className="h-3.5 w-3.5 text-blue-400" />
-              <span>{isZh ? '摄影与运镜参数' : 'CINEMATOGRAPHY'}</span>
+            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wider text-slate-400">
+              <div className="flex items-center gap-1.5">
+                <Sliders className="h-3.5 w-3.5 text-blue-400" />
+                <span>{isZh ? '生成控制参数' : 'GENERATION CONTROLS'}</span>
+              </div>
+              <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-normal text-slate-400">
+                {shootMode === 'ingredients' ? 'ComfyUI · V78' : 'ComfyUI · V80'}
+              </span>
             </div>
 
-            <div className="space-y-3 rounded-xl border p-3.5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
-              <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400">
-                  {isZh ? '景别' : 'Framing'}
-                </label>
-                <SelectMenu
-                  value={framing}
-                  onChange={(val) => {
-                    setFraming(val);
-                    setDirty(true);
-                  }}
-                  ariaLabel={isZh ? '景别' : 'Framing'}
-                  className="w-full"
-                  triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
-                  options={FRAMING_OPTIONS.map((opt) => ({
-                    value: opt.value,
-                    label: isZh ? opt.zh : opt.en,
-                    description: isZh && opt.code ? opt.code : undefined,
-                  }))}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400">
-                  {isZh ? '机位角度' : 'Camera Angle'}
-                </label>
-                <SelectMenu
-                  value={cameraAngle}
-                  onChange={(val) => {
-                    setCameraAngle(val);
-                    setDirty(true);
-                  }}
-                  ariaLabel={isZh ? '机位角度' : 'Camera Angle'}
-                  className="w-full"
-                  triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
-                  options={CAMERA_ANGLE_OPTIONS.map((opt) => ({
-                    value: opt.value,
-                    label: isZh ? opt.zh : opt.en,
-                  }))}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400">
-                  {isZh ? '运镜方式' : 'Camera Movement'}
-                </label>
-                <SelectMenu
-                  value={cameraMove}
-                  onChange={(val) => {
-                    setCameraMove(val);
-                    setDirty(true);
-                  }}
-                  ariaLabel={isZh ? '运镜方式' : 'Camera Movement'}
-                  className="w-full"
-                  triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
-                  options={CAMERA_MOVE_OPTIONS.map((opt) => ({
-                    value: opt.value,
-                    label: isZh ? opt.zh : opt.en,
-                  }))}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400">
-                  {isZh ? '镜头焦段' : 'Focal Length'}
-                </label>
-                <SelectMenu
-                  value={lensMm}
-                  onChange={(val) => {
-                    setLensMm(val);
-                    setDirty(true);
-                  }}
-                  ariaLabel={isZh ? '镜头焦段' : 'Focal Length'}
-                  className="w-full"
-                  triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 hover:border-blue-500/50"
-                  options={LENS_OPTIONS.map((opt) => ({
-                    value: opt.value,
-                    label: isZh ? opt.zh : opt.en,
-                  }))}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-[11px] text-slate-400">
-                  {isZh ? '光影与色调' : 'Lighting & Tone'}
-                </label>
-                <input
-                  type="text"
-                  value={lighting}
-                  onChange={(e) => {
-                    setLighting(e.target.value);
-                    setDirty(true);
-                  }}
-                  placeholder={isZh ? '例如：霓虹冷暖对比、柔光逆光...' : 'e.g. Neon wet night, soft backlight...'}
-                  className="w-full rounded-lg border border-white/10 bg-[#11141b] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                />
-              </div>
-
+            <div className="space-y-4 rounded-xl border p-3.5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-400">{isZh ? '镜头时长' : 'Duration'}</span>
@@ -847,22 +689,7 @@ export function ShotEditorView(): React.JSX.Element {
                   <span>15s</span>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Generation Controls (ComfyUI: V78 for Ingredients / V80 for Frames) */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wider text-slate-400">
-              <div className="flex items-center gap-1.5">
-                <Sliders className="h-3.5 w-3.5 text-blue-400" />
-                <span>{isZh ? '生成控制参数' : 'GENERATION CONTROLS'}</span>
-              </div>
-              <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-normal text-slate-400">
-                {shootMode === 'ingredients' ? 'ComfyUI · V78' : 'ComfyUI · V80'}
-              </span>
-            </div>
-
-            <div className="space-y-3.5 rounded-xl border p-3.5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
               <div className="space-y-1">
                 <label className="block text-[11px] text-slate-400">
                   {isZh ? '随机种子 (Seed，留空为随机)' : 'Seed (empty = random)'}

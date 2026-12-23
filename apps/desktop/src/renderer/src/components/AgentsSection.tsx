@@ -564,7 +564,7 @@ export function AgentsSection(): React.JSX.Element {
                 }}
               >
                 <div className="p-3.5">
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Bot className="h-4 w-4 shrink-0 text-blue-400" />
@@ -637,17 +637,6 @@ export function AgentsSection(): React.JSX.Element {
                           <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-[10px] text-blue-300">
                             <ShieldCheck className="h-2.5 w-2.5" />
                             {zh ? '账号 OAuth 登录' : 'OAuth Login'}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500">
-                        <span className="mono text-slate-400">
-                          {profile.executable} {formatArgsText(profile.args)}
-                        </span>
-                        {probe?.resolvedPath && (
-                          <span className="mono truncate text-emerald-400/80" title={probe.resolvedPath}>
-                            {probe.resolvedPath}
                           </span>
                         )}
                       </div>

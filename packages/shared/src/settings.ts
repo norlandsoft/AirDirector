@@ -242,3 +242,151 @@ export interface SetWorkspaceDirResult {
   migratedSettings: boolean;
   reloadedExistingSettings: boolean;
 }
+
+export const AgentCliProviderSchema = z.enum(['dsh', 'antigravity', 'gemini', 'codex']);
+export type AgentCliProvider = z.infer<typeof AgentCliProviderSchema>;
+
+export const AGENT_CLI_PROVIDERS: readonly AgentCliProvider[] = [
+  'dsh',
+  'antigravity',
+  'gemini',
+  'codex',
+] as const;
+
+export const AgentCliPromptModeSchema = z.enum(['stdin', 'arg']);
+export type AgentCliPromptMode = z.infer<typeof AgentCliPromptModeSchema>;
+
+export const AgentCliProfileSchema = z.object({
+  id: AgentCliProviderSchema,
+  name: z.string().trim().min(1).max(80),
+  enabled: z.boolean().default(true),
+  executable: z.string().trim().min(1).max(512),
+  args: z.array(z.string().max(1024)).max(32).default([]),
+  promptMode: AgentCliPromptModeSchema.default('stdin'),
+  timeoutSec: z.number().int().min(5).max(1800).default(180),
+});
+
+export type AgentCliProfile = z.infer<typeof AgentCliProfileSchema>;
+
+export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfile> = {
+  dsh: {
+    id: 'dsh',
+    name: 'DSH CLI',
+    enabled: true,
+    executable: 'dsh',
+    args: ['--profile', 'headless', '-'],
+    promptMode: 'stdin',
+    timeoutSec: 180,
+  },
+  antigravity: {
+    id: 'antigravity',
+    name: 'Antigravity CLI',
+    enabled: true,
+    executable: 'agy',
+    args: ['-p', '{{prompt}}'],
+    promptMode: 'arg',
+    timeoutSec: 180,
+  },
+  gemini: {
+    id: 'gemini',
+    name: 'Gemini CLI',
+    enabled: true,
+    executable: 'gemini',
+    args: ['-p', '{{prompt}}'],
+    promptMode: 'arg',
+    timeoutSec: 180,
+  },
+  codex: {
+    id: 'codex',
+    name: 'Codex CLI',
+    enabled: true,
+    executable: 'codex',
+    args: ['exec', '-'],
+    promptMode: 'stdin',
+    timeoutSec: 180,
+  },
+};
+
+export function createDefaultAgentCliSettings(): AgentCliSettings {
+  return {
+    defaultAgentId: 'dsh',
+    agents: {
+      dsh: { ...DEFAULT_AGENT_CLI_PROFILES.dsh, args: [...DEFAULT_AGENT_CLI_PROFILES.dsh.args] },
+      antigravity: {
+        ...DEFAULT_AGENT_CLI_PROFILES.antigravity,
+        args: [...DEFAULT_AGENT_CLI_PROFILES.antigravity.args],
+      },
+      gemini: {
+        ...DEFAULT_AGENT_CLI_PROFILES.gemini,
+        args: [...DEFAULT_AGENT_CLI_PROFILES.gemini.args],
+      },
+      codex: {
+        ...DEFAULT_AGENT_CLI_PROFILES.codex,
+        args: [...DEFAULT_AGENT_CLI_PROFILES.codex.args],
+      },
+    },
+  };
+}
+
+export const AgentCliSettingsSchema = z.object({
+  defaultAgentId: AgentCliProviderSchema.default('dsh'),
+  agents: z
+    .object({
+      dsh: AgentCliProfileSchema.default(DEFAULT_AGENT_CLI_PROFILES.dsh),
+      antigravity: AgentCliProfileSchema.default(DEFAULT_AGENT_CLI_PROFILES.antigravity),
+      gemini: AgentCliProfileSchema.default(DEFAULT_AGENT_CLI_PROFILES.gemini),
+      codex: AgentCliProfileSchema.default(DEFAULT_AGENT_CLI_PROFILES.codex),
+    })
+    .default(DEFAULT_AGENT_CLI_PROFILES),
+});
+
+export type AgentCliSettings = z.infer<typeof AgentCliSettingsSchema>;
+
+export const AgentCliSettingsPatchSchema = z.object({
+  defaultAgentId: AgentCliProviderSchema.optional(),
+  agents: z
+    .object({
+      dsh: AgentCliProfileSchema.partial().optional(),
+      antigravity: AgentCliProfileSchema.partial().optional(),
+      gemini: AgentCliProfileSchema.partial().optional(),
+      codex: AgentCliProfileSchema.partial().optional(),
+    })
+    .optional(),
+});
+
+export type AgentCliSettingsPatch = z.input<typeof AgentCliSettingsPatchSchema>;
+
+export interface AgentCliProbeResult {
+  agentId: AgentCliProvider;
+  available: boolean;
+  resolvedPath: string | null;
+  version: string | null;
+  latencyMs: number;
+  message: string;
+  checkedAt: string;
+}
+
+export const AgentCliRunRequestSchema = z.object({
+  runId: z.string().trim().min(1).max(128).optional(),
+  agentId: AgentCliProviderSchema.optional(),
+  prompt: z.string().trim().min(1, '任务指令不能为空').max(64000),
+  cwd: z.string().trim().min(1).max(1024).optional(),
+  timeoutSec: z.number().int().min(5).max(1800).optional(),
+});
+
+export type AgentCliRunRequest = z.input<typeof AgentCliRunRequestSchema>;
+
+export interface AgentCliRunResult {
+  runId: string;
+  agentId: AgentCliProvider;
+  ok: boolean;
+  cancelled: boolean;
+  timedOut: boolean;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  cwd: string;
+  commandPreview: string;
+  error?: string;
+}

@@ -1,5 +1,6 @@
 export * from './scheduler.js';
 export * from './adapters.js';
+export * from './agent-cli-runner.js';
 export * from './ffmpeg-adapter.js';
 export * from './remote/agent-client.js';
 export * from './remote/agent-packager.js';

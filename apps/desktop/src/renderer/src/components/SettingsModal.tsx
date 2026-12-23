@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Cpu,
+  Bot,
   HardDrive,
   Info,
   Keyboard,
@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { UI_MESSAGES, type AppLanguage } from '../i18n';
+import { AgentsSection } from './AgentsSection';
 import { SelectMenu } from './SelectMenu';
 import { StorageSection } from './StorageSection';
 import { WorkstationsSection } from './WorkstationsSection';
@@ -84,7 +85,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
         label: t.groups.system,
         items: [
           { id: 'workstations' as const, label: t.sections.workstations, icon: Server },
-          { id: 'engines' as const, label: t.sections.engines, icon: Cpu },
+          { id: 'engines' as const, label: t.sections.engines, icon: Bot },
           { id: 'storage' as const, label: t.sections.storage, icon: HardDrive },
           { id: 'about' as const, label: t.sections.about, icon: Info },
         ],
@@ -178,6 +179,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               <h2 className="text-base font-semibold text-slate-100">{activeNavLabel}</h2>
               {activeSection === 'display' && (
                 <p className="mt-0.5 text-xs text-slate-400">{t.display.subtitle}</p>
+              )}
+              {activeSection === 'engines' && (
+                <p className="mt-0.5 text-xs text-slate-400">{t.agents.subtitle}</p>
               )}
               {activeSection === 'storage' && (
                 <p className="mt-0.5 text-xs text-slate-400">{t.storage.subtitle}</p>
@@ -362,6 +366,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               </>
             ) : activeSection === 'workstations' ? (
               <WorkstationsSection />
+            ) : activeSection === 'engines' ? (
+              <AgentsSection />
             ) : activeSection === 'storage' ? (
               <StorageSection />
             ) : (

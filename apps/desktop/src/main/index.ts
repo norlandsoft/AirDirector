@@ -4,6 +4,10 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, shell } from 'electron';
 import {
+  AGENT_CLI_PROVIDERS,
+  AgentCliProviderSchema,
+  AgentCliRunRequestSchema,
+  AgentCliSettingsPatchSchema,
   AssetQueryInputSchema,
   CreateProjectInputSchema,
   IPC_CHANNELS,
@@ -18,6 +22,7 @@ import {
   UpdateGlobalAssetInputSchema,
   UpdateProjectAssetInputSchema,
   inferWorkstationProvider,
+  type AgentCliProvider,
   type DisplaySettings,
   type PlatformWorkspaceSubdir,
   type ProjectSummary,
@@ -30,6 +35,7 @@ import {
   type WorkstationTestResult,
 } from '@airdirector/shared';
 import {
+  AgentCliRunner,
   AgentClient,
   ComfyClient,
   TelaEngineAdapter,
@@ -117,6 +123,7 @@ let activeWorkspaceLayout: WorkspaceConfigInfo | null = null;
 let settingsDb: SettingsDB | null = null;
 let libraryDb: LibraryDB | null = null;
 let isQuitting = false;
+const agentCliRunner = new AgentCliRunner();
 
 function getWorkspaceLayout(): WorkspaceConfigInfo {
   if (!activeWorkspaceLayout) {
@@ -258,6 +265,7 @@ async function closeActiveProject(): Promise<void> {
 }
 
 async function closeAllOnQuit(): Promise<void> {
+  agentCliRunner.cancelAll();
   await closeActiveProject();
   if (libraryDb) {
     await libraryDb.closeSafely();
@@ -1117,6 +1125,43 @@ function registerIpcHandlers(): void {
       migrateSettings: true,
       persistAsCustom: false,
     });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENTS_GET_SETTINGS, () => {
+    return getSettingsDb().getAgentCliSettings();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENTS_SET_SETTINGS, async (_event, rawPatch: unknown) => {
+    const patch = AgentCliSettingsPatchSchema.parse(rawPatch);
+    return getSettingsDb().setAgentCliSettings(patch);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENTS_PROBE, async (_event, rawAgentId?: unknown) => {
+    const settings = getSettingsDb().getAgentCliSettings();
+    const ids: AgentCliProvider[] =
+      rawAgentId !== undefined && rawAgentId !== null && rawAgentId !== ''
+        ? [AgentCliProviderSchema.parse(rawAgentId)]
+        : [...AGENT_CLI_PROVIDERS];
+    return Promise.all(ids.map((id) => agentCliRunner.probe(settings.agents[id])));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENTS_RUN_TASK, async (_event, rawRequest: unknown) => {
+    const req = AgentCliRunRequestSchema.parse(rawRequest);
+    const settings = getSettingsDb().getAgentCliSettings();
+    const targetId = req.agentId ?? settings.defaultAgentId;
+    const profile = settings.agents[targetId];
+    const cwd = req.cwd ?? activeProjectRoot ?? getWorkspaceLayout().workspaceDir;
+    return agentCliRunner.run(profile, {
+      runId: req.runId,
+      prompt: req.prompt,
+      cwd,
+      timeoutSec: req.timeoutSec,
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENTS_CANCEL_RUN, (_event, runId: string) => {
+    if (typeof runId !== 'string' || !runId.trim()) return false;
+    return agentCliRunner.cancel(runId.trim());
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_IS_FULLSCREEN, () => {

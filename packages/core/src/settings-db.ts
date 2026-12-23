@@ -2,9 +2,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  AGENT_CLI_PROVIDERS,
+  AgentCliSettingsPatchSchema,
+  AgentCliSettingsSchema,
   DisplaySettingsSchema,
   WorkstationInputSchema,
+  createDefaultAgentCliSettings,
   inferWorkstationProvider,
+  type AgentCliSettings,
+  type AgentCliSettingsPatch,
   type DisplaySettings,
   type TelaMode,
   type WorkstationInput,
@@ -74,6 +80,7 @@ const WORKSTATION_V2_COLUMNS: Array<{ name: string; ddl: string }> = [
 ];
 
 const DISPLAY_SETTINGS_KEY = 'display';
+const AGENT_CLI_SETTINGS_KEY = 'agent_cli';
 
 const SELECT_WORKSTATION_COLUMNS = `
   id, name, provider, service_type, base_url, agent_url, tela_url, tela_mode,
@@ -138,6 +145,70 @@ export class SettingsDB {
            ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
         )
         .run(DISPLAY_SETTINGS_KEY, JSON.stringify(next), now);
+      return next;
+    });
+  }
+
+  getAgentCliSettings(): AgentCliSettings {
+    const defaults = createDefaultAgentCliSettings();
+    const row = this.db
+      .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+      .get(AGENT_CLI_SETTINGS_KEY) as { value_json: string } | undefined;
+    if (!row) {
+      return defaults;
+    }
+    try {
+      const parsed = JSON.parse(row.value_json) as Partial<AgentCliSettings>;
+      const mergedAgents = { ...defaults.agents };
+      if (parsed.agents && typeof parsed.agents === 'object') {
+        for (const id of AGENT_CLI_PROVIDERS) {
+          if (parsed.agents[id]) {
+            mergedAgents[id] = {
+              ...defaults.agents[id],
+              ...parsed.agents[id],
+              id,
+            };
+          }
+        }
+      }
+      return AgentCliSettingsSchema.parse({
+        defaultAgentId: parsed.defaultAgentId ?? defaults.defaultAgentId,
+        agents: mergedAgents,
+      });
+    } catch {
+      return defaults;
+    }
+  }
+
+  async setAgentCliSettings(rawPatch: AgentCliSettingsPatch): Promise<AgentCliSettings> {
+    const patch = AgentCliSettingsPatchSchema.parse(rawPatch);
+    return this.writeQueue.enqueue(() => {
+      const current = this.getAgentCliSettings();
+      const nextAgents = { ...current.agents };
+      if (patch.agents) {
+        for (const id of AGENT_CLI_PROVIDERS) {
+          const agentPatch = patch.agents[id];
+          if (agentPatch) {
+            nextAgents[id] = {
+              ...current.agents[id],
+              ...agentPatch,
+              id,
+            };
+          }
+        }
+      }
+      const next = AgentCliSettingsSchema.parse({
+        defaultAgentId: patch.defaultAgentId ?? current.defaultAgentId,
+        agents: nextAgents,
+      });
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO app_settings (key, value_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+        )
+        .run(AGENT_CLI_SETTINGS_KEY, JSON.stringify(next), now);
       return next;
     });
   }

@@ -34,6 +34,9 @@ export interface UiMessages {
       shortcuts: string;
       about: string;
     };
+    agents: {
+      subtitle: string;
+    };
     display: {
       heading: string;
       subtitle: string;
@@ -133,10 +136,13 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         display: '显示与外观',
         general: '通用设置',
         workstations: '工作站',
-        engines: '引擎与模型',
+        engines: '智能体设置',
         storage: '存储与路径',
         shortcuts: '快捷键',
         about: '关于 AirDirector',
+      },
+      agents: {
+        subtitle: '配置 DSH、Antigravity、Gemini 与 Codex CLI，并直接调用执行智能任务。',
       },
       display: {
         heading: '显示与外观',
@@ -251,10 +257,13 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         display: 'Display & Appearance',
         general: 'General',
         workstations: 'Workstations',
-        engines: 'Engines & Models',
+        engines: 'AI Agents',
         storage: 'Storage & Paths',
         shortcuts: 'Keyboard Shortcuts',
         about: 'About AirDirector',
+      },
+      agents: {
+        subtitle: 'Configure DSH, Antigravity, Gemini, and Codex CLIs and run intelligent tasks.',
       },
       display: {
         heading: 'Display & Appearance',

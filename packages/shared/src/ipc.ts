@@ -29,6 +29,12 @@ import type {
   StoryboardImportResult,
 } from './project.js';
 import type {
+  AgentCliProbeResult,
+  AgentCliProvider,
+  AgentCliRunRequest,
+  AgentCliRunResult,
+  AgentCliSettings,
+  AgentCliSettingsPatch,
   AgentRollbackResult,
   AgentStatusInfo,
   AgentUpdateResult,
@@ -103,6 +109,11 @@ export const IPC_CHANNELS = {
   WORKSPACE_SET_DIR: 'workspace:setDir',
   WORKSPACE_RESET_DEFAULT: 'workspace:resetDefault',
   WORKSPACE_OPEN_PATH: 'workspace:openPath',
+  AGENTS_GET_SETTINGS: 'agents:getSettings',
+  AGENTS_SET_SETTINGS: 'agents:setSettings',
+  AGENTS_PROBE: 'agents:probe',
+  AGENTS_RUN_TASK: 'agents:runTask',
+  AGENTS_CANCEL_RUN: 'agents:cancelRun',
   WINDOW_IS_FULLSCREEN: 'window:isFullScreen',
   WINDOW_FULLSCREEN_CHANGED: 'window:fullScreenChanged',
 } as const;
@@ -172,6 +183,11 @@ export interface AirDirectorBridgeApi {
   setWorkspaceDir(input: SetWorkspaceDirInput): Promise<SetWorkspaceDirResult>;
   resetWorkspaceDir(): Promise<SetWorkspaceDirResult>;
   openWorkspacePath(subdir?: PlatformWorkspaceSubdir): Promise<boolean>;
+  getAgentCliSettings(): Promise<AgentCliSettings>;
+  setAgentCliSettings(patch: AgentCliSettingsPatch): Promise<AgentCliSettings>;
+  probeAgentCli(agentId?: AgentCliProvider): Promise<AgentCliProbeResult[]>;
+  runAgentCliTask(request: AgentCliRunRequest): Promise<AgentCliRunResult>;
+  cancelAgentCliRun(runId: string): Promise<boolean>;
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;
   onTaskProgress(cb: (task: TaskProgress) => void): () => void;
   onProjectMutated(cb: (projectId: string) => void): () => void;

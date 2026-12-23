@@ -29,6 +29,7 @@ import type {
   StoryboardImportResult,
 } from './project.js';
 import type {
+  AgentCliInstallResult,
   AgentCliProbeResult,
   AgentCliProvider,
   AgentCliRunRequest,
@@ -112,6 +113,7 @@ export const IPC_CHANNELS = {
   AGENTS_GET_SETTINGS: 'agents:getSettings',
   AGENTS_SET_SETTINGS: 'agents:setSettings',
   AGENTS_PROBE: 'agents:probe',
+  AGENTS_INSTALL: 'agents:install',
   AGENTS_RUN_TASK: 'agents:runTask',
   AGENTS_CANCEL_RUN: 'agents:cancelRun',
   WINDOW_IS_FULLSCREEN: 'window:isFullScreen',
@@ -186,6 +188,7 @@ export interface AirDirectorBridgeApi {
   getAgentCliSettings(): Promise<AgentCliSettings>;
   setAgentCliSettings(patch: AgentCliSettingsPatch): Promise<AgentCliSettings>;
   probeAgentCli(agentId?: AgentCliProvider): Promise<AgentCliProbeResult[]>;
+  installAgentCli(agentId: AgentCliProvider): Promise<AgentCliInstallResult>;
   runAgentCliTask(request: AgentCliRunRequest): Promise<AgentCliRunResult>;
   cancelAgentCliRun(runId: string): Promise<boolean>;
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;

@@ -350,6 +350,17 @@ export interface AgentCliProbeResult {
   checkedAt: string;
 }
 
+export interface AgentCliInstallResult {
+  agentId: AgentCliProvider;
+  ok: boolean;
+  installedPath: string | null;
+  version: string | null;
+  commandPreview: string;
+  stdout: string;
+  stderr: string;
+  message: string;
+}
+
 export const AgentCliRunRequestSchema = z.object({
   runId: z.string().trim().min(1).max(128).optional(),
   agentId: AgentCliProviderSchema.optional(),

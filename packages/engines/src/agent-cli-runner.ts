@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type {
+  AgentCliInstallResult,
   AgentCliProbeResult,
   AgentCliProfile,
   AgentCliProvider,
@@ -12,12 +13,85 @@ import type {
 
 const MAX_OUTPUT_BYTES = 1024 * 1024; // 1 MiB per stream
 const PROBE_TIMEOUT_MS = 5000;
+const INSTALL_TIMEOUT_MS = 300_000; // 5 min for CLI installation
 
 const FALLBACK_EXECUTABLES: Record<AgentCliProvider, string[]> = {
   dsh: ['dsh'],
   antigravity: ['agy', 'antigravity'],
   codex: ['codex'],
 };
+
+function getOfficialStandardPaths(provider: AgentCliProvider): string[] {
+  const home = os.homedir();
+  switch (provider) {
+    case 'dsh':
+      return [
+        '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh',
+        path.join(home, 'Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh'),
+        '/usr/local/bin/dsh',
+        '/opt/homebrew/bin/dsh',
+      ];
+    case 'antigravity':
+      return [
+        path.join(home, '.antigravity/bin/agy'),
+        path.join(home, '.local/bin/agy'),
+        '/opt/homebrew/bin/agy',
+        '/usr/local/bin/agy',
+        path.join(home, '.gemini/antigravity/bin/agy'),
+      ];
+    case 'codex':
+      return [
+        '/opt/homebrew/bin/codex',
+        '/usr/local/bin/codex',
+        path.join(home, '.npm-global/bin/codex'),
+        path.join(home, 'Library/pnpm/codex'),
+        path.join(home, '.local/share/pnpm/codex'),
+        path.join(home, '.volta/bin/codex'),
+        path.join(home, '.local/bin/codex'),
+      ];
+  }
+}
+
+function collectVersionManagerBinDirs(): string[] {
+  const home = os.homedir();
+  const dirs: string[] = [];
+
+  // nvm: ~/.nvm/versions/node/<ver>/bin (newest first)
+  const nvmDir = path.join(home, '.nvm/versions/node');
+  try {
+    if (fs.existsSync(nvmDir)) {
+      const entries = fs
+        .readdirSync(nvmDir)
+        .filter((name) => name.startsWith('v'))
+        .sort()
+        .reverse();
+      for (const ver of entries) {
+        dirs.push(path.join(nvmDir, ver, 'bin'));
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // fnm: ~/.local/share/fnm/node-versions/<ver>/installation/bin or ~/.fnm/node-versions
+  for (const base of [
+    path.join(home, '.local/share/fnm/node-versions'),
+    path.join(home, '.fnm/node-versions'),
+  ]) {
+    try {
+      if (fs.existsSync(base)) {
+        const entries = fs.readdirSync(base).sort().reverse();
+        for (const ver of entries) {
+          dirs.push(path.join(base, ver, 'installation/bin'));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return dirs;
+}
 
 function buildAugmentedPath(envPath?: string): string {
   const home = os.homedir();
@@ -27,11 +101,15 @@ function buildAugmentedPath(envPath?: string): string {
     '/usr/local/bin',
     '/usr/bin',
     '/bin',
-    path.join(home, '.local', 'bin'),
-    path.join(home, '.npm-global', 'bin'),
-    path.join(home, '.volta', 'bin'),
-    path.join(home, '.asdf', 'shims'),
-    path.join(home, '.bun', 'bin'),
+    path.join(home, '.antigravity/bin'),
+    path.join(home, '.local/bin'),
+    path.join(home, '.npm-global/bin'),
+    path.join(home, 'Library/pnpm'),
+    path.join(home, '.local/share/pnpm'),
+    path.join(home, '.volta/bin'),
+    path.join(home, '.asdf/shims'),
+    path.join(home, '.bun/bin'),
+    ...collectVersionManagerBinDirs(),
   ];
   const existing = (envPath ?? '').split(path.delimiter).filter(Boolean);
   const merged = [...existing];
@@ -89,6 +167,16 @@ export function resolveCliExecutable(
       }
     }
   }
+
+  // Probe official standard installation paths (e.g. macOS .app bundles, ~/.antigravity/bin)
+  if (provider) {
+    for (const stdPath of getOfficialStandardPaths(provider)) {
+      if (isExecutableFile(stdPath)) {
+        return stdPath;
+      }
+    }
+  }
+
   return null;
 }
 
@@ -428,5 +516,223 @@ export class AgentCliRunner {
     for (const runId of this.activeRuns.keys()) {
       this.cancel(runId);
     }
+  }
+
+  async install(profile: AgentCliProfile): Promise<AgentCliInstallResult> {
+    if (profile.id === 'dsh') {
+      const existing = await this.probe(profile);
+      if (existing.available) {
+        return {
+          agentId: 'dsh',
+          ok: true,
+          installedPath: existing.resolvedPath,
+          version: existing.version,
+          commandPreview: 'probe /Applications/DeepSeek Harness.app',
+          stdout: '',
+          stderr: '',
+          message: `已检测到 DSH CLI (${existing.resolvedPath})`,
+        };
+      }
+      return {
+        agentId: 'dsh',
+        ok: false,
+        installedPath: null,
+        version: null,
+        commandPreview: '',
+        stdout: '',
+        stderr: '',
+        message:
+          'DSH CLI 随 DeepSeek Harness 桌面端分发，未检测到 /Applications/DeepSeek Harness.app，请先安装 DeepSeek Harness 桌面端后点击「检测」。',
+      };
+    }
+
+    if (profile.id === 'antigravity') {
+      const curlBin = resolveCliExecutable('curl');
+      const bashBin = resolveCliExecutable('bash');
+      const commandPreview = 'curl -fsSL https://antigravity.google/cli/install.sh | bash';
+      if (!curlBin || !bashBin) {
+        return {
+          agentId: 'antigravity',
+          ok: false,
+          installedPath: null,
+          version: null,
+          commandPreview,
+          stdout: '',
+          stderr: '',
+          message: '系统缺少 curl 或 bash，无法执行官方安装脚本。',
+        };
+      }
+
+      const tmpScript = path.join(
+        os.tmpdir(),
+        `airdirector-install-agy-${crypto.randomUUID().slice(0, 8)}.sh`
+      );
+      try {
+        const dl = await this.execSimple(
+          curlBin,
+          ['-fsSL', '-o', tmpScript, 'https://antigravity.google/cli/install.sh'],
+          60_000
+        );
+        if (dl.exitCode !== 0) {
+          return {
+            agentId: 'antigravity',
+            ok: false,
+            installedPath: null,
+            version: null,
+            commandPreview,
+            stdout: dl.stdout,
+            stderr: dl.stderr,
+            message: `下载 Antigravity CLI 官方安装脚本失败 (exit ${dl.exitCode ?? 'null'})`,
+          };
+        }
+
+        const run = await this.execSimple(bashBin, [tmpScript], INSTALL_TIMEOUT_MS);
+        const probed = await this.probe(profile);
+        if (run.exitCode === 0 && probed.available) {
+          return {
+            agentId: 'antigravity',
+            ok: true,
+            installedPath: probed.resolvedPath,
+            version: probed.version,
+            commandPreview,
+            stdout: run.stdout,
+            stderr: run.stderr,
+            message: probed.version
+              ? `Antigravity CLI 安装成功 (${probed.version})`
+              : 'Antigravity CLI 安装成功',
+          };
+        }
+        return {
+          agentId: 'antigravity',
+          ok: false,
+          installedPath: probed.resolvedPath,
+          version: probed.version,
+          commandPreview,
+          stdout: run.stdout,
+          stderr: run.stderr,
+          message:
+            run.exitCode !== 0
+              ? `Antigravity CLI 安装失败 (exit ${run.exitCode ?? 'null'})`
+              : '安装脚本已执行，但未在标准目录检测到 agy 命令，请检查安装日志或手动填写路径。',
+        };
+      } finally {
+        try {
+          fs.rmSync(tmpScript, { force: true });
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    // codex: npm install -g @openai/codex (fallback to pnpm add -g @openai/codex)
+    const npmBin = resolveCliExecutable('npm');
+    const pnpmBin = npmBin ? null : resolveCliExecutable('pnpm');
+    if (!npmBin && !pnpmBin) {
+      return {
+        agentId: 'codex',
+        ok: false,
+        installedPath: null,
+        version: null,
+        commandPreview: 'npm install -g @openai/codex',
+        stdout: '',
+        stderr: '',
+        message: '未检测到 npm 或 pnpm，请先安装 Node.js 后重试一键安装。',
+      };
+    }
+
+    const bin = npmBin ?? pnpmBin!;
+    const args = npmBin
+      ? ['install', '-g', '@openai/codex']
+      : ['add', '-g', '@openai/codex'];
+    const commandPreview = `${npmBin ? 'npm' : 'pnpm'} ${args.join(' ')}`;
+
+    const run = await this.execSimple(bin, args, INSTALL_TIMEOUT_MS);
+    const probed = await this.probe(profile);
+    if (run.exitCode === 0 && probed.available) {
+      return {
+        agentId: 'codex',
+        ok: true,
+        installedPath: probed.resolvedPath,
+        version: probed.version,
+        commandPreview,
+        stdout: run.stdout,
+        stderr: run.stderr,
+        message: probed.version ? `Codex CLI 安装成功 (${probed.version})` : 'Codex CLI 安装成功',
+      };
+    }
+    return {
+      agentId: 'codex',
+      ok: false,
+      installedPath: probed.resolvedPath,
+      version: probed.version,
+      commandPreview,
+      stdout: run.stdout,
+      stderr: run.stderr,
+      message:
+        run.exitCode !== 0
+          ? `Codex CLI 安装失败 (exit ${run.exitCode ?? 'null'})`
+          : '安装命令已返回成功，但未在标准目录检测到 codex 命令，请检查 npm 全局 bin 目录。',
+    };
+  }
+
+  private execSimple(
+    executable: string,
+    args: string[],
+    timeoutMs: number
+  ): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
+    return new Promise((resolve) => {
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+
+      const finish = (exitCode: number | null): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ exitCode, stdout, stderr });
+      };
+
+      const env = {
+        ...process.env,
+        PATH: buildAugmentedPath(process.env.PATH),
+      };
+
+      let child: ChildProcess;
+      try {
+        child = spawn(executable, args, {
+          shell: false,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env,
+        });
+      } catch (err) {
+        stderr = err instanceof Error ? err.message : String(err);
+        finish(null);
+        return;
+      }
+
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGTERM');
+        } catch {
+          // ignore
+        }
+        stderr = `${stderr}\n[timed out after ${Math.round(timeoutMs / 1000)}s]`.trim();
+        finish(null);
+      }, timeoutMs);
+
+      child.stdout?.on('data', (chunk: Buffer) => {
+        stdout = appendBounded(stdout, chunk, MAX_OUTPUT_BYTES);
+      });
+      child.stderr?.on('data', (chunk: Buffer) => {
+        stderr = appendBounded(stderr, chunk, MAX_OUTPUT_BYTES);
+      });
+      child.on('error', (err) => {
+        stderr = `${stderr}\n${err.message}`.trim();
+        finish(null);
+      });
+      child.on('close', (code) => {
+        finish(code);
+      });
+    });
   }
 }

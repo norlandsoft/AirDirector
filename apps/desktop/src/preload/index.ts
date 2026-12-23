@@ -80,6 +80,7 @@ const api: AirDirectorBridgeApi = {
   getAgentCliSettings: () => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_GET_SETTINGS),
   setAgentCliSettings: (patch) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_SET_SETTINGS, patch),
   probeAgentCli: (agentId) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_PROBE, agentId),
+  installAgentCli: (agentId) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_INSTALL, agentId),
   runAgentCliTask: (request) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_RUN_TASK, request),
   cancelAgentCliRun: (runId) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_CANCEL_RUN, runId),
   onEngineHealth: (cb) => {

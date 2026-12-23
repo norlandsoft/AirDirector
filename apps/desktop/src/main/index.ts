@@ -1145,6 +1145,12 @@ function registerIpcHandlers(): void {
     return Promise.all(ids.map((id) => agentCliRunner.probe(settings.agents[id])));
   });
 
+  ipcMain.handle(IPC_CHANNELS.AGENTS_INSTALL, async (_event, rawAgentId: unknown) => {
+    const agentId = AgentCliProviderSchema.parse(rawAgentId);
+    const settings = getSettingsDb().getAgentCliSettings();
+    return agentCliRunner.install(settings.agents[agentId]);
+  });
+
   ipcMain.handle(IPC_CHANNELS.AGENTS_RUN_TASK, async (_event, rawRequest: unknown) => {
     const req = AgentCliRunRequestSchema.parse(rawRequest);
     const settings = getSettingsDb().getAgentCliSettings();

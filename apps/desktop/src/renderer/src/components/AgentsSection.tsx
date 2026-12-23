@@ -6,6 +6,8 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
+  Loader2,
   Play,
   PlugZap,
   RotateCcw,
@@ -105,6 +107,7 @@ export function AgentsSection(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [probes, setProbes] = useState<Partial<Record<AgentCliProvider, AgentCliProbeResult>>>({});
   const [probingId, setProbingId] = useState<AgentCliProvider | 'all' | null>(null);
+  const [installingId, setInstallingId] = useState<AgentCliProvider | null>(null);
   const [expandedId, setExpandedId] = useState<AgentCliProvider | null>(null);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [savingId, setSavingId] = useState<AgentCliProvider | null>(null);
@@ -213,6 +216,30 @@ export function AgentsSection(): React.JSX.Element {
     }
     setExpandedId(agentId);
     setDraft(toDraft(settings.agents[agentId]));
+  };
+
+  const handleInstallAgent = async (agentId: AgentCliProvider): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    setInstallingId(agentId);
+    setFeedback(null);
+    try {
+      const res = await bridge.installAgentCli(agentId);
+      if (res.ok) {
+        setFeedback({ type: 'ok', text: res.message });
+      } else {
+        const detail = res.stderr.trim().split(/\r?\n/).slice(-3).join(' | ');
+        setFeedback({
+          type: 'err',
+          text: detail ? `${res.message}: ${detail}` : res.message,
+        });
+      }
+      await probeAgents(agentId);
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setInstallingId(null);
+    }
   };
 
   const handleSaveProfile = async (agentId: AgentCliProvider): Promise<void> => {
@@ -493,6 +520,26 @@ export function AgentsSection(): React.JSX.Element {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {probe && !probe.available && (
+                        <button
+                          type="button"
+                          disabled={installingId !== null}
+                          onClick={() => void handleInstallAgent(id)}
+                          className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                        >
+                          {installingId === id ? (
+                            <>
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              {zh ? '安装中...' : 'Installing...'}
+                            </>
+                          ) : (
+                            <>
+                              <Download className="h-3 w-3" />
+                              {zh ? '一键安装' : 'Install'}
+                            </>
+                          )}
+                        </button>
+                      )}
                       {!isDefault && (
                         <button
                           type="button"
@@ -504,7 +551,7 @@ export function AgentsSection(): React.JSX.Element {
                       )}
                       <button
                         type="button"
-                        disabled={isProbing}
+                        disabled={isProbing || installingId === id}
                         onClick={() => void probeAgents(id)}
                         className="rounded-md border border-white/10 bg-[#11141b] px-2 py-1 text-[11px] text-slate-300 hover:bg-white/5 disabled:opacity-50"
                       >

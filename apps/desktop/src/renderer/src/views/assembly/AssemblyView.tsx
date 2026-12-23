@@ -28,6 +28,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { ShotRecord } from '@airdirector/shared';
+import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
 
 type EditTool = 'select' | 'razor';
@@ -59,6 +60,7 @@ const DB_MARKS = ['0', '-5', '-10', '-15', '-20', '-25', '-30', '-40', '-60'];
 export function AssemblyView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
   const shots = useAppStore((s) => s.shots);
@@ -201,12 +203,18 @@ export function AssemblyView(): React.JSX.Element {
       {/* Top Workspace: Left Takes Pool | Center Proxy Monitor | Right Stereo VU */}
       <div
         className={`grid flex-1 min-h-0 grid-cols-1 border-b ${
-          sidebarCollapsed ? 'lg:grid-cols-[1fr_64px]' : 'lg:grid-cols-[290px_1fr_64px]'
+          sidebarCollapsed ? 'lg:grid-cols-[40px_1fr_64px]' : 'lg:grid-cols-[290px_1fr_64px]'
         }`}
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         {/* 1. Left: Media Pool / Takes Selector */}
-        {!sidebarCollapsed && (
+        {sidebarCollapsed ? (
+          <CollapsedSidebarRail
+            onExpand={toggleSidebar}
+            title={isZh ? '媒体池' : 'TAKES POOL'}
+            isZh={isZh}
+          />
+        ) : (
         <aside
           className="flex min-h-0 flex-col border-r"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -235,6 +243,7 @@ export function AssemblyView(): React.JSX.Element {
               >
                 <LayoutGrid className="h-3 w-3" />
               </button>
+              <SidebarCollapseButton onCollapse={toggleSidebar} isZh={isZh} />
             </div>
           </div>
 

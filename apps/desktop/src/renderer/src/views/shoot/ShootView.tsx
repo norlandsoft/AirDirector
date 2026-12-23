@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { ShootMode, ShotRecord } from '@airdirector/shared';
 import { SelectMenu } from '../../components/SelectMenu';
+import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
 
 type QueueFilter = 'all' | 'pending' | 'review' | 'approved';
@@ -25,6 +26,7 @@ export function ShootView(): React.JSX.Element {
   const selectedShotId = useAppStore((s) => s.selectedShotId);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const isZh = language === 'zh';
@@ -140,21 +142,35 @@ export function ShootView(): React.JSX.Element {
   return (
     <div
       className={`grid h-full min-h-0 grid-cols-1 ${
-        sidebarCollapsed ? 'lg:grid-cols-[1fr_340px]' : 'lg:grid-cols-[256px_1fr_340px]'
+        sidebarCollapsed ? 'lg:grid-cols-[40px_1fr_340px]' : 'lg:grid-cols-[256px_1fr_340px]'
       }`}
     >
       {/* Left: Continuity Shot Queue */}
-      {!sidebarCollapsed && (
+      {sidebarCollapsed ? (
+        <CollapsedSidebarRail
+          onExpand={toggleSidebar}
+          title={isZh ? '连戏镜头队列' : 'SHOT QUEUE'}
+          isZh={isZh}
+        />
+      ) : (
       <aside
-        className="flex flex-col space-y-2.5 overflow-hidden border-r p-3"
+        className="flex flex-col overflow-hidden border-r"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-center justify-between px-1">
+        <div
+          className="flex items-center justify-between border-b px-3 py-2"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
           <span className="text-[11px] font-semibold tracking-wider text-slate-400">
             {isZh ? '连戏镜头队列' : 'SHOT QUEUE'}
           </span>
-          <span className="mono text-[10px] text-slate-500">{shots.length} SHOTS</span>
+          <div className="flex items-center gap-1.5">
+            <span className="mono text-[10px] text-slate-500">{shots.length}</span>
+            <SidebarCollapseButton onCollapse={toggleSidebar} isZh={isZh} />
+          </div>
         </div>
+
+        <div className="flex flex-1 flex-col space-y-2.5 overflow-hidden p-3">
 
         {/* Filter pills */}
         <div className="grid grid-cols-4 gap-1 text-[10px]">
@@ -242,6 +258,7 @@ export function ShootView(): React.JSX.Element {
           <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
           <span>{isZh ? '打开镜头精修对比台' : 'Open Shot Studio'}</span>
         </button>
+        </div>
       </aside>
       )}
 

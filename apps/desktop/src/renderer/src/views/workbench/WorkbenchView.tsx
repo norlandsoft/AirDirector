@@ -23,6 +23,7 @@ import directorLight from '../../assets/wordmark-director-light.svg';
 import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
 import { ImportStoryboardModal } from '../../components/ImportStoryboardModal';
 import { SelectMenu } from '../../components/SelectMenu';
+import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -128,6 +129,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
   const [importOpen, setImportOpen] = useState(false);
   const [addingChapter, setAddingChapter] = useState(false);
@@ -670,17 +672,24 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   return (
     <div className="flex h-full min-h-0">
       {/* Preset-adaptive group sidebar (hidden for flat reel types: nature / ad) */}
+      {showGroupSidebar && sidebarCollapsed && (
+        <CollapsedSidebarRail
+          onExpand={toggleSidebar}
+          title={groupLabel}
+          isZh={isZh}
+        />
+      )}
       {showGroupSidebar && !sidebarCollapsed && (
         <aside
           className="flex w-60 shrink-0 flex-col border-r"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
-          <div className="flex items-center justify-between border-b border-white/8 px-3 py-2.5">
+          <div className="flex items-center justify-between border-b border-white/8 px-3 py-2">
             <span className="text-[11px] font-semibold tracking-wider text-slate-400">
               {groupLabel}
             </span>
-            <div className="flex items-center gap-1.5">
-              <span className="mono text-[10px] text-slate-500">
+            <div className="flex items-center gap-1">
+              <span className="mono mr-0.5 text-[10px] text-slate-500">
                 {chapters.length} {groupUnit}
               </span>
               <button
@@ -708,7 +717,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       ? '添加分组'
                       : 'Add Section'
                 }
-                className={`flex h-5 w-5 items-center justify-center rounded border transition ${
+                className={`flex h-6 w-6 items-center justify-center rounded-md border transition ${
                   addingChapter
                     ? 'border-blue-500/50 bg-blue-500/20 text-blue-300'
                     : 'border-white/10 text-slate-400 hover:border-blue-500/40 hover:bg-blue-500/15 hover:text-blue-300'
@@ -716,6 +725,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
+              <SidebarCollapseButton onCollapse={toggleSidebar} isZh={isZh} />
             </div>
           </div>
 

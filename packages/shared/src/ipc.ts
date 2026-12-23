@@ -22,6 +22,8 @@ import type {
 } from './engine.js';
 import type {
   ChapterRecord,
+  ProjectScriptDoc,
+  ProjectScriptDocInput,
   ProjectSummary,
   ShotBriefMeta,
   ShotRecord,
@@ -70,6 +72,8 @@ export const IPC_CHANNELS = {
   SHOT_CREATE: 'shot:create',
   SHOT_UPDATE_BRIEF: 'shot:updateBrief',
   SHOT_REORDER: 'shot:reorder',
+  SCRIPT_GET: 'script:get',
+  SCRIPT_SAVE: 'script:save',
   STORYBOARD_IMPORT: 'storyboard:import',
   BUDGET_GET_SUMMARY: 'budget:getSummary',
   ENGINE_HEALTH_STREAM: 'engine:healthStream',
@@ -148,6 +152,8 @@ export interface AirDirectorBridgeApi {
     patch: Partial<ShotBriefMeta> & { title?: string }
   ): Promise<ShotRecord | null>;
   reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]>;
+  getProjectScript(): Promise<ProjectScriptDoc | null>;
+  saveProjectScript(doc: ProjectScriptDocInput): Promise<ProjectScriptDoc>;
   importStoryboard(payload: StoryboardImportPayload): Promise<StoryboardImportResult>;
   getBudgetSummary(): Promise<BudgetSummary | null>;
   cancelTask(taskId: string): Promise<boolean>;

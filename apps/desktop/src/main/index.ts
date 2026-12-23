@@ -26,6 +26,7 @@ import {
   ImportProjectAssetsInputSchema,
   LinkGlobalAssetInputSchema,
   PLATFORM_WORKSPACE_SUBDIRS,
+  ProjectScriptDocSchema,
   PromoteProjectAssetInputSchema,
   SetAgentCliSecretInputSchema,
   SetWorkspaceDirInputSchema,
@@ -85,6 +86,7 @@ import {
   verifyGlobalChecksums,
   verifyProjectAssetChecksums,
   writeBootstrapWorkspaceDir,
+  writeJsonAtomic,
 } from '@airdirector/core';
 
 function resolveAppRoot(): string {
@@ -792,6 +794,48 @@ function registerIpcHandlers(): void {
       return reordered;
     }
   );
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_GET, () => {
+    if (!activeProjectRoot) return null;
+    const scriptPath = RelativePathGuard.resolveInsideProject(
+      activeProjectRoot,
+      '01_brief/story_script.json'
+    );
+    if (fs.existsSync(scriptPath)) {
+      try {
+        const raw = fs.readFileSync(scriptPath, 'utf8');
+        return ProjectScriptDocSchema.parse(JSON.parse(raw));
+      } catch {
+        // Fallback to clean initial structure if file is corrupted
+      }
+    }
+    const summary = getActiveSummary();
+    return ProjectScriptDocSchema.parse({
+      title: summary?.title ?? '',
+      logline: summary?.description ?? '',
+      updatedAt: summary?.updatedAt ?? new Date().toISOString(),
+    });
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SCRIPT_SAVE, (_event, rawDoc: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project.');
+    }
+    const parsed = ProjectScriptDocSchema.parse({
+      ...(typeof rawDoc === 'object' && rawDoc !== null ? rawDoc : {}),
+      updatedAt: new Date().toISOString(),
+    });
+    const scriptPath = RelativePathGuard.resolveInsideProject(
+      activeProjectRoot,
+      '01_brief/story_script.json'
+    );
+    const dir = path.dirname(scriptPath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    writeJsonAtomic(scriptPath, parsed);
+    return parsed;
+  });
 
   ipcMain.handle(IPC_CHANNELS.STORYBOARD_IMPORT, async (_event, rawPayload: unknown) => {
     if (!activeProjectDb || !activeProjectId) {

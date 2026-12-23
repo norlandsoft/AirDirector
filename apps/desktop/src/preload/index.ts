@@ -26,6 +26,8 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_UPDATE_BRIEF, shotId, patch),
   reorderShots: (chapterId, orderedShotIds) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_REORDER, chapterId, orderedShotIds),
+  getProjectScript: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET),
+  saveProjectScript: (doc) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_SAVE, doc),
   importStoryboard: (payload) => ipcRenderer.invoke(IPC_CHANNELS.STORYBOARD_IMPORT, payload),
   getBudgetSummary: () => ipcRenderer.invoke(IPC_CHANNELS.BUDGET_GET_SUMMARY),
   cancelTask: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_CANCEL, taskId),

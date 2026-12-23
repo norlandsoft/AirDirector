@@ -209,6 +209,20 @@ export interface StoryboardImportResult {
   shotsUpserted: number;
 }
 
+export const ProjectScriptDocSchema = z.object({
+  schemaVersion: z.literal('1.0').default('1.0'),
+  title: z.string().max(200).default(''),
+  logline: z.string().max(1000).default(''),
+  styleNotes: z.string().max(1000).default(''),
+  charactersNote: z.string().max(4000).default(''),
+  storyOutline: z.string().max(32000).default(''),
+  scriptMarkdown: z.string().max(128000).default(''),
+  updatedAt: z.string().default(''),
+});
+
+export type ProjectScriptDoc = z.infer<typeof ProjectScriptDocSchema>;
+export type ProjectScriptDocInput = z.input<typeof ProjectScriptDocSchema>;
+
 export interface ShotRecord {
   id: string;
   chapterId: string;

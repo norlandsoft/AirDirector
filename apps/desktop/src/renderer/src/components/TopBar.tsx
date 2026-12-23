@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  BookOpenText,
   Clapperboard,
   FolderKanban,
   Home,
@@ -43,14 +44,15 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
   const t = UI_MESSAGES[language];
   const isZh = language === 'zh';
 
-  // 5-step project workflow:
-  // 资产库(项目输入) → 分镜(导入) → 拍摄(H3/Tela 核心) → 剪辑 → 交付
+  // 6-step project workflow:
+  // 剧本(故事与剧本创作) → 分镜(拆解) → 拍摄(H3/Tela 核心) → 剪辑 → 交付 → 资产库
   const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
-    { id: 'project-assets', label: t.nav.projectAssets, icon: FolderKanban },
+    { id: 'script', label: t.nav.script, icon: BookOpenText },
     { id: 'workbench', label: t.nav.storyboard, icon: Layers },
     { id: 'shoot', label: t.nav.shoot, icon: Clapperboard },
     { id: 'assembly', label: t.nav.edit, icon: Scissors },
     { id: 'deliver', label: t.nav.deliver, icon: Send },
+    { id: 'project-assets', label: t.nav.projectAssets, icon: FolderKanban },
   ];
 
   const handleCloseProject = async (): Promise<void> => {

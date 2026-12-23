@@ -3,13 +3,14 @@ import type { ChapterRecord, ProjectSummary, ShotRecord } from '@airdirector/sha
 import type { AppLanguage } from '../i18n';
 
 export type WorkbenchRoute =
-  | 'project-assets'
+  | 'script'
   | 'workbench'
   | 'shot-editor'
   | 'shoot'
   | 'shot-studio'
   | 'assembly'
   | 'deliver'
+  | 'project-assets'
   | 'asset-pool';
 export type AppThemeMode = 'dark' | 'light' | 'system';
 

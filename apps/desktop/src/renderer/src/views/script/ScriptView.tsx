@@ -1380,11 +1380,6 @@ export function ScriptView(): React.JSX.Element {
               </div>
             </div>
 
-            {/* Genre chapter advice hint */}
-            <div className="border-b px-3 py-2 text-[10px] leading-relaxed text-slate-400" style={{ borderColor: 'var(--border-subtle)' }}>
-              {zh ? profile.chapterAdviceZh : profile.chapterAdviceEn}
-            </div>
-
             {/* Chapter list */}
             <div className="flex-1 space-y-1 overflow-y-auto p-2">
               {index.units.map((u, idx) => {

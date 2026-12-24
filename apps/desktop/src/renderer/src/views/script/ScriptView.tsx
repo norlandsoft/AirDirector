@@ -4,17 +4,15 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
-  BookOpenText,
   Bot,
   ChevronDown,
   ChevronRight,
   Columns2,
-  Download,
+  Feather,
   FileText,
   Film,
   FolderUp,
   History,
-  Layers,
   Loader2,
   Lock,
   LockOpen,
@@ -53,7 +51,6 @@ import {
 import { SelectMenu } from '../../components/SelectMenu';
 import { FloatingToast } from '../../components/FloatingToast';
 import { useAppStore } from '../../stores/useAppStore';
-import { ConvertStoryboardModal } from './ConvertStoryboardModal';
 import { ImportNovelModal } from './ImportNovelModal';
 import {
   buildChapterExpandPrompt,
@@ -78,7 +75,6 @@ type AiPreviewKind =
 export function ScriptView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
-  const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const zh = language === 'zh';
 
   const preset: PresetId = activeProject?.preset ?? 'film';
@@ -150,7 +146,6 @@ export function ScriptView(): React.JSX.Element {
 
   // Modals
   const [importOpen, setImportOpen] = useState(false);
-  const [convertOpen, setConvertOpen] = useState(false);
 
   const activeUnit: ScriptUnitMeta | null = useMemo(() => {
     if (!index || !activeUnitId) return index?.units[0] ?? null;
@@ -290,30 +285,86 @@ export function ScriptView(): React.JSX.Element {
     }
   }, [index, bibleDirty, activeUnit, unitDirty, expandedDraft, scriptDraft]);
 
-  const handleSave = useCallback(async (): Promise<void> => {
+  const handleSaveStory = useCallback(async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !index || !activeUnit) return;
     setFeedback(null);
+    setSaving(true);
     try {
-      await flushPendingSaves();
+      let latestIndex = index;
+      if (bibleDirty) {
+        latestIndex = await bridge.saveScriptIndex({
+          title: latestIndex.title,
+          structureMode: latestIndex.structureMode,
+          bible: latestIndex.bible,
+        });
+        setBibleDirty(false);
+      }
+      if (activeUnit.storyStatus !== 'locked') {
+        const res = await bridge.saveScriptUnit({
+          unitId: activeUnit.id,
+          field: 'expanded',
+          content: expandedDraft,
+          storySummary: buildSummarySnippet(expandedDraft),
+        });
+        latestIndex = res.index;
+        setUnitContent(res.content);
+        setUnitDirty((prev) => ({ ...prev, expanded: false }));
+      }
+      setIndex(latestIndex);
       setFeedback({
         type: 'ok',
-        text: zh ? '已保存至 01_brief/（按章独立落盘）' : 'Saved chapter files under 01_brief/.',
+        text: zh ? '已保存故事内容' : 'Story saved.',
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSaving(false);
     }
-  }, [flushPendingSaves, zh]);
+  }, [index, bibleDirty, activeUnit, expandedDraft, zh]);
+
+  const handleSaveScript = useCallback(async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !index || !activeUnit) return;
+    setFeedback(null);
+    setSaving(true);
+    try {
+      if (activeUnit.scriptStatus !== 'locked') {
+        const res = await bridge.saveScriptUnit({
+          unitId: activeUnit.id,
+          field: 'script',
+          content: scriptDraft,
+        });
+        setIndex(res.index);
+        setUnitContent(res.content);
+        setUnitDirty((prev) => ({ ...prev, script: false }));
+      }
+      setFeedback({
+        type: 'ok',
+        text: zh ? '已保存剧本内容' : 'Script saved.',
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSaving(false);
+    }
+  }, [index, activeUnit, scriptDraft, zh]);
 
   // Cmd/Ctrl + S shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void handleSave();
+        if (stage === 'story') {
+          void handleSaveStory();
+        } else {
+          void handleSaveScript();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSave]);
+  }, [stage, handleSaveStory, handleSaveScript]);
 
   const handleSelectUnit = async (nextUnitId: string): Promise<void> => {
     if (nextUnitId === activeUnitId) return;
@@ -502,23 +553,6 @@ export function ScriptView(): React.JSX.Element {
       const text = await bridge.readScriptUnitVersion(activeUnit.id, version);
       setViewingVersion(version);
       setViewingVersionText(text);
-    } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    }
-  };
-
-  const handleExportShootingJson = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge) return;
-    try {
-      await flushPendingSaves();
-      const res = await bridge.exportShootingScriptJson();
-      setFeedback({
-        type: 'ok',
-        text: zh
-          ? `已导出标准剧本 JSON：${res.relPath}（${res.groupCount} 组 / ${res.shotCount} 镜）`
-          : `Exported ${res.relPath} (${res.groupCount} groups / ${res.shotCount} shots).`,
-      });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     }
@@ -1155,8 +1189,8 @@ export function ScriptView(): React.JSX.Element {
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeroHeader
         themeKey="storyboard"
-        icon={<BookOpenText className="h-5 w-5" />}
-        title={zh ? '剧本' : 'Script'}
+        icon={<Feather className="h-5 w-5" />}
+        title={zh ? '创作' : 'Create'}
         subtitle={
           stage === 'story'
             ? zh
@@ -1167,41 +1201,10 @@ export function ScriptView(): React.JSX.Element {
               : profile.scriptStageLabelEn
         }
         actions={
-          <>
-            <HeroActionButton onClick={() => setImportOpen(true)}>
-              <FolderUp className="h-3.5 w-3.5" />
-              <span>{zh ? '导入小说' : 'Import Text'}</span>
-            </HeroActionButton>
-            <HeroActionButton onClick={() => void handleExportShootingJson()}>
-              <Download className="h-3.5 w-3.5" />
-              <span>{zh ? '导出 JSON' : 'Export JSON'}</span>
-            </HeroActionButton>
-            <HeroActionButton onClick={() => void handleSave()}>
-              {saving ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Save className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {saving
-                  ? zh
-                    ? '保存中...'
-                    : 'Saving...'
-                  : hasAnyDirty
-                    ? zh
-                      ? '保存*'
-                      : 'Save*'
-                    : zh
-                      ? '保存'
-                      : 'Save'}
-              </span>
-            </HeroActionButton>
-            <HeroActionButton variant="primary" onClick={() => setConvertOpen(true)}>
-              <Layers className="h-3.5 w-3.5" />
-              <span>{zh ? '转为分镜' : 'To Storyboard'}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </HeroActionButton>
-          </>
+          <HeroActionButton onClick={() => setImportOpen(true)}>
+            <FolderUp className="h-3.5 w-3.5" />
+            <span>{zh ? '导入小说' : 'Import Text'}</span>
+          </HeroActionButton>
         }
       />
 
@@ -1659,6 +1662,70 @@ export function ScriptView(): React.JSX.Element {
                     </>
                   )}
                 </button>
+
+                {stage === 'story' ? (
+                  <button
+                    key="save-story"
+                    type="button"
+                    disabled={saving || storyLocked}
+                    onClick={() => void handleSaveStory()}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                      unitDirty.expanded || bibleDirty
+                        ? 'border-blue-500/40 bg-blue-600 text-white hover:bg-blue-500'
+                        : 'border-white/10 bg-[#171c27] text-slate-200 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    {saving ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Save className="h-3 w-3" />
+                    )}
+                    <span>
+                      {saving
+                        ? zh
+                          ? '保存中...'
+                          : 'Saving...'
+                        : unitDirty.expanded || bibleDirty
+                          ? zh
+                            ? '保存*'
+                            : 'Save*'
+                          : zh
+                            ? '保存'
+                            : 'Save'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    key="save-script"
+                    type="button"
+                    disabled={saving || scriptLocked || viewingVersion !== null}
+                    onClick={() => void handleSaveScript()}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                      unitDirty.script
+                        ? 'border-blue-500/40 bg-blue-600 text-white hover:bg-blue-500'
+                        : 'border-white/10 bg-[#171c27] text-slate-200 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    {saving ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Save className="h-3 w-3" />
+                    )}
+                    <span>
+                      {saving
+                        ? zh
+                          ? '保存中...'
+                          : 'Saving...'
+                        : unitDirty.script
+                          ? zh
+                            ? '保存*'
+                            : 'Save*'
+                          : zh
+                            ? '保存'
+                            : 'Save'}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -2121,25 +2188,6 @@ export function ScriptView(): React.JSX.Element {
               ? `导入成功：当前共 ${nextIndex.units.length} 个${profile.unitLabelZh}`
               : `Imported ${nextIndex.units.length} unit(s).`,
           });
-        }}
-      />
-
-      {/* Convert Script -> Storyboard Modal */}
-      <ConvertStoryboardModal
-        open={convertOpen}
-        zh={zh}
-        preset={preset}
-        index={index}
-        activeUnit={activeUnit}
-        selectedAgentId={selectedAgentId}
-        agentDisplayName={agentSettings?.agents[selectedAgentId].name ?? selectedAgentId}
-        onBeforeImport={async () => {
-          await flushPendingSaves();
-        }}
-        onClose={() => setConvertOpen(false)}
-        onImported={() => {
-          setConvertOpen(false);
-          setActiveRoute('workbench');
         }}
       />
     </div>

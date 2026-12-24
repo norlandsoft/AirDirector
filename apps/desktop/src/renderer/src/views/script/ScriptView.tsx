@@ -76,13 +76,6 @@ type AiPreviewKind =
   | 'polish_script'
   | 'stress_test';
 
-function formatDuration(sec: number): string {
-  if (sec <= 0) return '0s';
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
-}
-
 export function ScriptView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
@@ -1304,26 +1297,19 @@ export function ScriptView(): React.JSX.Element {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] text-slate-400">
-          <span className="mono hidden sm:inline">
-            {zh ? `预估片长 ≈ ${formatDuration(totals.estSec)}` : `Est. ${formatDuration(totals.estSec)}`}
-          </span>
-          <span className="hidden text-slate-600 sm:inline">·</span>
-          <span className="hidden text-slate-500 md:inline">⌘/Ctrl + S</span>
-          <button
-            type="button"
-            onClick={() => setRightOpen((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#141821] px-2 py-1 text-[11px] text-slate-300 hover:border-white/20 hover:text-white"
-          >
-            <Bot className="h-3.5 w-3.5 text-blue-400" />
-            <span>{zh ? '智能体副驾' : 'AI Copilot'}</span>
-            {rightOpen ? (
-              <PanelRightClose className="h-3.5 w-3.5" />
-            ) : (
-              <PanelRightOpen className="h-3.5 w-3.5" />
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setRightOpen((v) => !v)}
+          title={zh ? '展开/折叠智能体副驾' : 'Toggle AI copilot sidebar'}
+          aria-label={zh ? '展开/折叠智能体副驾' : 'Toggle AI copilot sidebar'}
+          className="inline-flex items-center justify-center rounded-md border border-white/10 bg-[#141821] p-1.5 text-slate-300 hover:border-white/20 hover:text-white"
+        >
+          {rightOpen ? (
+            <PanelRightClose className="h-3.5 w-3.5" />
+          ) : (
+            <PanelRightOpen className="h-3.5 w-3.5" />
+          )}
+        </button>
       </div>
 
       <FloatingToast

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   IPC_CHANNELS,
   type AirDirectorBridgeApi,
+  type AssetGenerationProgress,
   type EngineHealthStatus,
   type TaskProgress,
 } from '@airdirector/shared';
@@ -82,6 +83,16 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_RELINK_OFFLINE, rootDir),
   revealProjectAssetFile: (relPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_REVEAL_FILE, relPath),
+  generateAssetImg2Img: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ASSETS_GENERATE_IMG2IMG, input),
+  cancelAssetGeneration: (jobId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ASSETS_CANCEL_GENERATION, jobId),
+  onAssetGenerationProgress: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, progress: AssetGenerationProgress) =>
+      cb(progress);
+    ipcRenderer.on(IPC_CHANNELS.ASSETS_GENERATION_PROGRESS, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.ASSETS_GENERATION_PROGRESS, listener);
+  },
   getDisplaySettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_DISPLAY),
   setDisplaySettings: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET_DISPLAY, patch),
   listWorkstations: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_LIST),

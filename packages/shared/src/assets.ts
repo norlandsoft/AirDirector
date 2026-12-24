@@ -221,3 +221,94 @@ export function mapProjectToGlobalCategory(category: ProjectAssetCategory): Glob
       return 'broll_archive';
   }
 }
+
+export const ASSET_ASPECT_RATIOS = [
+  '16:9',
+  '9:16',
+  '1:1',
+  '4:3',
+  '3:4',
+  '3:2',
+  '2:3',
+  '21:9',
+] as const;
+
+export const AssetAspectRatioSchema = z.enum(ASSET_ASPECT_RATIOS);
+export type AssetAspectRatio = z.infer<typeof AssetAspectRatioSchema>;
+
+export const AssetImg2ImgReferenceSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('global'),
+    relPath: z.string().trim().min(1).max(512),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  }),
+  z.object({
+    kind: z.literal('project'),
+    relPath: z.string().trim().min(1).max(512),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  }),
+  z.object({
+    kind: z.literal('local_file'),
+    absPath: z.string().trim().min(1).max(1024),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  }),
+]);
+
+export type AssetImg2ImgReference = z.infer<typeof AssetImg2ImgReferenceSchema>;
+
+export const GenerateAssetImg2ImgInputSchema = z.object({
+  jobId: z.string().trim().min(1).max(128).optional(),
+  scope: z.enum(['global', 'project']),
+  workstationId: z.string().trim().min(1).max(128).optional(),
+  category: z.string().trim().min(1).max(64),
+  prompt: z.string().trim().min(1, '请输入提示词').max(8000),
+  negativePrompt: z.string().trim().max(4000).optional().default(''),
+  references: z
+    .array(AssetImg2ImgReferenceSchema)
+    .min(1, '图生图至少需要 1 张参考图')
+    .max(6, '最多支持 6 张参考图'),
+  aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
+  steps: z.number().int().min(1).max(60).optional().default(30),
+  seed: z.number().int().min(-1).max(9007199254740991).nullable().optional().default(null),
+  title: z.string().trim().max(200).optional(),
+  tags: z.array(AssetTagSchema).optional().default([]),
+});
+
+export type GenerateAssetImg2ImgInput = z.input<typeof GenerateAssetImg2ImgInputSchema>;
+export type ParsedGenerateAssetImg2ImgInput = z.infer<typeof GenerateAssetImg2ImgInputSchema>;
+
+export type AssetGenerationStage =
+  | 'queued'
+  | 'uploading'
+  | 'submitting'
+  | 'running'
+  | 'downloading'
+  | 'saving'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface AssetGenerationProgress {
+  jobId: string;
+  stage: AssetGenerationStage;
+  percent: number;
+  step?: number;
+  maxSteps?: number;
+  message: string;
+}
+
+export interface GenerateAssetImg2ImgResult {
+  jobId: string;
+  scope: 'global' | 'project';
+  sha256: string;
+  relPath: string;
+  fileName: string;
+  title: string;
+  category: string;
+  seed: number;
+  width: number;
+  height: number;
+  durationMs: number;
+  deduplicated: boolean;
+  assetId?: string;
+}

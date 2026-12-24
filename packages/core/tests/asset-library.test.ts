@@ -16,6 +16,8 @@ import {
   queryGlobalAssets,
   queryProjectAssets,
   relinkGlobalOffline,
+  saveGeneratedGlobalAsset,
+  saveGeneratedProjectAsset,
   unlinkProjectAsset,
   updateGlobalAsset,
   updateProjectAsset,
@@ -412,6 +414,68 @@ describe('Global & Project Asset Library Services', () => {
     expect(globalImport.imported).toBe(0);
     expect(globalImport.skipped).toBe(2);
     expect(globalImport.errors).toHaveLength(2);
+
+    await projDb.closeSafely();
+    await libDb.closeSafely();
+  });
+
+  it('saves generated img2img assets into global and project libraries with SHA-256 dedup and POSIX relative paths', async () => {
+    const root = makeTempDir('airdirector-gen-asset-');
+    const workspaceDir = path.join(root, 'workspace');
+    const layout = ensurePlatformWorkspaceScaffold(workspaceDir, workspaceDir);
+    const created = await createProjectScaffold(layout.projectsDir, {
+      preset: 'film',
+      slug: 'gen-asset-test',
+      title: 'Gen Asset Test',
+    });
+
+    const libDb = new LibraryDB(layout.libraryDbPath);
+    const projDb = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+
+    const fakePng = Buffer.from('fake-png-bytes-for-img2img-test');
+
+    // Global library save + dedup
+    const g1 = await saveGeneratedGlobalAsset(layout.libraryDir, libDb, 'characters', {
+      data: fakePng,
+      fileName: 'img2img_hero.png',
+      title: '女主霓虹定妆',
+      tags: ['img2img', '女主'],
+      metadata: { generator: 'comfyui:G02', seed: 12345 },
+    });
+    expect(g1.deduplicated).toBe(false);
+    expect(g1.relPath.startsWith('characters/')).toBe(true);
+    expect(path.isAbsolute(g1.relPath)).toBe(false);
+    expect(fs.existsSync(path.join(layout.libraryDir, g1.relPath))).toBe(true);
+
+    const g2 = await saveGeneratedGlobalAsset(layout.libraryDir, libDb, 'characters', {
+      data: fakePng,
+      fileName: 'img2img_hero_dup.png',
+      title: '重复生成',
+      tags: ['夜景'],
+    });
+    expect(g2.deduplicated).toBe(true);
+    expect(g2.sha256).toBe(g1.sha256);
+
+    // Project asset save + dedup
+    const p1 = await saveGeneratedProjectAsset(created.projectRoot, projDb, 'makeup', {
+      data: fakePng,
+      fileName: 'img2img_makeup.png',
+      title: '项目定妆图',
+      tags: ['img2img', '定妆'],
+      metadata: { generator: 'comfyui:G02', seed: 12345 },
+    });
+    expect(p1.deduplicated).toBe(false);
+    expect(p1.relPath.startsWith('01_brief/assets/makeup/')).toBe(true);
+    expect(path.isAbsolute(p1.relPath)).toBe(false);
+    expect(p1.assetId).toBeTruthy();
+
+    const p2 = await saveGeneratedProjectAsset(created.projectRoot, projDb, 'makeup', {
+      data: fakePng,
+      fileName: 'img2img_makeup_dup.png',
+      tags: ['额外标签'],
+    });
+    expect(p2.deduplicated).toBe(true);
+    expect(p2.assetId).toBe(p1.assetId);
 
     await projDb.closeSafely();
     await libDb.closeSafely();

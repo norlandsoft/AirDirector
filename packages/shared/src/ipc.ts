@@ -1,5 +1,8 @@
 import type {
+  AssetGenerationProgress,
   AssetQueryInput,
+  GenerateAssetImg2ImgInput,
+  GenerateAssetImg2ImgResult,
   GlobalAssetListResponse,
   GlobalAssetRecord,
   ImportAssetsResult,
@@ -132,6 +135,9 @@ export const IPC_CHANNELS = {
   PROJECT_ASSETS_VERIFY_CHECKSUMS: 'projectAssets:verifyChecksums',
   PROJECT_ASSETS_RELINK_OFFLINE: 'projectAssets:relinkOffline',
   PROJECT_ASSETS_REVEAL_FILE: 'projectAssets:revealFile',
+  ASSETS_GENERATE_IMG2IMG: 'assets:generateImg2Img',
+  ASSETS_CANCEL_GENERATION: 'assets:cancelGeneration',
+  ASSETS_GENERATION_PROGRESS: 'assets:generationProgress',
   SETTINGS_GET_DISPLAY: 'settings:getDisplay',
   SETTINGS_SET_DISPLAY: 'settings:setDisplay',
   WORKSTATION_LIST: 'workstation:list',
@@ -242,6 +248,9 @@ export interface AirDirectorBridgeApi {
   verifyProjectAssetChecksums(): Promise<VerifyChecksumsResult>;
   relinkProjectAssetsOffline(rootDir: string): Promise<RelinkOfflineResult>;
   revealProjectAssetFile(relPath: string): Promise<boolean>;
+  generateAssetImg2Img(input: GenerateAssetImg2ImgInput): Promise<GenerateAssetImg2ImgResult>;
+  cancelAssetGeneration(jobId: string): Promise<boolean>;
+  onAssetGenerationProgress(cb: (progress: AssetGenerationProgress) => void): () => void;
   getDisplaySettings(): Promise<DisplaySettings>;
   setDisplaySettings(patch: Partial<DisplaySettings>): Promise<DisplaySettings>;
   listWorkstations(): Promise<WorkstationRecord[]>;

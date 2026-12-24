@@ -60,6 +60,11 @@ import { FloatingToast } from '../../components/FloatingToast';
 import { ModalDialog } from '../../components/ModalDialog';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
+import {
+  AssetGenerationSidebar,
+  type LibraryImageOption,
+  type SidebarReferenceItem,
+} from './AssetGenerationSidebar';
 
 export interface CategoryOption {
   id: string;
@@ -191,6 +196,10 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   const [importTagsText, setImportTagsText] = useState('');
   const [importing, setImporting] = useState(false);
 
+  // Asset generation sidebar state
+  const [genSidebarOpen, setGenSidebarOpen] = useState(false);
+  const [genReferences, setGenReferences] = useState<SidebarReferenceItem[]>([]);
+
   // Fullscreen preview lightbox state
   const [previewAsset, setPreviewAsset] = useState<NormalizedAsset | null>(null);
 
@@ -291,6 +300,45 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
     if (scope !== 'project' || sourceFilter === 'all') return assets;
     return assets.filter((a) => a.source === sourceFilter);
   }, [assets, scope, sourceFilter]);
+
+  const libraryImageOptions = useMemo<LibraryImageOption[]>(() => {
+    return assets
+      .filter((a) => a.mimeType.startsWith('image/') && a.integrityState === 'ok')
+      .map((a) => ({
+        key: a.key,
+        kind: a.source === 'local' ? 'project' : 'global',
+        relPath: a.relPath,
+        title: a.title,
+        fileName: a.fileName,
+        thumbUrl: buildMediaUrl(a, activeProject?.projectId ?? null),
+      }));
+  }, [assets, activeProject?.projectId]);
+
+  const handleAddAssetAsReference = (asset: NormalizedAsset): void => {
+    const kind: 'global' | 'project' = asset.source === 'local' ? 'project' : 'global';
+    const id = `${kind}:${asset.relPath}`;
+    setGenReferences((prev) => {
+      if (prev.length >= 6) {
+        setStatusBanner({
+          tone: 'warn',
+          text: isZh ? '最多支持添加 6 张参考图。' : 'Up to 6 reference images supported.',
+        });
+        return prev;
+      }
+      if (prev.some((r) => r.id === id)) return prev;
+      return [
+        ...prev,
+        {
+          id,
+          kind,
+          relPath: asset.relPath,
+          title: asset.title,
+          fileName: asset.fileName,
+          thumbUrl: buildMediaUrl(asset, activeProject?.projectId ?? null),
+        },
+      ];
+    });
+  };
 
   const previewIndex = useMemo(
     () => (previewAsset ? visibleAssets.findIndex((a) => a.key === previewAsset.key) : -1),
@@ -619,9 +667,16 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               <FolderSearch className="h-3.5 w-3.5 text-amber-400" />
               <span>{isZh ? '离线重绑' : 'Relink Offline'}</span>
             </HeroActionButton>
-            <HeroActionButton variant="primary" onClick={openImportModal}>
-              <Upload className="h-3.5 w-3.5" />
-              <span>{isZh ? '导入资产' : 'Import Asset'}</span>
+            <HeroActionButton onClick={openImportModal}>
+              <Upload className="h-3.5 w-3.5 text-blue-400" />
+              <span>{isZh ? '导入' : 'Import'}</span>
+            </HeroActionButton>
+            <HeroActionButton
+              variant="primary"
+              onClick={() => setGenSidebarOpen((open) => !open)}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{isZh ? '生成' : 'Generate'}</span>
             </HeroActionButton>
           </>
         }
@@ -1077,6 +1132,17 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                       onClick={(e) => e.stopPropagation()}
                       className="flex shrink-0 items-center gap-1.5"
                     >
+                      {genSidebarOpen && isImage && (
+                        <button
+                          type="button"
+                          onClick={() => handleAddAssetAsReference(asset)}
+                          title={isZh ? '添加为图生图参考图' : 'Add as img2img reference'}
+                          className="flex items-center gap-1 rounded-md border border-blue-500/40 bg-blue-500/15 px-2 py-1 text-[11px] font-medium text-blue-300 transition hover:bg-blue-500/25"
+                        >
+                          <Plus className="h-3 w-3" />
+                          <span>{isZh ? '参考' : 'Ref'}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openDetailModal(asset)}
@@ -1251,6 +1317,17 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                           onClick={(e) => e.stopPropagation()}
                           className="flex shrink-0 items-center gap-1.5"
                         >
+                          {genSidebarOpen && isImage && (
+                            <button
+                              type="button"
+                              onClick={() => handleAddAssetAsReference(asset)}
+                              title={isZh ? '添加为图生图参考图' : 'Add as img2img reference'}
+                              className="flex items-center gap-1 rounded-md border border-blue-500/40 bg-blue-500/15 px-2 py-1 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/25"
+                            >
+                              <Plus className="h-3 w-3" />
+                              <span>{isZh ? '参考' : 'Ref'}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openDetailModal(asset)}
@@ -1335,6 +1412,30 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           </div>
         </div>
       </section>
+
+      {/* Right Asset Generation Sidebar */}
+      {genSidebarOpen && (
+        <AssetGenerationSidebar
+          scope={scope}
+          isZh={isZh}
+          categories={categories}
+          defaultCategory={selectedCategory !== 'all' ? selectedCategory : categories[0].id}
+          activeProjectId={activeProject?.projectId ?? null}
+          libraryImages={libraryImageOptions}
+          references={genReferences}
+          onChangeReferences={setGenReferences}
+          onClose={() => setGenSidebarOpen(false)}
+          onGenerated={(res) => {
+            setStatusBanner({
+              tone: 'ok',
+              text: isZh
+                ? `图生图完成，已入库「${res.title}」(${res.width}×${res.height})。`
+                : `Generated "${res.title}" (${res.width}×${res.height}) and saved to library.`,
+            });
+            void loadAssets();
+          }}
+        />
+      )}
       </div>
 
       {/* Import Assets Modal */}

@@ -8,8 +8,11 @@ import {
   GpuJobScheduler,
   TelaEngineAdapter,
   WATCHDOG_COOLDOWN_MS,
+  buildG02Img2ImgWorkflow,
   computeWorkflowShape,
+  normalizeReferenceTags,
   packAgentBundle,
+  pickComfyImageOutputs,
 } from '../dist/index.js';
 
 describe('workflowShape & GpuJobScheduler', () => {
@@ -210,5 +213,48 @@ describe('AgentClient telemetry parsing & local-service relay', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe('G02 img2img workflow builder & output picker', () => {
+  it('normalizes Chinese/H3 reference tags and wires only provided reference slots', () => {
+    assert.equal(
+      normalizeReferenceTags('让图1人物穿上<Picture 2>的风衣，站在图 3场景中'),
+      '让<image1>人物穿上<image2>的风衣，站在<image3>场景中'
+    );
+
+    const built = buildG02Img2ImgWorkflow({
+      prompt: '保持图1面部，换上霓虹夜景',
+      negativePrompt: '模糊',
+      aspectRatio: '9:16',
+      seed: 4242,
+      steps: 24,
+      uploadedRefNames: ['ref_a.png', 'ref_b.png'],
+    });
+
+    assert.equal(built.width, 1080);
+    assert.equal(built.height, 1920);
+    assert.equal(built.normalizedPrompt, '保持<image1>面部，换上霓虹夜景');
+    assert.equal(built.workflow['101']?.inputs.image, 'ref_a.png');
+    assert.equal(built.workflow['102']?.inputs.image, 'ref_b.png');
+    assert.equal(built.workflow['103'], undefined);
+    assert.deepEqual(built.workflow['37']?.inputs['images.image_1'], ['101', 0]);
+    assert.deepEqual(built.workflow['37']?.inputs['images.image_2'], ['102', 0]);
+    assert.equal(built.workflow['37']?.inputs['images.image_3'], undefined);
+    assert.equal(built.workflow['23']?.inputs.seed, 4242);
+    assert.equal(built.workflow['23']?.inputs.steps, 24);
+  });
+
+  it('picks only non-temp/non-input image outputs from ComfyUI history', () => {
+    const picked = pickComfyImageOutputs({
+      '43': {
+        images: [
+          { filename: 'preview.png', type: 'temp' },
+          { filename: 'ad_img2img_00001_.png', subfolder: '', type: 'output' },
+        ],
+      },
+    });
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0].filename, 'ad_img2img_00001_.png');
   });
 });

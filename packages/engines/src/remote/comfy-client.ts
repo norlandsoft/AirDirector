@@ -6,6 +6,41 @@ export interface ComfyClientOptions {
   timeoutMs?: number;
 }
 
+export interface ComfyOutputFile {
+  filename: string;
+  subfolder?: string;
+  type?: string;
+  media: 'image' | 'video' | 'audio';
+}
+
+interface WsLike {
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onerror: ((ev?: unknown) => void) | null;
+  onclose: (() => void) | null;
+  close(): void;
+}
+type WsCtor = new (url: string) => WsLike;
+
+export function pickComfyImageOutputs(outputs: Record<string, unknown>): ComfyOutputFile[] {
+  const files: ComfyOutputFile[] = [];
+  for (const value of Object.values(outputs)) {
+    if (!value || typeof value !== 'object') continue;
+    const item = value as {
+      images?: Array<{ filename: string; subfolder?: string; type?: string }>;
+    };
+    for (const f of item.images ?? []) {
+      if (!f?.filename || f.type === 'input' || f.type === 'temp') continue;
+      files.push({
+        filename: f.filename,
+        subfolder: f.subfolder,
+        type: f.type,
+        media: 'image',
+      });
+    }
+  }
+  return files.sort((a, b) => a.filename.localeCompare(b.filename));
+}
+
 export type PromptExecutionState =
   | { state: 'queued' }
   | { state: 'running' }
@@ -205,5 +240,324 @@ export class ComfyClient {
   async interrupt(): Promise<boolean> {
     const res = await this.request('/interrupt', { method: 'POST' });
     return res.ok;
+  }
+
+  async cancelPrompt(promptId: string): Promise<void> {
+    try {
+      await this.request('/queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delete: [promptId] }),
+      });
+    } catch {
+      // Ignore if already dequeued
+    }
+    try {
+      await this.interrupt();
+    } catch {
+      // Ignore interrupt failure
+    }
+  }
+
+  /**
+   * Uploads a reference image to ComfyUI's input directory via `/upload/image`.
+   * Rebuilds FormData on each retry so consumed streams never break retries.
+   */
+  async uploadImage(
+    filename: string,
+    data: Buffer,
+    mimeType = 'image/png',
+    signal?: AbortSignal
+  ): Promise<string> {
+    const maxAttempts = 3;
+    let lastErr: unknown = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (signal?.aborted) {
+        throw new Error('已取消生成任务');
+      }
+      const form = new FormData();
+      form.append('image', new Blob([new Uint8Array(data)], { type: mimeType }), filename || 'reference.png');
+      form.append('overwrite', 'true');
+
+      try {
+        const res = await this.request(
+          '/upload/image',
+          { method: 'POST', body: form },
+          120_000
+        );
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          throw new Error(`上传参考图失败 (HTTP ${res.status})${text ? `: ${text.slice(0, 200)}` : ''}`);
+        }
+        const json = (await res.json()) as { name?: string; subfolder?: string };
+        if (!json.name) {
+          throw new Error('ComfyUI /upload/image 未返回文件名');
+        }
+        return json.subfolder ? `${json.subfolder}/${json.name}` : json.name;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts && !signal?.aborted) {
+          await new Promise((r) => setTimeout(r, 700 * attempt));
+        }
+      }
+    }
+
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  }
+
+  /**
+   * Submits an API-format workflow to ComfyUI `/prompt` and returns `prompt_id`.
+   */
+  async submitPrompt(
+    workflow: Record<string, unknown>,
+    clientId: string
+  ): Promise<string> {
+    const res = await this.request(
+      '/prompt',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: workflow, client_id: clientId }),
+      },
+      30_000
+    );
+
+    const rawText = await res.text();
+    let payload: {
+      prompt_id?: string;
+      error?: { message?: string; details?: string } | string;
+      node_errors?: Record<string, unknown>;
+    } = {};
+    try {
+      payload = JSON.parse(rawText) as typeof payload;
+    } catch {
+      // non-JSON response
+    }
+
+    if (!res.ok || !payload.prompt_id) {
+      const errMsg =
+        typeof payload.error === 'string'
+          ? payload.error
+          : payload.error?.message || payload.error?.details || '';
+      const nodeErrKeys = payload.node_errors ? Object.keys(payload.node_errors) : [];
+      const nodeDetail =
+        nodeErrKeys.length > 0
+          ? ` [节点错误: ${nodeErrKeys.join(', ')}]`
+          : '';
+      throw new Error(
+        `提交 ComfyUI 工作流失败 (HTTP ${res.status})${errMsg ? `: ${errMsg}` : ''}${nodeDetail}`
+      );
+    }
+
+    return payload.prompt_id;
+  }
+
+  /**
+   * Waits for a submitted prompt to finish using WebSocket progress + 1.5s `/history` fallback polling.
+   */
+  async waitForPrompt(
+    promptId: string,
+    options: {
+      clientId: string;
+      timeoutMs?: number;
+      onProgress?: (step: number, maxSteps: number) => void;
+      signal?: AbortSignal;
+    }
+  ): Promise<Record<string, unknown>> {
+    const timeoutMs = options.timeoutMs ?? 600_000;
+    const deadline = Date.now() + timeoutMs;
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let ws: WsLike | null = null;
+      let pollTimer: NodeJS.Timeout | null = null;
+      let timeoutTimer: NodeJS.Timeout | null = null;
+
+      const cleanup = (): void => {
+        if (pollTimer) clearInterval(pollTimer);
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+        if (options.signal) {
+          options.signal.removeEventListener('abort', onAbort);
+        }
+        try {
+          ws?.close();
+        } catch {
+          // ignore
+        }
+        ws = null;
+      };
+
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+
+      const fail = (err: Error): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const onAbort = (): void => {
+        void this.cancelPrompt(promptId);
+        fail(new Error('已取消生成任务'));
+      };
+
+      if (options.signal?.aborted) {
+        onAbort();
+        return;
+      }
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+
+      timeoutTimer = setTimeout(() => {
+        fail(new Error(`ComfyUI 执行超时 (${Math.round(timeoutMs / 1000)}s)`));
+      }, timeoutMs);
+      timeoutTimer.unref?.();
+
+      const pollHistory = async (): Promise<void> => {
+        if (settled) return;
+        try {
+          const res = await this.request(`/history/${encodeURIComponent(promptId)}`, {
+            method: 'GET',
+          });
+          if (!res.ok) return;
+          const data = (await res.json()) as Record<
+            string,
+            {
+              outputs?: Record<string, unknown>;
+              status?: { status_str?: string; completed?: boolean };
+            }
+          >;
+          const entry = data[promptId];
+          if (entry) {
+            if (entry.status?.status_str === 'error') {
+              fail(new Error('ComfyUI 执行失败（节点报错或任务被中断，请检查算力节点日志）'));
+              return;
+            }
+            if (
+              entry.status?.completed === true ||
+              (entry.outputs && Object.keys(entry.outputs).length > 0)
+            ) {
+              finish();
+              return;
+            }
+          }
+        } catch {
+          // Transient polling error; continue until timeout
+        }
+        if (!settled && Date.now() >= deadline) {
+          fail(new Error('等待 ComfyUI 产物超时'));
+        }
+      };
+
+      pollTimer = setInterval(() => void pollHistory(), 1500);
+      void pollHistory();
+
+      const WsConstructor = (globalThis as unknown as { WebSocket?: WsCtor }).WebSocket;
+      if (WsConstructor) {
+        try {
+          const wsUrl = `${this.baseUrl.replace(/^http/, 'ws')}/ws?clientId=${encodeURIComponent(options.clientId)}`;
+          ws = new WsConstructor(wsUrl);
+          ws.onmessage = (ev) => {
+            if (settled || typeof ev.data !== 'string') return;
+            try {
+              const msg = JSON.parse(ev.data) as {
+                type?: string;
+                data?: {
+                  prompt_id?: string;
+                  value?: number;
+                  max?: number;
+                  node?: string | null;
+                  exception_message?: string;
+                };
+              };
+              const d = msg.data;
+              if (d?.prompt_id && d.prompt_id !== promptId) return;
+              if (msg.type === 'progress' && typeof d?.value === 'number' && typeof d?.max === 'number') {
+                options.onProgress?.(d.value, d.max);
+              } else if (msg.type === 'execution_error') {
+                fail(
+                  new Error(
+                    d?.exception_message
+                      ? `ComfyUI 节点报错: ${d.exception_message}`
+                      : 'ComfyUI 执行异常'
+                  )
+                );
+              } else if (msg.type === 'executing' && d?.prompt_id === promptId && d.node === null) {
+                finish();
+              }
+            } catch {
+              // ignore non-JSON frames
+            }
+          };
+          ws.onerror = () => {
+            // Polling fallback remains active
+          };
+        } catch {
+          ws = null;
+        }
+      }
+    });
+
+    // Fetch final outputs from /history/:promptId
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const res = await this.request(`/history/${encodeURIComponent(promptId)}`, {
+        method: 'GET',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as Record<
+          string,
+          { outputs?: Record<string, unknown> }
+        >;
+        const outputs = data[promptId]?.outputs;
+        if (outputs && Object.keys(outputs).length > 0) {
+          return outputs;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
+
+    throw new Error('ComfyUI 已完成但未返回输出产物');
+  }
+
+  /**
+   * Downloads a generated file from ComfyUI `/view` with retries.
+   */
+  async downloadOutput(file: ComfyOutputFile, signal?: AbortSignal): Promise<Buffer> {
+    const query = new URLSearchParams({
+      filename: file.filename,
+      subfolder: file.subfolder ?? '',
+      type: file.type ?? 'output',
+    });
+    const maxAttempts = 3;
+    let lastErr: unknown = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (signal?.aborted) {
+        throw new Error('已取消生成任务');
+      }
+      try {
+        const res = await this.request(`/view?${query.toString()}`, { method: 'GET' }, 300_000);
+        if (!res.ok) {
+          throw new Error(`下载产物失败 (HTTP ${res.status})`);
+        }
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length === 0) {
+          throw new Error('下载的产物文件为空');
+        }
+        return buf;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts && !signal?.aborted) {
+          await new Promise((r) => setTimeout(r, attempt * 1500));
+        }
+      }
+    }
+
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
 }

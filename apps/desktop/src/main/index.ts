@@ -23,6 +23,8 @@ import {
   CommitSplitUnitsInputSchema,
   CreateProjectInputSchema,
   CreateScriptUnitInputSchema,
+  GenerateAssetImg2ImgInputSchema,
+  GlobalAssetCategorySchema,
   IPC_CHANNELS,
   ImportGlobalAssetsInputSchema,
   ImportProjectAssetsInputSchema,
@@ -30,6 +32,7 @@ import {
   LockUnitInputSchema,
   MergeUnitsInputSchema,
   PLATFORM_WORKSPACE_SUBDIRS,
+  ProjectAssetCategorySchema,
   ProjectScriptDocSchema,
   PromoteProjectAssetInputSchema,
   SaveScriptIndexPatchSchema,
@@ -45,7 +48,9 @@ import {
   inferWorkstationProvider,
   type AgentCliAuthStatus,
   type AgentCliProvider,
+  type AssetGenerationProgress,
   type DisplaySettings,
+  type GenerateAssetImg2ImgResult,
   type PlatformWorkspaceSubdir,
   type ProjectSummary,
   type RemoteServiceAction,
@@ -60,8 +65,12 @@ import {
   AgentCliRunner,
   AgentClient,
   ComfyClient,
+  GpuJobScheduler,
   TelaEngineAdapter,
+  buildG02Img2ImgWorkflow,
+  computeWorkflowShape,
   packAgentBundle,
+  pickComfyImageOutputs,
   resolveCliExecutable,
 } from '@airdirector/engines';
 import {
@@ -73,6 +82,7 @@ import {
   createProjectScaffold,
   deleteGlobalAsset,
   deleteProjectAsset,
+  detectMimeType,
   ensurePlatformWorkspaceScaffold,
   importGlobalAssets,
   importProjectAssets,
@@ -86,6 +96,8 @@ import {
   relinkGlobalOffline,
   relinkProjectAssetsOffline,
   resolveWorkspaceLayout,
+  saveGeneratedGlobalAsset,
+  saveGeneratedProjectAsset,
   scanProjects,
   toProjectSummary,
   unlinkProjectAsset,
@@ -1275,6 +1287,313 @@ function registerIpcHandlers(): void {
     shell.showItemInFolder(absPath);
     return true;
   });
+
+  const gpuJobScheduler = new GpuJobScheduler();
+  const activeAssetGenJobs = new Map<string, AbortController>();
+
+  const emitAssetGenProgress = (progress: AssetGenerationProgress): void => {
+    mainWindow?.webContents.send(IPC_CHANNELS.ASSETS_GENERATION_PROGRESS, progress);
+  };
+
+  ipcMain.handle(IPC_CHANNELS.ASSETS_CANCEL_GENERATION, (_event, jobId: string) => {
+    const controller = activeAssetGenJobs.get(jobId);
+    if (!controller) return false;
+    controller.abort();
+    return true;
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.ASSETS_GENERATE_IMG2IMG,
+    async (_event, rawInput: unknown): Promise<GenerateAssetImg2ImgResult> => {
+      const input = GenerateAssetImg2ImgInputSchema.parse(rawInput);
+      const jobId = input.jobId ?? `gen-${crypto.randomUUID().slice(0, 12)}`;
+      const startedAt = Date.now();
+
+      if (input.scope === 'project' && (!activeProjectDb || !activeProjectRoot || !activeProjectId)) {
+        throw new Error('请先打开一个项目后再在项目资产库中生成资产。');
+      }
+
+      const validatedCategory =
+        input.scope === 'global'
+          ? GlobalAssetCategorySchema.parse(input.category)
+          : ProjectAssetCategorySchema.parse(input.category);
+
+      const workstations = getSettingsDb().listWorkstations().filter((w) => w.enabled);
+      const targetWs = input.workstationId
+        ? workstations.find((w) => w.id === input.workstationId)
+        : workstations.find((w) => w.isDefault) ?? workstations[0];
+
+      if (!targetWs) {
+        throw new Error('未找到可用的远程算力节点，请先在「设置 → 算力节点」中添加并启用 ComfyUI 节点。');
+      }
+
+      // Read all reference image buffers upfront with strict path validation
+      const refBuffers: Array<{ fileName: string; mimeType: string; data: Buffer }> = [];
+      for (let i = 0; i < input.references.length; i++) {
+        const ref = input.references[i];
+        let absPath: string;
+        if (ref.kind === 'global') {
+          absPath = RelativePathGuard.resolveInsideProject(
+            getWorkspaceLayout().libraryDir,
+            ref.relPath
+          );
+        } else if (ref.kind === 'project') {
+          if (!activeProjectRoot) {
+            throw new Error('当前无打开项目，无法读取项目参考图。');
+          }
+          absPath = RelativePathGuard.resolveInsideProject(activeProjectRoot, ref.relPath);
+        } else {
+          if (!path.isAbsolute(ref.absPath)) {
+            throw new Error('本地参考图路径无效。');
+          }
+          absPath = path.resolve(ref.absPath);
+        }
+
+        if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+          throw new Error(`参考图文件不存在：${ref.fileName ?? path.basename(absPath)}`);
+        }
+        const data = fs.readFileSync(absPath);
+        const fileName = ref.fileName || path.basename(absPath);
+        const mimeType = detectMimeType(absPath);
+        refBuffers.push({ fileName, mimeType, data });
+      }
+
+      const seed =
+        typeof input.seed === 'number' && input.seed >= 0
+          ? input.seed
+          : crypto.randomInt(1, 2_147_483_647);
+
+      const placeholderWorkflow = buildG02Img2ImgWorkflow({
+        prompt: input.prompt,
+        negativePrompt: input.negativePrompt,
+        aspectRatio: input.aspectRatio,
+        seed,
+        steps: input.steps,
+        uploadedRefNames: refBuffers.map((_, idx) => `ref_${idx + 1}.png`),
+      });
+      const workflowShape = computeWorkflowShape(placeholderWorkflow.workflow);
+
+      const controller = new AbortController();
+      activeAssetGenJobs.set(jobId, controller);
+
+      emitAssetGenProgress({
+        jobId,
+        stage: 'queued',
+        percent: 5,
+        message: `等待算力节点「${targetWs.name}」空闲…`,
+      });
+
+      let result: GenerateAssetImg2ImgResult | null = null;
+      try {
+        await gpuJobScheduler.enqueue({
+          jobId,
+          serverId: targetWs.id,
+          workflowShape,
+          run: async ({ needsModelFree }) => {
+            if (controller.signal.aborted) {
+              throw new Error('已取消生成任务');
+            }
+
+            const client = new ComfyClient({
+              comfyUrl: targetWs.baseUrl,
+              authToken: targetWs.authToken || undefined,
+            });
+
+            if (needsModelFree) {
+              try {
+                await client.freeVram();
+              } catch {
+                // Non-fatal VRAM pre-clear
+              }
+            }
+
+            const uploadedRefNames: string[] = [];
+            for (let i = 0; i < refBuffers.length; i++) {
+              const ref = refBuffers[i];
+              emitAssetGenProgress({
+                jobId,
+                stage: 'uploading',
+                percent: Math.round(10 + ((i + 1) / refBuffers.length) * 15),
+                message: `正在上传参考图 ${i + 1}/${refBuffers.length}…`,
+              });
+              const uploadName = `ad_${jobId}_ref${i + 1}_${path.basename(ref.fileName).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+              const remoteName = await client.uploadImage(
+                uploadName,
+                ref.data,
+                ref.mimeType,
+                controller.signal
+              );
+              uploadedRefNames.push(remoteName);
+            }
+
+            emitAssetGenProgress({
+              jobId,
+              stage: 'submitting',
+              percent: 28,
+              message: '正在提交 G02 图生图工作流…',
+            });
+
+            const built = buildG02Img2ImgWorkflow({
+              prompt: input.prompt,
+              negativePrompt: input.negativePrompt,
+              aspectRatio: input.aspectRatio,
+              seed,
+              steps: input.steps,
+              uploadedRefNames,
+              filenamePrefix: `ad_img2img_${jobId.slice(-6)}`,
+            });
+
+            const clientId = `ad-${jobId}`;
+            const promptId = await client.submitPrompt(built.workflow, clientId);
+
+            emitAssetGenProgress({
+              jobId,
+              stage: 'running',
+              percent: 32,
+              step: 0,
+              maxSteps: input.steps,
+              message: '算力节点采样生成中…',
+            });
+
+            const outputs = await client.waitForPrompt(promptId, {
+              clientId,
+              timeoutMs: 600_000,
+              signal: controller.signal,
+              onProgress: (step, maxSteps) => {
+                const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
+                emitAssetGenProgress({
+                  jobId,
+                  stage: 'running',
+                  percent: Math.round(32 + ratio * 53),
+                  step,
+                  maxSteps,
+                  message: `采样进度 ${step}/${maxSteps}…`,
+                });
+              },
+            });
+
+            const imageFile = pickComfyImageOutputs(outputs)[0];
+            if (!imageFile) {
+              throw new Error('ComfyUI 执行完成，但未检测到输出图像文件。');
+            }
+
+            emitAssetGenProgress({
+              jobId,
+              stage: 'downloading',
+              percent: 88,
+              message: '正在回传生成图像…',
+            });
+
+            const imageBuffer = await client.downloadOutput(imageFile, controller.signal);
+
+            emitAssetGenProgress({
+              jobId,
+              stage: 'saving',
+              percent: 95,
+              message: '正在计算 SHA-256 并写入资产库…',
+            });
+
+            const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            const ext = path.extname(imageFile.filename).toLowerCase() || '.png';
+            const outFileName = `img2img_${timestamp}_${seed}${ext}`;
+            const defaultTitle =
+              input.title?.trim() ||
+              `图生图 · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`;
+            const mergedTags = Array.from(new Set(['img2img', 'generated', ...(input.tags ?? [])]));
+            const metadata = {
+              generator: 'comfyui:G02',
+              workstationId: targetWs.id,
+              workstationName: targetWs.name,
+              prompt: input.prompt,
+              normalizedPrompt: built.normalizedPrompt,
+              negativePrompt: input.negativePrompt,
+              aspectRatio: input.aspectRatio,
+              width: built.width,
+              height: built.height,
+              steps: input.steps,
+              seed,
+              referenceCount: refBuffers.length,
+              generatedAt: new Date().toISOString(),
+            };
+
+            const saved =
+              input.scope === 'global'
+                ? await saveGeneratedGlobalAsset(
+                    getWorkspaceLayout().libraryDir,
+                    getLibraryDb(),
+                    validatedCategory as ReturnType<typeof GlobalAssetCategorySchema.parse>,
+                    {
+                      data: imageBuffer,
+                      fileName: outFileName,
+                      title: defaultTitle,
+                      tags: mergedTags,
+                      metadata,
+                    }
+                  )
+                : await saveGeneratedProjectAsset(
+                    activeProjectRoot!,
+                    activeProjectDb!,
+                    validatedCategory as ReturnType<typeof ProjectAssetCategorySchema.parse>,
+                    {
+                      data: imageBuffer,
+                      fileName: outFileName,
+                      title: defaultTitle,
+                      tags: mergedTags,
+                      metadata,
+                    }
+                  );
+
+            if (input.scope === 'project' && activeProjectId) {
+              mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+            }
+
+            result = {
+              jobId,
+              scope: input.scope,
+              sha256: saved.sha256,
+              relPath: saved.relPath,
+              fileName: saved.fileName,
+              title: saved.title,
+              category: saved.category,
+              seed,
+              width: built.width,
+              height: built.height,
+              durationMs: Date.now() - startedAt,
+              deduplicated: saved.deduplicated,
+              assetId: saved.assetId,
+            };
+
+            emitAssetGenProgress({
+              jobId,
+              stage: 'completed',
+              percent: 100,
+              message: '图生图已完成并入库',
+            });
+          },
+        });
+      } catch (err) {
+        const cancelled = controller.signal.aborted;
+        emitAssetGenProgress({
+          jobId,
+          stage: cancelled ? 'cancelled' : 'failed',
+          percent: 0,
+          message: cancelled
+            ? '已取消生成任务'
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        });
+        throw err;
+      } finally {
+        activeAssetGenJobs.delete(jobId);
+      }
+
+      if (!result) {
+        throw new Error('图生图任务未产生结果。');
+      }
+      return result;
+    }
+  );
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_DISPLAY, () => getSettingsDb().getDisplaySettings());
 

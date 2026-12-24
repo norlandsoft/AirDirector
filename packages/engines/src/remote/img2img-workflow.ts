@@ -1,0 +1,195 @@
+import type { AssetAspectRatio } from '@airdirector/shared';
+
+export interface AspectRatioSpec {
+  selectorLabel: string;
+  width: number;
+  height: number;
+}
+
+export const G02_ASPECT_RATIO_MAP: Record<AssetAspectRatio, AspectRatioSpec> = {
+  '16:9': { selectorLabel: '16:9 (Widescreen)', width: 1920, height: 1080 },
+  '9:16': { selectorLabel: '9:16 (Portrait Widescreen)', width: 1080, height: 1920 },
+  '1:1': { selectorLabel: '1:1 (Square)', width: 1440, height: 1440 },
+  '4:3': { selectorLabel: '4:3 (Standard)', width: 1664, height: 1248 },
+  '3:4': { selectorLabel: '3:4 (Portrait Standard)', width: 1248, height: 1664 },
+  '3:2': { selectorLabel: '3:2 (Photo)', width: 1728, height: 1152 },
+  '2:3': { selectorLabel: '2:3 (Portrait Photo)', width: 1152, height: 1728 },
+  '21:9': { selectorLabel: '21:9 (Ultrawide)', width: 2112, height: 904 },
+};
+
+/**
+ * Normalizes Chinese (`图1`) and H3 (`<Picture 1>`) reference tokens into
+ * Qwen-Image 2.1's native `<image1>`..`<imageN>` syntax.
+ */
+export function normalizeReferenceTags(prompt: string): string {
+  return prompt
+    .replace(/<Picture\s*([1-9]\d*)>/gi, '<image$1>')
+    .replace(/图\s*([1-9]\d*)/g, '<image$1>');
+}
+
+export interface BuildG02Img2ImgWorkflowOptions {
+  prompt: string;
+  negativePrompt?: string;
+  aspectRatio: AssetAspectRatio;
+  seed: number;
+  steps: number;
+  uploadedRefNames: string[];
+  filenamePrefix?: string;
+}
+
+export interface BuiltG02Workflow {
+  workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+  width: number;
+  height: number;
+  normalizedPrompt: string;
+}
+
+/**
+ * Builds an API-format ComfyUI workflow for G02 (Qwen-Image 2.1 reference image-to-image).
+ * Supports 1–6 reference images and bypasses optional style LoRAs by default for maximum compatibility.
+ */
+export function buildG02Img2ImgWorkflow(options: BuildG02Img2ImgWorkflowOptions): BuiltG02Workflow {
+  const refs = options.uploadedRefNames.slice(0, 6);
+  if (refs.length === 0) {
+    throw new Error('G02 img2img workflow requires at least 1 reference image.');
+  }
+
+  const aspectSpec = G02_ASPECT_RATIO_MAP[options.aspectRatio] ?? G02_ASPECT_RATIO_MAP['16:9'];
+  const normalizedPrompt = normalizeReferenceTags(options.prompt.trim());
+  const negativePrompt = (options.negativePrompt ?? '').trim();
+
+  const textEncodeInputs: Record<string, unknown> = {
+    prompt: normalizedPrompt,
+    negative_prompt: negativePrompt,
+    resolution: 1024,
+    clip: ['4', 0],
+    vae: ['13', 0],
+  };
+
+  const workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {
+    '4': {
+      class_type: 'CLIPLoader',
+      inputs: {
+        clip_name: 'qwen3vl_8b_int8_convrot.safetensors',
+        type: 'qwen_image',
+        device: 'default',
+      },
+    },
+    '5': {
+      class_type: 'UNETLoader',
+      inputs: {
+        unet_name: 'qwen_image_2.1_int8_convrot.safetensors',
+        weight_dtype: 'default',
+      },
+    },
+    '13': {
+      class_type: 'VAELoader',
+      inputs: {
+        vae_name: 'qwen_image_2.1_vae_bf16.safetensors',
+      },
+    },
+    '39': {
+      class_type: 'ModelAttentionBackend',
+      inputs: {
+        attention: 'comfy kitchen attention',
+        model: ['5', 0],
+      },
+    },
+    '40': {
+      class_type: 'QwenImage21Cache',
+      inputs: {
+        device: 'auto',
+        dtype: 'default',
+        model: ['39', 0],
+      },
+    },
+    '41': {
+      class_type: 'ModelSamplingFlux',
+      inputs: {
+        max_shift: 0.69,
+        base_shift: 0.5,
+        width: ['42', 0],
+        height: ['42', 1],
+        model: ['40', 0],
+      },
+    },
+    '42': {
+      class_type: 'ResolutionSelector',
+      inputs: {
+        aspect_ratio: aspectSpec.selectorLabel,
+        megapixels: 2.0,
+        multiple: 8,
+      },
+    },
+    '36': {
+      class_type: 'EmptyLatentImage',
+      inputs: {
+        width: ['42', 0],
+        height: ['42', 1],
+        batch_size: 1,
+      },
+    },
+    '37': {
+      class_type: 'TextEncodeQwenImage21',
+      inputs: textEncodeInputs,
+    },
+    '23': {
+      class_type: 'KSampler',
+      inputs: {
+        seed: options.seed,
+        steps: options.steps,
+        cfg: 1.0,
+        sampler_name: 'euler',
+        scheduler: 'simple',
+        denoise: 1.0,
+        model: ['41', 0],
+        positive: ['37', 0],
+        negative: ['37', 1],
+        latent_image: ['36', 0],
+      },
+    },
+    '25': {
+      class_type: 'VAEDecode',
+      inputs: {
+        samples: ['23', 0],
+        vae: ['13', 0],
+      },
+    },
+    '44': {
+      class_type: 'ImageScale',
+      inputs: {
+        image: ['25', 0],
+        upscale_method: 'lanczos',
+        width: aspectSpec.width,
+        height: aspectSpec.height,
+        crop: 'disabled',
+      },
+    },
+    '43': {
+      class_type: 'SaveImage',
+      inputs: {
+        filename_prefix: options.filenamePrefix ?? 'ad_img2img',
+        images: ['44', 0],
+      },
+    },
+  };
+
+  refs.forEach((uploadedName, index) => {
+    const slot = index + 1;
+    const nodeId = String(100 + slot);
+    workflow[nodeId] = {
+      class_type: 'LoadImage',
+      inputs: {
+        image: uploadedName,
+      },
+    };
+    textEncodeInputs[`images.image_${slot}`] = [nodeId, 0];
+  });
+
+  return {
+    workflow,
+    width: aspectSpec.width,
+    height: aspectSpec.height,
+    normalizedPrompt,
+  };
+}

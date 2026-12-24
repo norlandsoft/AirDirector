@@ -199,7 +199,7 @@ export function ScriptView(): React.JSX.Element {
         setAgentSettings(cliSettings);
         setSelectedAgentId(cliSettings.defaultAgentId);
         if (loadedIndex) {
-          setLeftOpen(loadedIndex.structureMode !== 'reel' || loadedIndex.units.length > 1);
+          setLeftOpen(true);
           const firstUnit = loadedIndex.units[0];
           setActiveUnitId(firstUnit?.id ?? null);
           // Default to script tab only if script exists and story is empty
@@ -367,9 +367,7 @@ export function ScriptView(): React.JSX.Element {
     try {
       await flushPendingSaves();
       const nextNum = index.units.length + 1;
-      const defaultTitle = zh
-        ? `第 ${nextNum} ${profile.unitLabelZh}`
-        : `${profile.unitLabelEn} ${nextNum}`;
+      const defaultTitle = zh ? `第 ${nextNum} 段` : `Section ${nextNum}`;
       const res = await bridge.createScriptUnit({
         title: defaultTitle,
         ...(activeUnit ? { insertAfterId: activeUnit.id } : {}),
@@ -542,24 +540,6 @@ export function ScriptView(): React.JSX.Element {
       const text = await bridge.readScriptUnitVersion(activeUnit.id, version);
       setViewingVersion(version);
       setViewingVersionText(text);
-    } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    }
-  };
-
-  const handleToggleStructureMode = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !index) return;
-    const nextMode =
-      index.structureMode === 'reel'
-        ? preset === 'film'
-          ? 'episodic'
-          : 'segmented'
-        : 'reel';
-    try {
-      const updated = await bridge.saveScriptIndex({ structureMode: nextMode });
-      setIndex(updated);
-      if (nextMode !== 'reel') setLeftOpen(true);
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     }
@@ -1238,7 +1218,7 @@ export function ScriptView(): React.JSX.Element {
           <button
             type="button"
             onClick={() => setLeftOpen((v) => !v)}
-            title={zh ? '展开/折叠章节目录与故事圣经' : 'Toggle chapters sidebar'}
+            title={zh ? '展开/折叠段落目录与全局设定' : 'Toggle sections sidebar'}
             className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#141821] px-2 py-1 text-[11px] text-slate-300 hover:border-white/20 hover:text-white"
           >
             {leftOpen ? (
@@ -1247,13 +1227,7 @@ export function ScriptView(): React.JSX.Element {
               <PanelLeftOpen className="h-3.5 w-3.5" />
             )}
             <span>
-              {index.structureMode === 'reel' && index.units.length <= 1
-                ? zh
-                  ? '单篇模式'
-                  : 'Single Unit'
-                : zh
-                  ? `${index.units.length} ${profile.unitLabelZh}`
-                  : `${index.units.length} Units`}
+              {zh ? `${index.units.length} 段` : `${index.units.length} Sections`}
             </span>
           </button>
 
@@ -1352,32 +1326,16 @@ export function ScriptView(): React.JSX.Element {
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <span className="text-[11px] font-semibold tracking-wider text-slate-400">
-                {zh ? `${profile.unitLabelZh}目录` : `${profile.unitLabelEn.toUpperCase()}S`}
+                {zh ? '段落目录' : 'SECTIONS'}
               </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void handleToggleStructureMode()}
-                  title={zh ? profile.chapterAdviceZh : profile.chapterAdviceEn}
-                  className="rounded border border-white/10 bg-[#141821] px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-slate-200"
-                >
-                  {index.structureMode === 'reel'
-                    ? zh
-                      ? '单篇'
-                      : 'Reel'
-                    : zh
-                      ? '分章'
-                      : 'Multi'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCreateUnit()}
-                  className="inline-flex items-center gap-0.5 rounded bg-blue-600/20 px-1.5 py-0.5 text-[10px] font-medium text-blue-300 hover:bg-blue-600/30"
-                >
-                  <Plus className="h-3 w-3" />
-                  {zh ? '新章' : 'Add'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => void handleCreateUnit()}
+                className="inline-flex items-center gap-0.5 rounded bg-blue-600/20 px-1.5 py-0.5 text-[10px] font-medium text-blue-300 hover:bg-blue-600/30"
+              >
+                <Plus className="h-3 w-3" />
+                {zh ? '新增' : 'Add'}
+              </button>
             </div>
 
             {/* Chapter list */}
@@ -1401,7 +1359,7 @@ export function ScriptView(): React.JSX.Element {
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <span className="mono shrink-0 text-[10px] font-semibold text-blue-400">
-                          {u.code}
+                          {String(idx + 1).padStart(2, '0')}
                         </span>
                         <span className="truncate text-xs font-medium text-slate-100">
                           {u.title}
@@ -1633,7 +1591,12 @@ export function ScriptView(): React.JSX.Element {
             >
               <div className="flex min-w-0 items-center gap-2">
                 <span className="mono rounded bg-blue-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-blue-300">
-                  {activeUnit.code}
+                  {String(
+                    Math.max(
+                      1,
+                      index.units.findIndex((u) => u.id === activeUnit.id) + 1
+                    )
+                  ).padStart(2, '0')}
                 </span>
                 <input
                   type="text"

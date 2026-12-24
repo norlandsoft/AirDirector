@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Loader2, Square } from 'lucide-react';
 import type { PresetId } from '@airdirector/shared';
 import { TopBar } from './components/TopBar';
+import { FloatingToast } from './components/FloatingToast';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import { useAppStore } from './stores/useAppStore';
@@ -33,6 +35,10 @@ export function App(): React.JSX.Element {
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const setChapters = useAppStore((s) => s.setChapters);
   const setShots = useAppStore((s) => s.setShots);
+  const activeAiTask = useAppStore((s) => s.activeAiTask);
+  const setActiveAiTask = useAppStore((s) => s.setActiveAiTask);
+  const globalToast = useAppStore((s) => s.globalToast);
+  const setGlobalToast = useAppStore((s) => s.setGlobalToast);
   const hydrateDisplaySettings = useAppStore((s) => s.hydrateDisplaySettings);
 
   useEffect(() => {
@@ -112,6 +118,35 @@ export function App(): React.JSX.Element {
           <WorkbenchView onOpenNewProject={openNewProject} />
         )}
       </main>
+      <FloatingToast
+        message={globalToast}
+        onDismiss={() => setGlobalToast(null)}
+      />
+      {activeAiTask && (
+        <div
+          className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-blue-500/40 px-4 py-2 text-xs shadow-2xl backdrop-blur-xl"
+          style={{
+            background: 'var(--bg-elevated)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />
+          <span className="max-w-[360px] truncate text-slate-200">
+            {activeAiTask.label || (language === 'zh' ? '智能体任务执行中...' : 'AI task running...')}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void window.airDirector?.cancelAgentCliRun(activeAiTask.runId);
+              setActiveAiTask(null);
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-medium text-rose-300 transition hover:bg-rose-500/25"
+          >
+            <Square className="h-2.5 w-2.5 fill-current" />
+            <span>{language === 'zh' ? '停止' : 'Stop'}</span>
+          </button>
+        </div>
+      )}
       <NewProjectModal
         open={newProjectOpen}
         initialPreset={newProjectPreset}

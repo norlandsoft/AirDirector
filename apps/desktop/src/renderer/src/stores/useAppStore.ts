@@ -82,6 +82,8 @@ interface AppState {
   selectedChapterId: string | null;
   shots: ShotRecord[];
   selectedShotId: string | null;
+  activeAiTask: { runId: string; label: string } | null;
+  globalToast: { tone: 'ok' | 'err'; text: string } | null;
   hydrateDisplaySettings: (settings: {
     themeMode: AppThemeMode;
     language: AppLanguage;
@@ -102,6 +104,8 @@ interface AppState {
   setSelectedChapterId: (chapterId: string | null) => void;
   setShots: (shots: ShotRecord[]) => void;
   setSelectedShotId: (shotId: string | null) => void;
+  setActiveAiTask: (task: { runId: string; label: string } | null) => void;
+  setGlobalToast: (toast: { tone: 'ok' | 'err'; text: string } | null) => void;
   resetProjectState: () => void;
 }
 
@@ -118,6 +122,8 @@ export const useAppStore = create<AppState>((set) => ({
   selectedChapterId: null,
   shots: [],
   selectedShotId: null,
+  activeAiTask: null,
+  globalToast: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
   toggleSidebar: () =>
     set((state) => {
@@ -200,6 +206,8 @@ export const useAppStore = create<AppState>((set) => ({
           : (shots[0]?.id ?? null),
     })),
   setSelectedShotId: (selectedShotId) => set({ selectedShotId }),
+  setActiveAiTask: (activeAiTask) => set({ activeAiTask }),
+  setGlobalToast: (globalToast) => set({ globalToast }),
   resetProjectState: () =>
     set({
       activeProject: null,
@@ -207,5 +215,6 @@ export const useAppStore = create<AppState>((set) => ({
       selectedChapterId: null,
       shots: [],
       selectedShotId: null,
+      activeAiTask: null,
     }),
 }));

@@ -50,7 +50,6 @@ import {
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
-import { FloatingToast } from '../../components/FloatingToast';
 import { useAppStore } from '../../stores/useAppStore';
 import { ImportNovelModal } from './ImportNovelModal';
 import {
@@ -114,7 +113,12 @@ export function ScriptView(): React.JSX.Element {
   const [leftOpen, setLeftOpen] = useState<boolean>(profile.supportsChaptersByDefault);
   const [rightOpen, setRightOpen] = useState<boolean>(true);
   const [bibleOpen, setBibleOpen] = useState<boolean>(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const setFeedback = useCallback(
+    (next: { type: 'ok' | 'err'; text: string } | null): void => {
+      useAppStore.getState().setGlobalToast(next ? { tone: next.type, text: next.text } : null);
+    },
+    []
+  );
 
   // Selection state for targeted optimization, quote-to-copilot & cursor split
   const storyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -141,9 +145,20 @@ export function ScriptView(): React.JSX.Element {
     useState<ScreenplayVoiceoverPolicy>('visual_first');
   const [aiInstruction, setAiInstruction] = useState('');
 
-  // AI run & batch state
-  const [aiRunningId, setAiRunningId] = useState<string | null>(null);
-  const [aiRunningLabel, setAiRunningLabel] = useState<string>('');
+  // AI run & batch state (synced with global store so tasks survive route switches)
+  const activeAiTask = useAppStore((s) => s.activeAiTask);
+  const aiRunningId = activeAiTask?.runId ?? null;
+  const aiRunningLabel = activeAiTask?.label ?? '';
+  const setAiRunningId = useCallback((runId: string | null): void => {
+    const prev = useAppStore.getState().activeAiTask;
+    useAppStore.getState().setActiveAiTask(runId ? { runId, label: prev?.label ?? '' } : null);
+  }, []);
+  const setAiRunningLabel = useCallback((label: string): void => {
+    const prev = useAppStore.getState().activeAiTask;
+    if (prev) {
+      useAppStore.getState().setActiveAiTask({ runId: prev.runId, label });
+    }
+  }, []);
   const batchCancelRef = useRef<boolean>(false);
   const [aiPreview, setAiPreview] = useState<{
     kind: AiPreviewKind;
@@ -1446,11 +1461,6 @@ export function ScriptView(): React.JSX.Element {
           )}
         </button>
       </div>
-
-      <FloatingToast
-        message={feedback ? { tone: feedback.type, text: feedback.text } : null}
-        onDismiss={() => setFeedback(null)}
-      />
 
       {/* Three-Column Adaptive Workbench */}
       <div className="flex flex-1 min-h-0 overflow-hidden">

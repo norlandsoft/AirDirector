@@ -25,6 +25,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Plus,
+  Quote,
   Save,
   Scissors,
   ShieldCheck,
@@ -32,6 +33,7 @@ import {
   Square,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   AGENT_CLI_PROVIDERS,
@@ -39,8 +41,6 @@ import {
   countNonWhitespaceChars,
   type AgentCliProvider,
   type AgentCliSettings,
-  type ExpansionDimension,
-  type ExpansionIntensity,
   type PresetId,
   type ProjectScriptIndexV2,
   type ScreenplayVoiceoverPolicy,
@@ -57,7 +57,6 @@ import { useAppStore } from '../../stores/useAppStore';
 import { ConvertStoryboardModal } from './ConvertStoryboardModal';
 import { ImportNovelModal } from './ImportNovelModal';
 import {
-  EXPANSION_DIMENSION_LABELS,
   buildChapterExpandPrompt,
   buildScreenplayConvertPrompt,
   buildScriptPolishPrompt,
@@ -77,15 +76,6 @@ type AiPreviewKind =
   | 'convert_script'
   | 'polish_script'
   | 'stress_test';
-
-const ALL_DIMENSIONS: ExpansionDimension[] = [
-  'sensory_env',
-  'psychology',
-  'action_micro',
-  'dialogue',
-  'examples_logic',
-  'hooks_pacing',
-];
 
 function formatDuration(sec: number): string {
   if (sec <= 0) return '0s';
@@ -134,10 +124,18 @@ export function ScriptView(): React.JSX.Element {
   const [bibleOpen, setBibleOpen] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Selection state for targeted expansion & cursor split
+  // Selection state for targeted optimization, quote-to-copilot & cursor split
   const storyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scriptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const aiPromptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [selectionRange, setSelectionRange] = useState<{
+    stage: StageTab;
+    start: number;
+    end: number;
+    text: string;
+  } | null>(null);
+  const [quotedSelection, setQuotedSelection] = useState<{
+    stage: StageTab;
     start: number;
     end: number;
     text: string;
@@ -146,9 +144,6 @@ export function ScriptView(): React.JSX.Element {
   // CLI Agent & Copilot config
   const [agentSettings, setAgentSettings] = useState<AgentCliSettings | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<AgentCliProvider>('dsh');
-  const [dimensions, setDimensions] = useState<ExpansionDimension[]>(profile.defaultDimensions);
-  const [dimensionsOpen, setDimensionsOpen] = useState<boolean>(false);
-  const [intensity, setIntensity] = useState<ExpansionIntensity>('standard');
   const [faithfulToSource, setFaithfulToSource] = useState<boolean>(true);
   const [voiceoverPolicy, setVoiceoverPolicy] =
     useState<ScreenplayVoiceoverPolicy>('visual_first');
@@ -162,7 +157,7 @@ export function ScriptView(): React.JSX.Element {
     kind: AiPreviewKind;
     text: string;
     sourceCharCount: number;
-    selectionRange?: { start: number; end: number };
+    selectionRange?: { stage: StageTab; start: number; end: number };
   } | null>(null);
 
   // Modals
@@ -192,7 +187,7 @@ export function ScriptView(): React.JSX.Element {
     setLoading(true);
     setAiPreview(null);
     setFeedback(null);
-    setDimensions(SCRIPT_PRESET_PROFILES[preset].defaultDimensions);
+    setQuotedSelection(null);
 
     void Promise.all([bridge.getScriptIndex(), bridge.getAgentCliSettings()])
       .then(([loadedIndex, cliSettings]) => {
@@ -360,6 +355,7 @@ export function ScriptView(): React.JSX.Element {
       }
     }
     setAiPreview(null);
+    setQuotedSelection(null);
     setActiveUnitId(nextUnitId);
   };
 
@@ -676,8 +672,8 @@ export function ScriptView(): React.JSX.Element {
         unit: activeUnit,
         currentText: baseText,
         ...rolling,
-        dimensions,
-        intensity,
+        dimensions: profile.defaultDimensions,
+        intensity: 'standard',
         faithfulToSource,
         customInstruction: aiInstruction,
       });
@@ -700,13 +696,21 @@ export function ScriptView(): React.JSX.Element {
     }
   };
 
-  const handleExpandSelection = async (): Promise<void> => {
+  const handleExpandSelection = async (
+    target?: { stage: StageTab; start: number; end: number; text: string } | null
+  ): Promise<void> => {
+    const sel = target ?? quotedSelection ?? selectionRange;
     const bridge = window.airDirector;
-    if (!bridge || !index || !activeUnit || !selectionRange || !selectionRange.text.trim()) return;
-    const fullText = storyViewMode === 'source' ? sourceDraft : expandedDraft || sourceDraft;
+    if (!bridge || !index || !activeUnit || !sel || !sel.text.trim()) return;
+    const fullText =
+      sel.stage === 'script'
+        ? scriptDraft
+        : storyViewMode === 'source'
+          ? sourceDraft
+          : expandedDraft || sourceDraft;
     const runId = `expand-sel-${Date.now().toString(36)}`;
     setAiRunningId(runId);
-    setAiRunningLabel(zh ? '正在局部扩写选中片段...' : 'Expanding selection...');
+    setAiRunningLabel(zh ? '正在优化引用片段...' : 'Refining quoted selection...');
     setAiPreview(null);
     setFeedback(null);
 
@@ -715,8 +719,8 @@ export function ScriptView(): React.JSX.Element {
         index,
         unit: activeUnit,
         fullText,
-        selectedText: selectionRange.text,
-        dimensions,
+        selectedText: sel.text,
+        dimensions: profile.defaultDimensions,
         customInstruction: aiInstruction,
       });
       const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
@@ -724,11 +728,11 @@ export function ScriptView(): React.JSX.Element {
         setAiPreview({
           kind: 'expand_selection',
           text: res.stdout.trim(),
-          sourceCharCount: countNonWhitespaceChars(selectionRange.text),
-          selectionRange: { start: selectionRange.start, end: selectionRange.end },
+          sourceCharCount: countNonWhitespaceChars(sel.text),
+          selectionRange: { stage: sel.stage, start: sel.start, end: sel.end },
         });
       } else {
-        setFeedback({ type: 'err', text: res.error || res.stderr.trim() || '局部扩写失败' });
+        setFeedback({ type: 'err', text: res.error || res.stderr.trim() || '局部优化失败' });
       }
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -736,6 +740,16 @@ export function ScriptView(): React.JSX.Element {
       setAiRunningId(null);
       setAiRunningLabel('');
     }
+  };
+
+  const handleQuoteSelectionToSidebar = (): void => {
+    if (!selectionRange || !selectionRange.text.trim()) return;
+    setQuotedSelection({ ...selectionRange });
+    setRightOpen(true);
+    setSelectionRange(null);
+    window.requestAnimationFrame(() => {
+      aiPromptTextareaRef.current?.focus();
+    });
   };
 
   const handleBatchExpand = async (): Promise<void> => {
@@ -781,8 +795,8 @@ export function ScriptView(): React.JSX.Element {
           unit,
           currentText: rawText,
           ...rolling,
-          dimensions,
-          intensity,
+          dimensions: profile.defaultDimensions,
+          intensity: 'standard',
           faithfulToSource,
           customInstruction: aiInstruction,
         });
@@ -1043,21 +1057,35 @@ export function ScriptView(): React.JSX.Element {
 
     try {
       if (aiPreview.kind === 'expand_selection' && aiPreview.selectionRange) {
-        const base = expandedDraft.trim() ? expandedDraft : sourceDraft;
-        const { start, end } = aiPreview.selectionRange;
-        const nextText = `${base.slice(0, start)}${aiPreview.text}${base.slice(end)}`;
-        setExpandedDraft(nextText);
-        const res = await bridge.saveScriptUnit({
-          unitId: activeUnit.id,
-          field: 'expanded',
-          content: nextText,
-          storySummary: buildSummarySnippet(nextText),
-        });
-        setIndex(res.index);
-        setUnitContent(res.content);
-        setUnitDirty((prev) => ({ ...prev, expanded: false }));
-        setStoryViewMode('expanded');
+        const { stage: selStage, start, end } = aiPreview.selectionRange;
+        if (selStage === 'script') {
+          const nextText = `${scriptDraft.slice(0, start)}${aiPreview.text}${scriptDraft.slice(end)}`;
+          setScriptDraft(nextText);
+          const res = await bridge.saveScriptUnit({
+            unitId: activeUnit.id,
+            field: 'script',
+            content: nextText,
+          });
+          setIndex(res.index);
+          setUnitContent(res.content);
+          setUnitDirty((prev) => ({ ...prev, script: false }));
+        } else {
+          const base = expandedDraft.trim() ? expandedDraft : sourceDraft;
+          const nextText = `${base.slice(0, start)}${aiPreview.text}${base.slice(end)}`;
+          setExpandedDraft(nextText);
+          const res = await bridge.saveScriptUnit({
+            unitId: activeUnit.id,
+            field: 'expanded',
+            content: nextText,
+            storySummary: buildSummarySnippet(nextText),
+          });
+          setIndex(res.index);
+          setUnitContent(res.content);
+          setUnitDirty((prev) => ({ ...prev, expanded: false }));
+          setStoryViewMode('expanded');
+        }
         setSelectionRange(null);
+        setQuotedSelection(null);
       } else if (aiPreview.kind === 'expand_chapter') {
         const nextText =
           mode === 'append' && expandedDraft.trim()
@@ -1097,12 +1125,6 @@ export function ScriptView(): React.JSX.Element {
     }
   };
 
-  const toggleDimension = (dim: ExpansionDimension): void => {
-    setDimensions((prev) =>
-      prev.includes(dim) ? prev.filter((d) => d !== dim) : [...prev, dim]
-    );
-  };
-
   const handleStorySelect = (): void => {
     const el = storyTextareaRef.current;
     if (!el) return;
@@ -1110,8 +1132,23 @@ export function ScriptView(): React.JSX.Element {
     const end = el.selectionEnd;
     if (end > start) {
       const selected = el.value.slice(start, end);
-      if (selected.trim().length >= 4) {
-        setSelectionRange({ start, end, text: selected });
+      if (selected.trim().length >= 2) {
+        setSelectionRange({ stage: 'story', start, end, text: selected });
+        return;
+      }
+    }
+    setSelectionRange(null);
+  };
+
+  const handleScriptSelect = (): void => {
+    const el = scriptTextareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    if (end > start) {
+      const selected = el.value.slice(start, end);
+      if (selected.trim().length >= 2) {
+        setSelectionRange({ stage: 'script', start, end, text: selected });
         return;
       }
     }
@@ -1721,25 +1758,6 @@ export function ScriptView(): React.JSX.Element {
             </div>
           )}
 
-          {stage === 'story' && selectionRange && !storyLocked && (
-            <div className="mx-4 mt-3 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-blue-500/35 bg-blue-500/10 px-3 py-1.5 text-xs text-blue-200">
-              <span>
-                {zh
-                  ? `已选中 ${countNonWhitespaceChars(selectionRange.text)} 字片段，可原地加入细节与心理活动`
-                  : `Selected ${countNonWhitespaceChars(selectionRange.text)} chars for targeted expansion`}
-              </span>
-              <button
-                type="button"
-                disabled={aiRunningId !== null}
-                onClick={() => void handleExpandSelection()}
-                className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-500 disabled:opacity-50"
-              >
-                <Sparkles className="h-3 w-3" />
-                {zh ? '划词扩写选中段' : 'Expand Selection'}
-              </button>
-            </div>
-          )}
-
           {stage === 'story' && sourceDraft.trim() && !expandedDraft.trim() && !storyLocked && (
             <div className="mx-4 mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
               <span>
@@ -1762,7 +1780,32 @@ export function ScriptView(): React.JSX.Element {
           )}
 
           {/* Main Editor Area */}
-          <div className="flex-1 min-h-0 overflow-hidden p-4">
+          <div className="relative flex-1 min-h-0 overflow-hidden p-4">
+            {selectionRange &&
+              ((stage === 'story' && !storyLocked) || (stage === 'script' && !scriptLocked && viewingVersion === null)) && (
+                <div
+                  className="toast-enter absolute bottom-7 right-7 z-20 flex items-center gap-2 rounded-xl border border-blue-500/40 px-3 py-1.5 text-xs backdrop-blur-xl"
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    color: 'var(--text-primary)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  <span className="text-[11px] text-slate-400">
+                    {zh
+                      ? `已选 ${countNonWhitespaceChars(selectionRange.text)} 字`
+                      : `${countNonWhitespaceChars(selectionRange.text)} chars`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleQuoteSelectionToSidebar}
+                    className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-500"
+                  >
+                    <Quote className="h-3 w-3" />
+                    {zh ? '引用到智能体' : 'Quote to AI'}
+                  </button>
+                </div>
+              )}
             {loadingUnit ? (
               <div className="flex h-full items-center justify-center text-xs text-slate-500">
                 {zh ? '加载章节内容...' : 'Loading chapter...'}
@@ -1874,6 +1917,7 @@ export function ScriptView(): React.JSX.Element {
                     ref={scriptTextareaRef}
                     readOnly={scriptLocked || viewingVersion !== null}
                     value={viewingVersion !== null ? viewingVersionText : scriptDraft}
+                    onSelect={handleScriptSelect}
                     onChange={(e) => {
                       setScriptDraft(e.target.value);
                       setUnitDirty((prev) => ({ ...prev, script: true }));
@@ -1892,6 +1936,7 @@ export function ScriptView(): React.JSX.Element {
                 ref={scriptTextareaRef}
                 readOnly={scriptLocked || viewingVersion !== null}
                 value={viewingVersion !== null ? viewingVersionText : scriptDraft}
+                onSelect={handleScriptSelect}
                 onChange={(e) => {
                   setScriptDraft(e.target.value);
                   setUnitDirty((prev) => ({ ...prev, script: true }));
@@ -1921,10 +1966,10 @@ export function ScriptView(): React.JSX.Element {
                 <Bot className="h-3.5 w-3.5 text-blue-400" />
                 {stage === 'story'
                   ? zh
-                    ? '故事扩写智能体'
-                    : 'STORY EXPANSION AI'
+                    ? '故事智能体'
+                    : 'STORY AI'
                   : zh
-                    ? '剧本改编智能体'
+                    ? '剧本智能体'
                     : 'SCREENPLAY AI'}
               </div>
               <SelectMenu
@@ -1942,21 +1987,46 @@ export function ScriptView(): React.JSX.Element {
             </div>
 
             <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3.5">
+              {/* Quoted Selection Context Card */}
+              {quotedSelection && (
+                <div className="shrink-0 rounded-xl border border-blue-500/35 bg-blue-500/[0.07] p-2.5">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-300">
+                      <Quote className="h-3 w-3" />
+                      {zh
+                        ? `引用片段 · ${countNonWhitespaceChars(quotedSelection.text)} 字`
+                        : `Quoted · ${countNonWhitespaceChars(quotedSelection.text)} chars`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuotedSelection(null)}
+                      title={zh ? '移除引用' : 'Remove quote'}
+                      className="flex h-4 w-4 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-slate-200"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <p className="line-clamp-3 border-l-2 border-blue-500/60 pl-2 text-[11px] leading-relaxed text-slate-300">
+                    {quotedSelection.text}
+                  </p>
+                </div>
+              )}
+
               {/* Primary Area: Prompt Input */}
               <div
                 className={`flex flex-col ${
-                  aiPreview ? 'h-32 shrink-0' : 'flex-1 min-h-[160px]'
+                  aiPreview ? 'h-28 shrink-0' : 'flex-1 min-h-[160px]'
                 }`}
               >
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-slate-300">
-                    {stage === 'story'
+                    {quotedSelection
                       ? zh
-                        ? '扩写与优化提示词'
-                        : 'Expansion Prompt'
+                        ? '针对引用片段的指令'
+                        : 'Instruction for Quote'
                       : zh
-                        ? '改编与优化提示词'
-                        : 'Adaptation Prompt'}
+                        ? '提示词'
+                        : 'Prompt'}
                   </span>
                   <span
                     title={
@@ -1971,12 +2041,15 @@ export function ScriptView(): React.JSX.Element {
                   </span>
                 </div>
                 <textarea
+                  ref={aiPromptTextareaRef}
                   value={aiInstruction}
                   onChange={(e) => setAiInstruction(e.target.value)}
                   onKeyDown={(e) => {
                     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && aiRunningId === null) {
                       e.preventDefault();
-                      if (stage === 'story' && !storyLocked) {
+                      if (quotedSelection) {
+                        void handleExpandSelection(quotedSelection);
+                      } else if (stage === 'story' && !storyLocked) {
                         void handleExpandCurrentChapter();
                       } else if (stage === 'script' && !scriptLocked) {
                         void handleConvertCurrentToScript();
@@ -1984,131 +2057,46 @@ export function ScriptView(): React.JSX.Element {
                     }
                   }}
                   placeholder={
-                    stage === 'story'
+                    quotedSelection
                       ? zh
-                        ? '描述本段故事的扩写与优化思路...\n例如：加强雨夜街角的环境氛围与压迫感，放慢两人对视前的节奏，用微动作表现人物内心的犹豫。'
-                        : 'Describe how to expand or refine this story section...'
-                      : zh
-                        ? '描述本段剧本的改编要求...\n例如：控制在 3 个场次内，节奏紧凑，用动作与表情替代心理独白。'
-                        : 'Describe how to adapt or refine this screenplay section...'
+                        ? '说明如何修改或优化上面的引用片段...\n例如：精简冗余描写、改成更紧张的对白、补充环境与微动作细节。'
+                        : 'Describe how to refine the quoted selection...'
+                      : stage === 'story'
+                        ? zh
+                          ? '输入扩写、润色或优化思路（⌘/Ctrl + Enter 执行）...\n例如：扩写至 2 倍篇幅并加强雨夜压迫感，或精简本段节奏、优化人物对白。'
+                          : 'Describe how to expand, polish, or refine this section...'
+                        : zh
+                          ? '输入改编或优化要求（⌘/Ctrl + Enter 执行）...\n例如：控制在 3 个场次内，节奏紧凑，用动作与微表情替代内心独白。'
+                          : 'Describe how to adapt or refine this screenplay section...'
                   }
                   className="flex-1 w-full resize-none rounded-xl border border-white/10 bg-[#11141b] p-3 text-xs leading-6 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
                 />
               </div>
 
-              {/* Auxiliary Parameters (Compact) */}
+              {/* Minimal Auxiliary Option */}
               {stage === 'story' ? (
-                <div className="shrink-0 space-y-2.5 rounded-xl border border-white/10 bg-[#141821] p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="shrink-0 text-[11px] text-slate-400">
-                      {zh ? '幅度' : 'Depth'}
-                    </span>
-                    <div className="grid flex-1 grid-cols-3 gap-1">
-                      {(
-                        [
-                          ['light', zh ? '微调 1.2x' : '1.2x'],
-                          ['standard', zh ? '标准 2x' : '2x'],
-                          ['deep', zh ? '深度 3x' : '3x'],
-                        ] as const
-                      ).map(([k, label]) => (
-                        <button
-                          key={k}
-                          type="button"
-                          onClick={() => setIntensity(k)}
-                          className={`rounded-md border py-1 text-[11px] transition ${
-                            intensity === k
-                              ? 'border-blue-500/50 bg-blue-500/20 font-medium text-blue-200'
-                              : 'border-white/10 bg-[#11141b] text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
-                      <input
-                        type="checkbox"
-                        checked={faithfulToSource}
-                        onChange={(e) => setFaithfulToSource(e.target.checked)}
-                        className="accent-blue-500"
-                      />
-                      <span>{zh ? '严守原著主线' : 'Faithful to plot'}</span>
-                    </label>
-
-                    <button
-                      type="button"
-                      onClick={() => setDimensionsOpen((v) => !v)}
-                      className="inline-flex items-center gap-0.5 text-[11px] text-slate-400 hover:text-slate-200"
-                    >
-                      <span>
-                        {zh ? `侧重维度 (${dimensions.length})` : `Focus (${dimensions.length})`}
-                      </span>
-                      {dimensionsOpen ? (
-                        <ChevronDown className="h-3 w-3" />
-                      ) : (
-                        <ChevronRight className="h-3 w-3" />
-                      )}
-                    </button>
-                  </div>
-
-                  {dimensionsOpen && (
-                    <div className="flex flex-wrap gap-1 border-t border-white/10 pt-2">
-                      {ALL_DIMENSIONS.map((dim) => {
-                        const active = dimensions.includes(dim);
-                        return (
-                          <button
-                            key={dim}
-                            type="button"
-                            onClick={() => toggleDimension(dim)}
-                            className={`rounded-md border px-2 py-0.5 text-[10px] transition ${
-                              active
-                                ? 'border-blue-500/50 bg-blue-500/20 text-blue-200'
-                                : 'border-white/10 bg-[#11141b] text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {zh ? EXPANSION_DIMENSION_LABELS[dim].zh : EXPANSION_DIMENSION_LABELS[dim].en}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 px-0.5 text-[11px] text-slate-400 hover:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={faithfulToSource}
+                    onChange={(e) => setFaithfulToSource(e.target.checked)}
+                    className="accent-blue-500"
+                  />
+                  <span>{zh ? '严守原著主线与结局' : 'Stay faithful to source plot'}</span>
+                </label>
               ) : (
                 preset === 'film' && (
-                  <div className="shrink-0 rounded-xl border border-white/10 bg-[#141821] p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="shrink-0 text-[11px] text-slate-400">
-                        {zh ? '心理戏' : 'Inner'}
-                      </span>
-                      <div className="grid flex-1 grid-cols-2 gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setVoiceoverPolicy('visual_first')}
-                          className={`rounded-md border py-1 text-[11px] transition ${
-                            voiceoverPolicy === 'visual_first'
-                              ? 'border-blue-500/50 bg-blue-500/20 font-medium text-blue-200'
-                              : 'border-white/10 bg-[#11141b] text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {zh ? '动作外化优先' : 'Visual First'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setVoiceoverPolicy('allow_vo')}
-                          className={`rounded-md border py-1 text-[11px] transition ${
-                            voiceoverPolicy === 'allow_vo'
-                              ? 'border-blue-500/50 bg-blue-500/20 font-medium text-blue-200'
-                              : 'border-white/10 bg-[#11141b] text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {zh ? '允许画外音' : 'Allow V.O.'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  <label className="flex shrink-0 cursor-pointer items-center gap-1.5 px-0.5 text-[11px] text-slate-400 hover:text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={voiceoverPolicy === 'allow_vo'}
+                      onChange={(e) =>
+                        setVoiceoverPolicy(e.target.checked ? 'allow_vo' : 'visual_first')
+                      }
+                      className="accent-blue-500"
+                    />
+                    <span>{zh ? '允许关键画外音 (V.O.)' : 'Allow selective voiceover (V.O.)'}</span>
+                  </label>
                 )
               )}
 
@@ -2198,7 +2186,17 @@ export function ScriptView(): React.JSX.Element {
                 className="shrink-0 space-y-1.5 border-t pt-3"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
-                {stage === 'story' ? (
+                {quotedSelection ? (
+                  <button
+                    type="button"
+                    disabled={aiRunningId !== null}
+                    onClick={() => void handleExpandSelection(quotedSelection)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {zh ? 'AI 优化引用片段' : 'Refine Quoted Selection'}
+                  </button>
+                ) : stage === 'story' ? (
                   <>
                     <button
                       type="button"
@@ -2207,7 +2205,7 @@ export function ScriptView(): React.JSX.Element {
                       className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
-                      {zh ? 'AI 扩写当前段' : 'Expand Current Section'}
+                      {zh ? 'AI 扩写 / 优化当前段' : 'Expand / Refine Section'}
                     </button>
                     {index.units.length > 1 && (
                       <button

@@ -8,7 +8,6 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  Shuffle,
   Sparkles,
   Square,
   Undo2,
@@ -69,17 +68,6 @@ function buildResultMediaUrl(
     return `airmedia://project/${encodeURIComponent(activeProjectId)}/${encodeRelPath(result.relPath)}`;
   }
   return null;
-}
-
-function parseTagInput(raw: string): string[] {
-  return Array.from(
-    new Set(
-      raw
-        .split(/[\s,，、;；]+/)
-        .map((t) => t.replace(/^#+/, '').trim().toLowerCase())
-        .filter(Boolean)
-    )
-  );
 }
 
 function buildPolishInstruction(
@@ -167,11 +155,6 @@ export function AssetGenerationSidebar({
   const [showNegative, setShowNegative] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
-  const [steps, setSteps] = useState<number>(30);
-  const [seedInput, setSeedInput] = useState<string>('');
-  const [customTitle, setCustomTitle] = useState<string>('');
-  const [tagsInput, setTagsInput] = useState<string>('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Execution state
   const [generating, setGenerating] = useState(false);
@@ -287,11 +270,6 @@ export function AssetGenerationSidebar({
     });
   };
 
-  const handleRandomizeSeed = (): void => {
-    const randomSeed = Math.floor(Math.random() * 2_147_483_647) + 1;
-    setSeedInput(String(randomSeed));
-  };
-
   const handlePolishPrompt = async (): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge) return;
@@ -403,13 +381,6 @@ export function AssetGenerationSidebar({
       return;
     }
 
-    const parsedSeed =
-      seedInput.trim() === ''
-        ? null
-        : Number.isFinite(Number(seedInput.trim()))
-          ? Math.trunc(Number(seedInput.trim()))
-          : null;
-
     const payloadRefs: AssetImg2ImgReference[] = references.map((r) => {
       if (r.kind === 'local_file') {
         return { kind: 'local_file', absPath: r.absPath!, fileName: r.fileName };
@@ -426,8 +397,8 @@ export function AssetGenerationSidebar({
       stage: 'queued',
       percent: 4,
       message: isZh
-        ? `正在准备 ${activeWorkflowId} ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
-        : `Preparing ${activeWorkflowId} job…`,
+        ? `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
+        : 'Preparing generation job…',
     });
 
     try {
@@ -441,10 +412,6 @@ export function AssetGenerationSidebar({
         references: payloadRefs,
         aspectRatio,
         upscale4k,
-        steps: Math.max(1, Math.min(60, Math.round(steps) || 30)),
-        seed: parsedSeed,
-        title: customTitle.trim() || undefined,
-        tags: parseTagInput(tagsInput),
       });
       setHistory((prev) => [result, ...prev.slice(0, 9)]);
       onGenerated(result);
@@ -787,90 +754,6 @@ export function AssetGenerationSidebar({
               };
             })}
           />
-        </div>
-
-        {/* Advanced Options */}
-        <div className="space-y-2 border-t border-white/8 pt-2">
-          <button
-            type="button"
-            onClick={() => setShowAdvanced((v) => !v)}
-            className="flex w-full items-center justify-between text-[11px] font-medium text-slate-400 hover:text-slate-200"
-          >
-            <span>{isZh ? '高级参数与元信息' : 'Advanced & Metadata'}</span>
-            {showAdvanced ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          {showAdvanced && (
-            <div className="space-y-2.5 pt-1">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-[10px] text-slate-400">
-                    {isZh ? '采样步数 (Steps)' : 'Steps'}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={steps}
-                    onChange={(e) => setSteps(Number(e.target.value) || 30)}
-                    className="mono w-full rounded-md border border-white/10 bg-[#0f131b] px-2.5 py-1.5 text-xs text-slate-100 focus:border-blue-500/60 focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] text-slate-400">
-                    {isZh ? '种子 (留空随机)' : 'Seed (blank = random)'}
-                  </label>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      value={seedInput}
-                      onChange={(e) => setSeedInput(e.target.value.replace(/[^\d]/g, ''))}
-                      placeholder={isZh ? '随机' : 'Random'}
-                      className="mono w-full rounded-md border border-white/10 bg-[#0f131b] px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleRandomizeSeed}
-                      title={isZh ? '随机种子' : 'Randomize Seed'}
-                      className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38]"
-                    >
-                      <Shuffle className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] text-slate-400">
-                  {isZh ? '资产标题（可选）' : 'Asset Title (Optional)'}
-                </label>
-                <input
-                  type="text"
-                  value={customTitle}
-                  onChange={(e) => setCustomTitle(e.target.value)}
-                  placeholder={isZh ? '留空将按提示词自动命名' : 'Auto-named from prompt if empty'}
-                  className="w-full rounded-md border border-white/10 bg-[#0f131b] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] text-slate-400">
-                  {isZh ? '附加标签（空格或逗号分隔）' : 'Extra Tags'}
-                </label>
-                <input
-                  type="text"
-                  value={tagsInput}
-                  onChange={(e) => setTagsInput(e.target.value)}
-                  placeholder={isZh ? '例如：女主 夜景 电影感' : 'e.g. hero, night, cinematic'}
-                  className="w-full rounded-md border border-white/10 bg-[#0f131b] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                />
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Error Display */}

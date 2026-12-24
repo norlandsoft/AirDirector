@@ -742,14 +742,9 @@ export function AssetGenerationSidebar({
                   : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
               }`}
             >
-              <div className="flex items-center gap-1.5 text-xs font-medium">
-                <span>{isZh ? '4K 超分' : '4K Upscale'}</span>
-                <span className="rounded bg-blue-500/25 px-1 py-0.5 text-[9px] text-blue-300">
-                  A02
-                </span>
-              </div>
+              <div className="text-xs font-medium">{isZh ? '4K 超分' : '4K Upscale'}</div>
               <div className="text-[10px] text-slate-400">
-                {isZh ? 'Kandinsky 2x 高保真放大' : 'Kandinsky 2x SR'}
+                {isZh ? '2x 高保真放大' : '2x High-Fidelity SR'}
               </div>
             </button>
           </div>
@@ -923,7 +918,7 @@ export function AssetGenerationSidebar({
                         </span>
                         {item.upscaled4k && (
                           <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
-                            4K · A02
+                            4K
                           </span>
                         )}
                         <span>

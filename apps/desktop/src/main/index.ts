@@ -1500,19 +1500,20 @@ function registerIpcHandlers(): void {
               message: '正在计算 SHA-256 并写入资产库…',
             });
 
+            const effectiveWorkflowId: 'G01' | 'G02' = built.workflowId ?? workflowId;
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
             const ext = path.extname(imageFile.filename).toLowerCase() || '.png';
-            const prefix = built.workflowId === 'G02' ? 'img2img' : 'txt2img';
+            const prefix = effectiveWorkflowId === 'G02' ? 'img2img' : 'txt2img';
             const outFileName = `${prefix}_${timestamp}_${seed}${ext}`;
             const defaultTitle =
               input.title?.trim() ||
-              `${built.workflowId === 'G02' ? '图生图' : '文生图'} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`;
+              `${effectiveWorkflowId === 'G02' ? '图生图' : '文生图'} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`;
             const mergedTags = Array.from(
-              new Set([prefix, built.workflowId.toLowerCase(), 'generated', ...(input.tags ?? [])])
+              new Set([prefix, effectiveWorkflowId.toLowerCase(), 'generated', ...(input.tags ?? [])])
             );
             const metadata = {
-              generator: `comfyui:${built.workflowId}`,
-              workflowId: built.workflowId,
+              generator: `comfyui:${effectiveWorkflowId}`,
+              workflowId: effectiveWorkflowId,
               workstationId: targetWs.id,
               workstationName: targetWs.name,
               prompt: input.prompt,
@@ -1560,7 +1561,7 @@ function registerIpcHandlers(): void {
 
             result = {
               jobId,
-              workflowId: built.workflowId,
+              workflowId: effectiveWorkflowId,
               scope: input.scope,
               sha256: saved.sha256,
               relPath: saved.relPath,
@@ -1580,7 +1581,7 @@ function registerIpcHandlers(): void {
               stage: 'completed',
               percent: 100,
               message:
-                built.workflowId === 'G02'
+                effectiveWorkflowId === 'G02'
                   ? 'G02 图生图已完成并入库'
                   : 'G01 文生图已完成并入库',
             });

@@ -310,6 +310,12 @@ export class ProjectDB {
     if (!cols.some((c) => c.name === 'continuity_note')) {
       this.db.exec("ALTER TABLE chapters ADD COLUMN continuity_note TEXT NOT NULL DEFAULT ''");
     }
+    if (!cols.some((c) => c.name === 'source_unit_id')) {
+      this.db.exec('ALTER TABLE chapters ADD COLUMN source_unit_id TEXT');
+    }
+    if (!cols.some((c) => c.name === 'source_unit_title')) {
+      this.db.exec('ALTER TABLE chapters ADD COLUMN source_unit_title TEXT');
+    }
   }
 
   private parseShotBrief(raw: unknown): ShotBriefMeta | undefined {
@@ -382,7 +388,7 @@ export class ProjectDB {
   listChapters(): ChapterRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT id, code, title, continuity_note, sort_order, cache_status, cache_rel_path, cache_hash, updated_at
+        `SELECT id, code, title, continuity_note, source_unit_id, source_unit_title, sort_order, cache_status, cache_rel_path, cache_hash, updated_at
          FROM chapters ORDER BY sort_order ASC`
       )
       .all() as Array<Record<string, unknown>>;
@@ -391,6 +397,8 @@ export class ProjectDB {
       code: String(r.code),
       title: String(r.title),
       continuityNote: String(r.continuity_note ?? ''),
+      sourceUnitId: r.source_unit_id ? String(r.source_unit_id) : null,
+      sourceUnitTitle: r.source_unit_title ? String(r.source_unit_title) : null,
       sortOrder: Number(r.sort_order),
       cacheStatus: r.cache_status as CacheStatus,
       cacheRelPath: r.cache_rel_path ? String(r.cache_rel_path) : null,
@@ -728,19 +736,39 @@ export class ProjectDB {
           .get(ch.code) as { id: string } | undefined;
 
         let chapterId: string;
+        const sourceUnitId = ch.sourceUnitId?.trim() || null;
+        const sourceUnitTitle = ch.sourceUnitTitle?.trim() || null;
+        const continuityNote = ch.continuityNote?.trim() ?? '';
         if (chRow) {
           chapterId = chRow.id;
           this.db
-            .prepare('UPDATE chapters SET title = ?, updated_at = ? WHERE id = ?')
-            .run(ch.title, now, chapterId);
+            .prepare(
+              `UPDATE chapters
+               SET title = ?,
+                   continuity_note = CASE WHEN ? != '' THEN ? ELSE continuity_note END,
+                   source_unit_id = COALESCE(?, source_unit_id),
+                   source_unit_title = COALESCE(?, source_unit_title),
+                   updated_at = ?
+               WHERE id = ?`
+            )
+            .run(ch.title, continuityNote, continuityNote, sourceUnitId, sourceUnitTitle, now, chapterId);
         } else {
           chapterId = `${projectId}-${ch.code}`;
           this.db
             .prepare(
-              `INSERT INTO chapters (id, code, title, sort_order, updated_at)
-               VALUES (?, ?, ?, ?, ?)`
+              `INSERT INTO chapters (id, code, title, continuity_note, source_unit_id, source_unit_title, sort_order, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
             )
-            .run(chapterId, ch.code, ch.title, nextChapterSort++, now);
+            .run(
+              chapterId,
+              ch.code,
+              ch.title,
+              continuityNote,
+              sourceUnitId,
+              sourceUnitTitle,
+              nextChapterSort++,
+              now
+            );
         }
         chaptersUpserted += 1;
 

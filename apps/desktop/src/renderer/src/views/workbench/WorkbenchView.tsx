@@ -961,25 +961,41 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           setSelectedChapterId(ch.id);
                         }
                       }}
-                      className={`group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-md border px-2 py-2 text-left text-xs transition ${
+                      className={`group flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-left transition ${
                         selectedChapterId === ch.id
-                          ? 'border-blue-500/35 bg-blue-500/15 text-blue-300'
-                          : 'border-transparent text-slate-300 hover:bg-white/5'
+                          ? 'border-blue-500/45 bg-blue-500/12 text-blue-200'
+                          : 'border-transparent text-slate-200 hover:border-white/10 hover:bg-white/[0.03]'
                       }`}
                     >
-                      <span className="flex min-w-0 items-center gap-1.5">
+                      {/* Row 1: Drag Grip + Scene Code + Title */}
+                      <div className="flex min-w-0 items-center gap-1.5">
                         <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-600 transition group-hover:text-slate-400 active:cursor-grabbing" />
-                        <span className="truncate">
-                          <span className="mono mr-1.5 text-[10px] text-slate-400">
-                            {displayCode}
-                          </span>
+                        <span className="mono shrink-0 text-[10px] font-semibold text-blue-400">
+                          {displayCode}
+                        </span>
+                        <span
+                          title={ch.title}
+                          className="truncate text-xs font-medium text-slate-100"
+                        >
                           {ch.title}
                         </span>
-                      </span>
-                      <span className="flex shrink-0 items-center gap-1">
-                        <span className="mono text-[10px] text-slate-500">
-                          {isZh ? `${count} 镜` : count}
-                        </span>
+                      </div>
+
+                      {/* Row 2: Linked Script Chapter + Delete Action */}
+                      <div className="flex h-5 items-center justify-between gap-1.5 pl-5">
+                        {ch.sourceUnitTitle ? (
+                          <span
+                            title={ch.sourceUnitTitle}
+                            className="inline-flex max-w-[160px] items-center gap-1 truncate rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400"
+                          >
+                            <FileText className="h-2.5 w-2.5 shrink-0 text-slate-500" />
+                            <span className="truncate">{ch.sourceUnitTitle}</span>
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-600">
+                            {isZh ? '未关联章节' : 'Unlinked'}
+                          </span>
+                        )}
                         <button
                           type="button"
                           title={isZh ? '删除场景' : 'Delete scene'}
@@ -993,11 +1009,15 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                               shotCount: count,
                             });
                           }}
-                          className="flex h-5 w-5 items-center justify-center rounded text-slate-500 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100 focus:opacity-100"
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-400 ${
+                            selectedChapterId === ch.id
+                              ? 'opacity-100'
+                              : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                          }`}
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
-                      </span>
+                      </div>
                     </div>
                     {isDragOverAfter && (
                       <div className="pointer-events-none absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full bg-blue-400" />

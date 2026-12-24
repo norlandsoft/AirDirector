@@ -111,6 +111,8 @@ export interface ChapterRecord {
   code: string;
   title: string;
   continuityNote: string;
+  sourceUnitId?: string | null;
+  sourceUnitTitle?: string | null;
   sortOrder: number;
   cacheStatus: CacheStatus;
   cacheRelPath: string | null;
@@ -195,6 +197,8 @@ export const StoryboardImportChapterSchema = z.object({
     .regex(/^[a-zA-Z0-9_-]+$/, 'chapter code must be alphanumeric/hyphen/underscore'),
   title: z.string().min(1).max(200),
   continuityNote: z.string().max(4000).optional(),
+  sourceUnitId: z.string().max(64).optional(),
+  sourceUnitTitle: z.string().max(200).optional(),
   shots: z.array(StoryboardImportShotSchema).min(1),
 });
 

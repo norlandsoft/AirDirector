@@ -1083,6 +1083,8 @@ export function ScriptView(): React.JSX.Element {
         ...parsed.data,
         chapters: parsed.data.chapters.map((ch) => ({
           ...ch,
+          sourceUnitId: unit.id,
+          sourceUnitTitle: unit.title,
           code: usedCodes.has(ch.code.toUpperCase()) ? nextFreeCode() : (() => {
             usedCodes.add(ch.code.toUpperCase());
             return ch.code;

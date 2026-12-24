@@ -1506,7 +1506,7 @@ function registerIpcHandlers(): void {
                   jobId,
                   stage: 'upscaling',
                   percent: 74,
-                  message: '正在释放显存并启动 A02 4K 超分…',
+                  message: '正在准备 4K 超分…',
                 });
                 try {
                   await client.freeVram();
@@ -1535,7 +1535,7 @@ function registerIpcHandlers(): void {
                   jobId,
                   stage: 'upscaling',
                   percent: 80,
-                  message: `A02 正在超分至 4K (${a02.width}×${a02.height})…`,
+                  message: `正在超分至 4K (${a02.width}×${a02.height})…`,
                 });
 
                 const a02Outputs = await client.waitForPrompt(a02PromptId, {
@@ -1550,14 +1550,14 @@ function registerIpcHandlers(): void {
                       percent: Math.round(80 + ratio * 11),
                       step,
                       maxSteps,
-                      message: `A02 4K 超分进度 ${step}/${maxSteps}…`,
+                      message: `4K 超分进度 ${step}/${maxSteps}…`,
                     });
                   },
                 });
 
                 const a02File = pickComfyImageOutputs(a02Outputs)[0];
                 if (!a02File) {
-                  throw new Error('A02 超分完成但未检测到输出图像文件');
+                  throw new Error('4K 超分完成但未检测到输出图像文件');
                 }
 
                 emitAssetGenProgress({
@@ -1601,7 +1601,7 @@ function registerIpcHandlers(): void {
               new Set([
                 prefix,
                 effectiveWorkflowId.toLowerCase(),
-                ...(upscaled4k ? ['4k', 'a02'] : []),
+                ...(upscaled4k ? ['4k'] : []),
                 'generated',
                 ...(input.tags ?? []),
               ])
@@ -1680,12 +1680,12 @@ function registerIpcHandlers(): void {
               stage: 'completed',
               percent: 100,
               message: upscaled4k
-                ? `${effectiveWorkflowId} + A02 4K 超分已完成并入库`
+                ? '4K 超分已完成并入库'
                 : upscaleError
-                  ? `${effectiveWorkflowId} 已入库（4K 超分失败已降级保留 2K）`
+                  ? '已入库（4K 超分失败已降级保留 2K）'
                   : effectiveWorkflowId === 'G02'
-                    ? 'G02 图生图已完成并入库'
-                    : 'G01 文生图已完成并入库',
+                    ? '图生图已完成并入库'
+                    : '文生图已完成并入库',
             });
           },
         });

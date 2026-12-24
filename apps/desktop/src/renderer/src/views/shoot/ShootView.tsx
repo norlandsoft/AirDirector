@@ -41,7 +41,15 @@ export function ShootView(): React.JSX.Element {
   const [durationSec, setDurationSec] = useState('5');
   const [saving, setSaving] = useState(false);
 
-  const chapterById = useMemo(() => new Map(chapters.map((c) => [c.id, c])), [chapters]);
+  const preset = activeProject?.preset ?? 'film';
+  const groupUnit = preset === 'film' ? 'SC' : preset === 'tutorial' ? 'SEC' : 'SEG';
+  const chapterCodeById = useMemo(
+    () =>
+      new Map(
+        chapters.map((c, idx) => [c.id, `${groupUnit}${String(idx + 1).padStart(2, '0')}`])
+      ),
+    [chapters, groupUnit]
+  );
 
   const filteredShots = useMemo(() => {
     if (filter === 'all') return shots;
@@ -112,7 +120,7 @@ export function ShootView(): React.JSX.Element {
       : isZh
         ? 'ComfyUI · V80（首尾帧生视频）'
         : 'ComfyUI · V80 (Start/End Frames)';
-  const activeChapter = activeShot ? chapterById.get(activeShot.chapterId) : null;
+  const activeChapterCode = activeShot ? chapterCodeById.get(activeShot.chapterId) ?? null : null;
 
   const ingredientSlots = [
     {
@@ -144,7 +152,7 @@ export function ShootView(): React.JSX.Element {
   };
 
   const activeShotSubtitle = activeShot
-    ? `${activeChapter?.code ?? 'SC'} · Shot ${String(activeShot.shotNo).padStart(3, '0')}${activeShot.title ? ` · ${activeShot.title}` : ''}`
+    ? `${activeChapterCode ?? groupUnit} · Shot ${String(activeShot.shotNo).padStart(3, '0')}${activeShot.title ? ` · ${activeShot.title}` : ''}`
     : isZh
       ? '尚未选择镜头'
       : 'No shot selected';
@@ -233,7 +241,7 @@ export function ShootView(): React.JSX.Element {
           ) : (
             filteredShots.map((shot) => {
               const active = shot.id === activeShot?.id;
-              const ch = chapterById.get(shot.chapterId);
+              const chCode = chapterCodeById.get(shot.chapterId);
               const dotClass =
                 shot.status === 'approved'
                   ? 'bg-emerald-400'
@@ -255,7 +263,7 @@ export function ShootView(): React.JSX.Element {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="mono text-[10px] opacity-75">
-                        {ch ? `${ch.code}-` : ''}S{String(shot.shotNo).padStart(2, '0')}
+                        {chCode ? `${chCode}-` : ''}S{String(shot.shotNo).padStart(2, '0')}
                       </span>
                       <span className="truncate text-xs font-medium">
                         {shot.title ?? `Shot ${shot.shotNo}`}
@@ -293,7 +301,7 @@ export function ShootView(): React.JSX.Element {
             <Clapperboard className="h-4 w-4 shrink-0 text-blue-400" />
             <h1 className="truncate text-base font-semibold text-slate-100">
               {activeShot
-                ? `${activeChapter ? `${activeChapter.code} · ` : ''}Shot ${String(activeShot.shotNo).padStart(3, '0')} · ${activeShot.title ?? ''}`
+                ? `${activeChapterCode ? `${activeChapterCode} · ` : ''}Shot ${String(activeShot.shotNo).padStart(3, '0')} · ${activeShot.title ?? ''}`
                 : isZh
                   ? '拍摄与视频生成'
                   : 'Shoot & Generate'}

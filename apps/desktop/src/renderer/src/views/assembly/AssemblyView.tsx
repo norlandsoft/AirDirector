@@ -96,25 +96,33 @@ export function AssemblyView(): React.JSX.Element {
   });
 
   const rulerRef = useRef<HTMLDivElement | null>(null);
-  const chapterById = useMemo(() => new Map(chapters.map((c) => [c.id, c])), [chapters]);
+  const preset = activeProject?.preset ?? 'film';
+  const groupUnit = preset === 'film' ? 'SC' : preset === 'tutorial' ? 'SEC' : 'SEG';
+  const chapterCodeById = useMemo(
+    () =>
+      new Map(
+        chapters.map((c, idx) => [c.id, `${groupUnit}${String(idx + 1).padStart(2, '0')}`])
+      ),
+    [chapters, groupUnit]
+  );
 
   // Build ordered timeline clips from real shots
   const clips: TimelineClip[] = useMemo(() => {
     let cursor = 0;
     return shots.map((shot) => {
-      const ch = chapterById.get(shot.chapterId);
+      const chCode = chapterCodeById.get(shot.chapterId);
       const dur = shot.brief?.durationSec ?? 5;
       const clip: TimelineClip = {
         shot,
         startSec: cursor,
         durationSec: dur,
         endSec: cursor + dur,
-        chapterCode: ch?.code ?? 'ch',
+        chapterCode: chCode ?? groupUnit,
       };
       cursor += dur;
       return clip;
     });
-  }, [shots, chapterById]);
+  }, [shots, chapterCodeById, groupUnit]);
 
   const totalDurationSec = clips.length > 0 ? clips[clips.length - 1].endSec : 30;
 
@@ -125,14 +133,14 @@ export function AssemblyView(): React.JSX.Element {
       if (poolFilter === 'approved' && s.status !== 'approved') return false;
       if (poolFilter === 'pending' && s.status === 'approved') return false;
       if (!q) return true;
-      const ch = chapterById.get(s.chapterId);
+      const chCode = chapterCodeById.get(s.chapterId) ?? '';
       return (
         (s.title ?? '').toLowerCase().includes(q) ||
-        (ch?.code ?? '').toLowerCase().includes(q) ||
+        chCode.toLowerCase().includes(q) ||
         String(s.shotNo).includes(q)
       );
     });
-  }, [shots, poolQuery, poolFilter, chapterById]);
+  }, [shots, poolQuery, poolFilter, chapterCodeById]);
 
   const activeClip = useMemo(() => {
     if (selectedShotId) {
@@ -318,7 +326,6 @@ export function AssemblyView(): React.JSX.Element {
               <div className="space-y-1">
                 {poolShots.map((shot) => {
                   const active = activeClip?.shot.id === shot.id;
-                  const ch = chapterById.get(shot.chapterId);
                   const dur = shot.brief?.durationSec ?? 5;
                   return (
                     <button
@@ -343,7 +350,10 @@ export function AssemblyView(): React.JSX.Element {
                             }`}
                           />
                           <span className="mono text-[10px] opacity-70">
-                            {ch ? `${ch.code}-` : ''}S{String(shot.shotNo).padStart(2, '0')}
+                            {chapterCodeById.get(shot.chapterId)
+                              ? `${chapterCodeById.get(shot.chapterId)}-`
+                              : ''}
+                            S{String(shot.shotNo).padStart(2, '0')}
                           </span>
                           <span className="truncate text-[11px] font-medium">
                             {shot.title ?? `Shot ${shot.shotNo}`}
@@ -741,7 +751,7 @@ export function AssemblyView(): React.JSX.Element {
                         }`}
                       >
                         <span className="truncate">
-                          {ch.code}: {ch.title}
+                          {chapterCodeById.get(ch.id) ?? ch.code}: {ch.title}
                         </span>
                         {cached ? (
                           <CheckCircle2 className="h-3 w-3 shrink-0" />

@@ -60,13 +60,11 @@ function SettingsDragHeader({
   subtitle?: string;
   onClose: () => void;
 }): React.JSX.Element {
-  const { onPointerDown, dragging } = useModalDragHandle();
+  const { onPointerDown } = useModalDragHandle();
   return (
     <header
       onPointerDown={onPointerDown}
-      className={`flex shrink-0 select-none items-start justify-between border-b px-6 py-4 ${
-        dragging ? 'cursor-grabbing' : 'cursor-grab'
-      }`}
+      className="flex shrink-0 cursor-default select-none items-start justify-between border-b px-6 py-4"
       style={{ borderColor: 'var(--border-subtle)' }}
     >
       <div>
@@ -86,13 +84,11 @@ function SettingsDragHeader({
 }
 
 function SettingsSidebarDragTitle({ title }: { title: string }): React.JSX.Element {
-  const { onPointerDown, dragging } = useModalDragHandle();
+  const { onPointerDown } = useModalDragHandle();
   return (
     <div
       onPointerDown={onPointerDown}
-      className={`mb-3 select-none px-2 text-sm font-semibold text-slate-100 ${
-        dragging ? 'cursor-grabbing' : 'cursor-grab'
-      }`}
+      className="mb-3 cursor-default select-none px-2 text-sm font-semibold text-slate-100"
     >
       {title}
     </div>

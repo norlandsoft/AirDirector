@@ -196,9 +196,7 @@ export function ModalDialog({
             <>
               <header
                 onPointerDown={onHeaderPointerDown}
-                className={`flex shrink-0 select-none items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5 ${
-                  dragging ? 'cursor-grabbing' : 'cursor-grab'
-                } ${headerClassName}`}
+                className={`flex shrink-0 cursor-default select-none items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5 ${headerClassName}`}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   {icon && <span className="shrink-0">{icon}</span>}

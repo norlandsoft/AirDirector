@@ -11,6 +11,7 @@ import {
   Film,
   FolderUp,
   History,
+  Layers,
   Loader2,
   Lock,
   LockOpen,
@@ -32,6 +33,7 @@ import {
 import {
   AGENT_CLI_PROVIDERS,
   SCRIPT_PRESET_PROFILES,
+  StoryboardImportPayloadSchema,
   countNonWhitespaceChars,
   formatScriptBibleDocument,
   parseScriptBibleDocument,
@@ -52,6 +54,7 @@ import { FloatingToast } from '../../components/FloatingToast';
 import { useAppStore } from '../../stores/useAppStore';
 import { ImportNovelModal } from './ImportNovelModal';
 import {
+  buildAiStoryboardPrompt,
   buildChapterExpandPrompt,
   buildScreenplayConvertPrompt,
   buildScriptPolishPrompt,
@@ -76,6 +79,9 @@ type AiPreviewKind =
 export function ScriptView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
+  const setChapters = useAppStore((s) => s.setChapters);
+  const setShots = useAppStore((s) => s.setShots);
+  const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const zh = language === 'zh';
 
   const preset: PresetId = activeProject?.preset ?? 'film';
@@ -965,7 +971,114 @@ export function ScriptView(): React.JSX.Element {
       }
       setFeedback({
         type: 'ok',
-        text: zh ? `已将「${unit.title}」转换为剧本` : `Converted "${unit.title}" to script.`,
+        text: zh ? `已将「${unit.title}」生成为剧本` : `Generated script for "${unit.title}".`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setAiRunningId(null);
+      setAiRunningLabel('');
+    }
+  };
+
+  const handleGenerateStoryboardForUnit = async (unit: ScriptUnitMeta): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !index) return;
+
+    const runId = `unit-to-sb-${unit.id}`;
+    setAiRunningId(runId);
+    setAiRunningLabel(
+      zh ? `正在根据「${unit.title}」生成分镜场景...` : `Generating storyboard for "${unit.title}"...`
+    );
+    setFeedback(null);
+
+    try {
+      const latest = (await flushPendingSaves()) ?? index;
+      const content = await bridge.readScriptUnit(unit.id);
+      const scriptText = content.scriptText.trim();
+      const storyText = (content.expandedText.trim() || content.sourceText.trim()).trim();
+      if (!scriptText) {
+        setFeedback({
+          type: 'err',
+          text: zh ? '该段尚未生成剧本，请先点击「生成」将故事转为剧本。' : 'Generate script for this section first.',
+        });
+        return;
+      }
+
+      const prompt = buildAiStoryboardPrompt(
+        latest,
+        [{ unit, storyText, scriptText }],
+        preset
+      );
+      const res = await bridge.runAgentCliTask({
+        runId,
+        agentId: agentSettings?.defaultAgentId ?? selectedAgentId,
+        prompt,
+      });
+      if (!res.ok || !res.stdout.trim()) {
+        setFeedback({
+          type: 'err',
+          text: res.error || res.stderr.trim() || (zh ? '生成分镜失败' : 'Storyboard generation failed.'),
+        });
+        return;
+      }
+
+      const rawJson = extractJsonFromAgentOutput(res.stdout);
+      const parsed = StoryboardImportPayloadSchema.safeParse(rawJson);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        setFeedback({
+          type: 'err',
+          text: zh
+            ? `智能体返回的分镜格式校验失败：${first?.path.join('.') || 'root'} ${first?.message ?? ''}`
+            : `Invalid storyboard payload: ${first?.message ?? ''}`,
+        });
+        return;
+      }
+
+      // Allocate non-colliding scene codes so generating for different sections never overwrites existing scenes
+      const existingChapters = await bridge.listChapters();
+      const usedCodes = new Set(existingChapters.map((c) => c.code.toUpperCase()));
+      const prefix = preset === 'film' ? 'SC' : SCRIPT_PRESET_PROFILES[preset].codePrefix;
+      let seq = 1;
+      const nextFreeCode = (): string => {
+        while (usedCodes.has(`${prefix}${String(seq).padStart(2, '0')}`.toUpperCase())) {
+          seq += 1;
+        }
+        const code = `${prefix}${String(seq).padStart(2, '0')}`;
+        usedCodes.add(code.toUpperCase());
+        seq += 1;
+        return code;
+      };
+
+      const normalizedPayload = {
+        ...parsed.data,
+        chapters: parsed.data.chapters.map((ch) => ({
+          ...ch,
+          code: usedCodes.has(ch.code.toUpperCase()) ? nextFreeCode() : (() => {
+            usedCodes.add(ch.code.toUpperCase());
+            return ch.code;
+          })(),
+        })),
+      };
+
+      const imported = await bridge.importStoryboard(normalizedPayload);
+      const [nextChapters, nextShots] = await Promise.all([
+        bridge.listChapters(),
+        bridge.listAllShots(),
+      ]);
+      setChapters(nextChapters);
+      setShots(nextShots);
+      const lastCreated = nextChapters[nextChapters.length - 1];
+      if (lastCreated) {
+        setSelectedChapterId(lastCreated.id);
+      }
+
+      setFeedback({
+        type: 'ok',
+        text: zh
+          ? `已根据「${unit.title}」生成 ${imported.chaptersUpserted} 个分镜场景，共 ${imported.shotsUpserted} 个镜头`
+          : `Generated ${imported.chaptersUpserted} scene(s) and ${imported.shotsUpserted} shot(s) for "${unit.title}".`,
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -1474,7 +1587,7 @@ export function ScriptView(): React.JSX.Element {
                           </div>
                         ) : (
                           <div
-                            className="flex h-5 items-center"
+                            className="flex h-5 items-center gap-1"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
@@ -1486,8 +1599,8 @@ export function ScriptView(): React.JSX.Element {
                                     ? '该段剧本已锁定'
                                     : 'Script is locked'
                                   : zh
-                                    ? '将此段故事转换为剧本'
-                                    : 'Convert section story to script'
+                                    ? '将此段故事生成为剧本'
+                                    : 'Generate script from section story'
                               }
                               onClick={() => requestConvertUnit(u)}
                               className="inline-flex h-5 items-center gap-1 rounded border border-blue-500/35 bg-blue-500/15 px-1.5 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/25 disabled:opacity-45"
@@ -1497,7 +1610,34 @@ export function ScriptView(): React.JSX.Element {
                               ) : (
                                 <Sparkles className="h-2.5 w-2.5" />
                               )}
-                              <span>{zh ? '转换' : 'Convert'}</span>
+                              <span>{zh ? '生成' : 'Generate'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                aiRunningId !== null ||
+                                (u.scriptStatus === 'empty' &&
+                                  u.scriptCharCount === 0 &&
+                                  !(u.id === activeUnitId && scriptDraft.trim().length > 0))
+                              }
+                              title={
+                                u.scriptStatus === 'empty' && u.scriptCharCount === 0
+                                  ? zh
+                                    ? '请先生成该段剧本'
+                                    : 'Generate script first'
+                                  : zh
+                                    ? '根据当前剧本生成分镜场景与镜头'
+                                    : 'Generate storyboard scenes & shots from this script'
+                              }
+                              onClick={() => void handleGenerateStoryboardForUnit(u)}
+                              className="inline-flex h-5 items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 text-[10px] font-medium text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-45"
+                            >
+                              {aiRunningId === `unit-to-sb-${u.id}` ? (
+                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              ) : (
+                                <Layers className="h-2.5 w-2.5" />
+                              )}
+                              <span>{zh ? '分镜' : 'Shots'}</span>
                             </button>
                           </div>
                         ))}

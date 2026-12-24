@@ -127,6 +127,98 @@ export function buildAiChapterSplitPrompt(rawText: string): string {
   ].join('\n\n');
 }
 
+export function buildSmartSegmentPrompt(paragraphs: string[], projectTitle: string): string {
+  const totalChars = paragraphs.reduce((sum, p) => sum + p.length, 0);
+  const perParaLimit = totalChars > 24000 ? Math.max(120, Math.floor(24000 / Math.max(1, paragraphs.length))) : 2000;
+  const numbered = paragraphs
+    .map((p, idx) => {
+      const preview =
+        p.length > perParaLimit
+          ? `${p.slice(0, Math.floor(perParaLimit * 0.65))} …… ${p.slice(-Math.floor(perParaLimit * 0.35))}`
+          : p;
+      return `[P${idx + 1}] ${preview}`;
+    })
+    .join('\n\n');
+
+  return [
+    '你是专业影视文学策划与结构编辑。请通读以下按自然段编号（[P1] 至 [P' +
+      paragraphs.length +
+      ']）的完整故事内容，根据时间推移、场景切换、情节起承转合将其智能划分为若干结构清晰的段落单元，并为每一段提炼一个精炼、准确、有画面感的标题。',
+    projectTitle.trim() ? `项目名称：${projectTitle.trim()}` : '',
+    `待分段正文（共 ${paragraphs.length} 个自然段）：\n${numbered}`,
+    '---',
+    '请严格只输出一个合法 JSON 对象（不要输出任何解释或正文复述）：',
+    `{
+  "segments": [
+    { "title": "精炼段落标题（不含序号）", "startParagraph": 1, "endParagraph": 5 }
+  ]
+}`,
+    `要求：
+1. startParagraph 与 endParagraph 为 1 到 ${paragraphs.length} 的整数，必须首尾相接、完整覆盖 1..${paragraphs.length}，不遗漏也不重叠；
+2. 标题简练有力（4–14字），不要包含「第1段」「第一章」「01」等序号前缀；
+3. 根据篇幅与叙事节奏合理划分为 2–15 段（若全文极短可为 1–2 段）。`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export function resolveSmartSegments(
+  paragraphs: string[],
+  rawSegments: Array<{ title?: unknown; startParagraph?: unknown; endParagraph?: unknown }>
+): Array<{ title: string; text: string }> {
+  const total = paragraphs.length;
+  if (total === 0) return [];
+
+  const normalized = rawSegments
+    .map((item, idx) => {
+      const start = Math.max(1, Math.min(total, Math.floor(Number(item.startParagraph) || 0)));
+      const end = Math.max(start, Math.min(total, Math.floor(Number(item.endParagraph) || start)));
+      const rawTitle = String(item.title ?? '')
+        .replace(/^(?:第[一二三四五六七八九十百\d]+[章节段幕集场]\s*[:：\-—.\s]*|\d+\s*[.、:：\-—]\s*)/, '')
+        .trim();
+      return {
+        title: rawTitle || `第 ${idx + 1} 段`,
+        start,
+        end,
+      };
+    })
+    .filter((s) => s.start >= 1 && s.start <= total)
+    .sort((a, b) => a.start - b.start);
+
+  if (normalized.length === 0) return [];
+
+  // Ensure contiguous, lossless coverage of 1..total
+  const result: Array<{ title: string; text: string }> = [];
+  let cursor = 1;
+  for (let i = 0; i < normalized.length; i++) {
+    const seg = normalized[i]!;
+    const segStart = cursor;
+    const isLast = i === normalized.length - 1;
+    const nextStart = !isLast ? normalized[i + 1]!.start : total + 1;
+    const segEnd = isLast
+      ? total
+      : Math.max(segStart, Math.min(total, Math.min(seg.end, Math.max(segStart, nextStart - 1))));
+
+    if (segStart > total) break;
+    const text = paragraphs.slice(segStart - 1, segEnd).join('\n\n').trim();
+    if (text) {
+      result.push({ title: seg.title, text });
+    }
+    cursor = segEnd + 1;
+  }
+
+  // If trailing paragraphs remain, append to last segment
+  if (cursor <= total && result.length > 0) {
+    const tail = paragraphs.slice(cursor - 1).join('\n\n').trim();
+    if (tail) {
+      const last = result[result.length - 1]!;
+      last.text = `${last.text}\n\n${tail}`;
+    }
+  }
+
+  return result;
+}
+
 export interface ChapterExpandPromptInput {
   index: ProjectScriptIndexV2;
   preset: PresetId;

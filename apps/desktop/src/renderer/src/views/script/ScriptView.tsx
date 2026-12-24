@@ -59,9 +59,11 @@ import {
   buildScriptPolishPrompt,
   buildScriptStressTestPrompt,
   buildSelectionExpandPrompt,
+  buildSmartSegmentPrompt,
   buildStoryBibleExtractPrompt,
   buildSummarySnippet,
   extractJsonFromAgentOutput,
+  resolveSmartSegments,
 } from './scriptPrompts';
 
 type StageTab = 'story' | 'script';
@@ -618,6 +620,101 @@ export function ScriptView(): React.JSX.Element {
     }
 
     return { prevSummaries, prevTailText, nextPreview };
+  };
+
+  const handleSmartSegmentAll = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !index) return;
+    setFeedback(null);
+
+    const defaultAgent = agentSettings?.defaultAgentId ?? selectedAgentId;
+    const runId = `smart-segment-${Date.now().toString(36)}`;
+    setAiRunningId(runId);
+    setAiRunningLabel(zh ? '正在智能分段并提炼标题...' : 'Smart segmenting & titling...');
+
+    try {
+      const latest = (await flushPendingSaves()) ?? index;
+      const allParts: string[] = [];
+      for (const u of latest.units) {
+        const c = await bridge.readScriptUnit(u.id);
+        const text = (c.expandedText.trim() || c.sourceText.trim()).trim();
+        if (text) allParts.push(text);
+      }
+
+      const fullText = allParts.join('\n\n').trim();
+      const paragraphs = fullText
+        .split(/\r?\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+
+      if (paragraphs.length === 0) {
+        setFeedback({
+          type: 'err',
+          text: zh ? '当前没有可供分段的故事正文，请先输入或导入内容。' : 'No story text to segment.',
+        });
+        return;
+      }
+
+      const prompt = buildSmartSegmentPrompt(paragraphs, latest.title);
+      const res = await bridge.runAgentCliTask({
+        runId,
+        agentId: defaultAgent,
+        prompt,
+      });
+
+      if (!res.ok) {
+        setFeedback({
+          type: 'err',
+          text: res.error || res.stderr.trim() || (zh ? '智能分段失败' : 'Smart segmentation failed.'),
+        });
+        return;
+      }
+
+      const parsed = extractJsonFromAgentOutput(res.stdout) as {
+        segments?: Array<{ title?: unknown; startParagraph?: unknown; endParagraph?: unknown }>;
+      };
+      const rawSegments = Array.isArray(parsed?.segments) ? parsed.segments : [];
+      const segments = resolveSmartSegments(paragraphs, rawSegments);
+
+      if (segments.length === 0) {
+        setFeedback({
+          type: 'err',
+          text: zh ? '智能体未返回有效的分段结果，请重试。' : 'Agent returned no valid segments.',
+        });
+        return;
+      }
+
+      const nextIndex = await bridge.commitSplitScriptUnits({
+        mode: 'replace',
+        units: segments.map((seg) => ({
+          title: seg.title,
+          sourceText: seg.text,
+        })),
+      });
+
+      setIndex(nextIndex);
+      const firstUnit = nextIndex.units[0] ?? null;
+      setActiveUnitId(firstUnit?.id ?? null);
+      if (firstUnit) {
+        const refreshed = await bridge.readScriptUnit(firstUnit.id);
+        setUnitContent(refreshed);
+        setExpandedDraft(refreshed.expandedText || refreshed.sourceText);
+        setScriptDraft(refreshed.scriptText);
+        setUnitDirty({ expanded: false, script: false });
+      }
+      setStage('story');
+      setFeedback({
+        type: 'ok',
+        text: zh
+          ? `智能分段完成：已划分为 ${nextIndex.units.length} 个段落并提炼标题`
+          : `Smart segmented into ${nextIndex.units.length} titled sections.`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setAiRunningId(null);
+      setAiRunningLabel('');
+    }
   };
 
   const handleExtractStoryBible = async (): Promise<void> => {
@@ -1369,17 +1466,12 @@ export function ScriptView(): React.JSX.Element {
                         : 'border-transparent bg-transparent hover:border-white/10 hover:bg-white/[0.03]'
                     }`}
                   >
-                    <div className="flex h-5 items-center justify-between gap-1.5">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="mono shrink-0 text-[10px] font-semibold text-blue-400">
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <span className="truncate text-xs font-medium text-slate-100">
-                          {u.title}
-                        </span>
-                      </div>
-                      <span className="mono shrink-0 text-[10px] text-slate-500">
-                        {stage === 'story' ? u.storyCharCount : u.scriptCharCount}
+                    <div className="flex h-5 items-center gap-1.5">
+                      <span className="mono shrink-0 text-[10px] font-semibold text-blue-400">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <span className="truncate text-xs font-medium text-slate-100">
+                        {u.title}
                       </span>
                     </div>
 
@@ -1466,6 +1558,34 @@ export function ScriptView(): React.JSX.Element {
                   </div>
                 );
               })}
+            </div>
+
+            {/* Bottom Smart Segment Action */}
+            <div
+              className="shrink-0 border-t p-2.5"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                disabled={aiRunningId !== null}
+                onClick={() => void handleSmartSegmentAll()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-500/35 bg-blue-500/10 px-3 py-2 text-xs font-medium text-blue-300 transition hover:bg-blue-500/20 disabled:opacity-50"
+              >
+                {aiRunningId?.startsWith('smart-segment-') ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {aiRunningId?.startsWith('smart-segment-')
+                    ? zh
+                      ? '智能分段中...'
+                      : 'Segmenting...'
+                    : zh
+                      ? '智能分段'
+                      : 'Smart Segment'}
+                </span>
+              </button>
             </div>
           </aside>
         )}

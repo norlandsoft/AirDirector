@@ -32,6 +32,9 @@ describe('SettingsDB agent CLI settings', () => {
       'codex',
       'dsh',
     ]);
+    expect(defaults.agents.dsh.name).toBe('DeepSeek');
+    expect(defaults.agents.antigravity.name).toBe('Antigravity');
+    expect(defaults.agents.codex.name).toBe('Codex');
     expect(defaults.agents.dsh.executable).toBe('dsh');
     expect(defaults.agents.antigravity.executable).toBe('agy');
     expect(defaults.agents.codex.executable).toBe('codex');
@@ -78,5 +81,26 @@ describe('SettingsDB agent CLI settings', () => {
     expect(reopened.getEncryptedSecret('agent_cli:dsh')).toBeNull();
 
     await reopened.closeSafely();
+  });
+
+  it('migrates legacy CLI display names to clean agent names while preserving custom names', async () => {
+    const dir = createTempDir();
+    const dbPath = path.join(dir, 'settings.db');
+    const db = new SettingsDB(dbPath);
+
+    await db.setAgentCliSettings({
+      agents: {
+        dsh: { name: 'DSH CLI' },
+        antigravity: { name: 'Antigravity CLI' },
+        codex: { name: 'My Custom Codex' },
+      },
+    });
+
+    const loaded = db.getAgentCliSettings();
+    expect(loaded.agents.dsh.name).toBe('DeepSeek');
+    expect(loaded.agents.antigravity.name).toBe('Antigravity');
+    expect(loaded.agents.codex.name).toBe('My Custom Codex');
+
+    await db.closeSafely();
   });
 });

@@ -144,7 +144,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         about: '关于 AirDirector',
       },
       agents: {
-        subtitle: '配置 DSH、Antigravity 与 Codex CLI，并直接调用执行智能任务。',
+        subtitle: '配置 DeepSeek、Antigravity 与 Codex 智能体，并直接调用执行智能任务。',
       },
       display: {
         heading: '显示与外观',
@@ -266,7 +266,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         about: 'About AirDirector',
       },
       agents: {
-        subtitle: 'Configure DSH, Antigravity, and Codex CLIs and run intelligent tasks.',
+        subtitle: 'Configure DeepSeek, Antigravity, and Codex agents and run intelligent tasks.',
       },
       display: {
         heading: 'Display & Appearance',

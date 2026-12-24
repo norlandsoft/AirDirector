@@ -275,7 +275,7 @@ export type AgentCliProfile = z.infer<typeof AgentCliProfileSchema>;
 export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfile> = {
   dsh: {
     id: 'dsh',
-    name: 'DSH CLI',
+    name: 'DeepSeek',
     enabled: true,
     executable: 'dsh',
     args: ['--profile', 'headless', '-'],
@@ -286,7 +286,7 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
   },
   antigravity: {
     id: 'antigravity',
-    name: 'Antigravity CLI',
+    name: 'Antigravity',
     enabled: true,
     executable: 'agy',
     args: ['-p', '{{prompt}}'],
@@ -297,7 +297,7 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
   },
   codex: {
     id: 'codex',
-    name: 'Codex CLI',
+    name: 'Codex',
     enabled: true,
     executable: 'codex',
     args: ['exec', '-'],

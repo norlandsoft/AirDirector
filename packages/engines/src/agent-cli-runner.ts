@@ -587,7 +587,7 @@ export class AgentCliRunner {
           commandPreview: 'probe /Applications/DeepSeek Harness.app',
           stdout: '',
           stderr: '',
-          message: `已检测到 DSH CLI (${existing.resolvedPath})`,
+          message: `已检测到 DeepSeek (${existing.resolvedPath})`,
         };
       }
       return {
@@ -599,7 +599,7 @@ export class AgentCliRunner {
         stdout: '',
         stderr: '',
         message:
-          'DSH CLI 随 DeepSeek Harness 桌面端分发，未检测到 /Applications/DeepSeek Harness.app，请先安装 DeepSeek Harness 桌面端后点击「检测」。',
+          'DeepSeek 智能体随 DeepSeek Harness 桌面端分发，未检测到 /Applications/DeepSeek Harness.app，请先安装 DeepSeek Harness 桌面端后点击「检测」。',
       };
     }
 
@@ -639,7 +639,7 @@ export class AgentCliRunner {
             commandPreview,
             stdout: dl.stdout,
             stderr: dl.stderr,
-            message: `下载 Antigravity CLI 官方安装脚本失败 (exit ${dl.exitCode ?? 'null'})`,
+            message: `下载 Antigravity 官方安装脚本失败 (exit ${dl.exitCode ?? 'null'})`,
           };
         }
 
@@ -655,8 +655,8 @@ export class AgentCliRunner {
             stdout: run.stdout,
             stderr: run.stderr,
             message: probed.version
-              ? `Antigravity CLI 安装成功 (${probed.version})`
-              : 'Antigravity CLI 安装成功',
+              ? `Antigravity 安装成功 (${probed.version})`
+              : 'Antigravity 安装成功',
           };
         }
         return {
@@ -669,7 +669,7 @@ export class AgentCliRunner {
           stderr: run.stderr,
           message:
             run.exitCode !== 0
-              ? `Antigravity CLI 安装失败 (exit ${run.exitCode ?? 'null'})`
+              ? `Antigravity 安装失败 (exit ${run.exitCode ?? 'null'})`
               : '安装脚本已执行，但未在标准目录检测到 agy 命令，请检查安装日志或手动填写路径。',
         };
       } finally {
@@ -714,7 +714,7 @@ export class AgentCliRunner {
         commandPreview,
         stdout: run.stdout,
         stderr: run.stderr,
-        message: probed.version ? `Codex CLI 安装成功 (${probed.version})` : 'Codex CLI 安装成功',
+        message: probed.version ? `Codex 安装成功 (${probed.version})` : 'Codex 安装成功',
       };
     }
     return {
@@ -727,7 +727,7 @@ export class AgentCliRunner {
       stderr: run.stderr,
       message:
         run.exitCode !== 0
-          ? `Codex CLI 安装失败 (exit ${run.exitCode ?? 'null'})`
+          ? `Codex 安装失败 (exit ${run.exitCode ?? 'null'})`
           : '安装命令已返回成功，但未在标准目录检测到 codex 命令，请检查 npm 全局 bin 目录。',
     };
   }

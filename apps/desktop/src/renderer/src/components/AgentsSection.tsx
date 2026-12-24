@@ -237,7 +237,7 @@ export function AgentsSection(): React.JSX.Element {
         type: 'ok',
         text: zh
           ? `已将 ${next.agents[agentId].name} 设为默认智能体。`
-          : `Set ${next.agents[agentId].name} as the default CLI agent.`,
+          : `Set ${next.agents[agentId].name} as the default agent.`,
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -496,7 +496,7 @@ export function AgentsSection(): React.JSX.Element {
   if (loading) {
     return (
       <div className="py-8 text-center text-xs text-slate-400">
-        {zh ? '正在加载智能体配置...' : 'Loading CLI agent settings...'}
+        {zh ? '正在加载智能体配置...' : 'Loading agent settings...'}
       </div>
     );
   }
@@ -526,7 +526,7 @@ export function AgentsSection(): React.JSX.Element {
       <div>
         <div className="mb-2 flex items-center justify-between">
           <div className="text-[11px] font-semibold tracking-wider text-slate-400">
-            {zh ? '本地 CLI 智能体' : 'LOCAL CLI AGENTS'}
+            {zh ? '本地智能体' : 'LOCAL AGENTS'}
           </div>
           <button
             type="button"
@@ -789,7 +789,7 @@ export function AgentsSection(): React.JSX.Element {
                       {draft.authMode === 'desktop_account' && (
                         <div className="text-[11px] text-slate-300">
                           {zh
-                            ? '执行 DSH headless 时自动挂载 deepseek-account 凭据配置，直接复用本机 DeepSeek Harness 桌面端已登录账号，无需填写 Token Key。'
+                            ? '自动挂载 deepseek-account 凭据配置，直接复用本机 DeepSeek Harness 桌面端已登录账号，无需填写 Token Key。'
                             : 'Automatically mounts the deepseek-account patch to reuse your signed-in DeepSeek Harness desktop account without an API key.'}
                         </div>
                       )}
@@ -901,7 +901,7 @@ export function AgentsSection(): React.JSX.Element {
                           }}
                           className="h-3.5 w-3.5 rounded border-white/20 bg-[#11141b] accent-blue-500"
                         />
-                        {zh ? '启用该智能体' : 'Enable this CLI agent'}
+                        {zh ? '启用该智能体' : 'Enable this agent'}
                       </label>
 
                       <div className="flex items-center gap-2">
@@ -943,7 +943,7 @@ export function AgentsSection(): React.JSX.Element {
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400">
             <Terminal className="h-3.5 w-3.5" />
-            {zh ? '智能任务互动台' : 'INTERACTIVE CLI TASK RUNNER'}
+            {zh ? '智能任务互动台' : 'INTERACTIVE TASK RUNNER'}
           </div>
           <span className="text-[10px] text-slate-500">
             {activeProject
@@ -1014,7 +1014,7 @@ export function AgentsSection(): React.JSX.Element {
             placeholder={
               zh
                 ? '输入智能任务指令（例如：检查当前项目分镜节奏并提出 3 条优化建议）。按 ⌘/Ctrl + Enter 快速执行...'
-                : 'Enter a task prompt for the selected CLI agent. Press ⌘/Ctrl + Enter to run...'
+                : 'Enter a task prompt for the selected agent. Press ⌘/Ctrl + Enter to run...'
             }
             className="w-full resize-y rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
           />

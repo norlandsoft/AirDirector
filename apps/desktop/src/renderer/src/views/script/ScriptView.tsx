@@ -1975,7 +1975,7 @@ export function ScriptView(): React.JSX.Element {
               <SelectMenu
                 value={selectedAgentId}
                 onChange={(val) => setSelectedAgentId(val as AgentCliProvider)}
-                ariaLabel={zh ? '选择智能体' : 'Select CLI Agent'}
+                ariaLabel={zh ? '选择智能体' : 'Select Agent'}
                 align="right"
                 minMenuWidth={150}
                 options={AGENT_CLI_PROVIDERS.map((id) => ({

@@ -80,6 +80,12 @@ const WORKSTATION_V2_COLUMNS: Array<{ name: string; ddl: string }> = [
 ];
 
 const DISPLAY_SETTINGS_KEY = 'display';
+const LEGACY_AGENT_CLI_NAMES: Record<(typeof AGENT_CLI_PROVIDERS)[number], readonly string[]> = {
+  dsh: ['DSH CLI', 'DSH'],
+  antigravity: ['Antigravity CLI'],
+  codex: ['Codex CLI'],
+};
+
 const AGENT_CLI_SETTINGS_KEY = 'agent_cli';
 
 const SELECT_WORKSTATION_COLUMNS = `
@@ -163,9 +169,15 @@ export class SettingsDB {
       if (parsed.agents && typeof parsed.agents === 'object') {
         for (const id of AGENT_CLI_PROVIDERS) {
           if (parsed.agents[id]) {
+            const rawName = parsed.agents[id]?.name;
+            const migratedName =
+              typeof rawName === 'string' && LEGACY_AGENT_CLI_NAMES[id].includes(rawName.trim())
+                ? defaults.agents[id].name
+                : rawName;
             mergedAgents[id] = {
               ...defaults.agents[id],
               ...parsed.agents[id],
+              ...(migratedName ? { name: migratedName } : {}),
               id,
             };
           }

@@ -1118,6 +1118,7 @@ export function ScriptView(): React.JSX.Element {
         setStage('script');
       }
       setAiPreview(null);
+      setAiInstruction('');
       setFeedback({ type: 'ok', text: zh ? '已采纳并自动保存' : 'Applied and saved.' });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });

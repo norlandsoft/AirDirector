@@ -6,7 +6,6 @@ import {
   ArrowUp,
   BookOpenText,
   Bot,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Columns2,
@@ -2018,28 +2017,6 @@ export function ScriptView(): React.JSX.Element {
                   aiPreview ? 'h-28 shrink-0' : 'flex-1 min-h-[160px]'
                 }`}
               >
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-slate-300">
-                    {quotedSelection
-                      ? zh
-                        ? '针对引用片段的指令'
-                        : 'Instruction for Quote'
-                      : zh
-                        ? '提示词'
-                        : 'Prompt'}
-                  </span>
-                  <span
-                    title={
-                      zh
-                        ? `已自动挂载故事圣经${activeUnitIndex > 0 ? ` + 前 ${activeUnitIndex} 段提要与上段尾段` : ''}，保持前后连贯`
-                        : `Auto-injecting Story Bible${activeUnitIndex > 0 ? ` + ${activeUnitIndex} prior summaries` : ''}`
-                    }
-                    className="inline-flex items-center gap-1 text-[10px] text-slate-400"
-                  >
-                    <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                    {zh ? '连贯上下文' : 'Context On'}
-                  </span>
-                </div>
                 <textarea
                   ref={aiPromptTextareaRef}
                   value={aiInstruction}

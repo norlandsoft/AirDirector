@@ -11,7 +11,9 @@ import {
   Shuffle,
   Sparkles,
   Square,
+  Undo2,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -80,6 +82,71 @@ function parseTagInput(raw: string): string[] {
   );
 }
 
+function buildPolishInstruction(
+  rawPrompt: string,
+  references: SidebarReferenceItem[],
+  aspectRatio: AssetAspectRatio,
+  isZh: boolean
+): string {
+  const refList = references
+    .map((r, idx) => `图${idx + 1}：${r.title || r.fileName}`)
+    .join('\n');
+
+  if (references.length > 0) {
+    return [
+      '你是资深影视摄影指导与 Qwen-Image 2.1 参考图生图提示词专家。请将用户的简短描述润色为精准、具象、电影感的参考图生图提示词。',
+      '',
+      '当前参考图列表：',
+      refList,
+      `目标画幅：${aspectRatio}`,
+      '',
+      '要求：',
+      `1. 必须使用「图1」至「图${references.length}」明确指代对应参考图，严禁捏造不存在的图片编号。`,
+      '2. 清晰写明「需要保持不变的特征」（如人物面部特征、发型、服装或原有空间构图）与「需要变化的内容」（如光线方向、环境氛围、材质细节、景别与色调）。',
+      '3. 语言自然克制、画面感强，不要堆砌“8k、杰作、超高清”等无效标签词。',
+      `4. 输出语言与用户输入保持一致（默认${isZh ? '简体中文' : '英文'}），字数控制在 60–220 字。`,
+      '5. 只输出最终润色后的提示词正文，不要输出任何解释、标题、引号或 Markdown 代码块。',
+      '',
+      '用户原始提示词：',
+      rawPrompt.trim(),
+    ].join('\n');
+  }
+
+  return [
+    '你是资深影视摄影指导与 Qwen-Image 2.1 文生图提示词专家。请将用户的简短意图润色为画面具象、电影感强的文生图提示词。',
+    '',
+    `目标画幅：${aspectRatio}`,
+    '',
+    '要求：',
+    '1. 补全主体细节、景别与构图、光线方向与质感、材质纹理、环境层次与电影色彩氛围。',
+    '2. 语言自然克制、逻辑连贯，不要堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
+    `3. 输出语言与用户输入保持一致（默认${isZh ? '简体中文' : '英文'}），字数控制在 60–220 字。`,
+    '4. 只输出最终润色后的提示词正文，不要输出任何解释、标题、引号或 Markdown 代码块。',
+    '',
+    '用户原始提示词：',
+    rawPrompt.trim(),
+  ].join('\n');
+}
+
+function extractPolishedPrompt(rawOutput: string): string {
+  let text = rawOutput.trim();
+  const fenced = text.match(/^```(?:[a-zA-Z0-9_-]+)?\s*\n([\s\S]*?)\n```$/);
+  if (fenced) {
+    text = fenced[1].trim();
+  }
+  text = text
+    .replace(/^(?:优化后的提示词|润色后的提示词|提示词|Polished Prompt|Prompt)\s*[:：]\s*/i, '')
+    .trim();
+  if (
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith('“') && text.endsWith('”')) ||
+    (text.startsWith('「') && text.endsWith('」'))
+  ) {
+    text = text.slice(1, -1).trim();
+  }
+  return text;
+}
+
 export function AssetGenerationSidebar({
   scope,
   isZh,
@@ -112,6 +179,11 @@ export function AssetGenerationSidebar({
   const [progress, setProgress] = useState<AssetGenerationProgress | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [history, setHistory] = useState<GenerateAssetImg2ImgResult[]>([]);
+
+  // AI prompt polish state
+  const [polishing, setPolishing] = useState(false);
+  const [polishRunId, setPolishRunId] = useState<string | null>(null);
+  const [promptBeforePolish, setPromptBeforePolish] = useState<string | null>(null);
 
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -218,6 +290,67 @@ export function AssetGenerationSidebar({
   const handleRandomizeSeed = (): void => {
     const randomSeed = Math.floor(Math.random() * 2_147_483_647) + 1;
     setSeedInput(String(randomSeed));
+  };
+
+  const handlePolishPrompt = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+
+    if (polishing && polishRunId) {
+      await bridge.cancelAgentCliRun(polishRunId);
+      setPolishing(false);
+      setPolishRunId(null);
+      return;
+    }
+
+    const original = prompt.trim();
+    if (!original) {
+      setErrorText(
+        isZh ? '请先输入简短提示词后再使用 AI 润色。' : 'Enter a brief prompt first before polishing.'
+      );
+      return;
+    }
+
+    const runId = `polish-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    setPolishing(true);
+    setPolishRunId(runId);
+    setErrorText(null);
+
+    try {
+      const instruction = buildPolishInstruction(original, references, aspectRatio, isZh);
+      const res = await bridge.runAgentCliTask({
+        runId,
+        prompt: instruction,
+        timeoutSec: 60,
+      });
+      if (res.cancelled) return;
+      if (!res.ok) {
+        throw new Error(
+          res.error ||
+            res.stderr?.trim() ||
+            (isZh
+              ? 'AI 润色失败，请检查「设置 → Agent」中的默认 Agent 配置。'
+              : 'AI polish failed. Check your default Agent in Settings → Agents.')
+        );
+      }
+      const polished = extractPolishedPrompt(res.stdout);
+      if (!polished) {
+        throw new Error(isZh ? 'Agent 未返回有效的润色提示词。' : 'Agent returned empty output.');
+      }
+      setPromptBeforePolish(prompt);
+      setPrompt(polished);
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPolishing(false);
+      setPolishRunId(null);
+    }
+  };
+
+  const handleUndoPolish = (): void => {
+    if (promptBeforePolish === null) return;
+    setPrompt(promptBeforePolish);
+    setPromptBeforePolish(null);
   };
 
   const handleUseResultAsReference = (res: GenerateAssetImg2ImgResult): void => {
@@ -474,26 +607,70 @@ export function AssetGenerationSidebar({
 
         {/* Prompt */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <label className="text-[11px] font-medium text-slate-300">
-              {isZh ? '图生图提示词' : 'Prompt'}
+              {isZh ? '提示词' : 'Prompt'}
             </label>
-            {references.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1">
-                {references.map((ref, idx) => (
-                  <button
-                    key={ref.id}
-                    type="button"
-                    onClick={() => insertRefToken(idx)}
-                    title={isZh ? `插入引用「图${idx + 1}」` : `Insert <image${idx + 1}>`}
-                    className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300 transition hover:bg-blue-500/30"
-                  >
-                    +{isZh ? `图${idx + 1}` : `Img${idx + 1}`}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="flex items-center gap-1.5">
+              {promptBeforePolish !== null && !polishing && (
+                <button
+                  type="button"
+                  onClick={handleUndoPolish}
+                  title={isZh ? '恢复润色前的原始提示词' : 'Restore original prompt'}
+                  className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px] text-slate-300 transition hover:bg-[#242a38] hover:text-slate-100"
+                >
+                  <Undo2 className="h-3 w-3" />
+                  <span>{isZh ? '撤销' : 'Undo'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={generating || (!polishing && !prompt.trim())}
+                onClick={() => void handlePolishPrompt()}
+                title={
+                  polishing
+                    ? isZh
+                      ? '点击取消 AI 润色'
+                      : 'Click to cancel AI polish'
+                    : isZh
+                      ? '使用默认 Agent 润色提示词'
+                      : 'Polish prompt with default Agent'
+                }
+                className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  polishing
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25'
+                }`}
+              >
+                {polishing ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>{isZh ? '润色中…' : 'Polishing…'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="h-3 w-3" />
+                    <span>{isZh ? 'AI 润色' : 'AI Polish'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
+          {references.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              {references.map((ref, idx) => (
+                <button
+                  key={ref.id}
+                  type="button"
+                  onClick={() => insertRefToken(idx)}
+                  title={isZh ? `插入引用「图${idx + 1}」` : `Insert <image${idx + 1}>`}
+                  className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300 transition hover:bg-blue-500/30"
+                >
+                  +{isZh ? `图${idx + 1}` : `Img${idx + 1}`}
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             ref={promptRef}
             rows={4}

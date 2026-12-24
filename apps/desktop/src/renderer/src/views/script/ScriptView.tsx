@@ -23,12 +23,10 @@ import {
   Quote,
   Save,
   Scissors,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
-  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -1008,96 +1006,6 @@ export function ScriptView(): React.JSX.Element {
         });
       } else {
         setFeedback({ type: 'err', text: res.error || res.stderr.trim() || '转剧本失败' });
-      }
-    } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setAiRunningId(null);
-      setAiRunningLabel('');
-    }
-  };
-
-  const handleBatchConvertScripts = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !index) return;
-    let latest = (await flushPendingSaves()) ?? index;
-    const targets = latest.units.filter(
-      (u) =>
-        u.storyStatus !== 'empty' &&
-        (u.scriptStatus === 'empty' || u.scriptStatus === 'stale')
-    );
-    if (targets.length === 0) {
-      setFeedback({
-        type: 'err',
-        text: zh ? '没有待转换或待同步的章节。' : 'No chapters pending screenplay adaptation.',
-      });
-      return;
-    }
-
-    batchCancelRef.current = false;
-    setFeedback(null);
-    let completed = 0;
-
-    try {
-      for (let i = 0; i < targets.length; i += 1) {
-        if (batchCancelRef.current) break;
-        const unit = targets[i]!;
-        const unitIdx = latest.units.findIndex((u) => u.id === unit.id);
-        const content = await bridge.readScriptUnit(unit.id);
-        const storyText = content.expandedText.trim() || content.sourceText.trim();
-        if (!storyText) continue;
-
-        const runId = `batch-scr-${unit.id}-${Date.now().toString(36)}`;
-        setAiRunningId(runId);
-        setAiRunningLabel(
-          zh
-            ? `批量转剧本 (${i + 1}/${targets.length})：${unit.code} ${unit.title}`
-            : `Adapting (${i + 1}/${targets.length}): ${unit.code}`
-        );
-
-        const rolling = await buildRollingContextForIndex(latest, unitIdx);
-        const prompt = buildScreenplayConvertPrompt({
-          index: latest,
-          preset,
-          unit,
-          storyText,
-          prevSummaries: rolling.prevSummaries,
-          voiceoverPolicy,
-          customInstruction: aiInstruction,
-        });
-
-        const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
-        if (batchCancelRef.current) break;
-        if (!res.ok || !res.stdout.trim()) {
-          setFeedback({
-            type: 'err',
-            text: `${unit.code} 转剧本中止：${res.error || res.stderr.trim() || '未知错误'}`,
-          });
-          break;
-        }
-
-        const saved = await bridge.saveScriptUnit({
-          unitId: unit.id,
-          field: 'script',
-          content: res.stdout.trim(),
-        });
-        latest = saved.index;
-        setIndex(latest);
-        if (unit.id === activeUnitId) {
-          setUnitContent(saved.content);
-          setScriptDraft(saved.content.scriptText);
-          setUnitDirty((prev) => ({ ...prev, script: false }));
-        }
-        completed += 1;
-      }
-
-      if (completed > 0) {
-        setFeedback({
-          type: 'ok',
-          text: zh
-            ? `批量转剧本完成：已转换并保存 ${completed} 个${profile.unitLabelZh}`
-            : `Adapted ${completed} chapter(s) to screenplay.`,
-        });
       }
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -2169,48 +2077,15 @@ export function ScriptView(): React.JSX.Element {
                     {zh ? 'AI 扩写 / 优化当前段' : 'Expand / Refine Section'}
                   </button>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={aiRunningId !== null || scriptLocked}
-                      onClick={() => void handleConvertCurrentToScript()}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-                    >
-                      <Film className="h-3.5 w-3.5" />
-                      {zh ? '将本段转为剧本' : 'Adapt Section to Script'}
-                    </button>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        disabled={aiRunningId !== null || scriptLocked || !scriptDraft.trim()}
-                        onClick={() => void handlePolishOrStressTest('polish_script')}
-                        className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#181d27] px-2 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        {zh ? '润色优化' : 'Polish'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={aiRunningId !== null || !scriptDraft.trim()}
-                        onClick={() => void handlePolishOrStressTest('stress_test')}
-                        className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#181d27] px-2 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-200 disabled:opacity-50"
-                      >
-                        <ShieldCheck className="h-3 w-3" />
-                        {zh ? '剧本体检' : 'Check'}
-                      </button>
-                    </div>
-                    {index.units.length > 1 && (
-                      <button
-                        type="button"
-                        disabled={aiRunningId !== null}
-                        onClick={() => void handleBatchConvertScripts()}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#181d27] px-3 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
-                      >
-                        <Wand2 className="h-3.5 w-3.5" />
-                        {zh ? '批量转换待改编段落' : 'Batch Adapt Pending'}
-                      </button>
-                    )}
-                  </>
+                  <button
+                    type="button"
+                    disabled={aiRunningId !== null || scriptLocked || !scriptDraft.trim()}
+                    onClick={() => void handlePolishOrStressTest('polish_script')}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {zh ? 'AI 润色当前段剧本' : 'Polish Current Script'}
+                  </button>
                 )}
               </div>
             </div>

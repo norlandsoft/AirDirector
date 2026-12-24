@@ -206,6 +206,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     const bridge = window.airDirector;
     if (!bridge || !projectId) return;
     await bridge.openProject(projectId);
+    setActiveRoute('script');
   };
 
   const nextGroupCode = computeNextGroupCode(chapters, preset);

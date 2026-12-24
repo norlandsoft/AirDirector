@@ -106,7 +106,7 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set) => ({
-  activeRoute: 'workbench',
+  activeRoute: 'script',
   sidebarCollapsed: loadInitialSidebarCollapsed(),
   themeMode: loadInitialThemeMode(),
   language: loadInitialLanguage(),
@@ -173,7 +173,15 @@ export const useAppStore = create<AppState>((set) => ({
     set(defaults);
   },
   setProjects: (projects) => set({ projects }),
-  setActiveProject: (activeProject) => set({ activeProject }),
+  setActiveProject: (activeProject) =>
+    set((state) => {
+      const switchedProject =
+        activeProject !== null &&
+        activeProject.projectId !== state.activeProject?.projectId;
+      return switchedProject
+        ? { activeProject, activeRoute: 'script' }
+        : { activeProject };
+    }),
   setChapters: (chapters) =>
     set((state) => ({
       chapters,

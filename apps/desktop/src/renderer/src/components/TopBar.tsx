@@ -58,7 +58,7 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
   const handleCloseProject = async (): Promise<void> => {
     await window.airDirector?.closeProject();
     resetProjectState();
-    setActiveRoute('workbench');
+    setActiveRoute('script');
   };
 
   const globalPillStyle = {
@@ -81,7 +81,7 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
         <div className="titlebar-no-drag flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveRoute(activeLibrary ? 'workbench' : 'asset-pool')}
+            onClick={() => setActiveRoute(activeLibrary ? 'script' : 'asset-pool')}
             style={
               activeLibrary
                 ? {
@@ -193,7 +193,7 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
 
         <button
           type="button"
-          onClick={() => setActiveRoute(activeLibrary ? 'workbench' : 'asset-pool')}
+          onClick={() => setActiveRoute(activeLibrary ? 'script' : 'asset-pool')}
           className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
             activeLibrary
               ? 'border-blue-500/40 bg-blue-500/20 text-blue-300'

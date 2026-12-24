@@ -62,7 +62,6 @@ import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/Si
 import { useAppStore } from '../../stores/useAppStore';
 import {
   AssetGenerationSidebar,
-  type LibraryImageOption,
   type SidebarReferenceItem,
 } from './AssetGenerationSidebar';
 
@@ -300,19 +299,6 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
     if (scope !== 'project' || sourceFilter === 'all') return assets;
     return assets.filter((a) => a.source === sourceFilter);
   }, [assets, scope, sourceFilter]);
-
-  const libraryImageOptions = useMemo<LibraryImageOption[]>(() => {
-    return assets
-      .filter((a) => a.mimeType.startsWith('image/') && a.integrityState === 'ok')
-      .map((a) => ({
-        key: a.key,
-        kind: a.source === 'local' ? 'project' : 'global',
-        relPath: a.relPath,
-        title: a.title,
-        fileName: a.fileName,
-        thumbUrl: buildMediaUrl(a, activeProject?.projectId ?? null),
-      }));
-  }, [assets, activeProject?.projectId]);
 
   const handleAddAssetAsReference = (asset: NormalizedAsset): void => {
     const kind: 'global' | 'project' = asset.source === 'local' ? 'project' : 'global';
@@ -1397,7 +1383,6 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           categories={categories}
           defaultCategory={selectedCategory !== 'all' ? selectedCategory : categories[0].id}
           activeProjectId={activeProject?.projectId ?? null}
-          libraryImages={libraryImageOptions}
           references={genReferences}
           onChangeReferences={setGenReferences}
           onClose={() => setGenSidebarOpen(false)}

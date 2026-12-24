@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   FolderOpen,
-  Image as ImageIcon,
   Layers,
   Loader2,
   Plus,
@@ -37,22 +36,12 @@ export interface SidebarReferenceItem {
   thumbUrl: string | null;
 }
 
-export interface LibraryImageOption {
-  key: string;
-  kind: 'global' | 'project';
-  relPath: string;
-  title: string;
-  fileName: string;
-  thumbUrl: string | null;
-}
-
 interface AssetGenerationSidebarProps {
   scope: 'global' | 'project';
   isZh: boolean;
   categories: CategoryOption[];
   defaultCategory: string;
   activeProjectId: string | null;
-  libraryImages: LibraryImageOption[];
   references: SidebarReferenceItem[];
   onChangeReferences: React.Dispatch<React.SetStateAction<SidebarReferenceItem[]>>;
   onClose: () => void;
@@ -100,7 +89,6 @@ export function AssetGenerationSidebar({
   categories,
   defaultCategory,
   activeProjectId,
-  libraryImages,
   references,
   onChangeReferences,
   onClose,
@@ -121,10 +109,6 @@ export function AssetGenerationSidebar({
   const [customTitle, setCustomTitle] = useState<string>('');
   const [tagsInput, setTagsInput] = useState<string>('');
   const [showAdvanced, setShowAdvanced] = useState(false);
-
-  // Library reference picker state
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerSearch, setPickerSearch] = useState('');
 
   // Execution state
   const [generating, setGenerating] = useState(false);
@@ -176,33 +160,6 @@ export function AssetGenerationSidebar({
       setProgress(ev);
     });
   }, [activeJobId]);
-
-  const filteredLibraryImages = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
-    if (!q) return libraryImages;
-    return libraryImages.filter(
-      (img) =>
-        img.title.toLowerCase().includes(q) || img.fileName.toLowerCase().includes(q)
-    );
-  }, [libraryImages, pickerSearch]);
-
-  const handleAddLibraryReference = (img: LibraryImageOption): void => {
-    onChangeReferences((prev) => {
-      if (prev.length >= 6) return prev;
-      if (prev.some((r) => r.kind === img.kind && r.relPath === img.relPath)) return prev;
-      return [
-        ...prev,
-        {
-          id: `${img.kind}:${img.relPath}`,
-          kind: img.kind,
-          relPath: img.relPath,
-          title: img.title,
-          fileName: img.fileName,
-          thumbUrl: img.thumbUrl,
-        },
-      ];
-    });
-  };
 
   const handlePickLocalFiles = async (): Promise<void> => {
     const bridge = window.airDirector;
@@ -497,15 +454,6 @@ export function AssetGenerationSidebar({
               <button
                 type="button"
                 disabled={references.length >= 6}
-                onClick={() => setPickerOpen((v) => !v)}
-                className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 transition hover:bg-[#242a38] disabled:opacity-40"
-              >
-                <ImageIcon className="h-3 w-3 text-blue-400" />
-                <span>{isZh ? '从资产库选' : 'From Library'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={references.length >= 6}
                 onClick={() => void handlePickLocalFiles()}
                 className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 transition hover:bg-[#242a38] disabled:opacity-40"
               >
@@ -521,8 +469,8 @@ export function AssetGenerationSidebar({
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
             >
               {isZh
-                ? '不添加参考图将自动使用 G01 文生图；添加 1–6 张参考图（或点击左侧卡片「+ 参考」）将自动切换为 G02 参考图生图。'
-                : 'No references → G01 text-to-image; add 1–6 references → G02 image-to-image.'}
+                ? '点击左侧资产卡片的「+ 参考」按钮或上传本地图片（1–6 张）进行图生图；不添加参考图则直接文生图。'
+                : 'Click "+ Ref" on any asset card or upload local images (1–6) for img2img; leave empty for text-to-image.'}
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-2">
@@ -561,74 +509,6 @@ export function AssetGenerationSidebar({
                   </div>
                 </div>
               ))}
-            </div>
-          )}
-
-          {/* Inline Library Image Picker */}
-          {pickerOpen && (
-            <div
-              className="rounded-xl border p-2.5 space-y-2"
-              style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  type="text"
-                  value={pickerSearch}
-                  onChange={(e) => setPickerSearch(e.target.value)}
-                  placeholder={isZh ? '搜索资产库图片…' : 'Search library images…'}
-                  className="w-full rounded-md border border-white/10 bg-[#0f131b] px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setPickerOpen(false)}
-                  className="rounded p-1 text-slate-400 hover:text-slate-200"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              {filteredLibraryImages.length === 0 ? (
-                <div className="py-3 text-center text-[11px] text-slate-500">
-                  {isZh ? '当前资产库暂无可选图片' : 'No images available in library'}
-                </div>
-              ) : (
-                <div className="grid max-h-44 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5">
-                  {filteredLibraryImages.slice(0, 30).map((img) => {
-                    const selected = references.some(
-                      (r) => r.kind === img.kind && r.relPath === img.relPath
-                    );
-                    return (
-                      <button
-                        key={img.key}
-                        type="button"
-                        disabled={selected || references.length >= 6}
-                        onClick={() => handleAddLibraryReference(img)}
-                        className={`relative overflow-hidden rounded-md border text-left transition ${
-                          selected
-                            ? 'border-blue-500/70 opacity-50'
-                            : 'border-white/10 hover:border-blue-400/60'
-                        }`}
-                      >
-                        <div className="aspect-square w-full bg-[#0c1017]">
-                          {img.thumbUrl ? (
-                            <img
-                              src={img.thumbUrl}
-                              alt={img.title}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-slate-500">
-                              <ImageIcon className="h-4 w-4" />
-                            </div>
-                          )}
-                        </div>
-                        <div className="truncate bg-black/70 px-1 py-0.5 text-[9px] text-slate-200">
-                          {img.title}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
           )}
         </div>

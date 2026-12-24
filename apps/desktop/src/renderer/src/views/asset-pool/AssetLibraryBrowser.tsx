@@ -1387,31 +1387,6 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             </div>
           )}
         </div>
-
-        {/* Footer Bar */}
-        <div
-          className="flex items-center justify-between border-t px-5 py-2 text-[11px] text-slate-500"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="mono flex items-center gap-3">
-            <span>
-              {visibleAssets.length} / {totalCount} {isZh ? '项资产' : 'total items'}
-            </span>
-            <span>·</span>
-            <span>
-              {scope === 'global' ? 'library.db (WAL · SHA-256)' : 'project.db (WAL · POSIX RelPath)'}
-            </span>
-          </div>
-          <div>
-            {scope === 'global'
-              ? isZh
-                ? '跨项目通用素材 · 零复制逻辑引用'
-                : 'Global Reusable Assets · Zero-Copy Logical Refs'
-              : isZh
-                ? '项目隔离资产 · 归档自动打包快照'
-                : 'Isolated Project Assets · Snapshot on Archive'}
-          </div>
-        </div>
       </section>
 
       {/* Right Asset Generation Sidebar */}

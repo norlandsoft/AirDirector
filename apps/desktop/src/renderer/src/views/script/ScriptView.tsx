@@ -1580,7 +1580,7 @@ export function ScriptView(): React.JSX.Element {
           {activeUnit && (
             <div
               className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 border-b px-4"
-              style={{ background: '#131720', borderColor: 'var(--border-subtle)' }}
+              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex min-w-0 items-center gap-2">
                 <span className="mono rounded bg-blue-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-blue-300">

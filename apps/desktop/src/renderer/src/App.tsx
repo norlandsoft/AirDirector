@@ -84,7 +84,10 @@ export function App(): React.JSX.Element {
   }, [setProjects, setActiveProject, setChapters, setShots, hydrateDisplaySettings]);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0f1115] text-[#eef2f7]">
+    <div
+      className="flex h-screen w-screen flex-col overflow-hidden"
+      style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+    >
       <TopBar onOpenSettings={() => setSettingsOpen(true)} />
       <main className="flex-1 min-h-0 overflow-hidden">
         {activeRoute === 'asset-pool' ? (

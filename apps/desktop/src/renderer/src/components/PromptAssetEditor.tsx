@@ -775,7 +775,7 @@ export function PromptAssetEditor({
                     <FileText className="h-5 w-5 text-slate-400" />
                   )}
                 </button>
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/70 px-1 py-0.5 text-center text-[9px] font-medium text-slate-200">
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/70 px-1 py-0.5 text-center text-[9px] font-medium text-white">
                   {item.shortLabel}
                 </span>
                 <button
@@ -786,7 +786,7 @@ export function PromptAssetEditor({
                     onChangeReferenceAssets(referenceAssets.filter((_, i) => i !== item.idx));
                   }}
                   title={isZh ? '移除素材' : 'Remove asset'}
-                  className="absolute right-0.5 top-0.5 hidden h-4 w-4 items-center justify-center rounded-full bg-black/75 text-slate-200 hover:bg-rose-500 group-hover:flex"
+                  className="absolute right-0.5 top-0.5 hidden h-4 w-4 items-center justify-center rounded-full bg-black/75 text-white hover:bg-rose-500 group-hover:flex"
                 >
                   <X className="h-2.5 w-2.5" />
                 </button>

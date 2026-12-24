@@ -1158,7 +1158,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                               alt="Start Frame"
                               className="h-full w-full object-cover"
                             />
-                            <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-slate-200">
+                            <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white">
                               {isZh ? '首帧' : 'Start'}
                             </span>
                           </div>
@@ -1175,7 +1175,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                               alt="End Frame"
                               className="h-full w-full object-cover"
                             />
-                            <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-slate-200">
+                            <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white">
                               {isZh ? '尾帧' : 'End'}
                             </span>
                           </div>

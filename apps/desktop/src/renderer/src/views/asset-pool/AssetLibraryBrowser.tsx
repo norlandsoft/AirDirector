@@ -1125,7 +1125,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                       )}
 
                       {/* Top-left Title Pill */}
-                      <div className="absolute left-2 top-2 max-w-[72%] truncate rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-medium text-slate-100 backdrop-blur-md">
+                      <div className="absolute left-2 top-2 max-w-[72%] truncate rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
                         {asset.title}
                       </div>
 
@@ -1142,7 +1142,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                             className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium backdrop-blur-md ${
                               asset.source === 'global_link'
                                 ? 'bg-blue-600/80 text-white'
-                                : 'bg-black/60 text-slate-200'
+                                : 'bg-black/60 text-white'
                             }`}
                           >
                             {asset.source === 'global_link'

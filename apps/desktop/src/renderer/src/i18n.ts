@@ -110,7 +110,7 @@ export interface UiMessages {
 export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
   zh: {
     nav: {
-      script: '剧本',
+      script: '创作',
       projectAssets: '资产库',
       storyboard: '分镜',
       shoot: '拍摄',
@@ -232,7 +232,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
   },
   en: {
     nav: {
-      script: 'Script',
+      script: 'Create',
       projectAssets: 'Assets',
       storyboard: 'Storyboard',
       shoot: 'Shoot',

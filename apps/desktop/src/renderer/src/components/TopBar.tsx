@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  BookOpenText,
   Clapperboard,
+  Feather,
   FolderKanban,
   Home,
   Layers,
@@ -45,9 +45,9 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
   const isZh = language === 'zh';
 
   // 6-step project workflow:
-  // 剧本(故事与剧本创作) → 分镜(拆解) → 拍摄(H3/Tela 核心) → 剪辑 → 交付 → 资产库
+  // 创作(故事与剧本创作) → 分镜(拆解) → 拍摄(H3/Tela 核心) → 剪辑 → 交付 → 资产库
   const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
-    { id: 'script', label: t.nav.script, icon: BookOpenText },
+    { id: 'script', label: t.nav.script, icon: Feather },
     { id: 'workbench', label: t.nav.storyboard, icon: Layers },
     { id: 'shoot', label: t.nav.shoot, icon: Clapperboard },
     { id: 'assembly', label: t.nav.edit, icon: Scissors },

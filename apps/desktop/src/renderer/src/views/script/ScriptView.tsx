@@ -508,7 +508,7 @@ export function ScriptView(): React.JSX.Element {
       setFeedback({
         type: 'err',
         text: zh
-          ? '请先将光标点击在正文中间需要拆分的位置，再点击「在光标处拆章」。'
+          ? '请先将光标点击在正文中间需要拆分的位置，再点击「拆分」。'
           : 'Place cursor inside the text before splitting.',
       });
       return;
@@ -528,7 +528,7 @@ export function ScriptView(): React.JSX.Element {
       setLeftOpen(true);
       setFeedback({
         type: 'ok',
-        text: zh ? '已从光标位置拆分为两个独立章节' : 'Split chapter at cursor.',
+        text: zh ? '已从光标位置拆分为两个段落' : 'Split section at cursor.',
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -1468,33 +1468,35 @@ export function ScriptView(): React.JSX.Element {
               })}
             </div>
 
-            {/* Bottom Smart Segment Action */}
-            <div
-              className="shrink-0 border-t p-2.5"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <button
-                type="button"
-                disabled={aiRunningId !== null}
-                onClick={() => void handleSmartSegmentAll()}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-500/35 bg-blue-500/10 px-3 py-2 text-xs font-medium text-blue-300 transition hover:bg-blue-500/20 disabled:opacity-50"
+            {/* Bottom Smart Segment Action (Story stage only) */}
+            {stage === 'story' && (
+              <div
+                className="shrink-0 border-t p-2.5"
+                style={{ borderColor: 'var(--border-subtle)' }}
               >
-                {aiRunningId?.startsWith('smart-segment-') ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {aiRunningId?.startsWith('smart-segment-')
-                    ? zh
-                      ? '智能分段中...'
-                      : 'Segmenting...'
-                    : zh
-                      ? '智能分段'
-                      : 'Smart Segment'}
-                </span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  disabled={aiRunningId !== null}
+                  onClick={() => void handleSmartSegmentAll()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-500/35 bg-blue-500/10 px-3 py-2 text-xs font-medium text-blue-300 transition hover:bg-blue-500/20 disabled:opacity-50"
+                >
+                  {aiRunningId?.startsWith('smart-segment-') ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {aiRunningId?.startsWith('smart-segment-')
+                      ? zh
+                        ? '智能分段中...'
+                        : 'Segmenting...'
+                      : zh
+                        ? '智能分段'
+                        : 'Smart Segment'}
+                  </span>
+                </button>
+              </div>
+            )}
           </aside>
         )}
 
@@ -1565,15 +1567,15 @@ export function ScriptView(): React.JSX.Element {
                   </>
                 )}
 
-                {!(stage === 'story' ? storyLocked : scriptLocked) && (
+                {stage === 'story' && !storyLocked && (
                   <button
                     type="button"
                     onClick={() => void handleSplitAtCursor()}
-                    title={zh ? '在光标处拆分为两个章节' : 'Split chapter at cursor'}
+                    title={zh ? '在光标处拆分为两段' : 'Split section at cursor'}
                     className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#171c27] px-2 py-1 text-[11px] text-slate-300 hover:border-white/20 hover:text-white"
                   >
                     <Scissors className="h-3 w-3" />
-                    <span className="hidden xl:inline">{zh ? '拆章' : 'Split'}</span>
+                    <span className="hidden xl:inline">{zh ? '拆分' : 'Split'}</span>
                   </button>
                 )}
 

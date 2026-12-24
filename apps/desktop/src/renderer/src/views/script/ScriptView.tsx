@@ -1564,15 +1564,6 @@ export function ScriptView(): React.JSX.Element {
                   }}
                   className="min-w-[140px] max-w-[260px] rounded border border-transparent bg-transparent px-1.5 py-0.5 text-xs font-semibold text-slate-100 outline-none hover:border-white/10 focus:border-blue-500 focus:bg-[#0d1017]"
                 />
-                <span className="mono text-[11px] text-slate-400">
-                  {stage === 'story'
-                    ? zh
-                      ? `${countNonWhitespaceChars(expandedDraft)} 字`
-                      : `${countNonWhitespaceChars(expandedDraft)} chars`
-                    : zh
-                      ? `${countNonWhitespaceChars(scriptDraft)} 字 · v${String(activeUnit.scriptVersion).padStart(3, '0')}`
-                      : `${countNonWhitespaceChars(scriptDraft)} chars · v${String(activeUnit.scriptVersion).padStart(3, '0')}`}
-                </span>
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -1851,6 +1842,23 @@ export function ScriptView(): React.JSX.Element {
               />
             )}
           </div>
+
+          {activeUnit && (
+            <div
+              className="flex h-7 shrink-0 items-center justify-end gap-3 border-t px-4 text-[11px] text-slate-400"
+              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            >
+              <span className="mono">
+                {stage === 'story'
+                  ? zh
+                    ? `${countNonWhitespaceChars(expandedDraft)} 字`
+                    : `${countNonWhitespaceChars(expandedDraft)} chars`
+                  : zh
+                    ? `${countNonWhitespaceChars(viewingVersion !== null ? viewingVersionText : scriptDraft)} 字 · v${String(viewingVersion ?? activeUnit.scriptVersion).padStart(3, '0')}`
+                    : `${countNonWhitespaceChars(viewingVersion !== null ? viewingVersionText : scriptDraft)} chars · v${String(viewingVersion ?? activeUnit.scriptVersion).padStart(3, '0')}`}
+              </span>
+            </div>
+          )}
         </section>
 
         {/* Right Column: AI Director Copilot */}

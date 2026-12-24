@@ -926,15 +926,7 @@ export function AssetGenerationSidebar({
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>
-              {activeWorkflowId === 'G02'
-                ? isZh
-                  ? '开始生成（G02 图生图）'
-                  : 'Generate (G02 Img2Img)'
-                : isZh
-                  ? '开始生成（G01 文生图）'
-                  : 'Generate (G01 Txt2Img)'}
-            </span>
+            <span>{isZh ? '开始生成' : 'Generate'}</span>
           </button>
         )}
       </div>

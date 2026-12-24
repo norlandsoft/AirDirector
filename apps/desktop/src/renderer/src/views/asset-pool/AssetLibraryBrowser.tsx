@@ -57,6 +57,7 @@ import {
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
 import { FloatingToast } from '../../components/FloatingToast';
+import { ModalDialog } from '../../components/ModalDialog';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -1337,41 +1338,28 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
       </div>
 
       {/* Import Assets Modal */}
-      {importOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={() => setImportOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl border p-5 shadow-2xl space-y-4"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-100">
-                  {scope === 'global'
-                    ? isZh
-                      ? '导入资产到全局素材库'
-                      : 'Import to Global Library'
-                    : isZh
-                      ? '导入资产到当前项目资产库'
-                      : 'Import to Project Assets'}
-                </h2>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  {isZh
-                    ? '自动计算 SHA-256 去重并保存为相对路径索引。'
-                    : 'Files are SHA-256 deduplicated and indexed with relative paths.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setImportOpen(false)}
-                className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <ModalDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        closeDisabled={importing}
+        closeLabel={isZh ? '关闭' : 'Close'}
+        panelClassName="max-w-lg"
+        bodyClassName="p-5 space-y-4"
+        title={
+          scope === 'global'
+            ? isZh
+              ? '导入资产到全局素材库'
+              : 'Import to Global Library'
+            : isZh
+              ? '导入资产到当前项目资产库'
+              : 'Import to Project Assets'
+        }
+        subtitle={
+          isZh
+            ? '自动计算 SHA-256 去重并保存为相对路径索引。'
+            : 'Files are SHA-256 deduplicated and indexed with relative paths.'
+        }
+      >
 
             <div className="space-y-3">
               <div>
@@ -1479,9 +1467,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                     : 'Import'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </ModalDialog>
 
       {/* Fullscreen Preview Lightbox */}
       {previewAsset && (() => {
@@ -1674,37 +1660,23 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
       })()}
 
       {/* Asset Detail & Tag Editor Modal */}
-      {selectedAsset && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={() => setSelectedAsset(null)}
-        >
-          <div
-            className="w-full max-w-2xl overflow-hidden rounded-2xl border shadow-2xl"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <Tag className="h-4 w-4 text-blue-400 shrink-0" />
-                <h2 className="truncate text-sm font-semibold text-slate-100">
-                  {selectedAsset.title}
-                </h2>
-                {selectedAsset.source === 'global_link' && (
-                  <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300">
-                    {isZh ? '全局逻辑引用' : 'Global Logical Ref'}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedAsset(null)}
-                className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <ModalDialog
+        open={Boolean(selectedAsset)}
+        onClose={() => setSelectedAsset(null)}
+        closeDisabled={savingDetail}
+        closeLabel={isZh ? '关闭' : 'Close'}
+        panelClassName="max-w-2xl"
+        icon={<Tag className="h-4 w-4 text-blue-400" />}
+        title={selectedAsset?.title ?? ''}
+        badge={
+          selectedAsset?.source === 'global_link' ? (
+            <span className="shrink-0 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300">
+              {isZh ? '全局逻辑引用' : 'Global Logical Ref'}
+            </span>
+          ) : undefined
+        }
+      >
+        {selectedAsset && (
             <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-2">
               {/* Left: Preview & File Info */}
               <div className="space-y-3">
@@ -1908,9 +1880,8 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+        )}
+      </ModalDialog>
     </div>
   );
 }

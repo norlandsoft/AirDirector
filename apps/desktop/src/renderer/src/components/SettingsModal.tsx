@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { UI_MESSAGES, type AppLanguage } from '../i18n';
 import { AgentsSection } from './AgentsSection';
+import { ModalDialog, useModalDragHandle } from './ModalDialog';
 import { SelectMenu } from './SelectMenu';
 import { StorageSection } from './StorageSection';
 import { WorkstationsSection } from './WorkstationsSection';
@@ -49,6 +50,54 @@ const FONT_PRESETS: Array<{ label: string; value: string }> = [
 ];
 
 const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20];
+
+function SettingsDragHeader({
+  title,
+  subtitle,
+  onClose,
+}: {
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+}): React.JSX.Element {
+  const { onPointerDown, dragging } = useModalDragHandle();
+  return (
+    <header
+      onPointerDown={onPointerDown}
+      className={`flex shrink-0 select-none items-start justify-between border-b px-6 py-4 ${
+        dragging ? 'cursor-grabbing' : 'cursor-grab'
+      }`}
+      style={{ borderColor: 'var(--border-subtle)' }}
+    >
+      <div>
+        <h2 className="text-base font-semibold text-slate-100">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-xs text-slate-400">{subtitle}</p>}
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close settings"
+        className="rounded-md p-1.5 text-slate-400 hover:bg-white/5 hover:text-slate-200"
+      >
+        <X className="h-4 w-4" />
+      </button>
+    </header>
+  );
+}
+
+function SettingsSidebarDragTitle({ title }: { title: string }): React.JSX.Element {
+  const { onPointerDown, dragging } = useModalDragHandle();
+  return (
+    <div
+      onPointerDown={onPointerDown}
+      className={`mb-3 select-none px-2 text-sm font-semibold text-slate-100 ${
+        dragging ? 'cursor-grabbing' : 'cursor-grab'
+      }`}
+    >
+      {title}
+    </div>
+  );
+}
 
 export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.Element | null {
   const [activeSection, setActiveSection] = useState<SettingsSection>('display');
@@ -114,18 +163,28 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
       ? t.display.heading
       : t.sections[activeSection];
 
+  const activeSubtitle =
+    activeSection === 'display'
+      ? t.display.subtitle
+      : activeSection === 'engines'
+        ? t.agents.subtitle
+        : activeSection === 'storage'
+          ? t.storage.subtitle
+          : undefined;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div
-        className="flex h-[min(640px,88vh)] w-full max-w-4xl overflow-hidden rounded-2xl border shadow-2xl"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-      >
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      hideHeader
+      panelClassName="flex h-[min(640px,88vh)] max-w-4xl"
+    >
         {/* Left Navigation Sidebar */}
         <aside
           className="flex w-56 shrink-0 flex-col border-r p-3"
           style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
         >
-          <div className="mb-3 px-2 text-sm font-semibold text-slate-100">{t.title}</div>
+          <SettingsSidebarDragTitle title={t.title} />
 
           <div className="relative mb-4">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -171,31 +230,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
 
         {/* Right Content Pane */}
         <section className="flex flex-1 flex-col min-w-0">
-          <header
-            className="flex items-start justify-between border-b px-6 py-4"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <div>
-              <h2 className="text-base font-semibold text-slate-100">{activeNavLabel}</h2>
-              {activeSection === 'display' && (
-                <p className="mt-0.5 text-xs text-slate-400">{t.display.subtitle}</p>
-              )}
-              {activeSection === 'engines' && (
-                <p className="mt-0.5 text-xs text-slate-400">{t.agents.subtitle}</p>
-              )}
-              {activeSection === 'storage' && (
-                <p className="mt-0.5 text-xs text-slate-400">{t.storage.subtitle}</p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close settings"
-              className="rounded-md p-1.5 text-slate-400 hover:bg-white/5 hover:text-slate-200"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </header>
+          <SettingsDragHeader
+            title={activeNavLabel}
+            subtitle={activeSubtitle}
+            onClose={onClose}
+          />
 
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
             {activeSection === 'display' ? (
@@ -405,7 +444,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
             </button>
           </footer>
         </section>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

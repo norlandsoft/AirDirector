@@ -12,7 +12,6 @@ import {
   Save,
   Search,
   Sliders,
-  X,
 } from 'lucide-react';
 import {
   resolveShotShootMode,
@@ -22,6 +21,7 @@ import {
   type ShotReferenceAsset,
   type ShotReferenceRole,
 } from '@airdirector/shared';
+import { ModalDialog } from '../../components/ModalDialog';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -601,45 +601,30 @@ export function ShotEditorView(): React.JSX.Element {
       </div>
 
       {/* Project Asset Image Picker Modal */}
-      {pickerTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
-          onClick={() => setPickerTarget(null)}
-        >
-          <div
-            className="flex max-h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-100">
-                  {pickerTarget === 'start'
-                    ? isZh
-                      ? '选择首帧参考图'
-                      : 'Select Start Frame'
-                    : pickerTarget === 'end'
-                      ? isZh
-                        ? '选择尾帧参考图'
-                        : 'Select End Frame'
-                      : isZh
-                        ? '选择参考素材（图片 / 视频 / 音频）'
-                        : 'Select Reference Asset (Image / Video / Audio)'}
-                </h3>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  {isZh
-                    ? '从当前项目资产库（含全局逻辑引用）直接挑选，零文件复制。'
-                    : 'Pick directly from Project Assets (including linked global assets).'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPickerTarget(null)}
-                className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <ModalDialog
+        open={Boolean(pickerTarget)}
+        onClose={() => setPickerTarget(null)}
+        closeLabel={isZh ? '关闭' : 'Close'}
+        panelClassName="flex max-h-[82vh] max-w-3xl flex-col"
+        title={
+          pickerTarget === 'start'
+            ? isZh
+              ? '选择首帧参考图'
+              : 'Select Start Frame'
+            : pickerTarget === 'end'
+              ? isZh
+                ? '选择尾帧参考图'
+                : 'Select End Frame'
+              : isZh
+                ? '选择参考素材（图片 / 视频 / 音频）'
+                : 'Select Reference Asset (Image / Video / Audio)'
+        }
+        subtitle={
+          isZh
+            ? '从当前项目资产库（含全局逻辑引用）直接挑选，零文件复制。'
+            : 'Pick directly from Project Assets (including linked global assets).'
+        }
+      >
 
             <div className="flex items-center gap-2 border-b border-white/8 px-5 py-2.5">
               <div className="relative flex-1">
@@ -748,9 +733,7 @@ export function ShotEditorView(): React.JSX.Element {
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
+      </ModalDialog>
     </div>
   );
 }

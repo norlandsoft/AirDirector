@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, FolderPlus, RotateCcw, X } from 'lucide-react';
+import { FolderOpen, FolderPlus, RotateCcw } from 'lucide-react';
 import { GENRE_PRESETS, type PresetId, type ProjectSummary } from '@airdirector/shared';
+import { ModalDialog } from './ModalDialog';
 
 interface NewProjectModalProps {
   open: boolean;
@@ -103,30 +104,21 @@ export function NewProjectModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-      <div
-        className="w-full max-w-xl rounded-2xl border p-6 shadow-2xl"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-      >
-        <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
-          <div className="flex items-center gap-2.5">
-            <FolderPlus className="h-4 w-4 text-blue-400" />
-            <h2 className="text-sm font-semibold text-slate-100">新建项目</h2>
-            <span className="rounded-full border border-blue-500/35 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-300">
-              {selectedPreset.label} · {selectedPreset.height >= 2160 ? '4K' : '1080p'} {selectedPreset.fps}fps
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="rounded-md p-1 text-slate-400 hover:bg-white/5 hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      closeDisabled={submitting}
+      panelClassName="max-w-xl"
+      bodyClassName="p-6 pt-4"
+      icon={<FolderPlus className="h-4 w-4 text-blue-400" />}
+      title="新建项目"
+      badge={
+        <span className="shrink-0 rounded-full border border-blue-500/35 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-300">
+          {selectedPreset.label} · {selectedPreset.height >= 2160 ? '4K' : '1080p'} {selectedPreset.fps}fps
+        </span>
+      }
+    >
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {/* 1. 项目名称 */}
           <div>
             <label className="mb-1.5 block text-[11px] font-medium text-slate-300">
@@ -220,7 +212,6 @@ export function NewProjectModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

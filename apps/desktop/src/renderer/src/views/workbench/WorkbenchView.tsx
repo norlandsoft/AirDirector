@@ -27,6 +27,7 @@ import airLight from '../../assets/wordmark-air-light.svg';
 import directorDark from '../../assets/wordmark-director-dark.svg';
 import directorLight from '../../assets/wordmark-director-light.svg';
 import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
+import { ModalDialog } from '../../components/ModalDialog';
 import { PageHeroHeader } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
@@ -1445,37 +1446,39 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
       </section>
       </div>
 
-      {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">
-          <div
-            className="w-full max-w-md rounded-xl border p-5 shadow-2xl"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
-                <AlertTriangle className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-semibold text-slate-100">
-                  {pendingDelete.kind === 'chapter'
-                    ? isZh
-                      ? '删除场景？'
-                      : 'Delete Scene?'
-                    : isZh
-                      ? '删除镜头？'
-                      : 'Delete Shot?'}
-                </h3>
-                <p className="mt-1.5 text-xs leading-5 text-slate-400">
-                  {pendingDelete.kind === 'chapter'
-                    ? isZh
-                      ? `确认删除「${pendingDelete.label}」？${pendingDelete.shotCount > 0 ? `该场景下的 ${pendingDelete.shotCount} 个镜头及其关联记录将一并移除，` : ''}此操作不可撤销。`
-                      : `Delete "${pendingDelete.label}"?${pendingDelete.shotCount > 0 ? ` All ${pendingDelete.shotCount} shot(s) inside will also be removed.` : ''} This cannot be undone.`
-                    : isZh
-                      ? `确认删除镜头「${pendingDelete.label}」？该镜头关联的生成记录将一并移除，此操作不可撤销。`
-                      : `Delete shot "${pendingDelete.label}" and its associated takes? This cannot be undone.`}
-                </p>
-              </div>
-            </div>
+      <ModalDialog
+        open={Boolean(pendingDelete)}
+        onClose={() => setPendingDelete(null)}
+        closeDisabled={deleting}
+        closeLabel={isZh ? '关闭' : 'Close'}
+        panelClassName="max-w-md"
+        icon={
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
+            <AlertTriangle className="h-4 w-4" />
+          </span>
+        }
+        title={
+          pendingDelete?.kind === 'chapter'
+            ? isZh
+              ? '删除场景？'
+              : 'Delete Scene?'
+            : isZh
+              ? '删除镜头？'
+              : 'Delete Shot?'
+        }
+        bodyClassName="p-5"
+      >
+        {pendingDelete && (
+          <>
+            <p className="text-xs leading-5 text-slate-400">
+              {pendingDelete.kind === 'chapter'
+                ? isZh
+                  ? `确认删除「${pendingDelete.label}」？${pendingDelete.shotCount > 0 ? `该场景下的 ${pendingDelete.shotCount} 个镜头及其关联记录将一并移除，` : ''}此操作不可撤销。`
+                  : `Delete "${pendingDelete.label}"?${pendingDelete.shotCount > 0 ? ` All ${pendingDelete.shotCount} shot(s) inside will also be removed.` : ''} This cannot be undone.`
+                : isZh
+                  ? `确认删除镜头「${pendingDelete.label}」？该镜头关联的生成记录将一并移除，此操作不可撤销。`
+                  : `Delete shot "${pendingDelete.label}" and its associated takes? This cannot be undone.`}
+            </p>
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -1500,9 +1503,9 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     : 'Delete'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
     </div>
   );
 }

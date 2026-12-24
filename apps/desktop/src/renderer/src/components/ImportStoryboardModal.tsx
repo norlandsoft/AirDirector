@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { FileJson, FileUp, Sparkles, X } from 'lucide-react';
+import { FileJson, FileUp, Sparkles } from 'lucide-react';
 import { StoryboardImportPayloadSchema, type StoryboardImportPayload } from '@airdirector/shared';
+import { ModalDialog } from './ModalDialog';
 
 interface ImportStoryboardModalProps {
   open: boolean;
@@ -115,27 +116,16 @@ export function ImportStoryboardModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-      <div
-        className="w-full max-w-2xl rounded-2xl border p-6 shadow-2xl"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-      >
-        <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
-          <div className="flex items-center gap-2">
-            <FileJson className="h-4 w-4 text-blue-400" />
-            <h2 className="text-sm font-semibold text-slate-100">导入剧本与分镜（Gemini JSON）</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="rounded-md p-1 text-slate-400 hover:bg-white/5 hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3.5">
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      closeDisabled={submitting}
+      panelClassName="max-w-2xl"
+      bodyClassName="p-6 pt-4"
+      icon={<FileJson className="h-4 w-4 text-blue-400" />}
+      title="导入剧本与分镜（Gemini JSON）"
+    >
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] text-slate-400">
               粘贴 Gemini 导出的分镜 JSON 或读取本地文件，自动生成章节与开拍单（幂等更新）。
@@ -208,7 +198,6 @@ export function ImportStoryboardModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

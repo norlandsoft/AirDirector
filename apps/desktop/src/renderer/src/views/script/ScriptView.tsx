@@ -45,6 +45,7 @@ import {
   type ScriptUnitContent,
   type ScriptUnitMeta,
 } from '@airdirector/shared';
+import { ModalDialog } from '../../components/ModalDialog';
 import {
   HeroActionButton,
   PageHeroHeader,
@@ -2421,27 +2422,26 @@ export function ScriptView(): React.JSX.Element {
       )}
 
       {/* Overwrite Existing Script Confirmation Modal */}
-      {pendingOverwriteUnit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">
-          <div
-            className="w-full max-w-md rounded-xl border p-5 shadow-2xl"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
-                <AlertTriangle className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-semibold text-slate-100">
-                  {zh ? '覆盖已有剧本？' : 'Overwrite Existing Script?'}
-                </h3>
-                <p className="mt-1.5 text-xs leading-5 text-slate-400">
-                  {zh
-                    ? `段落「${pendingOverwriteUnit.title}」已存在剧本（v${String(pendingOverwriteUnit.scriptVersion).padStart(3, '0')}），重新转换将用新生成的内容覆盖当前剧本。是否继续？`
-                    : `Section "${pendingOverwriteUnit.title}" already has a script (v${String(pendingOverwriteUnit.scriptVersion).padStart(3, '0')}). Re-converting will overwrite the current script. Continue?`}
-                </p>
-              </div>
-            </div>
+      <ModalDialog
+        open={Boolean(pendingOverwriteUnit)}
+        onClose={() => setPendingOverwriteUnit(null)}
+        closeLabel={zh ? '关闭' : 'Close'}
+        panelClassName="max-w-md"
+        icon={
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+            <AlertTriangle className="h-4 w-4" />
+          </span>
+        }
+        title={zh ? '覆盖已有剧本？' : 'Overwrite Existing Script?'}
+        bodyClassName="p-5"
+      >
+        {pendingOverwriteUnit && (
+          <>
+            <p className="text-xs leading-5 text-slate-400">
+              {zh
+                ? `段落「${pendingOverwriteUnit.title}」已存在剧本（v${String(pendingOverwriteUnit.scriptVersion).padStart(3, '0')}），重新转换将用新生成的内容覆盖当前剧本。是否继续？`
+                : `Section "${pendingOverwriteUnit.title}" already has a script (v${String(pendingOverwriteUnit.scriptVersion).padStart(3, '0')}). Re-converting will overwrite the current script. Continue?`}
+            </p>
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -2462,9 +2462,9 @@ export function ScriptView(): React.JSX.Element {
                 {zh ? '确认覆盖并转换' : 'Overwrite & Convert'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
       {/* External Novel Import & Split Modal */}
       <ImportNovelModal

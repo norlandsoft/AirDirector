@@ -6,8 +6,8 @@ import {
   Loader2,
   Sparkles,
   Wand2,
-  X,
 } from 'lucide-react';
+import { ModalDialog } from '../../components/ModalDialog';
 import {
   SCRIPT_PRESET_PROFILES,
   StoryboardImportPayloadSchema,
@@ -154,29 +154,15 @@ export function ConvertStoryboardModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-      <div
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-      >
-        <header
-          className="flex items-center justify-between border-b px-5 py-3.5"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-blue-400" />
-            <h2 className="text-sm font-semibold text-slate-100">
-              {zh ? '将剧本转换为分镜' : 'Convert Script to Storyboard'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-white/5 hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </header>
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      closeDisabled={importing}
+      closeLabel={zh ? '关闭' : 'Close'}
+      panelClassName="flex max-h-[85vh] max-w-2xl flex-col"
+      icon={<Layers className="h-4 w-4 text-blue-400" />}
+      title={zh ? '将剧本转换为分镜' : 'Convert Script to Storyboard'}
+    >
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {index.units.length > 1 && activeUnit && (
@@ -357,7 +343,6 @@ export function ConvertStoryboardModal({
                 : 'Import & Open Storyboard'}
           </button>
         </footer>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

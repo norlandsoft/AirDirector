@@ -8,8 +8,8 @@ import {
   Merge,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
+import { ModalDialog } from '../../components/ModalDialog';
 import {
   countNonWhitespaceChars,
   splitTextIntoChapters,
@@ -226,36 +226,20 @@ export function ImportNovelModal({
   const totalChars = computedDrafts.reduce((sum, d) => sum + d.charCount, 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div
-        className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-      >
-        <header
-          className="flex items-center justify-between border-b px-5 py-3.5"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="flex items-center gap-2">
-            <FolderUp className="h-4 w-4 text-blue-400" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-100">
-                {zh ? '导入外部小说 / 纯文本并智能分章' : 'Import External Novel / Text & Split Chapters'}
-              </h2>
-              <p className="text-[11px] text-slate-400">
-                {zh
-                  ? '适配 Gemini、豆包等工具生成的纯文字，自动归档原始底稿并识别中英文章节'
-                  : 'Supports UTF-8/GBK plain text from Gemini or Doubao, archiving the original source.'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={resetAndClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-white/5 hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </header>
+    <ModalDialog
+      open={open}
+      onClose={resetAndClose}
+      closeDisabled={committing}
+      closeLabel={zh ? '关闭' : 'Close'}
+      panelClassName="flex max-h-[88vh] max-w-4xl flex-col"
+      icon={<FolderUp className="h-4 w-4 text-blue-400" />}
+      title={zh ? '导入外部小说 / 纯文本并智能分章' : 'Import External Novel / Text & Split Chapters'}
+      subtitle={
+        zh
+          ? '适配 Gemini、豆包等工具生成的纯文字，自动归档原始底稿并识别中英文章节'
+          : 'Supports UTF-8/GBK plain text from Gemini or Doubao, archiving the original source.'
+      }
+    >
 
         <div className="grid flex-1 min-h-0 grid-cols-1 divide-y overflow-hidden md:grid-cols-2 md:divide-x md:divide-y-0" style={{ borderColor: 'var(--border-subtle)' }}>
           {/* Left pane: Source selection */}
@@ -550,7 +534,6 @@ export function ImportNovelModal({
             </button>
           </div>
         </footer>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

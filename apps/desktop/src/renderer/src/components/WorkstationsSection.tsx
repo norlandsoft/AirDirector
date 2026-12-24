@@ -23,6 +23,7 @@ import type {
   WorkstationProvider,
   WorkstationRecord,
 } from '@airdirector/shared';
+import { ModalDialog } from './ModalDialog';
 import { useAppStore } from '../stores/useAppStore';
 
 interface FormState {
@@ -551,28 +552,23 @@ export function WorkstationsSection(): React.JSX.Element {
         </div>
       )}
 
-      {logsModal && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/70 p-6">
-          <div
-            className="flex h-[min(520px,80vh)] w-full max-w-3xl flex-col rounded-xl border p-4"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-          >
-            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-              <span className="mono text-xs font-semibold text-slate-100">{logsModal.title}</span>
-              <button
-                type="button"
-                onClick={() => setLogsModal(null)}
-                className="rounded px-2 py-0.5 text-xs text-slate-300 hover:bg-white/10"
-              >
-                {zh ? '关闭' : 'Close'}
-              </button>
-            </div>
-            <pre className="mono mt-3 flex-1 overflow-auto rounded-lg bg-[#0b0d12] p-3 text-[11px] leading-relaxed text-slate-300">
-              {logsModal.content || (zh ? '（日志为空）' : '(empty log)')}
-            </pre>
-          </div>
-        </div>
-      )}
+      <ModalDialog
+        open={Boolean(logsModal)}
+        onClose={() => setLogsModal(null)}
+        closeLabel={zh ? '关闭' : 'Close'}
+        zIndexClass="z-[60]"
+        panelClassName="flex h-[min(520px,80vh)] max-w-3xl flex-col"
+        bodyClassName="flex flex-1 min-h-0 flex-col p-4"
+        title={
+          <span className="mono truncate text-xs font-semibold text-slate-100">
+            {logsModal?.title ?? ''}
+          </span>
+        }
+      >
+        <pre className="mono flex-1 overflow-auto rounded-lg bg-[#0b0d12] p-3 text-[11px] leading-relaxed text-slate-300">
+          {logsModal?.content || (zh ? '（日志为空）' : '(empty log)')}
+        </pre>
+      </ModalDialog>
     </div>
   );
 }

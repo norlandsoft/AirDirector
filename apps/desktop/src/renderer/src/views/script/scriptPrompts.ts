@@ -548,7 +548,7 @@ export function buildAiStoryboardPrompt(
   "chapters": [
     {
       "code": "${prefix}01",
-      "title": "场次或章节标题",
+      "title": "简练的自然语言场景名称（6-16字，如：低温故障的智能书房、门廊黑玻璃前的对峙）",
       "continuityNote": "本场光线、色调、连戏说明",
       "shots": [
         {
@@ -567,7 +567,7 @@ export function buildAiStoryboardPrompt(
     }
   ]
 }`,
-    '要求：code 仅包含字母数字下划线或短横线；每场至少 2 个镜头；shotNo 从 1 递增；durationSec 为 3-10 的整数。',
+    '要求：code 仅包含字母数字下划线或短横线；chapters[].title 必须使用简练的自然语言概括该场核心地点或事件（6–16字），严禁出现「· 日 · 内」「· 夜 · 外」「INT.」「EXT.」等传统剧本场次头标记；每场至少 2 个镜头；shotNo 从 1 递增；durationSec 为 3-10 的整数。',
   ]
     .filter(Boolean)
     .join('\n\n');

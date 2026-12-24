@@ -37,6 +37,21 @@ import { useAppStore } from '../../stores/useAppStore';
 type ProjectsViewMode = 'grid' | 'list';
 const PROJECTS_VIEW_KEY = 'airdirector.homeProjectsView';
 
+function formatSceneDisplayTitle(raw: string): string {
+  const cleaned = raw
+    .replace(/^(?:INT\.?|EXT\.?|内景|外景)\s*[·.\-—/\s]*/i, '')
+    .replace(
+      /(?:\s*[·•\-—/|]\s*(?:日|夜|清晨|黄昏|傍晚|午夜|黎明|白昼|夜晚|日景|夜景|内|外|内景|外景|室内|室外|DAY|NIGHT|INT\.?|EXT\.?))+\s*$/gi,
+      ''
+    )
+    .replace(
+      /\s*[（(]\s*(?:日|夜|内|外|日景|夜景|内景|外景|室内|室外)(?:\s*[·•/,\s]\s*(?:日|夜|内|外|日景|夜景|内景|外景|室内|室外))*\s*[）)]\s*$/gi,
+      ''
+    )
+    .trim();
+  return cleaned || raw.trim();
+}
+
 function loadProjectsViewMode(): ProjectsViewMode {
   try {
     return window.localStorage.getItem(PROJECTS_VIEW_KEY) === 'list' ? 'list' : 'grid';
@@ -739,7 +754,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
         title={isZh ? '分镜' : 'Storyboard'}
         subtitle={
           showGroupSidebar && activeChapter
-            ? `${activeChapterCode} · ${activeChapter.title}`
+            ? `${activeChapterCode} · ${formatSceneDisplayTitle(activeChapter.title)}`
             : isZh
               ? '全部镜头'
               : 'All Shots'
@@ -999,8 +1014,8 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       </div>
 
                       {/* Row 2: Full Unwrapped Scene Title */}
-                      <div className="pl-5 text-xs font-medium leading-snug text-slate-100 whitespace-normal break-words">
-                        {ch.title}
+                      <div className="pl-5 text-[11px] font-medium leading-relaxed text-slate-200 whitespace-normal break-words">
+                        {formatSceneDisplayTitle(ch.title)}
                       </div>
 
                       {/* Row 3: Linked Script Section */}

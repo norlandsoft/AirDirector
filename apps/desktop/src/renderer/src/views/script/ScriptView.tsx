@@ -1350,13 +1350,13 @@ export function ScriptView(): React.JSX.Element {
                   <div
                     key={u.id}
                     onClick={() => void handleSelectUnit(u.id)}
-                    className={`group cursor-pointer rounded-lg border px-2.5 py-2 transition ${
+                    className={`group flex h-[60px] cursor-pointer flex-col justify-between rounded-lg border px-2.5 py-2 transition ${
                       isSelected
                         ? 'border-blue-500/45 bg-blue-500/12'
                         : 'border-transparent bg-transparent hover:border-white/10 hover:bg-white/[0.03]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex h-5 items-center justify-between gap-1.5">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <span className="mono shrink-0 text-[10px] font-semibold text-blue-400">
                           {String(idx + 1).padStart(2, '0')}
@@ -1370,10 +1370,10 @@ export function ScriptView(): React.JSX.Element {
                       </span>
                     </div>
 
-                    <div className="mt-1.5 flex items-center justify-between gap-1">
-                      <div className="flex items-center gap-1.5 text-[10px]">
+                    <div className="flex h-5 items-center justify-between gap-1">
+                      <div className="flex items-center gap-1.5 text-[10px] leading-none">
                         <span
-                          className={`rounded px-1 py-0.2 ${
+                          className={`rounded px-1 py-0.5 ${
                             u.storyStatus === 'locked'
                               ? 'bg-emerald-500/15 text-emerald-300'
                               : u.storyStatus === 'expanded'
@@ -1394,7 +1394,7 @@ export function ScriptView(): React.JSX.Element {
                             : u.storyStatus}
                         </span>
                         <span
-                          className={`rounded px-1 py-0.2 ${
+                          className={`rounded px-1 py-0.5 ${
                             stale
                               ? 'bg-amber-500/20 text-amber-300'
                               : u.scriptStatus === 'locked'
@@ -1420,7 +1420,7 @@ export function ScriptView(): React.JSX.Element {
 
                       {isSelected && (
                         <div
-                          className="flex items-center gap-0.5"
+                          className="flex h-5 items-center gap-0.5"
                           onClick={(e) => e.stopPropagation()}
                         >
                           {idx > 0 && (
@@ -1428,7 +1428,7 @@ export function ScriptView(): React.JSX.Element {
                               type="button"
                               title={zh ? '上移' : 'Move up'}
                               onClick={() => void handleMoveUnit(u.id, -1)}
-                              className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                              className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
                             >
                               <ArrowUp className="h-3 w-3" />
                             </button>
@@ -1439,15 +1439,15 @@ export function ScriptView(): React.JSX.Element {
                                 type="button"
                                 title={zh ? '下移' : 'Move down'}
                                 onClick={() => void handleMoveUnit(u.id, 1)}
-                                className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
                               >
                                 <ArrowDown className="h-3 w-3" />
                               </button>
                               <button
                                 type="button"
-                                title={zh ? '与下一章合并' : 'Merge with next'}
+                                title={zh ? '与下一段合并' : 'Merge with next'}
                                 onClick={() => void handleMergeWithNext(u.id)}
-                                className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
                               >
                                 <Merge className="h-3 w-3" />
                               </button>
@@ -1456,9 +1456,9 @@ export function ScriptView(): React.JSX.Element {
                           {index.units.length > 1 && (
                             <button
                               type="button"
-                              title={zh ? '删除章节' : 'Delete unit'}
+                              title={zh ? '删除段落' : 'Delete section'}
                               onClick={() => void handleDeleteUnit(u.id)}
-                              className="rounded p-0.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
+                              className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>

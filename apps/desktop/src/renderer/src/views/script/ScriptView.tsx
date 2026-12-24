@@ -1079,12 +1079,15 @@ export function ScriptView(): React.JSX.Element {
         return code;
       };
 
+      const unitIdx = latest.units.findIndex((u) => u.id === unit.id);
+      const sourceUnitLabel = `${String(Math.max(1, unitIdx + 1)).padStart(2, '0')} ${unit.title}`;
+
       const normalizedPayload = {
         ...parsed.data,
         chapters: parsed.data.chapters.map((ch) => ({
           ...ch,
           sourceUnitId: unit.id,
-          sourceUnitTitle: unit.title,
+          sourceUnitTitle: sourceUnitLabel,
           code: usedCodes.has(ch.code.toUpperCase()) ? nextFreeCode() : (() => {
             usedCodes.add(ch.code.toUpperCase());
             return ch.code;

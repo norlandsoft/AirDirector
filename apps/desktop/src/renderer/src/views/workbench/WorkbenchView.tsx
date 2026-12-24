@@ -770,7 +770,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
       )}
       {showGroupSidebar && !sidebarCollapsed && (
         <aside
-          className="flex w-60 shrink-0 flex-col border-r"
+          className="flex w-64 shrink-0 flex-col border-r"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/8 px-3">
@@ -961,41 +961,20 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           setSelectedChapterId(ch.id);
                         }
                       }}
-                      className={`group flex w-full cursor-pointer flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-left transition ${
+                      className={`group flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition ${
                         selectedChapterId === ch.id
                           ? 'border-blue-500/45 bg-blue-500/12 text-blue-200'
                           : 'border-transparent text-slate-200 hover:border-white/10 hover:bg-white/[0.03]'
                       }`}
                     >
-                      {/* Row 1: Drag Grip + Scene Code + Title */}
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-600 transition group-hover:text-slate-400 active:cursor-grabbing" />
-                        <span className="mono shrink-0 text-[10px] font-semibold text-blue-400">
-                          {displayCode}
-                        </span>
-                        <span
-                          title={ch.title}
-                          className="truncate text-xs font-medium text-slate-100"
-                        >
-                          {ch.title}
-                        </span>
-                      </div>
-
-                      {/* Row 2: Linked Script Chapter + Delete Action */}
-                      <div className="flex h-5 items-center justify-between gap-1.5 pl-5">
-                        {ch.sourceUnitTitle ? (
-                          <span
-                            title={ch.sourceUnitTitle}
-                            className="inline-flex max-w-[160px] items-center gap-1 truncate rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400"
-                          >
-                            <FileText className="h-2.5 w-2.5 shrink-0 text-slate-500" />
-                            <span className="truncate">{ch.sourceUnitTitle}</span>
+                      {/* Row 1: Drag Grip + Scene Code + Delete Action */}
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-600 transition group-hover:text-slate-400 active:cursor-grabbing" />
+                          <span className="mono rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-400">
+                            {displayCode}
                           </span>
-                        ) : (
-                          <span className="text-[10px] text-slate-600">
-                            {isZh ? '未关联章节' : 'Unlinked'}
-                          </span>
-                        )}
+                        </div>
                         <button
                           type="button"
                           title={isZh ? '删除场景' : 'Delete scene'}
@@ -1018,6 +997,19 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           <Trash2 className="h-3 w-3" />
                         </button>
                       </div>
+
+                      {/* Row 2: Full Unwrapped Scene Title */}
+                      <div className="pl-5 text-xs font-medium leading-snug text-slate-100 whitespace-normal break-words">
+                        {ch.title}
+                      </div>
+
+                      {/* Row 3: Linked Script Section */}
+                      {ch.sourceUnitTitle && (
+                        <div className="mt-0.5 flex items-start gap-1 pl-5 text-[10px] leading-snug text-slate-400">
+                          <FileText className="mt-0.5 h-2.5 w-2.5 shrink-0 text-slate-500" />
+                          <span className="whitespace-normal break-words">{ch.sourceUnitTitle}</span>
+                        </div>
+                      )}
                     </div>
                     {isDragOverAfter && (
                       <div className="pointer-events-none absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full bg-blue-400" />

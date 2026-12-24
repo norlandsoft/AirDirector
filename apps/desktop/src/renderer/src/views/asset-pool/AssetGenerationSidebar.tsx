@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronRight,
   FolderOpen,
-  Layers,
   Loader2,
   Plus,
   RefreshCw,
@@ -47,8 +46,6 @@ interface AssetGenerationSidebarProps {
   onClose: () => void;
   onGenerated: (result: GenerateAssetImg2ImgResult) => void;
 }
-
-type GenerationMode = 'img2img' | 'txt2img';
 
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
 
@@ -94,7 +91,6 @@ export function AssetGenerationSidebar({
   onClose,
   onGenerated,
 }: AssetGenerationSidebarProps): React.JSX.Element {
-  const [mode] = useState<GenerationMode>('img2img');
   const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
   const [loadingWorkstations, setLoadingWorkstations] = useState(false);
   const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
@@ -352,9 +348,6 @@ export function AssetGenerationSidebar({
           <span className="text-xs font-semibold text-slate-100">
             {isZh ? '资产生成' : 'Asset Generation'}
           </span>
-          <span className="rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] font-medium text-blue-300">
-            Qwen-Image 2.1
-          </span>
         </div>
         <button
           type="button"
@@ -364,40 +357,6 @@ export function AssetGenerationSidebar({
         >
           <X className="h-4 w-4" />
         </button>
-      </div>
-
-      {/* Mode Indicator Bar */}
-      <div
-        className="flex shrink-0 items-center justify-between gap-2 border-b px-3.5 py-2"
-        style={{ borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="flex items-center gap-1.5">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium ${
-              mode === 'img2img' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>
-              {activeWorkflowId === 'G02'
-                ? isZh
-                  ? 'G02 · 参考图生图'
-                  : 'G02 · Image-to-Image'
-                : isZh
-                  ? 'G01 · 文生图'
-                  : 'G01 · Text-to-Image'}
-            </span>
-          </span>
-        </div>
-        <span className="text-[10px] text-slate-400">
-          {activeWorkflowId === 'G02'
-            ? isZh
-              ? '已选参考图 · 自动走 G02'
-              : 'Refs added · Auto G02'
-            : isZh
-              ? '无参考图 · 自动走 G01'
-              : 'No refs · Auto G01'}
-        </span>
       </div>
 
       {/* Scrollable Form Body */}

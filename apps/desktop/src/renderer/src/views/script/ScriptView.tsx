@@ -67,7 +67,6 @@ import {
 } from './scriptPrompts';
 
 type StageTab = 'story' | 'script';
-type StoryViewMode = 'expanded' | 'compare' | 'source';
 type ScriptViewMode = 'edit' | 'compare_story';
 type AiPreviewKind =
   | 'expand_chapter'
@@ -92,14 +91,12 @@ export function ScriptView(): React.JSX.Element {
   const [loadingUnit, setLoadingUnit] = useState(false);
 
   // Dirty draft buffers for current active unit + bible
-  const [sourceDraft, setSourceDraft] = useState('');
   const [expandedDraft, setExpandedDraft] = useState('');
   const [scriptDraft, setScriptDraft] = useState('');
   const [unitDirty, setUnitDirty] = useState<{
-    source: boolean;
     expanded: boolean;
     script: boolean;
-  }>({ source: false, expanded: false, script: false });
+  }>({ expanded: false, script: false });
   const [bibleDirty, setBibleDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -109,7 +106,6 @@ export function ScriptView(): React.JSX.Element {
 
   // Layout & Stage
   const [stage, setStage] = useState<StageTab>('story');
-  const [storyViewMode, setStoryViewMode] = useState<StoryViewMode>('expanded');
   const [scriptViewMode, setScriptViewMode] = useState<ScriptViewMode>('edit');
   const [leftOpen, setLeftOpen] = useState<boolean>(profile.supportsChaptersByDefault);
   const [rightOpen, setRightOpen] = useState<boolean>(true);
@@ -166,7 +162,7 @@ export function ScriptView(): React.JSX.Element {
     return index.units.findIndex((u) => u.id === activeUnit.id);
   }, [index, activeUnit]);
 
-  const hasAnyDirty = unitDirty.source || unitDirty.expanded || unitDirty.script || bibleDirty;
+  const hasAnyDirty = unitDirty.expanded || unitDirty.script || bibleDirty;
 
   // Load index & CLI agent settings on project switch
   useEffect(() => {
@@ -218,7 +214,6 @@ export function ScriptView(): React.JSX.Element {
     const bridge = window.airDirector;
     if (!bridge || !activeUnitId) {
       setUnitContent(null);
-      setSourceDraft('');
       setExpandedDraft('');
       setScriptDraft('');
       return;
@@ -233,16 +228,9 @@ export function ScriptView(): React.JSX.Element {
       .then((content) => {
         if (!active) return;
         setUnitContent(content);
-        setSourceDraft(content.sourceText);
-        setExpandedDraft(content.expandedText);
+        setExpandedDraft(content.expandedText || content.sourceText);
         setScriptDraft(content.scriptText);
-        setUnitDirty({ source: false, expanded: false, script: false });
-        // Automatically show compare view when source exists & expanded exists; or source if only raw imported
-        if (content.sourceText.trim() && !content.expandedText.trim()) {
-          setStoryViewMode('compare');
-        } else if (content.expandedText.trim()) {
-          setStoryViewMode('expanded');
-        }
+        setUnitDirty({ expanded: false, script: false });
         setLoadingUnit(false);
       })
       .catch((err) => {
@@ -273,15 +261,6 @@ export function ScriptView(): React.JSX.Element {
       }
 
       if (activeUnit) {
-        if (unitDirty.source && activeUnit.storyStatus !== 'locked') {
-          const res = await bridge.saveScriptUnit({
-            unitId: activeUnit.id,
-            field: 'source',
-            content: sourceDraft,
-          });
-          latestIndex = res.index;
-          setUnitContent(res.content);
-        }
         if (unitDirty.expanded && activeUnit.storyStatus !== 'locked') {
           const res = await bridge.saveScriptUnit({
             unitId: activeUnit.id,
@@ -301,7 +280,7 @@ export function ScriptView(): React.JSX.Element {
           latestIndex = res.index;
           setUnitContent(res.content);
         }
-        setUnitDirty({ source: false, expanded: false, script: false });
+        setUnitDirty({ expanded: false, script: false });
       }
 
       setIndex(latestIndex);
@@ -309,7 +288,7 @@ export function ScriptView(): React.JSX.Element {
     } finally {
       setSaving(false);
     }
-  }, [index, bibleDirty, activeUnit, unitDirty, sourceDraft, expandedDraft, scriptDraft]);
+  }, [index, bibleDirty, activeUnit, unitDirty, expandedDraft, scriptDraft]);
 
   const handleSave = useCallback(async (): Promise<void> => {
     setFeedback(null);
@@ -412,8 +391,7 @@ export function ScriptView(): React.JSX.Element {
       setIndex(updated);
       const refreshed = await bridge.readScriptUnit(unitId);
       setUnitContent(refreshed);
-      setSourceDraft(refreshed.sourceText);
-      setExpandedDraft(refreshed.expandedText);
+      setExpandedDraft(refreshed.expandedText || refreshed.sourceText);
       setScriptDraft(refreshed.scriptText);
       setFeedback({
         type: 'ok',
@@ -444,12 +422,7 @@ export function ScriptView(): React.JSX.Element {
     const textarea = stage === 'story' ? storyTextareaRef.current : scriptTextareaRef.current;
     if (!textarea) return;
     const offset = textarea.selectionStart;
-    const currentText =
-      stage === 'script'
-        ? scriptDraft
-        : expandedDraft.trim()
-          ? expandedDraft
-          : sourceDraft;
+    const currentText = stage === 'script' ? scriptDraft : expandedDraft;
     if (offset <= 0 || offset >= currentText.length) {
       setFeedback({
         type: 'err',
@@ -469,8 +442,7 @@ export function ScriptView(): React.JSX.Element {
       setIndex(res.index);
       const refreshed = await bridge.readScriptUnit(activeUnit.id);
       setUnitContent(refreshed);
-      setSourceDraft(refreshed.sourceText);
-      setExpandedDraft(refreshed.expandedText);
+      setExpandedDraft(refreshed.expandedText || refreshed.sourceText);
       setScriptDraft(refreshed.scriptText);
       setLeftOpen(true);
       setFeedback({
@@ -640,7 +612,7 @@ export function ScriptView(): React.JSX.Element {
   const handleExpandCurrentChapter = async (): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !index || !activeUnit) return;
-    const baseText = expandedDraft.trim() || sourceDraft.trim();
+    const baseText = expandedDraft.trim();
     if (!baseText) {
       setFeedback({
         type: 'err',
@@ -694,12 +666,7 @@ export function ScriptView(): React.JSX.Element {
     const sel = target ?? quotedSelection ?? selectionRange;
     const bridge = window.airDirector;
     if (!bridge || !index || !activeUnit || !sel || !sel.text.trim()) return;
-    const fullText =
-      sel.stage === 'script'
-        ? scriptDraft
-        : storyViewMode === 'source'
-          ? sourceDraft
-          : expandedDraft || sourceDraft;
+    const fullText = sel.stage === 'script' ? scriptDraft : expandedDraft;
     const runId = `expand-sel-${Date.now().toString(36)}`;
     setAiRunningId(runId);
     setAiRunningLabel(zh ? '正在优化引用片段...' : 'Refining quoted selection...');
@@ -846,7 +813,7 @@ export function ScriptView(): React.JSX.Element {
       return;
     }
 
-    const storyText = expandedDraft.trim() || sourceDraft.trim();
+    const storyText = expandedDraft.trim();
     if (!storyText) {
       setFeedback({
         type: 'err',
@@ -1014,7 +981,7 @@ export function ScriptView(): React.JSX.Element {
           : buildScriptStressTestPrompt({
               index,
               unit: activeUnit,
-              storyText: expandedDraft.trim() || sourceDraft.trim(),
+              storyText: expandedDraft.trim(),
               scriptText: scriptDraft,
             });
       const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
@@ -1062,8 +1029,7 @@ export function ScriptView(): React.JSX.Element {
           setUnitContent(res.content);
           setUnitDirty((prev) => ({ ...prev, script: false }));
         } else {
-          const base = expandedDraft.trim() ? expandedDraft : sourceDraft;
-          const nextText = `${base.slice(0, start)}${aiPreview.text}${base.slice(end)}`;
+          const nextText = `${expandedDraft.slice(0, start)}${aiPreview.text}${expandedDraft.slice(end)}`;
           setExpandedDraft(nextText);
           const res = await bridge.saveScriptUnit({
             unitId: activeUnit.id,
@@ -1074,7 +1040,6 @@ export function ScriptView(): React.JSX.Element {
           setIndex(res.index);
           setUnitContent(res.content);
           setUnitDirty((prev) => ({ ...prev, expanded: false }));
-          setStoryViewMode('expanded');
         }
         setSelectionRange(null);
         setQuotedSelection(null);
@@ -1093,7 +1058,6 @@ export function ScriptView(): React.JSX.Element {
         setIndex(res.index);
         setUnitContent(res.content);
         setUnitDirty((prev) => ({ ...prev, expanded: false }));
-        setStoryViewMode('compare');
       } else {
         const nextText =
           mode === 'append' && scriptDraft.trim()
@@ -1616,8 +1580,8 @@ export function ScriptView(): React.JSX.Element {
                 <span className="mono text-[11px] text-slate-400">
                   {stage === 'story'
                     ? zh
-                      ? `原稿 ${countNonWhitespaceChars(sourceDraft)} 字 · 扩写 ${countNonWhitespaceChars(expandedDraft)} 字`
-                      : `Raw ${countNonWhitespaceChars(sourceDraft)} · Exp ${countNonWhitespaceChars(expandedDraft)}`
+                      ? `${countNonWhitespaceChars(expandedDraft)} 字`
+                      : `${countNonWhitespaceChars(expandedDraft)} chars`
                     : zh
                       ? `${countNonWhitespaceChars(scriptDraft)} 字 · v${String(activeUnit.scriptVersion).padStart(3, '0')}`
                       : `${countNonWhitespaceChars(scriptDraft)} chars · v${String(activeUnit.scriptVersion).padStart(3, '0')}`}
@@ -1625,30 +1589,7 @@ export function ScriptView(): React.JSX.Element {
               </div>
 
               <div className="flex items-center gap-1.5">
-                {stage === 'story' ? (
-                  <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-[#0d1017] p-0.5 text-[11px]">
-                    {(
-                      [
-                        ['expanded', zh ? '扩写稿' : 'Expanded'],
-                        ['compare', zh ? '原稿对照' : 'Compare'],
-                        ['source', zh ? '原稿' : 'Raw Source'],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setStoryViewMode(mode)}
-                        className={`rounded-md px-2 py-0.5 transition ${
-                          storyViewMode === mode
-                            ? 'bg-blue-600/25 text-blue-200'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
+                {stage === 'script' && (
                   <>
                     <button
                       type="button"
@@ -1744,27 +1685,6 @@ export function ScriptView(): React.JSX.Element {
             </div>
           )}
 
-          {stage === 'story' && sourceDraft.trim() && !expandedDraft.trim() && !storyLocked && (
-            <div className="mx-4 mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
-              <span>
-                {zh
-                  ? `已载入外部原稿（${countNonWhitespaceChars(sourceDraft)} 字）。点击右侧「AI 扩写当前章」自动加入环境细节与人物心理活动。`
-                  : `Raw source loaded (${countNonWhitespaceChars(sourceDraft)} chars). Run AI Expand on the right.`}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setExpandedDraft(sourceDraft);
-                  setUnitDirty((prev) => ({ ...prev, expanded: true }));
-                  setStoryViewMode('expanded');
-                }}
-                className="rounded-md border border-sky-400/30 bg-sky-500/15 px-2.5 py-1 text-[11px] text-sky-100 hover:bg-sky-500/25"
-              >
-                {zh ? '复制原稿到扩写区手改' : 'Copy Raw to Expanded'}
-              </button>
-            </div>
-          )}
-
           {/* Main Editor Area */}
           <div className="relative flex-1 min-h-0 overflow-hidden p-4">
             {selectionRange &&
@@ -1797,89 +1717,33 @@ export function ScriptView(): React.JSX.Element {
                 {zh ? '加载章节内容...' : 'Loading chapter...'}
               </div>
             ) : stage === 'story' ? (
-              storyViewMode === 'compare' ? (
-                <div className="grid h-full grid-cols-1 gap-3 lg:grid-cols-2">
-                  <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#11151e]">
-                    <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3.5 py-2 text-[11px] text-slate-400">
-                      <span>{zh ? '外部原始底稿 (参考基准)' : 'Original Source'}</span>
-                      <span className="mono">{countNonWhitespaceChars(sourceDraft)} 字</span>
-                    </div>
-                    <textarea
-                      readOnly={storyLocked}
-                      value={sourceDraft}
-                      onChange={(e) => {
-                        setSourceDraft(e.target.value);
-                        setUnitDirty((prev) => ({ ...prev, source: true }));
-                      }}
-                      placeholder={zh ? '外部导入的小说原稿将显示在这里...' : 'Imported raw source...'}
-                      className="flex-1 resize-none bg-transparent p-4 text-[13px] leading-7 text-slate-300 placeholder:text-slate-600 outline-none"
-                    />
-                  </div>
-                  <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-blue-500/25 bg-[#141821]">
-                    <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3.5 py-2 text-[11px] text-blue-300">
-                      <span>{zh ? '扩写定稿 (细节 · 心理 · 动作)' : 'Expanded Story'}</span>
-                      <span className="mono">{countNonWhitespaceChars(expandedDraft)} 字</span>
-                    </div>
-                    <textarea
-                      ref={storyTextareaRef}
-                      readOnly={storyLocked}
-                      value={expandedDraft}
-                      onSelect={handleStorySelect}
-                      onChange={(e) => {
-                        setExpandedDraft(e.target.value);
-                        setUnitDirty((prev) => ({ ...prev, expanded: true }));
-                      }}
-                      placeholder={
-                        zh
-                          ? '点击右侧「AI 扩写当前章」，或在左侧对照原稿直接在此扩写故事细节与心理活动...'
-                          : 'Run AI Expand or write expanded story here...'
-                      }
-                      className="flex-1 resize-none bg-transparent p-4 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none"
-                    />
-                  </div>
-                </div>
-              ) : storyViewMode === 'source' ? (
-                <textarea
-                  ref={storyTextareaRef}
-                  readOnly={storyLocked}
-                  value={sourceDraft}
-                  onSelect={handleStorySelect}
-                  onChange={(e) => {
-                    setSourceDraft(e.target.value);
-                    setUnitDirty((prev) => ({ ...prev, source: true }));
-                  }}
-                  placeholder={zh ? '原始小说文本（可从顶部「导入小说」载入或直接粘贴）...' : 'Raw source text...'}
-                  className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
-                />
-              ) : (
-                <textarea
-                  ref={storyTextareaRef}
-                  readOnly={storyLocked}
-                  value={expandedDraft}
-                  onSelect={handleStorySelect}
-                  onChange={(e) => {
-                    setExpandedDraft(e.target.value);
-                    setUnitDirty((prev) => ({ ...prev, expanded: true }));
-                  }}
-                  placeholder={
-                    zh
-                      ? '在这里精修扩写后的章节正文（选中任意段落可触发「划词扩写」）...\n\n若刚导入原始小说，可切换到「原稿对照」视图，或直接点击右侧「AI 扩写当前章」。'
-                      : 'Edit expanded chapter story here...'
-                  }
-                  className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
-                />
-              )
+              <textarea
+                ref={storyTextareaRef}
+                readOnly={storyLocked}
+                value={expandedDraft}
+                onSelect={handleStorySelect}
+                onChange={(e) => {
+                  setExpandedDraft(e.target.value);
+                  setUnitDirty((prev) => ({ ...prev, expanded: true }));
+                }}
+                placeholder={
+                  zh
+                    ? '在这里编写或精修故事正文（选中任意段落可引用到右侧智能体进行修改或扩写）...'
+                    : 'Write or refine your story here (select any passage to quote to the AI copilot)...'
+                }
+                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
+              />
             ) : scriptViewMode === 'compare_story' ? (
               <div className="grid h-full grid-cols-1 gap-3 lg:grid-cols-2">
                 <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#11151e]">
                   <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3.5 py-2 text-[11px] text-slate-400">
                     <span>{zh ? '本章小说正文 (只读对照)' : 'Chapter Story (Read-only)'}</span>
                     <span className="mono">
-                      {countNonWhitespaceChars(expandedDraft.trim() || sourceDraft.trim())} 字
+                      {countNonWhitespaceChars(expandedDraft.trim())} 字
                     </span>
                   </div>
                   <div className="flex-1 overflow-y-auto whitespace-pre-wrap p-4 text-[13px] leading-7 text-slate-300">
-                    {expandedDraft.trim() || sourceDraft.trim() || (
+                    {expandedDraft.trim() || (
                       <span className="text-slate-600">{zh ? '本章暂无故事内容' : 'Empty story'}</span>
                     )}
                   </div>
@@ -2251,11 +2115,10 @@ export function ScriptView(): React.JSX.Element {
           }
           if (nextIndex.units.length > 1) setLeftOpen(true);
           setStage('story');
-          setStoryViewMode('compare');
           setFeedback({
             type: 'ok',
             text: zh
-              ? `导入成功：当前共 ${nextIndex.units.length} 个${profile.unitLabelZh}，原稿已安全归档`
+              ? `导入成功：当前共 ${nextIndex.units.length} 个${profile.unitLabelZh}`
               : `Imported ${nextIndex.units.length} unit(s).`,
           });
         }}

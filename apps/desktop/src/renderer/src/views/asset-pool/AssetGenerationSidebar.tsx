@@ -475,6 +475,8 @@ export function AssetGenerationSidebar({
             <SelectMenu
               value={selectedWorkstationId}
               onChange={setSelectedWorkstationId}
+              className="block w-full"
+              triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#0f131b] px-3 py-2 text-xs text-slate-100 transition hover:border-white/20"
               options={workstations.map((w) => ({
                 value: w.id,
                 label: `${w.name}${w.gpuModel ? ` · ${w.gpuModel}` : ''}`,
@@ -752,16 +754,22 @@ export function AssetGenerationSidebar({
 
         {/* Target Category */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-medium text-slate-300">
+          <label className="block text-[11px] font-medium text-slate-300">
             {isZh ? '入库分类' : 'Save to Category'}
           </label>
           <SelectMenu
             value={targetCategory}
             onChange={setTargetCategory}
-            options={categories.map((c) => ({
-              value: c.id,
-              label: isZh ? c.zh : c.en,
-            }))}
+            className="block w-full"
+            triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#0f131b] px-3 py-2 text-xs text-slate-100 transition hover:border-white/20"
+            options={categories.map((c) => {
+              const Icon = c.icon;
+              return {
+                value: c.id,
+                label: isZh ? c.zh : c.en,
+                leading: <Icon className="h-3.5 w-3.5 text-slate-400" />,
+              };
+            })}
           />
         </div>
 

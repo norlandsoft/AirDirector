@@ -877,6 +877,86 @@ export function ScriptView(): React.JSX.Element {
     });
   };
 
+  const handleConvertUnitDirectly = async (unit: ScriptUnitMeta): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !index) return;
+    if (unit.scriptStatus === 'locked') {
+      setFeedback({
+        type: 'err',
+        text: zh ? '该段剧本已锁定，请先解锁后再转换。' : 'Unlock script before converting.',
+      });
+      return;
+    }
+
+    const runId = `direct-to-script-${unit.id}`;
+    setAiRunningId(runId);
+    setAiRunningLabel(
+      zh ? `正在将「${unit.title}」转换为剧本...` : `Converting "${unit.title}" to script...`
+    );
+    setFeedback(null);
+
+    try {
+      const latest = (await flushPendingSaves()) ?? index;
+      const unitIdx = latest.units.findIndex((u) => u.id === unit.id);
+      const content = await bridge.readScriptUnit(unit.id);
+      const storyText = (content.expandedText.trim() || content.sourceText.trim()).trim();
+      if (!storyText) {
+        setFeedback({
+          type: 'err',
+          text: zh ? '该段故事内容为空，请先编写或导入故事。' : 'Section story is empty.',
+        });
+        return;
+      }
+
+      const rolling = await buildRollingContextForIndex(latest, Math.max(0, unitIdx));
+      const prompt = buildScreenplayConvertPrompt({
+        index: latest,
+        preset,
+        unit,
+        storyText,
+        prevSummaries: rolling.prevSummaries,
+        voiceoverPolicy,
+        customInstruction: aiInstruction,
+      });
+
+      const res = await bridge.runAgentCliTask({
+        runId,
+        agentId: agentSettings?.defaultAgentId ?? selectedAgentId,
+        prompt,
+      });
+      if (!res.ok || !res.stdout.trim()) {
+        setFeedback({
+          type: 'err',
+          text: res.error || res.stderr.trim() || (zh ? '转剧本失败' : 'Script conversion failed.'),
+        });
+        return;
+      }
+
+      const saved = await bridge.saveScriptUnit({
+        unitId: unit.id,
+        field: 'script',
+        content: res.stdout.trim(),
+      });
+      setIndex(saved.index);
+      if (unit.id === activeUnitId) {
+        setUnitContent(saved.content);
+        setScriptDraft(saved.content.scriptText);
+        setViewingVersion(null);
+        setViewingVersionText('');
+        setUnitDirty((prev) => ({ ...prev, script: false }));
+      }
+      setFeedback({
+        type: 'ok',
+        text: zh ? `已将「${unit.title}」转换为剧本` : `Converted "${unit.title}" to script.`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setAiRunningId(null);
+      setAiRunningLabel('');
+    }
+  };
+
   const handleConvertCurrentToScript = async (): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !index || !activeUnit) return;
@@ -1346,14 +1426,16 @@ export function ScriptView(): React.JSX.Element {
               <span className="text-[11px] font-semibold tracking-wider text-slate-400">
                 {zh ? '段落目录' : 'SECTIONS'}
               </span>
-              <button
-                type="button"
-                onClick={() => void handleCreateUnit()}
-                className="inline-flex items-center gap-0.5 rounded bg-blue-600/20 px-1.5 py-0.5 text-[10px] font-medium text-blue-300 hover:bg-blue-600/30"
-              >
-                <Plus className="h-3 w-3" />
-                {zh ? '新增' : 'Add'}
-              </button>
+              {stage === 'story' && (
+                <button
+                  type="button"
+                  onClick={() => void handleCreateUnit()}
+                  className="inline-flex items-center gap-0.5 rounded bg-blue-600/20 px-1.5 py-0.5 text-[10px] font-medium text-blue-300 hover:bg-blue-600/30"
+                >
+                  <Plus className="h-3 w-3" />
+                  {zh ? '新增' : 'Add'}
+                </button>
+              )}
             </div>
 
             {/* Chapter list */}
@@ -1415,53 +1497,82 @@ export function ScriptView(): React.JSX.Element {
                         </span>
                       </div>
 
-                      {isSelected && (
-                        <div
-                          className="flex h-5 items-center gap-0.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {idx > 0 && (
-                            <button
-                              type="button"
-                              title={zh ? '上移' : 'Move up'}
-                              onClick={() => void handleMoveUnit(u.id, -1)}
-                              className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
-                            >
-                              <ArrowUp className="h-3 w-3" />
-                            </button>
-                          )}
-                          {idx + 1 < index.units.length && (
-                            <>
+                      {isSelected &&
+                        (stage === 'story' ? (
+                          <div
+                            className="flex h-5 items-center gap-0.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {idx > 0 && (
                               <button
                                 type="button"
-                                title={zh ? '下移' : 'Move down'}
-                                onClick={() => void handleMoveUnit(u.id, 1)}
+                                title={zh ? '上移' : 'Move up'}
+                                onClick={() => void handleMoveUnit(u.id, -1)}
                                 className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
                               >
-                                <ArrowDown className="h-3 w-3" />
+                                <ArrowUp className="h-3 w-3" />
                               </button>
+                            )}
+                            {idx + 1 < index.units.length && (
+                              <>
+                                <button
+                                  type="button"
+                                  title={zh ? '下移' : 'Move down'}
+                                  onClick={() => void handleMoveUnit(u.id, 1)}
+                                  className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title={zh ? '与下一段合并' : 'Merge with next'}
+                                  onClick={() => void handleMergeWithNext(u.id)}
+                                  className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
+                                >
+                                  <Merge className="h-3 w-3" />
+                                </button>
+                              </>
+                            )}
+                            {index.units.length > 1 && (
                               <button
                                 type="button"
-                                title={zh ? '与下一段合并' : 'Merge with next'}
-                                onClick={() => void handleMergeWithNext(u.id)}
-                                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
+                                title={zh ? '删除段落' : 'Delete section'}
+                                onClick={() => void handleDeleteUnit(u.id)}
+                                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
                               >
-                                <Merge className="h-3 w-3" />
+                                <Trash2 className="h-3 w-3" />
                               </button>
-                            </>
-                          )}
-                          {index.units.length > 1 && (
+                            )}
+                          </div>
+                        ) : (
+                          <div
+                            className="flex h-5 items-center"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <button
                               type="button"
-                              title={zh ? '删除段落' : 'Delete section'}
-                              onClick={() => void handleDeleteUnit(u.id)}
-                              className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
+                              disabled={aiRunningId !== null || u.scriptStatus === 'locked'}
+                              title={
+                                u.scriptStatus === 'locked'
+                                  ? zh
+                                    ? '该段剧本已锁定'
+                                    : 'Script is locked'
+                                  : zh
+                                    ? '将此段故事转换为剧本'
+                                    : 'Convert section story to script'
+                              }
+                              onClick={() => void handleConvertUnitDirectly(u)}
+                              className="inline-flex h-5 items-center gap-1 rounded border border-blue-500/35 bg-blue-500/15 px-1.5 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/25 disabled:opacity-45"
                             >
-                              <Trash2 className="h-3 w-3" />
+                              {aiRunningId === `direct-to-script-${u.id}` ? (
+                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-2.5 w-2.5" />
+                              )}
+                              <span>{zh ? '转换' : 'Convert'}</span>
                             </button>
-                          )}
-                        </div>
-                      )}
+                          </div>
+                        ))}
                     </div>
                   </div>
                 );

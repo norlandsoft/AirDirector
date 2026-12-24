@@ -877,97 +877,6 @@ export function ScriptView(): React.JSX.Element {
     });
   };
 
-  const handleBatchExpand = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !index) return;
-    let latest = (await flushPendingSaves()) ?? index;
-    const targets = latest.units.filter((u) => u.storyStatus === 'raw');
-    if (targets.length === 0) {
-      setFeedback({
-        type: 'err',
-        text: zh
-          ? '没有状态为「原稿待扩写」的章节（如需重扩请点「扩写当前章」）。'
-          : 'No unexpanded raw chapters remaining.',
-      });
-      return;
-    }
-
-    batchCancelRef.current = false;
-    setFeedback(null);
-    let completed = 0;
-
-    try {
-      for (let i = 0; i < targets.length; i += 1) {
-        if (batchCancelRef.current) break;
-        const unit = targets[i]!;
-        const unitIdx = latest.units.findIndex((u) => u.id === unit.id);
-        const content = await bridge.readScriptUnit(unit.id);
-        const rawText = content.sourceText.trim();
-        if (!rawText) continue;
-
-        const runId = `batch-exp-${unit.id}-${Date.now().toString(36)}`;
-        setAiRunningId(runId);
-        setAiRunningLabel(
-          zh
-            ? `批量扩写 (${i + 1}/${targets.length})：${unit.code} ${unit.title}`
-            : `Batch expanding (${i + 1}/${targets.length}): ${unit.code}`
-        );
-
-        const rolling = await buildRollingContextForIndex(latest, unitIdx);
-        const prompt = buildChapterExpandPrompt({
-          index: latest,
-          preset,
-          unit,
-          currentText: rawText,
-          ...rolling,
-          dimensions: profile.defaultDimensions,
-          intensity: 'standard',
-          faithfulToSource,
-          customInstruction: aiInstruction,
-        });
-
-        const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
-        if (batchCancelRef.current) break;
-        if (!res.ok || !res.stdout.trim()) {
-          setFeedback({
-            type: 'err',
-            text: `${unit.code} 扩写中止：${res.error || res.stderr.trim() || '未知错误'}`,
-          });
-          break;
-        }
-
-        const saved = await bridge.saveScriptUnit({
-          unitId: unit.id,
-          field: 'expanded',
-          content: res.stdout.trim(),
-          storySummary: buildSummarySnippet(res.stdout.trim()),
-        });
-        latest = saved.index;
-        setIndex(latest);
-        if (unit.id === activeUnitId) {
-          setUnitContent(saved.content);
-          setExpandedDraft(saved.content.expandedText);
-          setUnitDirty((prev) => ({ ...prev, expanded: false }));
-        }
-        completed += 1;
-      }
-
-      if (completed > 0) {
-        setFeedback({
-          type: 'ok',
-          text: zh
-            ? `批量扩写完成：已成功扩写并落盘 ${completed} 个${profile.unitLabelZh}`
-            : `Batch expanded ${completed} chapter(s).`,
-        });
-      }
-    } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setAiRunningId(null);
-      setAiRunningLabel('');
-    }
-  };
-
   const handleConvertCurrentToScript = async (): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !index || !activeUnit) return;
@@ -1279,7 +1188,7 @@ export function ScriptView(): React.JSX.Element {
   };
 
   const totals = useMemo(() => {
-    if (!index) return { storyChars: 0, scriptChars: 0, estSec: 0, staleCount: 0, rawCount: 0 };
+    if (!index) return { storyChars: 0, scriptChars: 0, estSec: 0, staleCount: 0 };
     return index.units.reduce(
       (acc, u) => {
         acc.storyChars += u.storyCharCount;
@@ -1291,10 +1200,9 @@ export function ScriptView(): React.JSX.Element {
         ) {
           acc.staleCount += 1;
         }
-        if (u.storyStatus === 'raw') acc.rawCount += 1;
         return acc;
       },
-      { storyChars: 0, scriptChars: 0, estSec: 0, staleCount: 0, rawCount: 0 }
+      { storyChars: 0, scriptChars: 0, estSec: 0, staleCount: 0 }
     );
   }, [index]);
 
@@ -2138,30 +2046,15 @@ export function ScriptView(): React.JSX.Element {
                     {zh ? 'AI 优化引用片段' : 'Refine Quoted Selection'}
                   </button>
                 ) : stage === 'story' ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={aiRunningId !== null || storyLocked}
-                      onClick={() => void handleExpandCurrentChapter()}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      {zh ? 'AI 扩写 / 优化当前段' : 'Expand / Refine Section'}
-                    </button>
-                    {index.units.length > 1 && (
-                      <button
-                        type="button"
-                        disabled={aiRunningId !== null || totals.rawCount === 0}
-                        onClick={() => void handleBatchExpand()}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#181d27] px-3 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
-                      >
-                        <Wand2 className="h-3.5 w-3.5" />
-                        {zh
-                          ? `批量逐段扩写 (${totals.rawCount} 段待扩)`
-                          : `Batch Expand (${totals.rawCount})`}
-                      </button>
-                    )}
-                  </>
+                  <button
+                    type="button"
+                    disabled={aiRunningId !== null || storyLocked}
+                    onClick={() => void handleExpandCurrentChapter()}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {zh ? 'AI 扩写 / 优化当前段' : 'Expand / Refine Section'}
+                  </button>
                 ) : (
                   <>
                     <button

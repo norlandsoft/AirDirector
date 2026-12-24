@@ -1343,27 +1343,11 @@ export function ScriptView(): React.JSX.Element {
 
                     <div className="flex h-5 items-center justify-between gap-1">
                       <div className="flex items-center gap-1.5 text-[10px] leading-none">
-                        <span
-                          className={`rounded px-1 py-0.5 ${
-                            u.storyStatus === 'locked'
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : u.storyStatus === 'expanded'
-                                ? 'bg-teal-500/15 text-teal-300'
-                                : u.storyStatus === 'raw'
-                                  ? 'bg-sky-500/15 text-sky-300'
-                                  : 'bg-white/5 text-slate-500'
-                          }`}
-                        >
-                          {zh
-                            ? u.storyStatus === 'locked'
-                              ? '故事🔒'
-                              : u.storyStatus === 'expanded'
-                                ? '已扩写'
-                                : u.storyStatus === 'raw'
-                                  ? '原稿'
-                                  : '空故事'
-                            : u.storyStatus}
-                        </span>
+                        {u.storyStatus === 'locked' && (
+                          <span className="rounded bg-emerald-500/15 px-1 py-0.5 text-emerald-300">
+                            {zh ? '故事🔒' : 'Story 🔒'}
+                          </span>
+                        )}
                         <span
                           className={`rounded px-1 py-0.5 ${
                             stale

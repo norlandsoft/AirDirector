@@ -146,6 +146,7 @@ export function ScriptView(): React.JSX.Element {
   const [agentSettings, setAgentSettings] = useState<AgentCliSettings | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<AgentCliProvider>('dsh');
   const [dimensions, setDimensions] = useState<ExpansionDimension[]>(profile.defaultDimensions);
+  const [dimensionsOpen, setDimensionsOpen] = useState<boolean>(false);
   const [intensity, setIntensity] = useState<ExpansionIntensity>('standard');
   const [faithfulToSource, setFaithfulToSource] = useState<boolean>(true);
   const [voiceoverPolicy, setVoiceoverPolicy] =
@@ -1953,294 +1954,333 @@ export function ScriptView(): React.JSX.Element {
               />
             </div>
 
-            <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-4">
-
-            {/* Rolling context indicator */}
-            <div className="rounded-lg border border-white/10 bg-[#11151e] px-2.5 py-2 text-[11px] text-slate-400">
-              <div className="flex items-center gap-1.5 font-medium text-slate-300">
-                <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                {zh ? '连贯上下文自动注入' : 'Rolling Context Active'}
+            <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3.5">
+              {/* Primary Area: Prompt Input */}
+              <div
+                className={`flex flex-col ${
+                  aiPreview ? 'h-32 shrink-0' : 'flex-1 min-h-[160px]'
+                }`}
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-slate-300">
+                    {stage === 'story'
+                      ? zh
+                        ? '扩写与优化提示词'
+                        : 'Expansion Prompt'
+                      : zh
+                        ? '改编与优化提示词'
+                        : 'Adaptation Prompt'}
+                  </span>
+                  <span
+                    title={
+                      zh
+                        ? `已自动挂载故事圣经${activeUnitIndex > 0 ? ` + 前 ${activeUnitIndex} 段提要与上段尾段` : ''}，保持前后连贯`
+                        : `Auto-injecting Story Bible${activeUnitIndex > 0 ? ` + ${activeUnitIndex} prior summaries` : ''}`
+                    }
+                    className="inline-flex items-center gap-1 text-[10px] text-slate-400"
+                  >
+                    <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                    {zh ? '连贯上下文' : 'Context On'}
+                  </span>
+                </div>
+                <textarea
+                  value={aiInstruction}
+                  onChange={(e) => setAiInstruction(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && aiRunningId === null) {
+                      e.preventDefault();
+                      if (stage === 'story' && !storyLocked) {
+                        void handleExpandCurrentChapter();
+                      } else if (stage === 'script' && !scriptLocked) {
+                        void handleConvertCurrentToScript();
+                      }
+                    }
+                  }}
+                  placeholder={
+                    stage === 'story'
+                      ? zh
+                        ? '描述本段故事的扩写与优化思路...\n例如：加强雨夜街角的环境氛围与压迫感，放慢两人对视前的节奏，用微动作表现人物内心的犹豫。'
+                        : 'Describe how to expand or refine this story section...'
+                      : zh
+                        ? '描述本段剧本的改编要求...\n例如：控制在 3 个场次内，节奏紧凑，用动作与表情替代心理独白。'
+                        : 'Describe how to adapt or refine this screenplay section...'
+                  }
+                  className="flex-1 w-full resize-none rounded-xl border border-white/10 bg-[#11141b] p-3 text-xs leading-6 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+                />
               </div>
-              <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">
-                {zh
-                  ? `已挂载故事圣经${activeUnitIndex > 0 ? ` + 前 ${activeUnitIndex} 章提要与上章尾段` : ''}，防止长篇扩写串戏遗忘。`
-                  : `Injecting Story Bible${activeUnitIndex > 0 ? ` + ${activeUnitIndex} prior chapter summaries` : ''}.`}
-              </p>
-            </div>
 
-            {stage === 'story' ? (
-              <div className="space-y-3">
-                <div>
-                  <div className="mb-1.5 text-[11px] font-medium text-slate-300">
-                    {zh ? '扩写重点维度（多选）' : 'Expansion Dimensions'}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_DIMENSIONS.map((dim) => {
-                      const active = dimensions.includes(dim);
-                      return (
+              {/* Auxiliary Parameters (Compact) */}
+              {stage === 'story' ? (
+                <div className="shrink-0 space-y-2.5 rounded-xl border border-white/10 bg-[#141821] p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="shrink-0 text-[11px] text-slate-400">
+                      {zh ? '幅度' : 'Depth'}
+                    </span>
+                    <div className="grid flex-1 grid-cols-3 gap-1">
+                      {(
+                        [
+                          ['light', zh ? '微调 1.2x' : '1.2x'],
+                          ['standard', zh ? '标准 2x' : '2x'],
+                          ['deep', zh ? '深度 3x' : '3x'],
+                        ] as const
+                      ).map(([k, label]) => (
                         <button
-                          key={dim}
+                          key={k}
                           type="button"
-                          onClick={() => toggleDimension(dim)}
-                          className={`rounded-md border px-2 py-1 text-[11px] transition ${
-                            active
-                              ? 'border-blue-500/50 bg-blue-500/20 text-blue-200'
-                              : 'border-white/10 bg-[#141821] text-slate-400 hover:text-slate-200'
+                          onClick={() => setIntensity(k)}
+                          className={`rounded-md border py-1 text-[11px] transition ${
+                            intensity === k
+                              ? 'border-blue-500/50 bg-blue-500/20 font-medium text-blue-200'
+                              : 'border-white/10 bg-[#11141b] text-slate-400 hover:text-slate-200'
                           }`}
                         >
-                          {zh ? EXPANSION_DIMENSION_LABELS[dim].zh : EXPANSION_DIMENSION_LABELS[dim].en}
+                          {label}
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1.5 text-[11px] font-medium text-slate-300">
-                    {zh ? '扩写幅度' : 'Expansion Intensity'}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(
-                      [
-                        ['light', zh ? '微调 ~1.2x' : 'Light'],
-                        ['standard', zh ? '标准 ~2x' : 'Standard'],
-                        ['deep', zh ? '深度 ~3x' : 'Deep'],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setIntensity(k)}
-                        className={`rounded-md border py-1 text-[11px] transition ${
-                          intensity === k
-                            ? 'border-blue-500/50 bg-blue-500/20 text-blue-200'
-                            : 'border-white/10 bg-[#141821] text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-[#141821] px-2.5 py-2 text-[11px] text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={faithfulToSource}
-                    onChange={(e) => setFaithfulToSource(e.target.checked)}
-                    className="accent-blue-500"
-                  />
-                  <span>{zh ? '严守原著主线与结局（仅丰富细节）' : 'Stay faithful to source plot'}</span>
-                </label>
-
-                <input
-                  type="text"
-                  value={aiInstruction}
-                  onChange={(e) => setAiInstruction(e.target.value)}
-                  placeholder={zh ? '补充指令（如：加强悬疑压迫感、慢节奏）' : 'Optional instruction...'}
-                  className="w-full rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
-                />
-
-                <div className="grid grid-cols-1 gap-1.5">
-                  <button
-                    type="button"
-                    disabled={aiRunningId !== null || storyLocked}
-                    onClick={() => void handleExpandCurrentChapter()}
-                    className="flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {zh ? 'AI 扩写当前章' : 'Expand Current Chapter'}
-                  </button>
-                  {index.units.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={aiRunningId !== null || totals.rawCount === 0}
-                      onClick={() => void handleBatchExpand()}
-                      className="flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#181d27] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
-                    >
-                      <Wand2 className="h-3.5 w-3.5" />
-                      {zh
-                        ? `批量逐章扩写 (${totals.rawCount} 章待扩)`
-                        : `Batch Expand (${totals.rawCount})`}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {preset === 'film' && (
-                  <div>
-                    <div className="mb-1.5 text-[11px] font-medium text-slate-300">
-                      {zh ? '小说心理活动改编策略' : 'Psychology Adaptation'}
-                    </div>
-                    <div className="grid grid-cols-1 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setVoiceoverPolicy('visual_first')}
-                        className={`rounded-lg border px-2.5 py-2 text-left text-[11px] transition ${
-                          voiceoverPolicy === 'visual_first'
-                            ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
-                            : 'border-white/10 bg-[#141821] text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        <div className="font-medium">
-                          {zh ? '动作与微表情外化优先（推荐）' : 'Visual Externalization First'}
-                        </div>
-                        <div className="mt-0.5 text-[10px] opacity-75">
-                          {zh ? 'Show, Don\'t Tell：将内心戏转为可拍画面与潜台词' : 'Convert thoughts into shootable actions'}
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setVoiceoverPolicy('allow_vo')}
-                        className={`rounded-lg border px-2.5 py-2 text-left text-[11px] transition ${
-                          voiceoverPolicy === 'allow_vo'
-                            ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
-                            : 'border-white/10 bg-[#141821] text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        <div className="font-medium">
-                          {zh ? '外化为主 + 允许关键画外音 (V.O.)' : 'Visual + Selective Voiceover'}
-                        </div>
-                        <div className="mt-0.5 text-[10px] opacity-75">
-                          {zh ? '适合文艺片、悬疑独白或第一人称视角' : 'Preserve key inner monologues as V.O.'}
-                        </div>
-                      </button>
+                      ))}
                     </div>
                   </div>
-                )}
 
-                <input
-                  type="text"
-                  value={aiInstruction}
-                  onChange={(e) => setAiInstruction(e.target.value)}
-                  placeholder={zh ? '改编指令（如：控制在3场内、快剪节奏）' : 'Optional adaptation instruction...'}
-                  className="w-full rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
-                />
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={faithfulToSource}
+                        onChange={(e) => setFaithfulToSource(e.target.checked)}
+                        className="accent-blue-500"
+                      />
+                      <span>{zh ? '严守原著主线' : 'Faithful to plot'}</span>
+                    </label>
 
-                <div className="grid grid-cols-1 gap-1.5">
-                  <button
-                    type="button"
-                    disabled={aiRunningId !== null || scriptLocked}
-                    onClick={() => void handleConvertCurrentToScript()}
-                    className="flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-                  >
-                    <Film className="h-3.5 w-3.5" />
-                    {zh ? `将本章转为${profile.scriptStageLabelZh}` : 'Adapt Chapter to Screenplay'}
-                  </button>
-                  {index.units.length > 1 && (
                     <button
                       type="button"
-                      disabled={aiRunningId !== null}
-                      onClick={() => void handleBatchConvertScripts()}
-                      className="flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#181d27] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
+                      onClick={() => setDimensionsOpen((v) => !v)}
+                      className="inline-flex items-center gap-0.5 text-[11px] text-slate-400 hover:text-slate-200"
                     >
-                      <Wand2 className="h-3.5 w-3.5" />
-                      {zh ? '批量转换待改编章节' : 'Batch Adapt Pending'}
+                      <span>
+                        {zh ? `侧重维度 (${dimensions.length})` : `Focus (${dimensions.length})`}
+                      </span>
+                      {dimensionsOpen ? (
+                        <ChevronDown className="h-3 w-3" />
+                      ) : (
+                        <ChevronRight className="h-3 w-3" />
+                      )}
                     </button>
+                  </div>
+
+                  {dimensionsOpen && (
+                    <div className="flex flex-wrap gap-1 border-t border-white/10 pt-2">
+                      {ALL_DIMENSIONS.map((dim) => {
+                        const active = dimensions.includes(dim);
+                        return (
+                          <button
+                            key={dim}
+                            type="button"
+                            onClick={() => toggleDimension(dim)}
+                            className={`rounded-md border px-2 py-0.5 text-[10px] transition ${
+                              active
+                                ? 'border-blue-500/50 bg-blue-500/20 text-blue-200'
+                                : 'border-white/10 bg-[#11141b] text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {zh ? EXPANSION_DIMENSION_LABELS[dim].zh : EXPANSION_DIMENSION_LABELS[dim].en}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    disabled={aiRunningId !== null || scriptLocked || !scriptDraft.trim()}
-                    onClick={() => void handlePolishOrStressTest('polish_script')}
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#181d27] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {zh ? '润色优化本章节奏与对白' : 'Polish Pacing & Dialogue'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={aiRunningId !== null || !scriptDraft.trim()}
-                    onClick={() => void handlePolishOrStressTest('stress_test')}
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#181d27] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-200 disabled:opacity-50"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    {zh ? '剧本体检（只检不改）' : 'Script Stress-Test (Read-only)'}
-                  </button>
                 </div>
-              </div>
-            )}
+              ) : (
+                preset === 'film' && (
+                  <div className="shrink-0 rounded-xl border border-white/10 bg-[#141821] p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="shrink-0 text-[11px] text-slate-400">
+                        {zh ? '心理戏' : 'Inner'}
+                      </span>
+                      <div className="grid flex-1 grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setVoiceoverPolicy('visual_first')}
+                          className={`rounded-md border py-1 text-[11px] transition ${
+                            voiceoverPolicy === 'visual_first'
+                              ? 'border-blue-500/50 bg-blue-500/20 font-medium text-blue-200'
+                              : 'border-white/10 bg-[#11141b] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {zh ? '动作外化优先' : 'Visual First'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVoiceoverPolicy('allow_vo')}
+                          className={`rounded-md border py-1 text-[11px] transition ${
+                            voiceoverPolicy === 'allow_vo'
+                              ? 'border-blue-500/50 bg-blue-500/20 font-medium text-blue-200'
+                              : 'border-white/10 bg-[#11141b] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {zh ? '允许画外音' : 'Allow V.O.'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              )}
 
-            {/* Running status banner */}
-            {aiRunningId && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-blue-500/35 bg-blue-500/10 px-2.5 py-2 text-[11px] text-blue-200">
-                <span className="inline-flex min-w-0 items-center gap-1.5">
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                  <span className="truncate">{aiRunningLabel || (zh ? '智能体处理中...' : 'Working...')}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleCancelAi()}
-                  className="inline-flex shrink-0 items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] text-rose-300 hover:bg-rose-500/25"
-                >
-                  <Square className="h-2.5 w-2.5 fill-current" />
-                  {zh ? '停止' : 'Stop'}
-                </button>
-              </div>
-            )}
-
-            {/* AI Output Preview / Stress-Test Report Card */}
-            {aiPreview && (
-              <div className="space-y-2 rounded-xl border border-blue-500/35 bg-[#0d1017] p-3">
-                <div className="flex items-center justify-between text-[11px] font-medium text-blue-300">
-                  <span>
-                    {aiPreview.kind === 'stress_test'
-                      ? zh
-                        ? '剧本体检报告（只检不改）'
-                        : 'Diagnostic Report'
-                      : zh
-                        ? 'AI 结果预览'
-                        : 'AI Result Preview'}
+              {/* Running status banner */}
+              {aiRunningId && (
+                <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-blue-500/35 bg-blue-500/10 px-2.5 py-2 text-[11px] text-blue-200">
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                    <span className="truncate">{aiRunningLabel || (zh ? '智能体处理中...' : 'Working...')}</span>
                   </span>
                   <button
                     type="button"
-                    onClick={() => setAiPreview(null)}
-                    className="text-slate-400 hover:text-slate-200"
+                    onClick={() => void handleCancelAi()}
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] text-rose-300 hover:bg-rose-500/25"
                   >
-                    ✕
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                    {zh ? '停止' : 'Stop'}
                   </button>
                 </div>
+              )}
 
-                {aiPreview.kind !== 'stress_test' && (
-                  <div className="mono text-[10px] text-slate-400">
-                    {zh
-                      ? `原 ${aiPreview.sourceCharCount} 字 → 新 ${countNonWhitespaceChars(aiPreview.text)} 字`
-                      : `${aiPreview.sourceCharCount} → ${countNonWhitespaceChars(aiPreview.text)} chars`}
-                  </div>
-                )}
-
-                <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-200">
-                  {aiPreview.text}
-                </pre>
-
-                {aiPreview.kind !== 'stress_test' && (
-                  <div className="flex gap-1.5">
+              {/* AI Output Preview / Stress-Test Report Card */}
+              {aiPreview && (
+                <div className="flex min-h-0 flex-1 flex-col gap-2 rounded-xl border border-blue-500/35 bg-[#0d1017] p-3">
+                  <div className="flex shrink-0 items-center justify-between text-[11px] font-medium text-blue-300">
+                    <span>
+                      {aiPreview.kind === 'stress_test'
+                        ? zh
+                          ? '剧本体检报告（只检不改）'
+                          : 'Diagnostic Report'
+                        : zh
+                          ? 'AI 结果预览'
+                          : 'AI Result Preview'}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => void handleApplyAiPreview('replace')}
-                      className="flex-1 rounded-md bg-blue-600 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-blue-500"
+                      onClick={() => setAiPreview(null)}
+                      className="text-slate-400 hover:text-slate-200"
                     >
-                      {aiPreview.kind === 'expand_selection'
-                        ? zh
-                          ? '原位替换选中段'
-                          : 'Replace Selection'
-                        : zh
-                          ? '采纳并保存'
-                          : 'Apply & Save'}
+                      ✕
                     </button>
-                    {aiPreview.kind !== 'expand_selection' && (
+                  </div>
+
+                  {aiPreview.kind !== 'stress_test' && (
+                    <div className="mono shrink-0 text-[10px] text-slate-400">
+                      {zh
+                        ? `原 ${aiPreview.sourceCharCount} 字 → 新 ${countNonWhitespaceChars(aiPreview.text)} 字`
+                        : `${aiPreview.sourceCharCount} → ${countNonWhitespaceChars(aiPreview.text)} chars`}
+                    </div>
+                  )}
+
+                  <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-200">
+                    {aiPreview.text}
+                  </pre>
+
+                  {aiPreview.kind !== 'stress_test' && (
+                    <div className="flex shrink-0 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => void handleApplyAiPreview('append')}
-                        className="rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1.5 text-[11px] text-slate-200 hover:bg-[#242a38]"
+                        onClick={() => void handleApplyAiPreview('replace')}
+                        className="flex-1 rounded-md bg-blue-600 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-blue-500"
                       >
-                        {zh ? '追加' : 'Append'}
+                        {aiPreview.kind === 'expand_selection'
+                          ? zh
+                            ? '原位替换选中段'
+                            : 'Replace Selection'
+                          : zh
+                            ? '采纳并保存'
+                            : 'Apply & Save'}
+                      </button>
+                      {aiPreview.kind !== 'expand_selection' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleApplyAiPreview('append')}
+                          className="rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1.5 text-[11px] text-slate-200 hover:bg-[#242a38]"
+                        >
+                          {zh ? '追加' : 'Append'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Bottom Action Footer */}
+              <div
+                className="shrink-0 space-y-1.5 border-t pt-3"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                {stage === 'story' ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={aiRunningId !== null || storyLocked}
+                      onClick={() => void handleExpandCurrentChapter()}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {zh ? 'AI 扩写当前段' : 'Expand Current Section'}
+                    </button>
+                    {index.units.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={aiRunningId !== null || totals.rawCount === 0}
+                        onClick={() => void handleBatchExpand()}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#181d27] px-3 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" />
+                        {zh
+                          ? `批量逐段扩写 (${totals.rawCount} 段待扩)`
+                          : `Batch Expand (${totals.rawCount})`}
                       </button>
                     )}
-                  </div>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={aiRunningId !== null || scriptLocked}
+                      onClick={() => void handleConvertCurrentToScript()}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                    >
+                      <Film className="h-3.5 w-3.5" />
+                      {zh ? '将本段转为剧本' : 'Adapt Section to Script'}
+                    </button>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={aiRunningId !== null || scriptLocked || !scriptDraft.trim()}
+                        onClick={() => void handlePolishOrStressTest('polish_script')}
+                        className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#181d27] px-2 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        {zh ? '润色优化' : 'Polish'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={aiRunningId !== null || !scriptDraft.trim()}
+                        onClick={() => void handlePolishOrStressTest('stress_test')}
+                        className="flex items-center justify-center gap-1 rounded-lg border border-white/10 bg-[#181d27] px-2 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-200 disabled:opacity-50"
+                      >
+                        <ShieldCheck className="h-3 w-3" />
+                        {zh ? '剧本体检' : 'Check'}
+                      </button>
+                    </div>
+                    {index.units.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={aiRunningId !== null}
+                        onClick={() => void handleBatchConvertScripts()}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#181d27] px-3 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 disabled:opacity-50"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" />
+                        {zh ? '批量转换待改编段落' : 'Batch Adapt Pending'}
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
-            )}
             </div>
           </aside>
         )}

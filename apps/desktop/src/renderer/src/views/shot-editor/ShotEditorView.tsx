@@ -67,7 +67,6 @@ export function ShotEditorView(): React.JSX.Element {
     () => (shot ? chapters.findIndex((c) => c.id === shot.chapterId) : -1),
     [chapters, shot]
   );
-  const chapter = chapterIndex >= 0 ? chapters[chapterIndex] : null;
   const chapterShots = useMemo(
     () => (shot ? shots.filter((s) => s.chapterId === shot.chapterId) : []),
     [shots, shot]
@@ -375,12 +374,6 @@ export function ShotEditorView(): React.JSX.Element {
             placeholder={isZh ? '镜头标题...' : 'Shot title...'}
             className="min-w-0 max-w-md flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-slate-100 transition hover:border-white/10 focus:border-blue-500/60 focus:bg-[#11141b] focus:outline-none"
           />
-
-          {chapter && (
-            <span className="hidden truncate text-[11px] text-slate-500 xl:inline">
-              {chapter.title}
-            </span>
-          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">

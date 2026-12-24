@@ -53,6 +53,7 @@ import {
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
+import { FloatingToast } from '../../components/FloatingToast';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -887,8 +888,8 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           </div>
         </div>
 
-        {/* Status Toast / Active Tag Filters */}
-        {(statusBanner || selectedTags.length > 0) && (
+        {/* Active Tag Filters */}
+        {selectedTags.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {selectedTags.map((tag) => (
@@ -903,28 +904,20 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 </button>
               ))}
             </div>
-            {statusBanner && (
-              <div
-                className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs ${
-                  statusBanner.tone === 'ok'
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                    : statusBanner.tone === 'warn'
-                      ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                      : 'border-rose-500/35 bg-rose-500/10 text-rose-300'
-                }`}
-              >
-                <span>{statusBanner.text}</span>
-                <button
-                  type="button"
-                  onClick={() => setStatusBanner(null)}
-                  className="opacity-70 hover:opacity-100"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
           </div>
         )}
+
+        <FloatingToast
+          message={
+            statusBanner
+              ? {
+                  tone: statusBanner.tone === 'error' ? 'err' : statusBanner.tone,
+                  text: statusBanner.text,
+                }
+              : null
+          }
+          onDismiss={() => setStatusBanner(null)}
+        />
 
         {/* Asset Grid / List Body */}
         <div className="flex-1 overflow-y-auto p-5">

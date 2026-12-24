@@ -52,6 +52,7 @@ import {
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
+import { FloatingToast } from '../../components/FloatingToast';
 import { useAppStore } from '../../stores/useAppStore';
 import { ConvertStoryboardModal } from './ConvertStoryboardModal';
 import { ImportNovelModal } from './ImportNovelModal';
@@ -1288,24 +1289,10 @@ export function ScriptView(): React.JSX.Element {
         </div>
       </div>
 
-      {feedback && (
-        <div
-          className={`mx-4 mt-2.5 flex shrink-0 items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs ${
-            feedback.type === 'ok'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-          }`}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-[11px] opacity-70 hover:opacity-100"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <FloatingToast
+        message={feedback ? { tone: feedback.type, text: feedback.text } : null}
+        onDismiss={() => setFeedback(null)}
+      />
 
       {/* Three-Column Adaptive Workbench */}
       <div className="flex flex-1 min-h-0 overflow-hidden">

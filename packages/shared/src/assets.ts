@@ -269,6 +269,7 @@ export const GenerateAssetImg2ImgInputSchema = z.object({
     .optional()
     .default([]),
   aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
+  upscale4k: z.boolean().optional().default(false),
   steps: z.number().int().min(1).max(60).optional().default(30),
   seed: z.number().int().min(-1).max(9007199254740991).nullable().optional().default(null),
   title: z.string().trim().max(200).optional(),
@@ -283,6 +284,7 @@ export type AssetGenerationStage =
   | 'uploading'
   | 'submitting'
   | 'running'
+  | 'upscaling'
   | 'downloading'
   | 'saving'
   | 'completed'
@@ -312,5 +314,7 @@ export interface GenerateAssetImg2ImgResult {
   height: number;
   durationMs: number;
   deduplicated: boolean;
+  upscaled4k?: boolean;
+  upscaleError?: string;
   assetId?: string;
 }

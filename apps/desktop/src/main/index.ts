@@ -67,6 +67,7 @@ import {
   ComfyClient,
   GpuJobScheduler,
   TelaEngineAdapter,
+  buildA02Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
   computeWorkflowShape,
   packAgentBundle,
@@ -1468,10 +1469,11 @@ function registerIpcHandlers(): void {
               signal: controller.signal,
               onProgress: (step, maxSteps) => {
                 const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
+                const span = input.upscale4k ? 36 : 53;
                 emitAssetGenProgress({
                   jobId,
                   stage: 'running',
-                  percent: Math.round(32 + ratio * 53),
+                  percent: Math.round(32 + ratio * span),
                   step,
                   maxSteps,
                   message: `采样进度 ${step}/${maxSteps}…`,
@@ -1487,41 +1489,136 @@ function registerIpcHandlers(): void {
             emitAssetGenProgress({
               jobId,
               stage: 'downloading',
-              percent: 88,
-              message: '正在回传生成图像…',
+              percent: input.upscale4k ? 70 : 88,
+              message: input.upscale4k ? '正在回传 2K 原图准备 4K 超分…' : '正在回传生成图像…',
             });
 
-            const imageBuffer = await client.downloadOutput(imageFile, controller.signal);
+            let finalBuffer = await client.downloadOutput(imageFile, controller.signal);
+            let finalFileName = imageFile.filename;
+            let finalWidth = built.width;
+            let finalHeight = built.height;
+            let upscaled4k = false;
+            let upscaleError: string | undefined;
+
+            if (input.upscale4k) {
+              try {
+                emitAssetGenProgress({
+                  jobId,
+                  stage: 'upscaling',
+                  percent: 74,
+                  message: '正在释放显存并启动 A02 4K 超分…',
+                });
+                try {
+                  await client.freeVram();
+                } catch {
+                  // Non-fatal VRAM clear before A02
+                }
+
+                const srcName = `ad_${jobId}_a02_src.png`;
+                const uploadedSrc = await client.uploadImage(
+                  srcName,
+                  finalBuffer,
+                  'image/png',
+                  controller.signal
+                );
+
+                const a02 = buildA02Upscale4kWorkflow({
+                  sourceImageName: uploadedSrc,
+                  aspectRatio: input.aspectRatio,
+                  filenamePrefix: `hq/ad_a02_${jobId.slice(-6)}`,
+                });
+
+                const a02ClientId = `ad-a02-${jobId}`;
+                const a02PromptId = await client.submitPrompt(a02.workflow, a02ClientId);
+
+                emitAssetGenProgress({
+                  jobId,
+                  stage: 'upscaling',
+                  percent: 80,
+                  message: `A02 正在超分至 4K (${a02.width}×${a02.height})…`,
+                });
+
+                const a02Outputs = await client.waitForPrompt(a02PromptId, {
+                  clientId: a02ClientId,
+                  timeoutMs: 600_000,
+                  signal: controller.signal,
+                  onProgress: (step, maxSteps) => {
+                    const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
+                    emitAssetGenProgress({
+                      jobId,
+                      stage: 'upscaling',
+                      percent: Math.round(80 + ratio * 11),
+                      step,
+                      maxSteps,
+                      message: `A02 4K 超分进度 ${step}/${maxSteps}…`,
+                    });
+                  },
+                });
+
+                const a02File = pickComfyImageOutputs(a02Outputs)[0];
+                if (!a02File) {
+                  throw new Error('A02 超分完成但未检测到输出图像文件');
+                }
+
+                emitAssetGenProgress({
+                  jobId,
+                  stage: 'downloading',
+                  percent: 92,
+                  message: '正在回传 4K 超分图像…',
+                });
+
+                finalBuffer = await client.downloadOutput(a02File, controller.signal);
+                finalFileName = a02File.filename;
+                finalWidth = a02.width;
+                finalHeight = a02.height;
+                upscaled4k = true;
+              } catch (err) {
+                if (controller.signal.aborted) {
+                  throw err;
+                }
+                // Graceful degradation per ENGINE_DESIGN: preserve 2K output if A02 fails
+                upscaled4k = false;
+                upscaleError = err instanceof Error ? err.message : String(err);
+              }
+            }
 
             emitAssetGenProgress({
               jobId,
               stage: 'saving',
-              percent: 95,
+              percent: 96,
               message: '正在计算 SHA-256 并写入资产库…',
             });
 
             const effectiveWorkflowId: 'G01' | 'G02' = built.workflowId ?? workflowId;
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-            const ext = path.extname(imageFile.filename).toLowerCase() || '.png';
+            const ext = path.extname(finalFileName).toLowerCase() || (upscaled4k ? '.jpg' : '.png');
             const prefix = effectiveWorkflowId === 'G02' ? 'img2img' : 'txt2img';
-            const outFileName = `${prefix}_${timestamp}_${seed}${ext}`;
+            const outFileName = `${prefix}_${upscaled4k ? '4k_' : ''}${timestamp}_${seed}${ext}`;
             const defaultTitle =
               input.title?.trim() ||
-              `${effectiveWorkflowId === 'G02' ? '图生图' : '文生图'} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`;
+              `${effectiveWorkflowId === 'G02' ? '图生图' : '文生图'}${upscaled4k ? ' 4K' : ''} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`;
             const mergedTags = Array.from(
-              new Set([prefix, effectiveWorkflowId.toLowerCase(), 'generated', ...(input.tags ?? [])])
+              new Set([
+                prefix,
+                effectiveWorkflowId.toLowerCase(),
+                ...(upscaled4k ? ['4k', 'a02'] : []),
+                'generated',
+                ...(input.tags ?? []),
+              ])
             );
             const metadata = {
-              generator: `comfyui:${effectiveWorkflowId}`,
+              generator: upscaled4k ? `comfyui:${effectiveWorkflowId}+A02` : `comfyui:${effectiveWorkflowId}`,
               workflowId: effectiveWorkflowId,
+              upscaled4k,
+              ...(upscaleError ? { upscaleError } : {}),
               workstationId: targetWs.id,
               workstationName: targetWs.name,
               prompt: input.prompt,
               normalizedPrompt: built.normalizedPrompt,
               negativePrompt: input.negativePrompt,
               aspectRatio: input.aspectRatio,
-              width: built.width,
-              height: built.height,
+              width: finalWidth,
+              height: finalHeight,
               steps: input.steps,
               seed,
               referenceCount: refBuffers.length,
@@ -1535,7 +1632,7 @@ function registerIpcHandlers(): void {
                     getLibraryDb(),
                     validatedCategory as ReturnType<typeof GlobalAssetCategorySchema.parse>,
                     {
-                      data: imageBuffer,
+                      data: finalBuffer,
                       fileName: outFileName,
                       title: defaultTitle,
                       tags: mergedTags,
@@ -1547,7 +1644,7 @@ function registerIpcHandlers(): void {
                     activeProjectDb!,
                     validatedCategory as ReturnType<typeof ProjectAssetCategorySchema.parse>,
                     {
-                      data: imageBuffer,
+                      data: finalBuffer,
                       fileName: outFileName,
                       title: defaultTitle,
                       tags: mergedTags,
@@ -1569,10 +1666,12 @@ function registerIpcHandlers(): void {
               title: saved.title,
               category: saved.category,
               seed,
-              width: built.width,
-              height: built.height,
+              width: finalWidth,
+              height: finalHeight,
               durationMs: Date.now() - startedAt,
               deduplicated: saved.deduplicated,
+              upscaled4k,
+              ...(upscaleError ? { upscaleError } : {}),
               assetId: saved.assetId,
             };
 
@@ -1580,10 +1679,13 @@ function registerIpcHandlers(): void {
               jobId,
               stage: 'completed',
               percent: 100,
-              message:
-                effectiveWorkflowId === 'G02'
-                  ? 'G02 图生图已完成并入库'
-                  : 'G01 文生图已完成并入库',
+              message: upscaled4k
+                ? `${effectiveWorkflowId} + A02 4K 超分已完成并入库`
+                : upscaleError
+                  ? `${effectiveWorkflowId} 已入库（4K 超分失败已降级保留 2K）`
+                  : effectiveWorkflowId === 'G02'
+                    ? 'G02 图生图已完成并入库'
+                    : 'G01 文生图已完成并入库',
             });
           },
         });

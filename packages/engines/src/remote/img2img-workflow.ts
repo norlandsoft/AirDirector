@@ -197,3 +197,109 @@ export function buildQwenImageWorkflow(options: BuildG02Img2ImgWorkflowOptions):
 }
 
 export const buildG02Img2ImgWorkflow = buildQwenImageWorkflow;
+
+export interface BuildA02Upscale4kOptions {
+  sourceImageName: string;
+  aspectRatio: AssetAspectRatio;
+  creativity?: number;
+  sharpenAlpha?: number;
+  filenamePrefix?: string;
+}
+
+export interface BuiltA02Workflow {
+  workflowId: 'A02';
+  workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+  width: number;
+  height: number;
+}
+
+/**
+ * Builds an API-format ComfyUI workflow for A02 (Kandinsky ImageSR 2.0 4K upscale).
+ * Targets 2x the G01/G02 2K delivery dimensions (e.g. 16:9 -> 3840x2160).
+ */
+export function buildA02Upscale4kWorkflow(options: BuildA02Upscale4kOptions): BuiltA02Workflow {
+  const baseSpec = G02_ASPECT_RATIO_MAP[options.aspectRatio] ?? G02_ASPECT_RATIO_MAP['16:9'];
+  const width = baseSpec.width * 2;
+  const height = baseSpec.height * 2;
+
+  const workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {
+    '1': {
+      class_type: 'KandinskyImageSR2Loader',
+      inputs: {
+        model_name: 'kandinsky_imagesr2_bf16.safetensors',
+        compute_dtype: 'bfloat16',
+        fast_gelu_fusion: false,
+        exact_mode: false,
+      },
+    },
+    '2': {
+      class_type: 'LoadImage',
+      inputs: {
+        image: options.sourceImageName,
+      },
+    },
+    '3': {
+      class_type: 'KandinskyImageSR2Upscale',
+      inputs: {
+        model: ['1', 0],
+        vae: ['7', 0],
+        image: ['2', 0],
+        upscale_factor: '2',
+        creativity: options.creativity ?? 1,
+        overlap: 0.25,
+        tile_batch_size: 1,
+        one_step_t_override: 'auto',
+        vae_decode_mode: 'fast_pixel_blend',
+      },
+    },
+    '4': {
+      class_type: 'ImageScale',
+      inputs: {
+        upscale_method: 'lanczos',
+        width,
+        height,
+        crop: 'disabled',
+        image: ['3', 0],
+      },
+    },
+    '6': {
+      class_type: 'ImageSharpen',
+      inputs: {
+        image: ['4', 0],
+        sharpen_radius: 2,
+        sigma: 1,
+        alpha: options.sharpenAlpha ?? 0.05,
+      },
+    },
+    '5': {
+      class_type: 'GemSaveImageAdvanced',
+      inputs: {
+        images: ['6', 0],
+        filename_prefix: options.filenamePrefix ?? 'hq/A02-kandinsky',
+        format: 'jpg',
+        bit_depth: '8-bit',
+        input_color_space: 'sRGB',
+        channels: 'auto',
+        avif_crf: 18,
+        jpg_quality_mode: 'auto (min size @ target PSNR)',
+        jpg_quality: 96,
+        jpg_target_psnr: 47,
+        jpg_subsampling: '4:4:4 (no chroma loss)',
+        jpg_pick_smaller_layout: true,
+      },
+    },
+    '7': {
+      class_type: 'VAELoader',
+      inputs: {
+        vae_name: 'ae.safetensors',
+      },
+    },
+  };
+
+  return {
+    workflowId: 'A02',
+    workflow,
+    width,
+    height,
+  };
+}

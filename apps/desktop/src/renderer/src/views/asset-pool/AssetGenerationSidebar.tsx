@@ -115,6 +115,7 @@ export function AssetGenerationSidebar({
   const [negativePrompt, setNegativePrompt] = useState('');
   const [showNegative, setShowNegative] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
+  const [upscale4k, setUpscale4k] = useState<boolean>(false);
   const [steps, setSteps] = useState<number>(30);
   const [seedInput, setSeedInput] = useState<string>('');
   const [customTitle, setCustomTitle] = useState<string>('');
@@ -353,6 +354,7 @@ export function AssetGenerationSidebar({
         negativePrompt: negativePrompt.trim(),
         references: payloadRefs,
         aspectRatio,
+        upscale4k,
         steps: Math.max(1, Math.min(60, Math.round(steps) || 30)),
         seed: parsedSeed,
         title: customTitle.trim() || undefined,
@@ -711,6 +713,48 @@ export function AssetGenerationSidebar({
           </div>
         </div>
 
+        {/* Output Resolution (2K vs 4K A02 Upscale) */}
+        <div className="space-y-1.5">
+          <label className="text-[11px] font-medium text-slate-300">
+            {isZh ? '输出分辨率' : 'Resolution'}
+          </label>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setUpscale4k(false)}
+              className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
+                !upscale4k
+                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
+                  : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+              }`}
+            >
+              <div className="text-xs font-medium">{isZh ? '2K 标准' : '2K Standard'}</div>
+              <div className="text-[10px] text-slate-400">
+                {isZh ? '快速出图 · 原生输出' : 'Fast native output'}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUpscale4k(true)}
+              className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
+                upscale4k
+                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
+                  : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium">
+                <span>{isZh ? '4K 超分' : '4K Upscale'}</span>
+                <span className="rounded bg-blue-500/25 px-1 py-0.5 text-[9px] text-blue-300">
+                  A02
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {isZh ? 'Kandinsky 2x 高保真放大' : 'Kandinsky 2x SR'}
+              </div>
+            </button>
+          </div>
+        </div>
+
         {/* Target Category */}
         <div className="space-y-1.5">
           <label className="text-[11px] font-medium text-slate-300">
@@ -877,6 +921,11 @@ export function AssetGenerationSidebar({
                         <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-blue-300">
                           {item.workflowId}
                         </span>
+                        {item.upscaled4k && (
+                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
+                            4K · A02
+                          </span>
+                        )}
                         <span>
                           {item.width}×{item.height}
                         </span>
@@ -885,6 +934,13 @@ export function AssetGenerationSidebar({
                         <span>·</span>
                         <span>{(item.durationMs / 1000).toFixed(1)}s</span>
                       </div>
+                      {item.upscaleError && (
+                        <div className="text-[10px] text-amber-300">
+                          {isZh
+                            ? `4K 超分失败已保留 2K：${item.upscaleError}`
+                            : `4K upscale failed (kept 2K): ${item.upscaleError}`}
+                        </div>
+                      )}
                       <div className="pt-1">
                         <button
                           type="button"

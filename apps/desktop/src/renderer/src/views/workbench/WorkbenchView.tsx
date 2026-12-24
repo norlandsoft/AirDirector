@@ -15,7 +15,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { GENRE_PRESETS, type ChapterRecord, type PresetId } from '@airdirector/shared';
+import {
+  GENRE_PRESETS,
+  resolveShotShootMode,
+  type ChapterRecord,
+  type PresetId,
+} from '@airdirector/shared';
 import appIcon from '../../assets/icon.png';
 import airDark from '../../assets/wordmark-air-dark.svg';
 import airLight from '../../assets/wordmark-air-light.svg';
@@ -1041,9 +1046,10 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                 const refAssets = brief?.referenceAssets ?? [];
                 const hasFrames = Boolean(brief?.startFrameRelPath || brief?.endFrameRelPath);
                 const hasRefs = refAssets.length > 0;
-                const isIngredientsMode =
-                  brief?.shootMode === 'ingredients' || (!hasFrames && hasRefs);
-                const isPrepared = hasFrames || hasRefs || shot.status === 'keyframe';
+                const isIngredientsMode = resolveShotShootMode(brief) === 'ingredients';
+                const isPrepared = isIngredientsMode
+                  ? hasRefs
+                  : hasFrames || shot.status === 'keyframe';
                 const statusLabel =
                   shot.status === 'approved'
                     ? isZh ? '已锁定' : 'Approved'

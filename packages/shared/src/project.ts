@@ -123,6 +123,20 @@ export interface ChapterRecord {
 export const ShootModeSchema = z.enum(['ingredients', 'frames']);
 export type ShootMode = z.infer<typeof ShootModeSchema>;
 
+/**
+ * Single source of truth for resolving a shot's effective generation mode
+ * across the storyboard list, shot editor, and shoot view.
+ */
+export function resolveShotShootMode(brief?: ShotBriefMeta | null): ShootMode {
+  if (brief?.shootMode === 'ingredients' || brief?.shootMode === 'frames') {
+    return brief.shootMode;
+  }
+  if (brief?.startFrameRelPath || brief?.endFrameRelPath) {
+    return 'frames';
+  }
+  return 'ingredients';
+}
+
 export const ShotReferenceRoleSchema = z.enum([
   'character',
   'scene',

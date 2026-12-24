@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { resolveShotShootMode } from '@airdirector/shared';
 import {
   BudgetGuard,
   CircuitBreaker,
@@ -468,5 +469,43 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
     expect(importedChapter?.sourceUnitTitle).toBe('01 低温书房与循环遗言');
 
     await reopenedAgain.closeSafely();
+  });
+});
+
+describe('resolveShotShootMode', () => {
+  it('defaults to ingredients when shootMode and frames are absent', () => {
+    expect(resolveShotShootMode(undefined)).toBe('ingredients');
+    expect(resolveShotShootMode(null)).toBe('ingredients');
+    expect(resolveShotShootMode({})).toBe('ingredients');
+  });
+
+  it('infers frames when shootMode is unset but start or end frame exists', () => {
+    expect(resolveShotShootMode({ startFrameRelPath: '03_assets/start.png' })).toBe('frames');
+    expect(resolveShotShootMode({ endFrameRelPath: '03_assets/end.png' })).toBe('frames');
+  });
+
+  it('respects explicit shootMode over attached assets', () => {
+    expect(
+      resolveShotShootMode({
+        shootMode: 'frames',
+        referenceAssets: [
+          {
+            assetId: 'a1',
+            source: 'local',
+            sha256: '0123456789abcdef0123456789abcdef',
+            title: 'Ref',
+            relPath: '03_assets/ref.png',
+            role: 'character',
+          },
+        ],
+      })
+    ).toBe('frames');
+
+    expect(
+      resolveShotShootMode({
+        shootMode: 'ingredients',
+        startFrameRelPath: '03_assets/start.png',
+      })
+    ).toBe('ingredients');
   });
 });

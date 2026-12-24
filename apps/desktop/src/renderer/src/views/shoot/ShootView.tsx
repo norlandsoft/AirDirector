@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import type { ShootMode, ShotRecord } from '@airdirector/shared';
+import { resolveShotShootMode, type ShootMode, type ShotRecord } from '@airdirector/shared';
 import {
   HeroActionButton,
   PageHeroHeader,
@@ -76,9 +76,7 @@ export function ShootView(): React.JSX.Element {
     const brief = activeShot.brief;
     setPrompt(brief?.prompt ?? '');
     setDurationSec(String(brief?.durationSec ?? 5));
-    const inferredMode: ShootMode =
-      brief?.shootMode ?? (brief?.startFrameRelPath ? 'frames' : 'ingredients');
-    setMode(inferredMode);
+    setMode(resolveShotShootMode(brief));
   }, [activeShot?.id]);
 
   // Keyboard shortcuts: Cmd+[ / Cmd+] to step Prev / Next shot

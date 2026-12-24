@@ -504,6 +504,7 @@ export function buildLocalStoryboardFromUnits(
           ...(characterNames && characterNames.length > 0 ? { characterNames } : {}),
           locationName: sec.title.slice(0, 40),
           prompt: `${clean}${styleSuffix}`.slice(0, 3800),
+          shootMode: 'ingredients' as const,
           motionStrength: 0.5,
         };
       });
@@ -561,13 +562,14 @@ export function buildAiStoryboardPrompt(
           "characterNames": ["角色名"],
           "locationName": "场景名称",
           "prompt": "面向视频生成模型的精简高画面感中文提示词（含主体、动作、景别、光影、氛围）",
+          "shootMode": "ingredients | frames",
           "motionStrength": 0.5
         }
       ]
     }
   ]
 }`,
-    '要求：code 仅包含字母数字下划线或短横线；chapters[].title 必须使用简练的自然语言概括该场核心地点或事件（6–16字），严禁出现「· 日 · 内」「· 夜 · 外」「INT.」「EXT.」等传统剧本场次头标记；每场至少 2 个镜头；shotNo 从 1 递增；durationSec 为 3-10 的整数。',
+    '要求：code 仅包含字母数字下划线或短横线；chapters[].title 必须使用简练的自然语言概括该场核心地点或事件（6–16字），严禁出现「· 日 · 内」「· 夜 · 外」「INT.」「EXT.」等传统剧本场次头标记；每场至少 2 个镜头；shotNo 从 1 递增；durationSec 为 3-10 的整数；shootMode 按镜头需求二选一：以角色/场景/道具参考图驱动的镜头填 "ingredients"，需要明确起止画面过渡或连戏锚点的镜头填 "frames"。',
   ]
     .filter(Boolean)
     .join('\n\n');

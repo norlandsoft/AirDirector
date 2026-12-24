@@ -14,12 +14,13 @@ import {
   Sliders,
   X,
 } from 'lucide-react';
-import type {
-  ProjectAssetRecord,
-  ShootMode,
-  ShotBriefMeta,
-  ShotReferenceAsset,
-  ShotReferenceRole,
+import {
+  resolveShotShootMode,
+  type ProjectAssetRecord,
+  type ShootMode,
+  type ShotBriefMeta,
+  type ShotReferenceAsset,
+  type ShotReferenceRole,
 } from '@airdirector/shared';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
@@ -85,7 +86,7 @@ export function ShotEditorView(): React.JSX.Element {
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [durationSec, setDurationSec] = useState(5);
-  const [shootMode, setShootMode] = useState<ShootMode>('frames');
+  const [shootMode, setShootMode] = useState<ShootMode>('ingredients');
   const [startFrameRelPath, setStartFrameRelPath] = useState<string | null>(null);
   const [startFrameSource, setStartFrameSource] = useState<'local' | 'global_link'>('local');
   const [endFrameRelPath, setEndFrameRelPath] = useState<string | null>(null);
@@ -121,7 +122,7 @@ export function ShotEditorView(): React.JSX.Element {
     setPrompt(b.prompt ?? '');
     const clampedDuration = Math.min(15, Math.max(3, Math.round(b.durationSec ?? 5)));
     setDurationSec(clampedDuration);
-    setShootMode(b.shootMode ?? (b.startFrameRelPath || b.endFrameRelPath ? 'frames' : 'ingredients'));
+    setShootMode(resolveShotShootMode(b));
     setStartFrameRelPath(b.startFrameRelPath ?? null);
     setStartFrameSource(b.startFrameSource ?? 'local');
     setEndFrameRelPath(b.endFrameRelPath ?? null);

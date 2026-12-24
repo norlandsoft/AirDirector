@@ -5,8 +5,6 @@ import {
   ArrowRight,
   ArrowUp,
   Bot,
-  ChevronDown,
-  ChevronRight,
   Columns2,
   Feather,
   FileText,
@@ -26,6 +24,7 @@ import {
   Save,
   Scissors,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -36,6 +35,8 @@ import {
   AGENT_CLI_PROVIDERS,
   SCRIPT_PRESET_PROFILES,
   countNonWhitespaceChars,
+  formatScriptBibleDocument,
+  parseScriptBibleDocument,
   type AgentCliProvider,
   type AgentCliSettings,
   type PresetId,
@@ -94,6 +95,7 @@ export function ScriptView(): React.JSX.Element {
     script: boolean;
   }>({ expanded: false, script: false });
   const [bibleDirty, setBibleDirty] = useState(false);
+  const [bibleDocDraft, setBibleDocDraft] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Historical version viewer for script
@@ -179,6 +181,7 @@ export function ScriptView(): React.JSX.Element {
         setAgentSettings(cliSettings);
         setSelectedAgentId(cliSettings.defaultAgentId);
         if (loadedIndex) {
+          setBibleDocDraft(formatScriptBibleDocument(loadedIndex.bible));
           setLeftOpen(true);
           const firstUnit = loadedIndex.units[0];
           setActiveUnitId(firstUnit?.id ?? null);
@@ -250,7 +253,7 @@ export function ScriptView(): React.JSX.Element {
         latestIndex = await bridge.saveScriptIndex({
           title: latestIndex.title,
           structureMode: latestIndex.structureMode,
-          bible: latestIndex.bible,
+          bible: parseScriptBibleDocument(bibleDocDraft),
         });
         setBibleDirty(false);
       }
@@ -283,7 +286,7 @@ export function ScriptView(): React.JSX.Element {
     } finally {
       setSaving(false);
     }
-  }, [index, bibleDirty, activeUnit, unitDirty, expandedDraft, scriptDraft]);
+  }, [index, bibleDirty, bibleDocDraft, activeUnit, unitDirty, expandedDraft, scriptDraft]);
 
   const handleSaveStory = useCallback(async (): Promise<void> => {
     const bridge = window.airDirector;
@@ -296,7 +299,7 @@ export function ScriptView(): React.JSX.Element {
         latestIndex = await bridge.saveScriptIndex({
           title: latestIndex.title,
           structureMode: latestIndex.structureMode,
-          bible: latestIndex.bible,
+          bible: parseScriptBibleDocument(bibleDocDraft),
         });
         setBibleDirty(false);
       }
@@ -321,7 +324,32 @@ export function ScriptView(): React.JSX.Element {
     } finally {
       setSaving(false);
     }
-  }, [index, bibleDirty, activeUnit, expandedDraft, zh]);
+  }, [index, bibleDirty, bibleDocDraft, activeUnit, expandedDraft, zh]);
+
+  const handleSaveGlobalBrief = useCallback(async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !index) return;
+    setFeedback(null);
+    setSaving(true);
+    try {
+      const updated = await bridge.saveScriptIndex({
+        title: index.title,
+        structureMode: index.structureMode,
+        bible: parseScriptBibleDocument(bibleDocDraft),
+      });
+      setIndex(updated);
+      setBibleDocDraft(formatScriptBibleDocument(updated.bible));
+      setBibleDirty(false);
+      setFeedback({
+        type: 'ok',
+        text: zh ? '已保存全局设定' : 'Global brief saved.',
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSaving(false);
+    }
+  }, [index, bibleDocDraft, zh]);
 
   const handleSaveScript = useCallback(async (): Promise<void> => {
     const bridge = window.airDirector;
@@ -598,7 +626,7 @@ export function ScriptView(): React.JSX.Element {
     setFeedback(null);
     const runId = `extract-bible-${Date.now().toString(36)}`;
     setAiRunningId(runId);
-    setAiRunningLabel(zh ? '正在从小说中提取故事圣经...' : 'Extracting Story Bible...');
+    setAiRunningLabel(zh ? '正在从正文提炼全局设定...' : 'Extracting Global Brief...');
 
     try {
       const latest = (await flushPendingSaves()) ?? index;
@@ -609,7 +637,7 @@ export function ScriptView(): React.JSX.Element {
         if (text) sampleParts.push(`## ${u.title}\n${text.slice(0, 2200)}`);
       }
       if (sampleParts.length === 0) {
-        setFeedback({ type: 'err', text: zh ? '请先导入或输入小说内容后再提取。' : 'Import story first.' });
+        setFeedback({ type: 'err', text: zh ? '请先导入或输入故事内容后再提取。' : 'Import story first.' });
         return;
       }
       const prompt = buildStoryBibleExtractPrompt(latest.title, preset, sampleParts.join('\n\n'));
@@ -619,22 +647,29 @@ export function ScriptView(): React.JSX.Element {
         return;
       }
       const parsed = extractJsonFromAgentOutput(res.stdout) as Partial<ProjectScriptIndexV2['bible']>;
+      const mergedFields = {
+        logline: typeof parsed.logline === 'string' ? parsed.logline : latest.bible.logline,
+        styleNotes:
+          typeof parsed.styleNotes === 'string' ? parsed.styleNotes : latest.bible.styleNotes,
+        charactersNote:
+          typeof parsed.charactersNote === 'string'
+            ? parsed.charactersNote
+            : latest.bible.charactersNote,
+        worldNotes:
+          typeof parsed.worldNotes === 'string' ? parsed.worldNotes : latest.bible.worldNotes,
+      };
+      const formattedDoc = formatScriptBibleDocument({ ...mergedFields, document: '' });
       const updated = await bridge.saveScriptIndex({
         bible: {
-          logline: typeof parsed.logline === 'string' ? parsed.logline : latest.bible.logline,
-          styleNotes:
-            typeof parsed.styleNotes === 'string' ? parsed.styleNotes : latest.bible.styleNotes,
-          charactersNote:
-            typeof parsed.charactersNote === 'string'
-              ? parsed.charactersNote
-              : latest.bible.charactersNote,
-          worldNotes:
-            typeof parsed.worldNotes === 'string' ? parsed.worldNotes : latest.bible.worldNotes,
+          ...mergedFields,
+          document: formattedDoc,
         },
       });
       setIndex(updated);
+      setBibleDocDraft(formatScriptBibleDocument(updated.bible));
+      setBibleDirty(false);
       setBibleOpen(true);
-      setFeedback({ type: 'ok', text: zh ? '已自动提炼并保存故事圣经' : 'Story Bible extracted.' });
+      setFeedback({ type: 'ok', text: zh ? '已自动提炼并保存全局设定' : 'Global brief extracted.' });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -1201,10 +1236,17 @@ export function ScriptView(): React.JSX.Element {
               : profile.scriptStageLabelEn
         }
         actions={
-          <HeroActionButton onClick={() => setImportOpen(true)}>
-            <FolderUp className="h-3.5 w-3.5" />
-            <span>{zh ? '导入小说' : 'Import Text'}</span>
-          </HeroActionButton>
+          <>
+            <HeroActionButton onClick={() => setImportOpen(true)}>
+              <FolderUp className="h-3.5 w-3.5" />
+              <span>{zh ? '导入小说' : 'Import Text'}</span>
+            </HeroActionButton>
+            <HeroActionButton onClick={() => setBibleOpen(true)}>
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{zh ? '全局设定' : 'Global Brief'}</span>
+              {bibleDirty && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+            </HeroActionButton>
+          </>
         }
       />
 
@@ -1217,8 +1259,8 @@ export function ScriptView(): React.JSX.Element {
           <button
             type="button"
             onClick={() => setLeftOpen((v) => !v)}
-            title={zh ? '展开/折叠段落目录与全局设定' : 'Toggle sections sidebar'}
-            aria-label={zh ? '展开/折叠段落目录与全局设定' : 'Toggle sections sidebar'}
+            title={zh ? '展开/折叠段落目录' : 'Toggle sections sidebar'}
+            aria-label={zh ? '展开/折叠段落目录' : 'Toggle sections sidebar'}
             className="inline-flex items-center justify-center rounded-md border border-white/10 bg-[#141821] p-1.5 text-slate-300 hover:border-white/20 hover:text-white"
           >
             {leftOpen ? (
@@ -1424,115 +1466,6 @@ export function ScriptView(): React.JSX.Element {
                   </div>
                 );
               })}
-            </div>
-
-            {/* Collapsible Story Bible */}
-            <div className="shrink-0 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-              <button
-                type="button"
-                onClick={() => setBibleOpen((v) => !v)}
-                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-[11px] font-semibold tracking-wider text-slate-300 hover:bg-white/[0.03]"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  {bibleOpen ? (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  )}
-                  {zh ? '故事圣经 (全剧共享)' : 'STORY BIBLE'}
-                </span>
-                {bibleDirty && <span className="text-[10px] text-amber-400">●</span>}
-              </button>
-
-              {bibleOpen && (
-                <div className="max-h-72 space-y-2.5 overflow-y-auto px-3 pb-3">
-                  <button
-                    type="button"
-                    disabled={aiRunningId !== null}
-                    onClick={() => void handleExtractStoryBible()}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-500/35 bg-blue-500/10 px-2.5 py-1.5 text-[11px] font-medium text-blue-300 hover:bg-blue-500/20 disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3 w-3" />
-                    {zh ? 'AI 从导入小说自动提取' : 'AI Extract from Novel'}
-                  </button>
-
-                  <div>
-                    <label className="mb-1 block text-[10px] text-slate-400">
-                      {zh ? '一句话梗概' : 'Logline'}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={index.bible.logline}
-                      onChange={(e) => {
-                        setIndex((prev) =>
-                          prev
-                            ? { ...prev, bible: { ...prev.bible, logline: e.target.value } }
-                            : prev
-                        );
-                        setBibleDirty(true);
-                      }}
-                      className="w-full resize-y rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-[11px] text-slate-100 outline-none focus:border-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[10px] text-slate-400">
-                      {zh ? '视觉风格与基调' : 'Style & Tone'}
-                    </label>
-                    <input
-                      type="text"
-                      value={index.bible.styleNotes}
-                      onChange={(e) => {
-                        setIndex((prev) =>
-                          prev
-                            ? { ...prev, bible: { ...prev.bible, styleNotes: e.target.value } }
-                            : prev
-                        );
-                        setBibleDirty(true);
-                      }}
-                      className="w-full rounded-md border border-white/10 bg-[#11141b] px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[10px] text-slate-400">
-                      {zh ? '人物与核心设定' : 'Characters & Locations'}
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={index.bible.charactersNote}
-                      onChange={(e) => {
-                        setIndex((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                bible: { ...prev.bible, charactersNote: e.target.value },
-                              }
-                            : prev
-                        );
-                        setBibleDirty(true);
-                      }}
-                      className="w-full resize-y rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-[11px] text-slate-100 outline-none focus:border-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[10px] text-slate-400">
-                      {zh ? '世界观 / 背景约束' : 'World & Rules'}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={index.bible.worldNotes}
-                      onChange={(e) => {
-                        setIndex((prev) =>
-                          prev
-                            ? { ...prev, bible: { ...prev.bible, worldNotes: e.target.value } }
-                            : prev
-                        );
-                        setBibleDirty(true);
-                      }}
-                      className="w-full resize-y rounded-md border border-white/10 bg-[#11141b] px-2 py-1.5 text-[11px] text-slate-100 outline-none focus:border-blue-500"
-                    />
-                  </div>
-                </div>
-              )}
             </div>
           </aside>
         )}
@@ -2157,6 +2090,145 @@ export function ScriptView(): React.JSX.Element {
           </aside>
         )}
       </div>
+
+      {/* Global Brief Slide-Over Sidebar */}
+      {bibleOpen && (
+        <div className="fixed inset-0 z-40 flex justify-end">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            onClick={() => setBibleOpen(false)}
+          />
+          <aside
+            className="relative z-10 flex h-full w-full max-w-lg flex-col border-l shadow-2xl"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div
+              className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 text-blue-400" />
+                  <h2 className="text-sm font-semibold text-slate-100">
+                    {zh ? '全局设定' : 'Global Brief'}
+                  </h2>
+                  {bibleDirty && (
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-300">
+                      {zh ? '未保存' : 'Unsaved'}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  {zh
+                    ? '全片共享的梗概、视觉风格、人物与世界观约束，AI 创作时自动引用。'
+                    : 'Shared canon injected into every AI generation across all sections.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBibleOpen(false)}
+                aria-label={zh ? '关闭全局设定' : 'Close global brief'}
+                className="rounded-md p-1.5 text-slate-400 hover:bg-white/5 hover:text-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={aiRunningId !== null}
+                  onClick={() => void handleExtractStoryBible()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-blue-500/35 bg-blue-500/10 px-2.5 py-1.5 text-[11px] font-medium text-blue-300 hover:bg-blue-500/20 disabled:opacity-50"
+                >
+                  {aiRunningId?.startsWith('extract-bible-') ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>{zh ? 'AI 从正文自动提取' : 'AI Auto-Extract'}</span>
+                </button>
+                {!bibleDocDraft.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBibleDocDraft(
+                        zh
+                          ? '## 故事梗概\n\n\n## 视觉风格与基调\n\n\n## 人物与核心设定\n\n\n## 世界观与背景约束\n'
+                          : '## Logline\n\n\n## Visual Style & Tone\n\n\n## Characters & Core Setup\n\n\n## World & Rules\n'
+                      );
+                      setBibleDirty(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#171c27] px-2.5 py-1.5 text-[11px] text-slate-300 hover:border-white/20 hover:text-white"
+                  >
+                    {zh ? '插入分段模板' : 'Insert Template'}
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveGlobalBrief()}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[11px] font-medium transition disabled:opacity-50 ${
+                  bibleDirty
+                    ? 'border-blue-500/40 bg-blue-600 text-white hover:bg-blue-500'
+                    : 'border-white/10 bg-[#171c27] text-slate-200 hover:border-white/25 hover:text-white'
+                }`}
+              >
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {saving
+                    ? zh
+                      ? '保存中...'
+                      : 'Saving...'
+                    : bibleDirty
+                      ? zh
+                        ? '保存设定*'
+                        : 'Save*'
+                      : zh
+                        ? '保存设定'
+                        : 'Save'}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-1 min-h-0 flex-col p-5">
+              <textarea
+                value={bibleDocDraft}
+                onChange={(e) => {
+                  setBibleDocDraft(e.target.value);
+                  setBibleDirty(true);
+                }}
+                placeholder={
+                  zh
+                    ? '用分段文本统一描述全片设定，例如：\n\n## 故事梗概\n一句话或一段话概括核心主线与结局方向。\n\n## 视觉风格与基调\n画面气质、色调、光影、镜头语言与节奏。\n\n## 人物与核心设定\n主要角色姓名、外貌特征、性格与人物关系。\n\n## 世界观与背景约束\n时代背景、关键场景与不可违背的规则约束。'
+                    : 'Describe shared project canon in structured paragraphs:\n\n## Logline\n...\n\n## Visual Style & Tone\n...\n\n## Characters & Core Setup\n...\n\n## World & Rules\n...'
+                }
+                className="flex-1 w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-4 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
+              />
+              <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+                <span>
+                  {zh ? '支持使用 ## 标题分段落组织内容' : 'Use ## headings to organize sections'}
+                </span>
+                <span className="mono">
+                  {zh
+                    ? `${countNonWhitespaceChars(bibleDocDraft)} 字`
+                    : `${countNonWhitespaceChars(bibleDocDraft)} chars`}
+                </span>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* External Novel Import & Split Modal */}
       <ImportNovelModal

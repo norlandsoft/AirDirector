@@ -137,12 +137,79 @@ export const SCRIPT_PRESET_PROFILES: Record<PresetId, ScriptPresetProfile> = {
 };
 
 export const ScriptBibleSchema = z.object({
+  document: z.string().max(28000).default(''),
   logline: z.string().max(2000).default(''),
   styleNotes: z.string().max(2000).default(''),
   charactersNote: z.string().max(12000).default(''),
   worldNotes: z.string().max(12000).default(''),
 });
 export type ScriptBible = z.infer<typeof ScriptBibleSchema>;
+
+export function formatScriptBibleDocument(bible: Partial<ScriptBible>): string {
+  const doc = bible.document?.trim() ?? '';
+  if (doc) return bible.document ?? '';
+  const sections: string[] = [];
+  if (bible.logline?.trim()) {
+    sections.push(`## 故事梗概\n${bible.logline.trim()}`);
+  }
+  if (bible.styleNotes?.trim()) {
+    sections.push(`## 视觉风格与基调\n${bible.styleNotes.trim()}`);
+  }
+  if (bible.charactersNote?.trim()) {
+    sections.push(`## 人物与核心设定\n${bible.charactersNote.trim()}`);
+  }
+  if (bible.worldNotes?.trim()) {
+    sections.push(`## 世界观与背景约束\n${bible.worldNotes.trim()}`);
+  }
+  return sections.join('\n\n');
+}
+
+export function parseScriptBibleDocument(rawDocument: string): ScriptBible {
+  const document = rawDocument.trim().slice(0, 28000);
+  const buckets = {
+    logline: [] as string[],
+    styleNotes: [] as string[],
+    charactersNote: [] as string[],
+    worldNotes: [] as string[],
+  };
+  let currentKey: keyof typeof buckets | null = null;
+
+  for (const line of document.split(/\r?\n/)) {
+    const headingMatch = line.match(/^#{1,3}\s*(.+?)\s*$/);
+    if (headingMatch) {
+      const heading = headingMatch[1]!.toLowerCase();
+      if (/梗概|logline|主线|简介/.test(heading)) {
+        currentKey = 'logline';
+        continue;
+      }
+      if (/风格|基调|style|tone|视觉|色调/.test(heading)) {
+        currentKey = 'styleNotes';
+        continue;
+      }
+      if (/人物|角色|character|场景/.test(heading)) {
+        currentKey = 'charactersNote';
+        continue;
+      }
+      if (/世界观|背景|约束|规则|world|rule/.test(heading)) {
+        currentKey = 'worldNotes';
+        continue;
+      }
+      currentKey = null;
+      continue;
+    }
+    if (currentKey) {
+      buckets[currentKey].push(line);
+    }
+  }
+
+  return {
+    document,
+    logline: buckets.logline.join('\n').trim().slice(0, 2000),
+    styleNotes: buckets.styleNotes.join('\n').trim().slice(0, 2000),
+    charactersNote: buckets.charactersNote.join('\n').trim().slice(0, 12000),
+    worldNotes: buckets.worldNotes.join('\n').trim().slice(0, 12000),
+  };
+}
 
 export const ScriptImportRecordSchema = z.object({
   id: z.string().min(1).max(64),

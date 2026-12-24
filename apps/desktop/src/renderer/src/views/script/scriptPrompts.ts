@@ -2,14 +2,21 @@ import {
   GENRE_PRESETS,
   SCRIPT_PRESET_PROFILES,
   StoryboardImportPayloadSchema,
+  formatScriptBibleDocument,
   type ExpansionDimension,
   type ExpansionIntensity,
   type PresetId,
   type ProjectScriptIndexV2,
   type ScreenplayVoiceoverPolicy,
+  type ScriptBible,
   type ScriptUnitMeta,
   type StoryboardImportPayload,
 } from '@airdirector/shared';
+
+function formatBiblePromptBlock(bible: ScriptBible): string {
+  const doc = formatScriptBibleDocument(bible).trim();
+  return doc ? `全局设定（全片共享，请严格遵循）：\n${doc}` : '';
+}
 
 export const EXPANSION_DIMENSION_LABELS: Record<
   ExpansionDimension,
@@ -154,14 +161,7 @@ export function buildChapterExpandPrompt(input: ChapterExpandPromptInput): strin
   return [
     `你是专业影视小说作家与故事扩写师。当前任务是对「${profile.unitLabelZh}：${input.unit.code} ${input.unit.title}」进行深度扩写。`,
     `项目名称：${input.index.title || '未命名'} · 题材：${presetMeta.label}`,
-    input.index.bible.logline.trim() ? `核心梗概：${input.index.bible.logline.trim()}` : '',
-    input.index.bible.styleNotes.trim() ? `风格基调：${input.index.bible.styleNotes.trim()}` : '',
-    input.index.bible.charactersNote.trim()
-      ? `角色与场景圣经：\n${input.index.bible.charactersNote.trim()}`
-      : '',
-    input.index.bible.worldNotes.trim()
-      ? `世界观/背景设定：\n${input.index.bible.worldNotes.trim()}`
-      : '',
+    formatBiblePromptBlock(input.index.bible),
     rollingLines.length > 0 ? `前情提要（保持人设与伏笔连贯）：\n${rollingLines.join('\n')}` : '',
     input.prevTailText.trim()
       ? `上一章结尾衔接参考（承接语气与场景，不要重复写）：\n${input.prevTailText.slice(-360)}`
@@ -197,10 +197,7 @@ export function buildSelectionExpandPrompt(input: {
   );
   return [
     `你是专业影视小说作家。请仅针对「${input.unit.code} ${input.unit.title}」中导演选中的片段进行精细扩写，使之无缝衔接上下文。`,
-    input.index.bible.styleNotes.trim() ? `风格基调：${input.index.bible.styleNotes.trim()}` : '',
-    input.index.bible.charactersNote.trim()
-      ? `角色设定：\n${input.index.bible.charactersNote.trim()}`
-      : '',
+    formatBiblePromptBlock(input.index.bible),
     `所属章节上下文参考：\n${input.fullText.slice(0, 4000)}`,
     `需要局部扩写的选中片段：\n"""\n${input.selectedText}\n"""`,
     '---',
@@ -264,10 +261,7 @@ export function buildScreenplayConvertPrompt(input: {
   return [
     `你是 AirDirector 专业影视编剧兼导演。请将「${input.unit.code} ${input.unit.title}」的小说/素材正文，改编为可直接用于分镜与拍摄的专业脚本。`,
     `项目名称：${input.index.title || '未命名'} · 题材：${presetMeta.label}（${presetMeta.aspectRatio}，${presetMeta.fps}fps）`,
-    input.index.bible.styleNotes.trim() ? `视觉风格：${input.index.bible.styleNotes.trim()}` : '',
-    input.index.bible.charactersNote.trim()
-      ? `角色与场景设定：\n${input.index.bible.charactersNote.trim()}`
-      : '',
+    formatBiblePromptBlock(input.index.bible),
     rollingLines.length > 0 ? `前情提要：\n${rollingLines.join('\n')}` : '',
     `本章小说/素材正文：\n${input.storyText}`,
     '---',
@@ -287,7 +281,7 @@ export function buildScriptPolishPrompt(input: {
 }): string {
   return [
     `你是资深影视编剧。请润色优化「${input.unit.code} ${input.unit.title}」的剧本正文：增强镜头画面感、压缩冗余说明与水词、打磨对白潜台词与场次节奏，保留原有场次结构。`,
-    input.index.bible.styleNotes.trim() ? `视觉风格：${input.index.bible.styleNotes.trim()}` : '',
+    formatBiblePromptBlock(input.index.bible),
     `当前剧本正文：\n${input.scriptText}`,
     input.customInstruction.trim() ? `导演补充要求：${input.customInstruction.trim()}` : '',
     '直接输出润色后的完整本章剧本，不要输出解释。',
@@ -454,10 +448,7 @@ export function buildAiStoryboardPrompt(
   return [
     '你是 AirDirector 专业分镜导演，请将以下剧本内容拆解为可直接拍摄的标准分镜 JSON。',
     `项目名称：${index.title || '未命名'} · 题材：${GENRE_PRESETS[preset].label}`,
-    index.bible.styleNotes.trim() ? `视觉风格：${index.bible.styleNotes.trim()}` : '',
-    index.bible.charactersNote.trim()
-      ? `角色与场景设定：\n${index.bible.charactersNote.trim()}`
-      : '',
+    formatBiblePromptBlock(index.bible),
     `剧本内容：\n${combined}`,
     '---',
     '请严格只输出一个合法 JSON 对象（不要任何解释或多余文字），结构必须完全符合以下 Schema：',

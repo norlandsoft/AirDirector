@@ -1752,29 +1752,6 @@ export function ScriptView(): React.JSX.Element {
             </div>
           )}
 
-          {stage === 'story' && !sourceDraft.trim() && !expandedDraft.trim() && (
-            <div className="mx-4 mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-blue-500/30 bg-blue-500/[0.06] px-4 py-3 text-xs">
-              <div className="space-y-0.5">
-                <div className="font-medium text-slate-200">
-                  {zh ? '从 Gemini / 豆包导入纯文字小说开始创作' : 'Start by importing your external novel or short story'}
-                </div>
-                <div className="text-[11px] text-slate-400">
-                  {zh
-                    ? '支持上传 .txt/.md 或一键粘贴，自动识别分章、留存原始底稿并由智能体深度扩写细节与心理活动。'
-                    : 'Upload .txt/.md or paste plain text; auto-splits chapters while keeping raw source read-only.'}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setImportOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
-              >
-                <FolderUp className="h-3.5 w-3.5" />
-                {zh ? '导入小说 / 粘贴纯文本' : 'Import / Paste Text'}
-              </button>
-            </div>
-          )}
-
           {stage === 'story' && sourceDraft.trim() && !expandedDraft.trim() && !storyLocked && (
             <div className="mx-4 mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
               <span>

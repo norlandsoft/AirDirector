@@ -148,6 +148,7 @@ export function ScriptView(): React.JSX.Element {
 
   // Modals
   const [importOpen, setImportOpen] = useState(false);
+  const [pendingOverwriteUnit, setPendingOverwriteUnit] = useState<ScriptUnitMeta | null>(null);
 
   const activeUnit: ScriptUnitMeta | null = useMemo(() => {
     if (!index || !activeUnitId) return index?.units[0] ?? null;
@@ -875,6 +876,25 @@ export function ScriptView(): React.JSX.Element {
     });
   };
 
+  const requestConvertUnit = (unit: ScriptUnitMeta): void => {
+    if (unit.scriptStatus === 'locked') {
+      setFeedback({
+        type: 'err',
+        text: zh ? '该段剧本已锁定，请先解锁后再转换。' : 'Unlock script before converting.',
+      });
+      return;
+    }
+    const hasExistingScript =
+      unit.scriptStatus !== 'empty' ||
+      unit.scriptCharCount > 0 ||
+      (unit.id === activeUnitId && scriptDraft.trim().length > 0);
+    if (hasExistingScript) {
+      setPendingOverwriteUnit(unit);
+      return;
+    }
+    void handleConvertUnitDirectly(unit);
+  };
+
   const handleConvertUnitDirectly = async (unit: ScriptUnitMeta): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !index) return;
@@ -1469,7 +1489,7 @@ export function ScriptView(): React.JSX.Element {
                                     ? '将此段故事转换为剧本'
                                     : 'Convert section story to script'
                               }
-                              onClick={() => void handleConvertUnitDirectly(u)}
+                              onClick={() => requestConvertUnit(u)}
                               className="inline-flex h-5 items-center gap-1 rounded border border-blue-500/35 bg-blue-500/15 px-1.5 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/25 disabled:opacity-45"
                             >
                               {aiRunningId === `direct-to-script-${u.id}` ? (
@@ -2229,6 +2249,52 @@ export function ScriptView(): React.JSX.Element {
               </div>
             </div>
           </aside>
+        </div>
+      )}
+
+      {/* Overwrite Existing Script Confirmation Modal */}
+      {pendingOverwriteUnit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">
+          <div
+            className="w-full max-w-md rounded-xl border p-5 shadow-2xl"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-semibold text-slate-100">
+                  {zh ? '覆盖已有剧本？' : 'Overwrite Existing Script?'}
+                </h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-400">
+                  {zh
+                    ? `段落「${pendingOverwriteUnit.title}」已存在剧本（v${String(pendingOverwriteUnit.scriptVersion).padStart(3, '0')}），重新转换将用新生成的内容覆盖当前剧本。是否继续？`
+                    : `Section "${pendingOverwriteUnit.title}" already has a script (v${String(pendingOverwriteUnit.scriptVersion).padStart(3, '0')}). Re-converting will overwrite the current script. Continue?`}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingOverwriteUnit(null)}
+                className="rounded-lg border border-white/10 bg-[#171c27] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-white/20 hover:text-white"
+              >
+                {zh ? '取消' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingOverwriteUnit;
+                  setPendingOverwriteUnit(null);
+                  void handleConvertUnitDirectly(target);
+                }}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-500"
+              >
+                {zh ? '确认覆盖并转换' : 'Overwrite & Convert'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

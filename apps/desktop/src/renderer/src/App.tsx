@@ -122,7 +122,7 @@ export function App(): React.JSX.Element {
         message={globalToast}
         onDismiss={() => setGlobalToast(null)}
       />
-      {activeAiTask && (
+      {activeAiTask?.scope === 'global' && (
         <div
           className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-blue-500/40 px-4 py-2 text-xs shadow-2xl backdrop-blur-xl"
           style={{

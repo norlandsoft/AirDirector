@@ -151,12 +151,25 @@ export function ScriptView(): React.JSX.Element {
   const aiRunningLabel = activeAiTask?.label ?? '';
   const setAiRunningId = useCallback((runId: string | null): void => {
     const prev = useAppStore.getState().activeAiTask;
-    useAppStore.getState().setActiveAiTask(runId ? { runId, label: prev?.label ?? '' } : null);
+    if (!runId) {
+      useAppStore.getState().setActiveAiTask(null);
+      return;
+    }
+    const isCopilotPromptTask =
+      runId.startsWith('expand-ch-') ||
+      runId.startsWith('expand-sel-') ||
+      runId.startsWith('polish_script-') ||
+      runId.startsWith('stress_test-');
+    useAppStore.getState().setActiveAiTask({
+      runId,
+      label: prev?.label ?? '',
+      scope: isCopilotPromptTask ? 'copilot' : 'global',
+    });
   }, []);
   const setAiRunningLabel = useCallback((label: string): void => {
     const prev = useAppStore.getState().activeAiTask;
     if (prev) {
-      useAppStore.getState().setActiveAiTask({ runId: prev.runId, label });
+      useAppStore.getState().setActiveAiTask({ runId: prev.runId, label, scope: prev.scope });
     }
   }, []);
   const batchCancelRef = useRef<boolean>(false);
@@ -2140,8 +2153,8 @@ export function ScriptView(): React.JSX.Element {
                 )
               )}
 
-              {/* Running status banner */}
-              {aiRunningId && (
+              {/* Running status banner (Copilot prompt tasks only) */}
+              {activeAiTask?.scope === 'copilot' && (
                 <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-blue-500/35 bg-blue-500/10 px-2.5 py-2 text-[11px] text-blue-200">
                   <span className="inline-flex min-w-0 items-center gap-1.5">
                     <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />

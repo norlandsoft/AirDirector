@@ -82,7 +82,7 @@ interface AppState {
   selectedChapterId: string | null;
   shots: ShotRecord[];
   selectedShotId: string | null;
-  activeAiTask: { runId: string; label: string } | null;
+  activeAiTask: { runId: string; label: string; scope: 'global' | 'copilot' } | null;
   globalToast: { tone: 'ok' | 'err'; text: string } | null;
   hydrateDisplaySettings: (settings: {
     themeMode: AppThemeMode;
@@ -104,7 +104,7 @@ interface AppState {
   setSelectedChapterId: (chapterId: string | null) => void;
   setShots: (shots: ShotRecord[]) => void;
   setSelectedShotId: (shotId: string | null) => void;
-  setActiveAiTask: (task: { runId: string; label: string } | null) => void;
+  setActiveAiTask: (task: { runId: string; label: string; scope: 'global' | 'copilot' } | null) => void;
   setGlobalToast: (toast: { tone: 'ok' | 'err'; text: string } | null) => void;
   resetProjectState: () => void;
 }

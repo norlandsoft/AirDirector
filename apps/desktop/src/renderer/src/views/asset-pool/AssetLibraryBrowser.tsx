@@ -7,6 +7,8 @@ import {
   Box,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clapperboard,
   FileText,
   Film,
@@ -22,6 +24,7 @@ import {
   MapPin,
   Package,
   Palette,
+  Pencil,
   Plus,
   Search,
   ShieldCheck,
@@ -187,6 +190,9 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   const [importTagsText, setImportTagsText] = useState('');
   const [importing, setImporting] = useState(false);
 
+  // Fullscreen preview lightbox state
+  const [previewAsset, setPreviewAsset] = useState<NormalizedAsset | null>(null);
+
   // Detail modal state
   const [selectedAsset, setSelectedAsset] = useState<NormalizedAsset | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -284,6 +290,34 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
     if (scope !== 'project' || sourceFilter === 'all') return assets;
     return assets.filter((a) => a.source === sourceFilter);
   }, [assets, scope, sourceFilter]);
+
+  const previewIndex = useMemo(
+    () => (previewAsset ? visibleAssets.findIndex((a) => a.key === previewAsset.key) : -1),
+    [previewAsset, visibleAssets]
+  );
+
+  // Keyboard navigation for fullscreen preview lightbox (Esc / Left / Right)
+  useEffect(() => {
+    if (!previewAsset) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPreviewAsset(null);
+      } else if (e.key === 'ArrowLeft' && previewIndex > 0) {
+        e.preventDefault();
+        setPreviewAsset(visibleAssets[previewIndex - 1] ?? null);
+      } else if (
+        e.key === 'ArrowRight' &&
+        previewIndex >= 0 &&
+        previewIndex < visibleAssets.length - 1
+      ) {
+        e.preventDefault();
+        setPreviewAsset(visibleAssets[previewIndex + 1] ?? null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewAsset, previewIndex, visibleAssets]);
 
   const toggleTagFilter = (tag: string): void => {
     setSelectedTags((prev) =>
@@ -992,7 +1026,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 return (
                   <div
                     key={asset.key}
-                    onClick={() => openDetailModal(asset)}
+                    onClick={() => setPreviewAsset(asset)}
                     className="flex cursor-pointer items-center gap-3 px-4 py-2.5 transition hover:bg-white/5"
                   >
                     <div className="flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#10141c] border border-white/8">
@@ -1038,7 +1072,19 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                         </span>
                       ))}
                     </div>
-                    <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex shrink-0 items-center gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openDetailModal(asset)}
+                        title={isZh ? '编辑资产信息' : 'Edit Asset'}
+                        className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-[#242a38]"
+                      >
+                        <Pencil className="h-3 w-3 text-slate-400" />
+                        <span>{isZh ? '编辑' : 'Edit'}</span>
+                      </button>
                       {scope === 'global' ? (
                         <button
                           type="button"
@@ -1092,7 +1138,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 return (
                   <div
                     key={asset.key}
-                    onClick={() => openDetailModal(asset)}
+                    onClick={() => setPreviewAsset(asset)}
                     className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border transition-all hover:border-blue-500/50"
                     style={{
                       background: 'var(--bg-surface)',
@@ -1200,7 +1246,19 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                           )}
                         </div>
 
-                        <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex shrink-0 items-center gap-1.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openDetailModal(asset)}
+                            title={isZh ? '编辑资产信息' : 'Edit Asset'}
+                            className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 transition hover:bg-[#242a38]"
+                          >
+                            <Pencil className="h-3 w-3 text-slate-400" />
+                            <span>{isZh ? '编辑' : 'Edit'}</span>
+                          </button>
                           {scope === 'global' ? (
                             <button
                               type="button"
@@ -1424,6 +1482,196 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           </div>
         </div>
       )}
+
+      {/* Fullscreen Preview Lightbox */}
+      {previewAsset && (() => {
+        const previewUrl = buildMediaUrl(previewAsset, activeProject?.projectId ?? null);
+        const isImg = previewAsset.mimeType.startsWith('image/');
+        const isVid = previewAsset.mimeType.startsWith('video/');
+        const isAud = previewAsset.mimeType.startsWith('audio/');
+        const hasPrev = previewIndex > 0;
+        const hasNext = previewIndex >= 0 && previewIndex < visibleAssets.length - 1;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md"
+            onClick={() => setPreviewAsset(null)}
+          >
+            {/* Top Bar */}
+            <header
+              className="flex shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-black/50 px-5 py-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="min-w-0 flex items-center gap-3">
+                <AssetTypeIcon mimeType={previewAsset.mimeType} fileName={previewAsset.fileName} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="truncate text-sm font-semibold text-white">
+                      {previewAsset.title}
+                    </h3>
+                    {previewIndex >= 0 && visibleAssets.length > 1 && (
+                      <span className="mono shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
+                        {previewIndex + 1} / {visibleAssets.length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mono truncate text-[11px] text-slate-400">
+                    {previewAsset.fileName} · {formatBytes(previewAsset.fileSizeBytes)} ·{' '}
+                    {previewAsset.mimeType}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewAsset;
+                    setPreviewAsset(null);
+                    openDetailModal(target);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>{isZh ? '编辑' : 'Edit'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRevealFile(previewAsset)}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/20"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>{isZh ? '访达' : 'Reveal'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewAsset(null)}
+                  title="Esc"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-slate-200 transition hover:bg-white/20 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </header>
+
+            {/* Main Media Stage */}
+            <div className="relative flex flex-1 min-h-0 items-center justify-center p-6 sm:p-10">
+              {hasPrev && (
+                <button
+                  type="button"
+                  aria-label={isZh ? '上一项' : 'Previous'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPreviewAsset(visibleAssets[previewIndex - 1] ?? null);
+                  }}
+                  className="absolute left-4 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white backdrop-blur transition hover:bg-white/20"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+              )}
+
+              <div className="flex h-full w-full items-center justify-center">
+                {isImg && previewUrl ? (
+                  <img
+                    src={previewUrl}
+                    alt={previewAsset.title}
+                    onClick={(e) => e.stopPropagation()}
+                    className="max-h-full max-w-full rounded-lg object-contain shadow-2xl select-none"
+                  />
+                ) : isVid && previewUrl ? (
+                  <video
+                    key={previewUrl}
+                    src={previewUrl}
+                    controls
+                    autoPlay
+                    playsInline
+                    onClick={(e) => e.stopPropagation()}
+                    className="max-h-full max-w-full rounded-lg shadow-2xl"
+                  />
+                ) : isAud && previewUrl ? (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex w-full max-w-md flex-col items-center gap-4 rounded-2xl border border-white/15 bg-[#12161f] p-8 shadow-2xl"
+                  >
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+                      <AudioWaveform className="h-8 w-8" />
+                    </div>
+                    <div className="text-center">
+                      <div className="text-sm font-semibold text-white">{previewAsset.title}</div>
+                      <div className="mono mt-1 text-xs text-slate-400">{previewAsset.fileName}</div>
+                    </div>
+                    <audio key={previewUrl} src={previewUrl} controls autoPlay className="w-full" />
+                  </div>
+                ) : (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex flex-col items-center gap-3 rounded-2xl border border-white/15 bg-[#12161f] p-8 text-center shadow-2xl"
+                  >
+                    <AssetTypeIcon
+                      mimeType={previewAsset.mimeType}
+                      fileName={previewAsset.fileName}
+                      large
+                    />
+                    <div className="text-sm font-medium text-white">{previewAsset.fileName}</div>
+                    <div className="text-xs text-slate-400">
+                      {isZh ? '此文件类型暂不支持内嵌预览' : 'Inline preview unavailable for this file type'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRevealFile(previewAsset)}
+                      className="mt-1 flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      <span>{isZh ? '在访达中显示文件' : 'Reveal in Finder'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {hasNext && (
+                <button
+                  type="button"
+                  aria-label={isZh ? '下一项' : 'Next'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPreviewAsset(visibleAssets[previewIndex + 1] ?? null);
+                  }}
+                  className="absolute right-4 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white backdrop-blur transition hover:bg-white/20"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+
+            {/* Bottom Info Bar */}
+            <footer
+              className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/50 px-5 py-2.5 text-[11px] text-slate-400"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {previewAsset.tags.length > 0 ? (
+                  previewAsset.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-200"
+                    >
+                      #{tag}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-slate-500">{isZh ? '无标签' : 'No tags'}</span>
+                )}
+              </div>
+              <div className="mono flex items-center gap-3 text-[10px] text-slate-500">
+                <span className="truncate max-w-md" title={previewAsset.relPath}>
+                  {previewAsset.relPath}
+                </span>
+                <span>SHA-256: {previewAsset.sha256.slice(0, 16)}...</span>
+              </div>
+            </footer>
+          </div>
+        );
+      })()}
 
       {/* Asset Detail & Tag Editor Modal */}
       {selectedAsset && (

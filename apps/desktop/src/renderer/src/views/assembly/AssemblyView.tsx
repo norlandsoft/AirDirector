@@ -242,7 +242,7 @@ export function AssemblyView(): React.JSX.Element {
           className="flex min-h-0 flex-col border-r"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
-          <div className="flex items-center justify-between border-b px-3 py-2" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="flex h-10 shrink-0 items-center justify-between border-b px-3" style={{ borderColor: 'var(--border-subtle)' }}>
             <div className="flex items-center gap-1.5">
               <Film className="h-3.5 w-3.5 text-blue-400" />
               <span className="text-[11px] font-semibold tracking-wider text-slate-300">
@@ -406,7 +406,7 @@ export function AssemblyView(): React.JSX.Element {
 
         {/* 2. Center: 720p Hardware Proxy Monitor & Transport Bar */}
         <section className="flex min-w-0 flex-col bg-[#0d1016]">
-          <div className="flex h-8 shrink-0 items-center justify-between border-b border-white/8 px-3.5 text-[11px]">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/8 px-3.5 text-[11px]">
             <div className="flex items-center gap-2 min-w-0">
               <span className="truncate font-medium text-slate-200">
                 {activeClip

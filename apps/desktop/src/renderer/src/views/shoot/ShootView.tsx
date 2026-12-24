@@ -182,7 +182,7 @@ export function ShootView(): React.JSX.Element {
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div
-          className="flex items-center justify-between border-b px-3 py-2"
+          className="flex h-10 shrink-0 items-center justify-between border-b px-3"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <span className="text-[11px] font-semibold tracking-wider text-slate-400">

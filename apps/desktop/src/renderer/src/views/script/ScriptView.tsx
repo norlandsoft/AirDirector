@@ -1211,7 +1211,7 @@ export function ScriptView(): React.JSX.Element {
 
       {/* Two-Stage Pipeline Bar */}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
+        className="flex h-11 shrink-0 flex-nowrap items-center justify-between gap-2 border-b px-4"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-2">
@@ -1315,7 +1315,7 @@ export function ScriptView(): React.JSX.Element {
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
             <div
-              className="flex shrink-0 items-center justify-between border-b px-3 py-2.5"
+              className="flex h-10 shrink-0 items-center justify-between border-b px-3"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <span className="text-[11px] font-semibold tracking-wider text-slate-400">
@@ -1579,7 +1579,7 @@ export function ScriptView(): React.JSX.Element {
         <section className="flex flex-1 min-w-0 flex-col overflow-hidden bg-[#0f1115]">
           {activeUnit && (
             <div
-              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
+              className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 border-b px-4"
               style={{ background: '#131720', borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -1945,10 +1945,13 @@ export function ScriptView(): React.JSX.Element {
         {/* Right Column: AI Director Copilot */}
         {rightOpen && (
           <aside
-            className="flex w-80 shrink-0 flex-col gap-3.5 overflow-y-auto border-l p-4"
+            className="flex w-80 shrink-0 flex-col overflow-hidden border-l"
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
-            <div className="flex items-center justify-between gap-2">
+            <div
+              className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-4"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
               <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-300">
                 <Bot className="h-3.5 w-3.5 text-blue-400" />
                 {stage === 'story'
@@ -1972,6 +1975,8 @@ export function ScriptView(): React.JSX.Element {
                 triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2 py-1 text-[11px] text-slate-200 hover:border-white/20"
               />
             </div>
+
+            <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-4">
 
             {/* Rolling context indicator */}
             <div className="rounded-lg border border-white/10 bg-[#11151e] px-2.5 py-2 text-[11px] text-slate-400">
@@ -2259,6 +2264,7 @@ export function ScriptView(): React.JSX.Element {
                 )}
               </div>
             )}
+            </div>
           </aside>
         )}
       </div>

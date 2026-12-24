@@ -727,7 +727,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           className="flex w-60 shrink-0 flex-col border-r"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
-          <div className="flex items-center justify-between border-b border-white/8 px-3 py-2">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/8 px-3">
             <span className="text-[11px] font-semibold tracking-wider text-slate-400">
               {groupLabel}
             </span>

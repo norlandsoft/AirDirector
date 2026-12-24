@@ -606,7 +606,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div
-          className="flex items-center justify-between border-b px-3 py-2"
+          className="flex h-11 shrink-0 items-center justify-between border-b px-3"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
@@ -771,7 +771,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
       <section className="flex flex-1 flex-col min-w-0 overflow-hidden">
         {/* Search & Filter Row */}
         <div
-          className="flex flex-wrap items-center justify-between gap-2.5 border-b px-5 py-2.5"
+          className="flex h-11 shrink-0 flex-nowrap items-center justify-between gap-2.5 border-b px-5"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="relative flex-1 min-w-[220px] max-w-md">

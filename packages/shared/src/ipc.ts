@@ -79,11 +79,13 @@ export const IPC_CHANNELS = {
   PROJECT_CLOSE: 'project:close',
   CHAPTER_LIST: 'chapter:list',
   CHAPTER_CREATE: 'chapter:create',
+  CHAPTER_DELETE: 'chapter:delete',
   CHAPTER_REORDER: 'chapter:reorder',
   CHAPTER_UPDATE_CONTINUITY: 'chapter:updateContinuity',
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
   SHOT_LIST_ALL: 'shot:listAll',
   SHOT_CREATE: 'shot:create',
+  SHOT_DELETE: 'shot:delete',
   SHOT_UPDATE_BRIEF: 'shot:updateBrief',
   SHOT_REORDER: 'shot:reorder',
   SCRIPT_GET: 'script:get',
@@ -168,6 +170,7 @@ export interface AirDirectorBridgeApi {
   closeProject(): Promise<void>;
   listChapters(): Promise<ChapterRecord[]>;
   createChapter(code: string, title: string): Promise<ChapterRecord>;
+  deleteChapter(chapterId: string): Promise<boolean>;
   reorderChapters(orderedIds: string[]): Promise<ChapterRecord[]>;
   updateChapterContinuity(chapterId: string, continuityNote: string): Promise<ChapterRecord | null>;
   listShotsByChapter(chapterId: string): Promise<ShotRecord[]>;
@@ -177,6 +180,7 @@ export interface AirDirectorBridgeApi {
     title: string;
     brief?: Partial<ShotBriefMeta>;
   }): Promise<ShotRecord>;
+  deleteShot(shotId: string): Promise<boolean>;
   updateShotBrief(
     shotId: string,
     patch: Partial<ShotBriefMeta> & { title?: string }

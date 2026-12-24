@@ -455,6 +455,71 @@ export class ProjectDB {
     });
   }
 
+  async deleteChapter(chapterId: string): Promise<boolean> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.db
+        .prepare('SELECT id FROM chapters WHERE id = ?')
+        .get(chapterId) as { id: string } | undefined;
+      if (!existing) return false;
+
+      const now = new Date().toISOString();
+      this.db.exec('BEGIN TRANSACTION');
+      try {
+        this.db.prepare('DELETE FROM chapters WHERE id = ?').run(chapterId);
+        const remaining = this.db
+          .prepare('SELECT id FROM chapters ORDER BY sort_order ASC')
+          .all() as Array<{ id: string }>;
+        const updateStmt = this.db.prepare(
+          'UPDATE chapters SET sort_order = ?, updated_at = ? WHERE id = ?'
+        );
+        remaining.forEach((row, idx) => {
+          updateStmt.run(idx + 1, now, row.id);
+        });
+        this.db.exec('COMMIT');
+        return true;
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+    });
+  }
+
+  async deleteShot(shotId: string): Promise<boolean> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.db
+        .prepare('SELECT id, chapter_id FROM shots WHERE id = ?')
+        .get(shotId) as { id: string; chapter_id: string } | undefined;
+      if (!existing) return false;
+
+      const now = new Date().toISOString();
+      this.db.exec('BEGIN TRANSACTION');
+      try {
+        this.db.prepare('DELETE FROM shots WHERE id = ?').run(shotId);
+        const remaining = this.db
+          .prepare('SELECT id FROM shots WHERE chapter_id = ? ORDER BY sort_order ASC, shot_no ASC')
+          .all(existing.chapter_id) as Array<{ id: string }>;
+        const tempStmt = this.db.prepare('UPDATE shots SET shot_no = ? WHERE id = ?');
+        const finalStmt = this.db.prepare(
+          'UPDATE shots SET shot_no = ?, sort_order = ?, updated_at = ? WHERE id = ?'
+        );
+        remaining.forEach((row, idx) => {
+          tempStmt.run(-(idx + 1), row.id);
+        });
+        remaining.forEach((row, idx) => {
+          finalStmt.run(idx + 1, idx + 1, now, row.id);
+        });
+        this.db
+          .prepare("UPDATE chapters SET cache_status = 'reencode', updated_at = ? WHERE id = ?")
+          .run(now, existing.chapter_id);
+        this.db.exec('COMMIT');
+        return true;
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+    });
+  }
+
   async createShot(input: {
     id: string;
     chapterId: string;

@@ -429,6 +429,24 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
     const resetShot = await reopenedAgain.updateShotBrief(s1.id, { continuityNote: '' });
     expect(resetShot?.brief?.continuityNote).toBe('');
 
+    // Verify deleting a shot re-normalizes shot_no and sort_order
+    expect(await reopenedAgain.deleteShot(s1.id)).toBe(true);
+    expect(await reopenedAgain.deleteShot('non-existent-shot')).toBe(false);
+    const afterShotDelete = reopenedAgain.listShotsByChapter(chId);
+    expect(afterShotDelete.map((s) => s.id)).toEqual([s3.id, s2.id]);
+    expect(afterShotDelete.map((s) => s.shotNo)).toEqual([1, 2]);
+    expect(afterShotDelete.map((s) => s.sortOrder)).toEqual([1, 2]);
+
+    // Verify deleting a chapter cascades to its shots and re-normalizes chapter sort_order
+    expect(await reopenedAgain.deleteChapter(chId)).toBe(true);
+    expect(await reopenedAgain.deleteChapter('non-existent-chapter')).toBe(false);
+    expect(reopenedAgain.listShotsByChapter(chId)).toHaveLength(0);
+    const remainingChapters = reopenedAgain.listChapters();
+    expect(remainingChapters.map((c) => c.id)).not.toContain(chId);
+    expect(remainingChapters.map((c) => c.sortOrder)).toEqual(
+      remainingChapters.map((_, idx) => idx + 1)
+    );
+
     await reopenedAgain.closeSafely();
   });
 });

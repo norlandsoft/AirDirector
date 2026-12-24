@@ -677,6 +677,20 @@ function registerIpcHandlers(): void {
     return chapter;
   });
 
+  ipcMain.handle(IPC_CHANNELS.CHAPTER_DELETE, async (_event, chapterId: unknown) => {
+    if (!activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    if (typeof chapterId !== 'string' || !chapterId.trim()) {
+      throw new Error('chapterId is required.');
+    }
+    const deleted = await activeProjectDb.deleteChapter(chapterId);
+    if (deleted) {
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    }
+    return deleted;
+  });
+
   ipcMain.handle(IPC_CHANNELS.CHAPTER_REORDER, async (_event, orderedIds: unknown) => {
     if (!activeProjectDb || !activeProjectId) {
       throw new Error('No active project.');
@@ -756,6 +770,20 @@ function registerIpcHandlers(): void {
     });
     mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
     return created;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SHOT_DELETE, async (_event, shotId: unknown) => {
+    if (!activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    if (typeof shotId !== 'string' || !shotId.trim()) {
+      throw new Error('shotId is required.');
+    }
+    const deleted = await activeProjectDb.deleteShot(shotId);
+    if (deleted) {
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    }
+    return deleted;
   });
 
   ipcMain.handle(

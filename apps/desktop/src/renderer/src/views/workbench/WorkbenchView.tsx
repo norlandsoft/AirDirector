@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   AudioWaveform,
   Check,
@@ -13,6 +14,7 @@ import {
   LayoutGrid,
   List,
   Plus,
+  Trash2,
   X,
 } from 'lucide-react';
 import { GENRE_PRESETS, type ChapterRecord, type PresetId } from '@airdirector/shared';
@@ -158,6 +160,12 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const [newShotDuration, setNewShotDuration] = useState('5');
   const [newShotPrompt, setNewShotPrompt] = useState('');
   const [creatingShot, setCreatingShot] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: 'chapter'; id: string; label: string; shotCount: number }
+    | { kind: 'shot'; id: string; label: string }
+    | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
   const t = UI_MESSAGES[language].workbench;
 
   const preset = activeProject?.preset ?? 'film';
@@ -210,6 +218,44 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   };
 
   const nextGroupCode = computeNextGroupCode(chapters, preset);
+
+  const handleConfirmDelete = async (): Promise<void> => {
+    if (!pendingDelete || deleting) return;
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    setDeleting(true);
+    setChapterError(null);
+    setShotError(null);
+    try {
+      if (pendingDelete.kind === 'chapter') {
+        await bridge.deleteChapter(pendingDelete.id);
+        const [nextChapters, nextShots] = await Promise.all([
+          bridge.listChapters(),
+          bridge.listAllShots(),
+        ]);
+        setChapters(nextChapters);
+        setShots(nextShots);
+        if (selectedChapterId === pendingDelete.id) {
+          setSelectedChapterId(nextChapters[0]?.id ?? null);
+        }
+      } else {
+        await bridge.deleteShot(pendingDelete.id);
+        const nextShots = await bridge.listAllShots();
+        setShots(nextShots);
+      }
+      setPendingDelete(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (pendingDelete.kind === 'chapter') {
+        setChapterError(msg);
+      } else {
+        setShotError(msg);
+      }
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleCreateChapter = async (): Promise<void> => {
     const bridge = window.airDirector;
@@ -905,10 +951,17 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     {isDragOverBefore && (
                       <div className="pointer-events-none absolute -top-0.5 left-1 right-1 h-0.5 rounded-full bg-blue-400" />
                     )}
-                    <button
-                      type="button"
+                    <div
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setSelectedChapterId(ch.id)}
-                      className={`group flex w-full items-center justify-between gap-1.5 rounded-md border px-2 py-2 text-left text-xs transition ${
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedChapterId(ch.id);
+                        }
+                      }}
+                      className={`group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-md border px-2 py-2 text-left text-xs transition ${
                         selectedChapterId === ch.id
                           ? 'border-blue-500/35 bg-blue-500/15 text-blue-300'
                           : 'border-transparent text-slate-300 hover:bg-white/5'
@@ -923,10 +976,29 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           {ch.title}
                         </span>
                       </span>
-                      <span className="mono shrink-0 text-[10px] text-slate-500">
-                        {isZh ? `${count} 镜` : count}
+                      <span className="flex shrink-0 items-center gap-1">
+                        <span className="mono text-[10px] text-slate-500">
+                          {isZh ? `${count} 镜` : count}
+                        </span>
+                        <button
+                          type="button"
+                          title={isZh ? '删除场景' : 'Delete scene'}
+                          aria-label={isZh ? '删除场景' : 'Delete scene'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDelete({
+                              kind: 'chapter',
+                              id: ch.id,
+                              label: ch.title,
+                              shotCount: count,
+                            });
+                          }}
+                          className="flex h-5 w-5 items-center justify-center rounded text-slate-500 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100 focus:opacity-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
                       </span>
-                    </button>
+                    </div>
                     {isDragOverAfter && (
                       <div className="pointer-events-none absolute -bottom-0.5 left-1 right-1 h-0.5 rounded-full bg-blue-400" />
                     )}
@@ -1088,9 +1160,27 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           {shot.title ?? `Shot ${shot.shotNo}`}
                         </div>
                       </div>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${statusTone}`}>
-                        {statusLabel}
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${statusTone}`}>
+                          {statusLabel}
+                        </span>
+                        <button
+                          type="button"
+                          title={isZh ? '删除镜头' : 'Delete shot'}
+                          aria-label={isZh ? '删除镜头' : 'Delete shot'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDelete({
+                              kind: 'shot',
+                              id: shot.id,
+                              label: shot.title ?? `Shot ${String(shotIndex + 1).padStart(3, '0')}`,
+                            });
+                          }}
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100 focus:opacity-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     {brief?.prompt && (
@@ -1346,6 +1436,65 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
         onClose={() => setImportOpen(false)}
         onImported={() => undefined}
       />
+
+      {pendingDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">
+          <div
+            className="w-full max-w-md rounded-xl border p-5 shadow-2xl"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-semibold text-slate-100">
+                  {pendingDelete.kind === 'chapter'
+                    ? isZh
+                      ? '删除场景？'
+                      : 'Delete Scene?'
+                    : isZh
+                      ? '删除镜头？'
+                      : 'Delete Shot?'}
+                </h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-400">
+                  {pendingDelete.kind === 'chapter'
+                    ? isZh
+                      ? `确认删除「${pendingDelete.label}」？${pendingDelete.shotCount > 0 ? `该场景下的 ${pendingDelete.shotCount} 个镜头及其关联记录将一并移除，` : ''}此操作不可撤销。`
+                      : `Delete "${pendingDelete.label}"?${pendingDelete.shotCount > 0 ? ` All ${pendingDelete.shotCount} shot(s) inside will also be removed.` : ''} This cannot be undone.`
+                    : isZh
+                      ? `确认删除镜头「${pendingDelete.label}」？该镜头关联的生成记录将一并移除，此操作不可撤销。`
+                      : `Delete shot "${pendingDelete.label}" and its associated takes? This cannot be undone.`}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+                className="rounded-lg border border-white/10 bg-[#171c27] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-white/20 hover:text-white disabled:opacity-50"
+              >
+                {isZh ? '取消' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-rose-500 disabled:opacity-50"
+              >
+                {deleting
+                  ? isZh
+                    ? '删除中...'
+                    : 'Deleting...'
+                  : isZh
+                    ? '确认删除'
+                    : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

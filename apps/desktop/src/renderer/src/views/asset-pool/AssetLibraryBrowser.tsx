@@ -630,8 +630,8 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
 
   const gridClassName =
     viewLayout === 'grid-4'
-      ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-      : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3';
+      ? 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(250px,1fr))]'
+      : 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(310px,1fr))]';
 
   const sidebarTitle =
     scope === 'global'
@@ -862,10 +862,10 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
       <section className="flex flex-1 flex-col min-w-0 overflow-hidden">
         {/* Search & Filter Row */}
         <div
-          className="flex h-11 shrink-0 flex-nowrap items-center justify-between gap-2.5 border-b px-5"
+          className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-1.5"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
-          <div className="relative flex-1 min-w-[220px] max-w-md">
+          <div className="relative flex-1 min-w-[160px] max-w-md">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
@@ -1118,11 +1118,11 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                         <span>{formatBytes(asset.fileSizeBytes)}</span>
                       </div>
                     </div>
-                    <div className="hidden items-center gap-1 md:flex">
+                    <div className="hidden items-center gap-1 xl:flex">
                       {asset.tags.slice(0, 3).map((tag) => (
                         <span
                           key={tag}
-                          className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] text-slate-300"
+                          className="whitespace-nowrap rounded bg-white/8 px-1.5 py-0.5 text-[10px] text-slate-300"
                         >
                           #{tag}
                         </span>
@@ -1130,7 +1130,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                     </div>
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="flex shrink-0 items-center gap-1.5"
+                      className="flex shrink-0 items-center gap-1.5 whitespace-nowrap"
                     >
                       {genSidebarOpen && isImage && (
                         <button
@@ -1286,98 +1286,99 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                         SHA-256: {asset.sha256.slice(0, 14)}...
                       </div>
 
-                      {/* Tags + Primary Action */}
-                      <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-                        <div className="flex flex-wrap items-center gap-1 min-w-0">
-                          {asset.tags.length === 0 ? (
-                            <span className="text-[10px] text-slate-600">
-                              {isZh ? '无标签' : 'No tags'}
-                            </span>
-                          ) : (
-                            asset.tags.slice(0, 3).map((tag) => (
-                              <button
-                                key={tag}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleTagFilter(tag);
-                                }}
-                                className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] text-slate-300 transition hover:bg-blue-500/20 hover:text-blue-300"
-                              >
-                                #{tag}
-                              </button>
-                            ))
-                          )}
-                          {asset.tags.length > 3 && (
-                            <span className="text-[10px] text-slate-500">+{asset.tags.length - 3}</span>
-                          )}
-                        </div>
-
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex shrink-0 items-center gap-1.5"
-                        >
-                          {genSidebarOpen && isImage && (
+                      {/* Tags Row */}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {asset.tags.length === 0 ? (
+                          <span className="text-[10px] text-slate-600">
+                            {isZh ? '无标签' : 'No tags'}
+                          </span>
+                        ) : (
+                          asset.tags.slice(0, 4).map((tag) => (
                             <button
+                              key={tag}
                               type="button"
-                              onClick={() => handleAddAssetAsReference(asset)}
-                              title={isZh ? '添加为图生图参考图' : 'Add as img2img reference'}
-                              className="flex items-center gap-1 rounded-md border border-blue-500/40 bg-blue-500/15 px-2 py-1 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/25"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleTagFilter(tag);
+                              }}
+                              className="whitespace-nowrap rounded bg-white/8 px-1.5 py-0.5 text-[10px] text-slate-300 transition hover:bg-blue-500/20 hover:text-blue-300"
                             >
-                              <Plus className="h-3 w-3" />
-                              <span>{isZh ? '参考' : 'Ref'}</span>
+                              #{tag}
                             </button>
-                          )}
+                          ))
+                        )}
+                        {asset.tags.length > 4 && (
+                          <span className="whitespace-nowrap text-[10px] text-slate-500">
+                            +{asset.tags.length - 4}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Primary Action Row */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-auto flex flex-wrap items-center justify-end gap-1.5 border-t border-white/6 pt-2"
+                      >
+                        {genSidebarOpen && isImage && (
                           <button
                             type="button"
-                            onClick={() => openDetailModal(asset)}
-                            title={isZh ? '编辑资产信息' : 'Edit Asset'}
-                            className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 transition hover:bg-[#242a38]"
+                            onClick={() => handleAddAssetAsReference(asset)}
+                            title={isZh ? '添加为图生图参考图' : 'Add as img2img reference'}
+                            className="flex items-center gap-1 whitespace-nowrap rounded-md border border-blue-500/40 bg-blue-500/15 px-2 py-1 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/25"
                           >
-                            <Pencil className="h-3 w-3 text-slate-400" />
-                            <span>{isZh ? '编辑' : 'Edit'}</span>
+                            <Plus className="h-3 w-3 shrink-0" />
+                            <span>{isZh ? '参考' : 'Ref'}</span>
                           </button>
-                          {scope === 'global' ? (
-                            <button
-                              type="button"
-                              onClick={() => void handleLinkToProject(asset)}
-                              className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
-                                alreadyLinkedInActive
-                                  ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                                  : 'bg-blue-600 text-white hover:bg-blue-500'
-                              }`}
-                            >
-                              {alreadyLinkedInActive ? (
-                                <>
-                                  <Check className="h-3 w-3" />
-                                  <span>{isZh ? '已引用' : 'Linked'}</span>
-                                </>
-                              ) : (
-                                <span>{isZh ? '+ 引用' : '+ Link'}</span>
-                              )}
-                            </button>
-                          ) : asset.source === 'global_link' && asset.linkId ? (
-                            <button
-                              type="button"
-                              onClick={() => void handleUnlinkFromProject(asset.linkId!, asset.title)}
-                              title={isZh ? '取消引用' : 'Unlink from project'}
-                              className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-300 hover:bg-[#242a38]"
-                            >
-                              <Unlink className="h-3 w-3" />
-                              <span>{isZh ? '解绑' : 'Unlink'}</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => void handlePromoteToGlobal(asset)}
-                              title={isZh ? '沉淀到全局素材库' : 'Promote to Global Library'}
-                              className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 hover:bg-[#242a38]"
-                            >
-                              <ArrowUpRight className="h-3 w-3 text-blue-400" />
-                              <span>{isZh ? '沉淀' : 'Promote'}</span>
-                            </button>
-                          )}
-                        </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openDetailModal(asset)}
+                          title={isZh ? '编辑资产信息' : 'Edit Asset'}
+                          className="flex items-center gap-1 whitespace-nowrap rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 transition hover:bg-[#242a38]"
+                        >
+                          <Pencil className="h-3 w-3 shrink-0 text-slate-400" />
+                          <span>{isZh ? '编辑' : 'Edit'}</span>
+                        </button>
+                        {scope === 'global' ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleLinkToProject(asset)}
+                            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                              alreadyLinkedInActive
+                                ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                : 'bg-blue-600 text-white hover:bg-blue-500'
+                            }`}
+                          >
+                            {alreadyLinkedInActive ? (
+                              <>
+                                <Check className="h-3 w-3 shrink-0" />
+                                <span>{isZh ? '已引用' : 'Linked'}</span>
+                              </>
+                            ) : (
+                              <span>{isZh ? '+ 引用' : '+ Link'}</span>
+                            )}
+                          </button>
+                        ) : asset.source === 'global_link' && asset.linkId ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleUnlinkFromProject(asset.linkId!, asset.title)}
+                            title={isZh ? '取消引用' : 'Unlink from project'}
+                            className="flex items-center gap-1 whitespace-nowrap rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-300 hover:bg-[#242a38]"
+                          >
+                            <Unlink className="h-3 w-3 shrink-0" />
+                            <span>{isZh ? '解绑' : 'Unlink'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handlePromoteToGlobal(asset)}
+                            title={isZh ? '沉淀到全局素材库' : 'Promote to Global Library'}
+                            className="flex items-center gap-1 whitespace-nowrap rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 hover:bg-[#242a38]"
+                          >
+                            <ArrowUpRight className="h-3 w-3 shrink-0 text-blue-400" />
+                            <span>{isZh ? '沉淀' : 'Promote'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

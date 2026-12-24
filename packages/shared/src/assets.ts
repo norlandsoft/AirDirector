@@ -265,8 +265,9 @@ export const GenerateAssetImg2ImgInputSchema = z.object({
   negativePrompt: z.string().trim().max(4000).optional().default(''),
   references: z
     .array(AssetImg2ImgReferenceSchema)
-    .min(1, '图生图至少需要 1 张参考图')
-    .max(6, '最多支持 6 张参考图'),
+    .max(6, '最多支持 6 张参考图')
+    .optional()
+    .default([]),
   aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
   steps: z.number().int().min(1).max(60).optional().default(30),
   seed: z.number().int().min(-1).max(9007199254740991).nullable().optional().default(null),
@@ -299,6 +300,7 @@ export interface AssetGenerationProgress {
 
 export interface GenerateAssetImg2ImgResult {
   jobId: string;
+  workflowId: 'G01' | 'G02';
   scope: 'global' | 'project';
   sha256: string;
   relPath: string;

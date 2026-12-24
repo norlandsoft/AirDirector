@@ -38,6 +38,7 @@ export interface BuildG02Img2ImgWorkflowOptions {
 }
 
 export interface BuiltG02Workflow {
+  workflowId: 'G01' | 'G02';
   workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
   width: number;
   height: number;
@@ -45,14 +46,14 @@ export interface BuiltG02Workflow {
 }
 
 /**
- * Builds an API-format ComfyUI workflow for G02 (Qwen-Image 2.1 reference image-to-image).
- * Supports 1–6 reference images and bypasses optional style LoRAs by default for maximum compatibility.
+ * Builds an API-format ComfyUI workflow for Qwen-Image 2.1:
+ * - 0 reference images -> G01 (text-to-image)
+ * - 1–6 reference images -> G02 (reference image-to-image)
+ * Bypasses optional style LoRAs by default for maximum compatibility.
  */
-export function buildG02Img2ImgWorkflow(options: BuildG02Img2ImgWorkflowOptions): BuiltG02Workflow {
+export function buildQwenImageWorkflow(options: BuildG02Img2ImgWorkflowOptions): BuiltG02Workflow {
   const refs = options.uploadedRefNames.slice(0, 6);
-  if (refs.length === 0) {
-    throw new Error('G02 img2img workflow requires at least 1 reference image.');
-  }
+  const workflowId: 'G01' | 'G02' = refs.length > 0 ? 'G02' : 'G01';
 
   const aspectSpec = G02_ASPECT_RATIO_MAP[options.aspectRatio] ?? G02_ASPECT_RATIO_MAP['16:9'];
   const normalizedPrompt = normalizeReferenceTags(options.prompt.trim());
@@ -168,7 +169,7 @@ export function buildG02Img2ImgWorkflow(options: BuildG02Img2ImgWorkflowOptions)
     '43': {
       class_type: 'SaveImage',
       inputs: {
-        filename_prefix: options.filenamePrefix ?? 'ad_img2img',
+        filename_prefix: options.filenamePrefix ?? (workflowId === 'G02' ? 'ad_img2img' : 'ad_t2i'),
         images: ['44', 0],
       },
     },
@@ -187,9 +188,12 @@ export function buildG02Img2ImgWorkflow(options: BuildG02Img2ImgWorkflowOptions)
   });
 
   return {
+    workflowId,
     workflow,
     width: aspectSpec.width,
     height: aspectSpec.height,
     normalizedPrompt,
   };
 }
+
+export const buildG02Img2ImgWorkflow = buildQwenImageWorkflow;

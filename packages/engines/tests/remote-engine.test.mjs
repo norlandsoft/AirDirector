@@ -232,6 +232,7 @@ describe('G02 img2img workflow builder & output picker', () => {
       uploadedRefNames: ['ref_a.png', 'ref_b.png'],
     });
 
+    assert.equal(built.workflowId, 'G02');
     assert.equal(built.width, 1080);
     assert.equal(built.height, 1920);
     assert.equal(built.normalizedPrompt, '保持<image1>面部，换上霓虹夜景');
@@ -243,6 +244,19 @@ describe('G02 img2img workflow builder & output picker', () => {
     assert.equal(built.workflow['37']?.inputs['images.image_3'], undefined);
     assert.equal(built.workflow['23']?.inputs.seed, 4242);
     assert.equal(built.workflow['23']?.inputs.steps, 24);
+
+    // 0 references -> G01 text-to-image
+    const builtG01 = buildG02Img2ImgWorkflow({
+      prompt: '电影感雨夜霓虹街头',
+      aspectRatio: '16:9',
+      seed: 777,
+      steps: 20,
+      uploadedRefNames: [],
+    });
+    assert.equal(builtG01.workflowId, 'G01');
+    assert.equal(builtG01.workflow['101'], undefined);
+    assert.equal(builtG01.workflow['37']?.inputs['images.image_1'], undefined);
+    assert.equal(builtG01.workflow['43']?.inputs.filename_prefix, 'ad_t2i');
   });
 
   it('picks only non-temp/non-input image outputs from ComfyUI history', () => {

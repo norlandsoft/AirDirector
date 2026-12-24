@@ -297,16 +297,14 @@ export function AssetGenerationSidebar({
     });
   };
 
+  const activeWorkflowId: 'G01' | 'G02' = references.length > 0 ? 'G02' : 'G01';
+
   const handleGenerate = async (): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || generating) return;
 
-    if (references.length === 0) {
-      setErrorText(isZh ? '请先添加至少 1 张参考图。' : 'Please add at least 1 reference image.');
-      return;
-    }
     if (!prompt.trim()) {
-      setErrorText(isZh ? '请输入图生图提示词。' : 'Please enter a prompt.');
+      setErrorText(isZh ? '请输入生图提示词。' : 'Please enter a prompt.');
       return;
     }
     if (!selectedWorkstationId) {
@@ -332,7 +330,7 @@ export function AssetGenerationSidebar({
       return { kind: r.kind, relPath: r.relPath!, fileName: r.fileName };
     });
 
-    const jobId = `img2img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const jobId = `${activeWorkflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     setActiveJobId(jobId);
     setGenerating(true);
     setErrorText(null);
@@ -340,7 +338,9 @@ export function AssetGenerationSidebar({
       jobId,
       stage: 'queued',
       percent: 4,
-      message: isZh ? '正在准备图生图任务…' : 'Preparing img2img job…',
+      message: isZh
+        ? `正在准备 ${activeWorkflowId} ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
+        : `Preparing ${activeWorkflowId} job…`,
     });
 
     try {
@@ -375,7 +375,6 @@ export function AssetGenerationSidebar({
 
   const canSubmit =
     !generating &&
-    references.length > 0 &&
     prompt.trim().length > 0 &&
     Boolean(selectedWorkstationId);
 
@@ -408,34 +407,38 @@ export function AssetGenerationSidebar({
         </button>
       </div>
 
-      {/* Mode Switcher */}
+      {/* Mode Indicator Bar */}
       <div
-        className="flex shrink-0 items-center gap-1.5 border-b px-3.5 py-2"
+        className="flex shrink-0 items-center justify-between gap-2 border-b px-3.5 py-2"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <button
-          type="button"
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-            mode === 'img2img'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
-          }`}
-        >
-          <Layers className="h-3.5 w-3.5" />
-          <span>{isZh ? '图生图' : 'Image-to-Image'}</span>
-        </button>
-        <button
-          type="button"
-          disabled
-          title={isZh ? '即将上线' : 'Coming Soon'}
-          className="flex cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-slate-500 opacity-60"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>{isZh ? '文生图' : 'Text-to-Image'}</span>
-          <span className="rounded bg-white/8 px-1 py-0.5 text-[9px]">
-            {isZh ? '规划中' : 'Soon'}
+        <div className="flex items-center gap-1.5">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium ${
+              mode === 'img2img' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>
+              {activeWorkflowId === 'G02'
+                ? isZh
+                  ? 'G02 · 参考图生图'
+                  : 'G02 · Image-to-Image'
+                : isZh
+                  ? 'G01 · 文生图'
+                  : 'G01 · Text-to-Image'}
+            </span>
           </span>
-        </button>
+        </div>
+        <span className="text-[10px] text-slate-400">
+          {activeWorkflowId === 'G02'
+            ? isZh
+              ? '已选参考图 · 自动走 G02'
+              : 'Refs added · Auto G02'
+            : isZh
+              ? '无参考图 · 自动走 G01'
+              : 'No refs · Auto G01'}
+        </span>
       </div>
 
       {/* Scrollable Form Body */}
@@ -510,12 +513,12 @@ export function AssetGenerationSidebar({
 
           {references.length === 0 ? (
             <div
-              className="rounded-xl border border-dashed p-4 text-center text-[11px] text-slate-400"
+              className="rounded-xl border border-dashed p-3.5 text-center text-[11px] leading-relaxed text-slate-400"
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
             >
               {isZh
-                ? '点击上方按钮选择参考图，或直接点击左侧资产卡片上的「+ 参考」按钮（支持 1–6 张）。'
-                : 'Pick 1–6 reference images above or click "+ Ref" on any image card in the library.'}
+                ? '不添加参考图将自动使用 G01 文生图；添加 1–6 张参考图（或点击左侧卡片「+ 参考」）将自动切换为 G02 参考图生图。'
+                : 'No references → G01 text-to-image; add 1–6 references → G02 image-to-image.'}
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-2">
@@ -871,6 +874,9 @@ export function AssetGenerationSidebar({
                         </span>
                       </div>
                       <div className="mono flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+                        <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-blue-300">
+                          {item.workflowId}
+                        </span>
                         <span>
                           {item.width}×{item.height}
                         </span>
@@ -920,7 +926,15 @@ export function AssetGenerationSidebar({
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>{isZh ? '开始图生图' : 'Generate Image'}</span>
+            <span>
+              {activeWorkflowId === 'G02'
+                ? isZh
+                  ? '开始生成（G02 图生图）'
+                  : 'Generate (G02 Img2Img)'
+                : isZh
+                  ? '开始生成（G01 文生图）'
+                  : 'Generate (G01 Txt2Img)'}
+            </span>
           </button>
         )}
       </div>

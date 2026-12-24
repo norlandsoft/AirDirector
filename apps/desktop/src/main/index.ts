@@ -1426,11 +1426,15 @@ function registerIpcHandlers(): void {
               uploadedRefNames.push(remoteName);
             }
 
+            const workflowId: 'G01' | 'G02' = uploadedRefNames.length > 0 ? 'G02' : 'G01';
             emitAssetGenProgress({
               jobId,
               stage: 'submitting',
               percent: 28,
-              message: '正在提交 G02 图生图工作流…',
+              message:
+                workflowId === 'G02'
+                  ? '正在提交 G02 参考图生图工作流…'
+                  : '正在提交 G01 文生图工作流…',
             });
 
             const built = buildG02Img2ImgWorkflow({
@@ -1440,7 +1444,10 @@ function registerIpcHandlers(): void {
               seed,
               steps: input.steps,
               uploadedRefNames,
-              filenamePrefix: `ad_img2img_${jobId.slice(-6)}`,
+              filenamePrefix:
+                workflowId === 'G02'
+                  ? `ad_img2img_${jobId.slice(-6)}`
+                  : `ad_t2i_${jobId.slice(-6)}`,
             });
 
             const clientId = `ad-${jobId}`;
@@ -1495,13 +1502,17 @@ function registerIpcHandlers(): void {
 
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
             const ext = path.extname(imageFile.filename).toLowerCase() || '.png';
-            const outFileName = `img2img_${timestamp}_${seed}${ext}`;
+            const prefix = built.workflowId === 'G02' ? 'img2img' : 'txt2img';
+            const outFileName = `${prefix}_${timestamp}_${seed}${ext}`;
             const defaultTitle =
               input.title?.trim() ||
-              `图生图 · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`;
-            const mergedTags = Array.from(new Set(['img2img', 'generated', ...(input.tags ?? [])]));
+              `${built.workflowId === 'G02' ? '图生图' : '文生图'} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`;
+            const mergedTags = Array.from(
+              new Set([prefix, built.workflowId.toLowerCase(), 'generated', ...(input.tags ?? [])])
+            );
             const metadata = {
-              generator: 'comfyui:G02',
+              generator: `comfyui:${built.workflowId}`,
+              workflowId: built.workflowId,
               workstationId: targetWs.id,
               workstationName: targetWs.name,
               prompt: input.prompt,
@@ -1549,6 +1560,7 @@ function registerIpcHandlers(): void {
 
             result = {
               jobId,
+              workflowId: built.workflowId,
               scope: input.scope,
               sha256: saved.sha256,
               relPath: saved.relPath,
@@ -1567,7 +1579,10 @@ function registerIpcHandlers(): void {
               jobId,
               stage: 'completed',
               percent: 100,
-              message: '图生图已完成并入库',
+              message:
+                built.workflowId === 'G02'
+                  ? 'G02 图生图已完成并入库'
+                  : 'G01 文生图已完成并入库',
             });
           },
         });

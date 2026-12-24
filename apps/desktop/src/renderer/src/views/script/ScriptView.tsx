@@ -1219,16 +1219,14 @@ export function ScriptView(): React.JSX.Element {
             type="button"
             onClick={() => setLeftOpen((v) => !v)}
             title={zh ? '展开/折叠段落目录与全局设定' : 'Toggle sections sidebar'}
-            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#141821] px-2 py-1 text-[11px] text-slate-300 hover:border-white/20 hover:text-white"
+            aria-label={zh ? '展开/折叠段落目录与全局设定' : 'Toggle sections sidebar'}
+            className="inline-flex items-center justify-center rounded-md border border-white/10 bg-[#141821] p-1.5 text-slate-300 hover:border-white/20 hover:text-white"
           >
             {leftOpen ? (
               <PanelLeftClose className="h-3.5 w-3.5" />
             ) : (
               <PanelLeftOpen className="h-3.5 w-3.5" />
             )}
-            <span>
-              {zh ? `${index.units.length} 段` : `${index.units.length} Sections`}
-            </span>
           </button>
 
           {/* Stage Switcher */}
@@ -1243,10 +1241,7 @@ export function ScriptView(): React.JSX.Element {
               }`}
             >
               <FileText className="h-3.5 w-3.5" />
-              <span>
-                ① {zh ? profile.storyStageLabelZh : profile.storyStageLabelEn}
-              </span>
-              <span className="mono text-[10px] opacity-80">{totals.storyChars}</span>
+              <span>{zh ? '故事' : 'Story'}</span>
             </button>
             <ArrowRight className="h-3 w-3 text-slate-600" />
             <button
@@ -1259,14 +1254,12 @@ export function ScriptView(): React.JSX.Element {
               }`}
             >
               <Film className="h-3.5 w-3.5" />
-              <span>
-                ② {zh ? profile.scriptStageLabelZh : profile.scriptStageLabelEn}
-              </span>
-              <span className="mono text-[10px] opacity-80">{totals.scriptChars}</span>
+              <span>{zh ? '剧本' : 'Script'}</span>
               {totals.staleCount > 0 && (
-                <span className="rounded bg-amber-500/20 px-1 py-0.2 text-[10px] text-amber-300">
-                  {totals.staleCount} ⚠
-                </span>
+                <span
+                  title={zh ? '有段落的故事已更新，剧本待同步' : 'Some scripts are out of sync'}
+                  className="h-1.5 w-1.5 rounded-full bg-amber-400"
+                />
               )}
             </button>
           </div>

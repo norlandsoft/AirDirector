@@ -1807,6 +1807,24 @@ export function ScriptView(): React.JSX.Element {
                   </button>
                 </div>
               )}
+            {activeUnit && !loadingUnit && !selectionRange && (
+              <div
+                className="mono pointer-events-none select-none absolute bottom-7 right-7 z-10 rounded-full border px-2.5 py-0.5 text-[11px] text-slate-400 backdrop-blur-md"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  opacity: 0.85,
+                }}
+              >
+                {stage === 'story'
+                  ? zh
+                    ? `${countNonWhitespaceChars(expandedDraft)} 字`
+                    : `${countNonWhitespaceChars(expandedDraft)} chars`
+                  : zh
+                    ? `${countNonWhitespaceChars(viewingVersion !== null ? viewingVersionText : scriptDraft)} 字 · v${String(viewingVersion ?? activeUnit.scriptVersion).padStart(3, '0')}`
+                    : `${countNonWhitespaceChars(viewingVersion !== null ? viewingVersionText : scriptDraft)} chars · v${String(viewingVersion ?? activeUnit.scriptVersion).padStart(3, '0')}`}
+              </div>
+            )}
             {loadingUnit ? (
               <div className="flex h-full items-center justify-center text-xs text-slate-500">
                 {zh ? '加载章节内容...' : 'Loading chapter...'}
@@ -1826,7 +1844,7 @@ export function ScriptView(): React.JSX.Element {
                     ? '在这里编写或精修故事正文（选中任意段落可引用到右侧智能体进行修改或扩写）...'
                     : 'Write or refine your story here (select any passage to quote to the AI copilot)...'
                 }
-                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
+                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 pb-12 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
               />
             ) : scriptViewMode === 'compare_story' ? (
               <div className="grid h-full grid-cols-1 gap-3 lg:grid-cols-2">
@@ -1891,27 +1909,10 @@ export function ScriptView(): React.JSX.Element {
                     ? `在这里编写或审阅${profile.scriptStageLabelZh}（推荐使用 ## SC01 场次标题，写清 [画面]、[动作]、[对白]、[音效]）...\n\n也可以直接点击右侧「将本章小说转为剧本」，由智能体一键改编。`
                     : 'Write or review chapter screenplay here...'
                 }
-                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
+                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 pb-12 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
               />
             )}
           </div>
-
-          {activeUnit && (
-            <div
-              className="flex h-7 shrink-0 items-center justify-end gap-3 border-t px-4 text-[11px] text-slate-400"
-              style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            >
-              <span className="mono">
-                {stage === 'story'
-                  ? zh
-                    ? `${countNonWhitespaceChars(expandedDraft)} 字`
-                    : `${countNonWhitespaceChars(expandedDraft)} chars`
-                  : zh
-                    ? `${countNonWhitespaceChars(viewingVersion !== null ? viewingVersionText : scriptDraft)} 字 · v${String(viewingVersion ?? activeUnit.scriptVersion).padStart(3, '0')}`
-                    : `${countNonWhitespaceChars(viewingVersion !== null ? viewingVersionText : scriptDraft)} chars · v${String(viewingVersion ?? activeUnit.scriptVersion).padStart(3, '0')}`}
-              </span>
-            </div>
-          )}
         </section>
 
         {/* Right Column: AI Director Copilot */}

@@ -4,10 +4,8 @@ import {
   ArrowRight,
   AudioWaveform,
   Check,
-  Clapperboard,
   Clock,
   FileText,
-  FileUp,
   GripVertical,
   Layers,
   ImagePlus,
@@ -24,11 +22,7 @@ import airLight from '../../assets/wordmark-air-light.svg';
 import directorDark from '../../assets/wordmark-director-dark.svg';
 import directorLight from '../../assets/wordmark-director-light.svg';
 import { PRESET_COVERS, PresetCard } from '../../components/PresetCard';
-import { ImportStoryboardModal } from '../../components/ImportStoryboardModal';
-import {
-  HeroActionButton,
-  PageHeroHeader,
-} from '../../components/PageHeroHeader';
+import { PageHeroHeader } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { UI_MESSAGES } from '../../i18n';
@@ -153,7 +147,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
-  const [importOpen, setImportOpen] = useState(false);
   const [addingChapter, setAddingChapter] = useState(false);
   const [newChapterTitle, setNewChapterTitle] = useState('');
   const [creatingChapter, setCreatingChapter] = useState(false);
@@ -758,18 +751,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             : isZh
               ? '全部镜头'
               : 'All Shots'
-        }
-        actions={
-          <>
-            <HeroActionButton onClick={() => setImportOpen(true)}>
-              <FileUp className="h-3.5 w-3.5 text-blue-400" />
-              <span>{isZh ? '导入剧本 / 分镜' : 'Import Script'}</span>
-            </HeroActionButton>
-            <HeroActionButton variant="primary" onClick={() => setActiveRoute('shoot')}>
-              <Clapperboard className="h-3.5 w-3.5" />
-              <span>{isZh ? '进入拍摄' : 'Go to Shoot'}</span>
-            </HeroActionButton>
-          </>
         }
       />
 
@@ -1457,12 +1438,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
         </div>
       </section>
       </div>
-
-      <ImportStoryboardModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        onImported={() => undefined}
-      />
 
       {pendingDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">

@@ -447,6 +447,26 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
       remainingChapters.map((_, idx) => idx + 1)
     );
 
+    // Verify importStoryboard persists sourceUnitId and sourceUnitTitle
+    const imported = await reopenedAgain.importStoryboard(created.summary.projectId, {
+      chapters: [
+        {
+          code: 'SC99',
+          title: '低温书房内法医推翻自杀假象',
+          sourceUnitId: 'u01',
+          sourceUnitTitle: '01 低温书房与循环遗言',
+          shots: [
+            { shotNo: 1, title: '书房全景', prompt: '低温书房全景' },
+            { shotNo: 2, title: '法医特写', prompt: '法医检查尸体' },
+          ],
+        },
+      ],
+    });
+    expect(imported.chaptersUpserted).toBe(1);
+    const importedChapter = reopenedAgain.listChapters().find((c) => c.code === 'SC99');
+    expect(importedChapter?.sourceUnitId).toBe('u01');
+    expect(importedChapter?.sourceUnitTitle).toBe('01 低温书房与循环遗言');
+
     await reopenedAgain.closeSafely();
   });
 });

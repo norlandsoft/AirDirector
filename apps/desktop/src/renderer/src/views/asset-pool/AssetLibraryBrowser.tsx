@@ -15,7 +15,6 @@ import {
   Film,
   FolderOpen,
   FolderSearch,
-  Grid2x2,
   Hash,
   Image as ImageIcon,
   LayoutGrid,
@@ -116,7 +115,7 @@ interface NormalizedAsset {
   projectAssetId?: string;
 }
 
-type ViewLayout = 'grid-4' | 'grid-3' | 'list';
+type ViewLayout = 'grid' | 'list';
 type ProjectSourceFilter = 'all' | 'local' | 'global_link';
 
 function formatBytes(bytes: number): string {
@@ -175,7 +174,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   const [search, setSearch] = useState('');
   const [format, setFormat] = useState<AssetMediaFormat>('all');
   const [sortBy, setSortBy] = useState<AssetSortBy>('updated_at');
-  const [viewLayout, setViewLayout] = useState<ViewLayout>('grid-4');
+  const [viewLayout, setViewLayout] = useState<ViewLayout>('grid');
 
   const [assets, setAssets] = useState<NormalizedAsset[]>([]);
   const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
@@ -615,10 +614,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
     return found ? (isZh ? found.zh : found.en) : selectedCategory;
   }, [categories, isZh, selectedCategory]);
 
-  const gridClassName =
-    viewLayout === 'grid-4'
-      ? 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(250px,1fr))]'
-      : 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(310px,1fr))]';
+  const gridClassName = 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]';
 
   const sidebarTitle =
     scope === 'global'
@@ -933,23 +929,13 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             <div className="inline-flex items-center rounded-lg border border-white/10 bg-[#12161f] p-0.5">
               <button
                 type="button"
-                onClick={() => setViewLayout('grid-4')}
-                title={isZh ? '4 列网格' : '4-Column Grid'}
+                onClick={() => setViewLayout('grid')}
+                title={isZh ? '网格视图' : 'Grid View'}
                 className={`rounded-md p-1 transition ${
-                  viewLayout === 'grid-4' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                  viewLayout === 'grid' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewLayout('grid-3')}
-                title={isZh ? '3 列网格' : '3-Column Grid'}
-                className={`rounded-md p-1 transition ${
-                  viewLayout === 'grid-3' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Grid2x2 className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -1101,7 +1087,6 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                       </div>
                       <div className="mono mt-0.5 flex items-center gap-3 text-[10px] text-slate-500">
                         <span className="truncate">{asset.fileName}</span>
-                        <span>SHA-256: {asset.sha256.slice(0, 12)}</span>
                         <span>{formatBytes(asset.fileSizeBytes)}</span>
                       </div>
                     </div>
@@ -1267,10 +1252,6 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                             {formatBytes(asset.fileSizeBytes)}
                           </span>
                         )}
-                      </div>
-
-                      <div className="mono text-[10px] text-slate-500">
-                        SHA-256: {asset.sha256.slice(0, 14)}...
                       </div>
 
                       {/* Tags Row */}

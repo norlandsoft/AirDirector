@@ -8,5 +8,6 @@ export * from './remote/comfy-client.js';
 export * from './remote/img2img-workflow.js';
 export * from './remote/provision-service.js';
 export * from './remote/tela-adapter.js';
+export * from './remote/video-workflow.js';
 export * from './remote/watchdog-service.js';
 export * from './scheduler/gpu-job-scheduler.js';

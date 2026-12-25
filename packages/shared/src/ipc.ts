@@ -42,10 +42,14 @@ import type {
   ProjectScriptDoc,
   ProjectScriptDocInput,
   ProjectSummary,
+  ShootGenerationProgress,
+  ShootShotInput,
+  ShootShotResult,
   ShotBriefMeta,
   ShotRecord,
   StoryboardImportPayload,
   StoryboardImportResult,
+  TakeRecord,
 } from './project.js';
 import type {
   AgentCliAuthStatus,
@@ -95,6 +99,11 @@ export const IPC_CHANNELS = {
   SHOT_DELETE: 'shot:delete',
   SHOT_UPDATE_BRIEF: 'shot:updateBrief',
   SHOT_REORDER: 'shot:reorder',
+  TAKE_LIST_BY_SHOT: 'take:listByShot',
+  TAKE_APPROVE: 'take:approve',
+  SHOOT_GENERATE_SHOT: 'shoot:generateShot',
+  SHOOT_CANCEL_GENERATION: 'shoot:cancelGeneration',
+  SHOOT_GENERATION_PROGRESS: 'shoot:generationProgress',
   SCRIPT_GET: 'script:get',
   SCRIPT_SAVE: 'script:save',
   SCRIPT_GET_INDEX: 'script:getIndex',
@@ -199,6 +208,11 @@ export interface AirDirectorBridgeApi {
     patch: Partial<ShotBriefMeta> & { title?: string }
   ): Promise<ShotRecord | null>;
   reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]>;
+  listTakesByShot(shotId: string): Promise<TakeRecord[]>;
+  approveTake(shotId: string, takeId: string): Promise<boolean>;
+  generateShotVideo(input: ShootShotInput): Promise<ShootShotResult>;
+  cancelShotGeneration(jobId: string): Promise<boolean>;
+  onShootGenerationProgress(cb: (progress: ShootGenerationProgress) => void): () => void;
   getProjectScript(): Promise<ProjectScriptDoc | null>;
   saveProjectScript(doc: ProjectScriptDocInput): Promise<ProjectScriptDoc>;
   getScriptIndex(): Promise<ProjectScriptIndexV2 | null>;

@@ -39,6 +39,7 @@ import {
   SaveUnitContentInputSchema,
   SetAgentCliSecretInputSchema,
   SetWorkspaceDirInputSchema,
+  ShootShotInputSchema,
   ShotBriefSchema,
   SplitUnitInputSchema,
   StoryboardImportPayloadSchema,
@@ -47,6 +48,7 @@ import {
   UpdateScriptUnitMetaInputSchema,
   WorkstationProvisionSyncInputSchema,
   inferWorkstationProvider,
+  resolveShotShootMode,
   type AgentCliAuthStatus,
   type AgentCliProvider,
   type AssetGenerationProgress,
@@ -57,6 +59,8 @@ import {
   type RemoteServiceAction,
   type RemoteServiceActionResult,
   type SetWorkspaceDirResult,
+  type ShootGenerationProgress,
+  type ShootShotResult,
   type TelaMode,
   type WorkspaceConfigInfo,
   type WorkstationInput,
@@ -71,10 +75,12 @@ import {
   TelaEngineAdapter,
   buildA02Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
+  buildShotVideoWorkflow,
   computeWorkflowShape,
   inspectWorkstationResources,
   packAgentBundle,
   pickComfyImageOutputs,
+  pickComfyVideoOutputs,
   resolveCliExecutable,
   resolveComfyBundleDir,
   syncWorkstationResources,
@@ -850,6 +856,30 @@ function registerIpcHandlers(): void {
     }
   );
 
+  ipcMain.handle(IPC_CHANNELS.TAKE_LIST_BY_SHOT, (_event, shotId: unknown) => {
+    if (!activeProjectDb || typeof shotId !== 'string' || !shotId.trim()) return [];
+    return activeProjectDb.listTakesByShot(shotId);
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.TAKE_APPROVE,
+    async (_event, shotId: unknown, takeId: unknown) => {
+      if (
+        !activeProjectDb ||
+        !activeProjectId ||
+        typeof shotId !== 'string' ||
+        typeof takeId !== 'string'
+      ) {
+        return false;
+      }
+      const ok = await activeProjectDb.approveTake(shotId, takeId);
+      if (ok) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return ok;
+    }
+  );
+
   ipcMain.handle(IPC_CHANNELS.SCRIPT_GET, () => {
     if (!activeProjectRoot) return null;
     const scriptPath = RelativePathGuard.resolveInsideProject(
@@ -1296,10 +1326,419 @@ function registerIpcHandlers(): void {
 
   const gpuJobScheduler = new GpuJobScheduler();
   const activeAssetGenJobs = new Map<string, AbortController>();
+  const activeShootJobs = new Map<string, AbortController>();
 
   const emitAssetGenProgress = (progress: AssetGenerationProgress): void => {
     mainWindow?.webContents.send(IPC_CHANNELS.ASSETS_GENERATION_PROGRESS, progress);
   };
+
+  const emitShootProgress = (progress: ShootGenerationProgress): void => {
+    mainWindow?.webContents.send(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, progress);
+  };
+
+  ipcMain.handle(IPC_CHANNELS.SHOOT_CANCEL_GENERATION, (_event, jobId: string) => {
+    const controller = activeShootJobs.get(jobId);
+    if (!controller) return false;
+    controller.abort();
+    return true;
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SHOOT_GENERATE_SHOT,
+    async (_event, rawInput: unknown): Promise<ShootShotResult> => {
+      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+        throw new Error('请先打开一个项目后再开始拍摄。');
+      }
+      const input = ShootShotInputSchema.parse(rawInput);
+      const allShots = activeProjectDb.listAllShots();
+      const shot = allShots.find((s) => s.id === input.shotId);
+      if (!shot) {
+        throw new Error('未找到目标镜头，请刷新分镜后重试。');
+      }
+
+      const chapters = activeProjectDb.listChapters();
+      const chapter = chapters.find((c) => c.id === shot.chapterId);
+      const chSlug = (chapter?.code ?? 'ch01')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '_');
+
+      const brief = shot.brief ?? {};
+      const shootMode = resolveShotShootMode(brief);
+      const workflowId: 'V78' | 'V80' = shootMode === 'frames' ? 'V80' : 'V78';
+      const engine: 'comfyui' | 'tela' =
+        input.engine ?? (brief.engine === 'tela' ? 'tela' : 'comfyui');
+      const prompt = (brief.prompt ?? '').trim();
+      if (!prompt) {
+        throw new Error('该镜头尚未填写提示词，请先在分镜中完善镜头提示词。');
+      }
+      const durationSec = Math.min(15, Math.max(3, Math.round(brief.durationSec ?? 5)));
+
+      const workstations = getSettingsDb().listWorkstations().filter((w) => w.enabled);
+      const targetWs =
+        (input.workstationId
+          ? workstations.find((w) => w.id === input.workstationId)
+          : undefined) ??
+        workstations.find((w) => w.isDefault) ??
+        workstations[0];
+
+      if (!targetWs) {
+        throw new Error('未找到可用的远程算力节点，请先在「设置 → 算力工作站」中添加并启用节点。');
+      }
+
+      const bundleDir = resolveComfyBundleDir([
+        path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'comfyui-bundle'),
+        path.resolve(app.getAppPath(), '../../packages/engines/assets/comfyui-bundle'),
+      ]);
+
+      const readAssetFile = (
+        relPath: string,
+        source: 'local' | 'global_link' | undefined,
+        label: string
+      ): { fileName: string; mimeType: string; data: Buffer } => {
+        const baseDir =
+          source === 'global_link' ? getWorkspaceLayout().libraryDir : activeProjectRoot!;
+        const absPath = RelativePathGuard.resolveInsideProject(baseDir, relPath);
+        if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+          throw new Error(`素材文件不存在（${label}）：${relPath}`);
+        }
+        return {
+          fileName: path.basename(absPath),
+          mimeType: detectMimeType(absPath),
+          data: fs.readFileSync(absPath),
+        };
+      };
+
+      const imageExtRe = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
+      const refFiles: Array<{ fileName: string; mimeType: string; data: Buffer; sha256: string }> =
+        [];
+      let startFrameFile: { fileName: string; mimeType: string; data: Buffer } | null = null;
+      let endFrameFile: { fileName: string; mimeType: string; data: Buffer } | null = null;
+
+      if (workflowId === 'V78') {
+        const imageRefs = (brief.referenceAssets ?? [])
+          .filter((r) => imageExtRe.test(r.relPath))
+          .slice(0, 9);
+        if (imageRefs.length === 0) {
+          throw new Error('参考图模式（V78）至少需要 1 张参考图片，请先在分镜中绑定参考图。');
+        }
+        for (const r of imageRefs) {
+          const loaded = readAssetFile(r.relPath, r.source, r.title);
+          refFiles.push({ ...loaded, sha256: r.sha256 });
+        }
+      } else {
+        if (brief.startFrameRelPath) {
+          startFrameFile = readAssetFile(
+            brief.startFrameRelPath,
+            brief.startFrameSource,
+            '首帧'
+          );
+        }
+        if (brief.endFrameRelPath) {
+          endFrameFile = readAssetFile(brief.endFrameRelPath, brief.endFrameSource, '尾帧');
+        }
+      }
+
+      const seed =
+        typeof input.seed === 'number' && input.seed >= 0
+          ? input.seed
+          : crypto.randomInt(1, 2_147_483_647);
+
+      const jobId = input.jobId ?? `${workflowId.toLowerCase()}-${crypto.randomUUID().slice(0, 10)}`;
+      const startedAt = Date.now();
+
+      // Build placeholder workflow once to compute model fingerprint for GPU affinity
+      const placeholder = buildShotVideoWorkflow({
+        mode: shootMode,
+        prompt,
+        durationSec,
+        seed,
+        uploadedRefNames: refFiles.map((_, idx) => `ref_${idx + 1}.png`),
+        uploadedStartFrame: startFrameFile ? 'start.png' : null,
+        uploadedEndFrame: endFrameFile ? 'end.png' : null,
+        bundleDir,
+      });
+      const workflowShape = computeWorkflowShape(placeholder.workflow);
+
+      const controller = new AbortController();
+      activeShootJobs.set(jobId, controller);
+
+      emitShootProgress({
+        jobId,
+        shotId: shot.id,
+        workflowId,
+        stage: 'queued',
+        percent: 4,
+        message: `等待算力节点「${targetWs.name}」空闲 (${workflowId})…`,
+      });
+
+      let result: ShootShotResult | null = null;
+      try {
+        await gpuJobScheduler.enqueue({
+          jobId,
+          serverId: targetWs.id,
+          workflowShape,
+          run: async ({ needsModelFree }) => {
+            if (controller.signal.aborted) {
+              throw new Error('已取消拍摄任务');
+            }
+
+            const client = new ComfyClient({
+              comfyUrl: targetWs.baseUrl,
+              authToken: targetWs.authToken || undefined,
+            });
+
+            if (needsModelFree) {
+              try {
+                await client.freeVram();
+              } catch {
+                // Non-fatal VRAM clear before model switch
+              }
+            }
+
+            const uploadedRefNames: string[] = [];
+            let uploadedStartFrame: string | null = null;
+            let uploadedEndFrame: string | null = null;
+
+            if (workflowId === 'V78') {
+              for (let i = 0; i < refFiles.length; i++) {
+                const rf = refFiles[i];
+                emitShootProgress({
+                  jobId,
+                  shotId: shot.id,
+                  workflowId,
+                  stage: 'uploading',
+                  percent: Math.round(8 + ((i + 1) / refFiles.length) * 12),
+                  message: `正在上传参考图 ${i + 1}/${refFiles.length}…`,
+                });
+                const remoteName = await client.uploadImage(
+                  `ad_${jobId}_ref${i + 1}_${rf.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
+                  rf.data,
+                  rf.mimeType,
+                  controller.signal
+                );
+                uploadedRefNames.push(remoteName);
+              }
+            } else {
+              if (startFrameFile) {
+                emitShootProgress({
+                  jobId,
+                  shotId: shot.id,
+                  workflowId,
+                  stage: 'uploading',
+                  percent: 12,
+                  message: '正在上传首帧参考图…',
+                });
+                uploadedStartFrame = await client.uploadImage(
+                  `ad_${jobId}_start_${startFrameFile.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
+                  startFrameFile.data,
+                  startFrameFile.mimeType,
+                  controller.signal
+                );
+              }
+              if (endFrameFile) {
+                emitShootProgress({
+                  jobId,
+                  shotId: shot.id,
+                  workflowId,
+                  stage: 'uploading',
+                  percent: 18,
+                  message: '正在上传尾帧参考图…',
+                });
+                uploadedEndFrame = await client.uploadImage(
+                  `ad_${jobId}_end_${endFrameFile.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
+                  endFrameFile.data,
+                  endFrameFile.mimeType,
+                  controller.signal
+                );
+              }
+            }
+
+            emitShootProgress({
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              stage: 'submitting',
+              percent: 22,
+              message:
+                workflowId === 'V78'
+                  ? `正在提交 ${engine === 'tela' ? 'Tela / ' : ''}ComfyUI V78 参考图生视频…`
+                  : `正在提交 ${engine === 'tela' ? 'Tela / ' : ''}ComfyUI V80 首尾帧生视频…`,
+            });
+
+            const built = buildShotVideoWorkflow({
+              mode: shootMode,
+              prompt,
+              durationSec,
+              seed,
+              uploadedRefNames,
+              uploadedStartFrame,
+              uploadedEndFrame,
+              filenamePrefix: `ad_${workflowId.toLowerCase()}_s${String(shot.shotNo).padStart(3, '0')}_${jobId.slice(-6)}`,
+              bundleDir,
+            });
+
+            const clientId = `ad-shoot-${jobId}`;
+            const promptId = await client.submitPrompt(built.workflow, clientId);
+
+            emitShootProgress({
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              stage: 'running',
+              percent: 26,
+              message: `正在生成 ${durationSec}s 视频（${workflowId}）…`,
+            });
+
+            const outputs = await client.waitForPrompt(promptId, {
+              clientId,
+              timeoutMs: 900_000,
+              signal: controller.signal,
+              onProgress: (step, maxSteps) => {
+                const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
+                emitShootProgress({
+                  jobId,
+                  shotId: shot.id,
+                  workflowId,
+                  stage: 'running',
+                  percent: Math.round(26 + ratio * 60),
+                  step,
+                  maxSteps,
+                  message: `视频采样中 ${step}/${maxSteps}…`,
+                });
+              },
+            });
+
+            const videoFile = pickComfyVideoOutputs(outputs)[0];
+            if (!videoFile) {
+              throw new Error(`ComfyUI ${workflowId} 执行完成，但未检测到输出视频文件。`);
+            }
+
+            emitShootProgress({
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              stage: 'downloading',
+              percent: 88,
+              message: '正在回传生成的视频文件…',
+            });
+
+            const videoBuffer = await client.downloadOutput(videoFile, controller.signal);
+            const fileSha256 = crypto.createHash('sha256').update(videoBuffer).digest('hex');
+
+            emitShootProgress({
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              stage: 'saving',
+              percent: 94,
+              message: '正在落盘至 02_takes 并登记版本…',
+            });
+
+            const existingTakes = activeProjectDb!.listTakesByShot(shot.id);
+            const nextVerNum = existingTakes.length + 1;
+            const version = `v${String(nextVerNum).padStart(2, '0')}`;
+            const extMatch = /\.([a-z0-9]+)$/i.exec(videoFile.filename);
+            const ext = extMatch ? extMatch[1].toLowerCase() : 'mp4';
+            const shotCode = `shot_${String(shot.shotNo).padStart(3, '0')}`;
+            const fileRelPath = `02_takes/${chSlug}/${shotCode}_${version}.${ext}`;
+            const absOut = RelativePathGuard.resolveInsideProject(activeProjectRoot!, fileRelPath);
+            fs.mkdirSync(path.dirname(absOut), { recursive: true });
+            fs.writeFileSync(absOut, videoBuffer);
+
+            const recipeHash = crypto
+              .createHash('sha256')
+              .update(
+                JSON.stringify({
+                  workflowId,
+                  engine,
+                  prompt: built.normalizedPrompt,
+                  durationSec,
+                  seed,
+                  refs: refFiles.map((r) => r.sha256),
+                  startFrame: brief.startFrameRelPath ?? null,
+                  endFrame: brief.endFrameRelPath ?? null,
+                })
+              )
+              .digest('hex');
+
+            const elapsedMs = Date.now() - startedAt;
+            const hourlyRate = targetWs.hourlyRateCny ?? 0;
+            const costCny =
+              hourlyRate > 0 ? Number(((elapsedMs / 3_600_000) * hourlyRate).toFixed(4)) : 0;
+
+            const take = await activeProjectDb!.addTake({
+              id: `take_${crypto.randomUUID().slice(0, 12)}`,
+              shotId: shot.id,
+              version,
+              engine: `${engine}:${workflowId}`,
+              tier: engine === 'tela' ? 'draft' : 'master',
+              prompt: built.normalizedPrompt,
+              paramsJson: JSON.stringify({
+                workflowId,
+                shootMode,
+                durationSec,
+                seed,
+                workstationId: targetWs.id,
+                workstationName: targetWs.name,
+                branch: built.branch ?? null,
+              }),
+              recipeHash,
+              fileRelPath,
+              fileSha256,
+              costCny,
+            });
+
+            if (shot.status !== 'approved') {
+              await activeProjectDb!.setShotStatus(shot.id, 'reviewing');
+            }
+            mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+
+            result = {
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              engine,
+              take,
+              seed,
+              durationMs: elapsedMs,
+              deduplicated: false,
+            };
+
+            emitShootProgress({
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              stage: 'completed',
+              percent: 100,
+              message: `拍摄完成，已保存 ${version} (${fileRelPath})`,
+            });
+          },
+        });
+      } catch (err) {
+        const aborted = controller.signal.aborted;
+        emitShootProgress({
+          jobId,
+          shotId: shot.id,
+          workflowId,
+          stage: aborted ? 'cancelled' : 'failed',
+          percent: 0,
+          message: aborted
+            ? '已取消拍摄任务'
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        });
+        throw err;
+      } finally {
+        activeShootJobs.delete(jobId);
+      }
+
+      if (!result) {
+        throw new Error('拍摄任务未返回有效视频产物。');
+      }
+      return result;
+    }
+  );
 
   ipcMain.handle(IPC_CHANNELS.ASSETS_CANCEL_GENERATION, (_event, jobId: string) => {
     const controller = activeAssetGenJobs.get(jobId);

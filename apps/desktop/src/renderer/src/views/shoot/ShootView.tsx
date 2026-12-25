@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   AudioWaveform,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
@@ -9,17 +11,22 @@ import {
   Film,
   Image as ImageIcon,
   Layers,
+  Loader2,
   Pencil,
   Play,
   RefreshCw,
   Server,
   SlidersHorizontal,
   Sparkles,
+  Square,
+  X,
 } from 'lucide-react';
 import {
   resolveShotShootMode,
+  type ShootGenerationProgress,
   type ShootMode,
   type ShotRecord,
+  type TakeRecord,
   type WorkstationRecord,
 } from '@airdirector/shared';
 import {
@@ -99,6 +106,14 @@ export function ShootView(): React.JSX.Element {
   const [loadingWorkstations, setLoadingWorkstations] = useState(false);
   const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
 
+  // Shot video generation & takes state
+  const [takes, setTakes] = useState<TakeRecord[]>([]);
+  const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
+  const [shooting, setShooting] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [shootProgress, setShootProgress] = useState<ShootGenerationProgress | null>(null);
+  const [shootError, setShootError] = useState<string | null>(null);
+
   const loadWorkstations = useCallback(async () => {
     const bridge = window.airDirector;
     if (!bridge) return;
@@ -148,6 +163,103 @@ export function ShootView(): React.JSX.Element {
     () => shots.find((s) => s.id === selectedShotId) ?? shots[0] ?? null,
     [shots, selectedShotId]
   );
+
+  const loadTakes = useCallback(
+    async (shotId: string | undefined, preferredTakeId?: string | null) => {
+      const bridge = window.airDirector;
+      if (!bridge || !shotId) {
+        setTakes([]);
+        setSelectedTakeId(null);
+        return;
+      }
+      try {
+        const list = await bridge.listTakesByShot(shotId);
+        setTakes(list);
+        setSelectedTakeId((prev) => {
+          if (preferredTakeId && list.some((t) => t.id === preferredTakeId)) {
+            return preferredTakeId;
+          }
+          if (prev && list.some((t) => t.id === prev)) return prev;
+          return list[0]?.id ?? null;
+        });
+      } catch {
+        setTakes([]);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    setShootError(null);
+    void loadTakes(activeShot?.id, activeShot?.approvedTakeId ?? null);
+  }, [activeShot?.id, activeShot?.approvedTakeId, loadTakes]);
+
+  useEffect(() => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    return bridge.onShootGenerationProgress((ev) => {
+      if (activeJobId && ev.jobId !== activeJobId) return;
+      setShootProgress(ev);
+    });
+  }, [activeJobId]);
+
+  const handleShoot = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !activeShot || shooting) return;
+
+    const workflowId: 'V78' | 'V80' = mode === 'frames' ? 'V80' : 'V78';
+    const jobId = `${workflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    setActiveJobId(jobId);
+    setShooting(true);
+    setShootError(null);
+    setShootProgress({
+      jobId,
+      shotId: activeShot.id,
+      workflowId,
+      stage: 'queued',
+      percent: 4,
+      message: isZh ? `正在准备 ${workflowId} 视频生成任务…` : `Preparing ${workflowId} job…`,
+    });
+
+    try {
+      const res = await bridge.generateShotVideo({
+        jobId,
+        shotId: activeShot.id,
+        workstationId: selectedWorkstationId || undefined,
+        engine,
+      });
+      await loadTakes(activeShot.id, res.take.id);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const clean = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
+      setShootError(clean || raw);
+    } finally {
+      setShooting(false);
+    }
+  };
+
+  const handleCancelShoot = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !activeJobId) return;
+    await bridge.cancelShotGeneration(activeJobId);
+  };
+
+  const handleApproveTake = async (takeId: string): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !activeShot) return;
+    await bridge.approveTake(activeShot.id, takeId);
+    setSelectedTakeId(takeId);
+  };
+
+  const activeTake = useMemo(
+    () => takes.find((t) => t.id === selectedTakeId) ?? takes[0] ?? null,
+    [takes, selectedTakeId]
+  );
+
+  const activeTakeVideoUrl =
+    activeTake && activeProject?.projectId
+      ? buildAssetMediaUrl(activeTake.fileRelPath, 'local', activeProject.projectId)
+      : null;
 
   const activeIndex = activeShot ? shots.findIndex((s) => s.id === activeShot.id) : -1;
   const prevShot = activeIndex > 0 ? shots[activeIndex - 1] : null;
@@ -432,47 +544,129 @@ export function ShootView(): React.JSX.Element {
 
           {/* Generation Viewport */}
           <div
-            className="flex min-h-[260px] flex-1 flex-col items-center justify-center rounded-2xl border p-6 text-center"
+            className="flex min-h-[260px] flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border p-4 text-center"
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300">
-              <Play className="h-5 w-5 translate-x-0.5" />
-            </div>
-            <div className="mt-3 text-xs font-medium text-slate-200">
-              {isZh ? `当前工作流：${activeWorkflowLabel}` : `Active Workflow: ${activeWorkflowLabel}`}
-            </div>
-            <p className="mt-1 max-w-md text-[11px] leading-relaxed text-slate-500">
-              {mode === 'ingredients'
-                ? isZh
-                  ? `已承接分镜设置的参考图模式（${referenceAssets.length} 个素材 · ${durationSec}s），在右侧选择生成引擎后即可开始拍摄。`
-                  : `Using Storyboard reference setup (${referenceAssets.length} assets · ${durationSec}s). Pick an engine on the right to shoot.`
-                : isZh
-                  ? `已承接分镜设置的首尾帧模式（${durationSec}s），在右侧选择生成引擎后即可开始拍摄。`
-                  : `Using Storyboard frames setup (${durationSec}s). Pick an engine on the right to shoot.`}
-            </p>
+            {activeTakeVideoUrl && activeTake ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2">
+                <video
+                  key={activeTakeVideoUrl}
+                  src={activeTakeVideoUrl}
+                  controls
+                  playsInline
+                  className="max-h-[420px] w-full rounded-xl bg-black object-contain shadow-lg"
+                />
+                <div className="mono flex flex-wrap items-center justify-center gap-2 text-[10px] text-slate-400">
+                  <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-blue-300">
+                    {activeTake.version}
+                  </span>
+                  <span>{activeTake.engine}</span>
+                  <span>·</span>
+                  <span>{activeTake.fileRelPath}</span>
+                  {activeShot?.approvedTakeId === activeTake.id && (
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
+                      {isZh ? '已锁定采用' : 'Approved'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300">
+                  <Play className="h-5 w-5 translate-x-0.5" />
+                </div>
+                <div className="mt-3 text-xs font-medium text-slate-200">
+                  {isZh ? `当前工作流：${activeWorkflowLabel}` : `Active Workflow: ${activeWorkflowLabel}`}
+                </div>
+                <p className="mt-1 max-w-md text-[11px] leading-relaxed text-slate-500">
+                  {mode === 'ingredients'
+                    ? isZh
+                      ? `已承接分镜设置的参考图模式（${referenceAssets.length} 个素材 · ${durationSec}s），在右侧选择生成引擎后即可开始拍摄。`
+                      : `Using Storyboard reference setup (${referenceAssets.length} assets · ${durationSec}s). Pick an engine on the right to shoot.`
+                    : isZh
+                      ? `已承接分镜设置的首尾帧模式（${durationSec}s），在右侧选择生成引擎后即可开始拍摄。`
+                      : `Using Storyboard frames setup (${durationSec}s). Pick an engine on the right to shoot.`}
+                </p>
+              </>
+            )}
           </div>
 
           {/* Takes Strip */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold tracking-wider text-slate-400">
-                {isZh ? '已拍镜头素材 (Takes)' : 'GENERATED TAKES'}
+                {isZh ? `已拍镜头素材 (${takes.length})` : `GENERATED TAKES (${takes.length})`}
               </span>
               <span className="mono text-[10px] text-slate-500">
                 {savingEngine ? (isZh ? '正在保存引擎设置...' : 'Saving engine...') : '02_takes/'}
               </span>
             </div>
-            <div
-              className="flex items-center justify-center gap-2 rounded-xl border border-dashed py-6 text-xs text-slate-500"
-              style={{ borderColor: 'var(--border-strong)' }}
-            >
-              <Film className="h-4 w-4 opacity-70" />
-              <span>
-                {isZh
-                  ? '尚未生成任何视频片段，确认右侧生成引擎后点击「开始拍摄」'
-                  : 'No takes generated yet'}
-              </span>
-            </div>
+            {takes.length === 0 ? (
+              <div
+                className="flex items-center justify-center gap-2 rounded-xl border border-dashed py-6 text-xs text-slate-500"
+                style={{ borderColor: 'var(--border-strong)' }}
+              >
+                <Film className="h-4 w-4 opacity-70" />
+                <span>
+                  {isZh
+                    ? '尚未生成任何视频片段，确认右侧生成引擎后点击「开始拍摄」'
+                    : 'No takes generated yet'}
+                </span>
+              </div>
+            ) : (
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {takes.map((t) => {
+                  const selected = activeTake?.id === t.id;
+                  const approved = activeShot?.approvedTakeId === t.id;
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => setSelectedTakeId(t.id)}
+                      className={`flex w-52 shrink-0 cursor-pointer flex-col gap-1.5 rounded-xl border p-2.5 transition ${
+                        selected
+                          ? 'border-blue-500/60 bg-blue-500/12'
+                          : 'border-white/10 bg-[#12161f] hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="mono text-xs font-semibold text-slate-100">
+                          {t.version}
+                        </span>
+                        <span className="mono text-[10px] text-slate-400">{t.engine}</span>
+                      </div>
+                      <div className="mono truncate text-[10px] text-slate-500" title={t.fileRelPath}>
+                        {t.fileRelPath.split('/').pop()}
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <span className="mono text-[9px] text-slate-500">
+                          {new Date(t.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        {approved ? (
+                          <span className="flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3" />
+                            <span>{isZh ? '已锁定' : 'Approved'}</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleApproveTake(t.id);
+                            }}
+                            className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-200 transition hover:bg-emerald-600 hover:border-emerald-500 hover:text-white"
+                          >
+                            {isZh ? '锁定采用' : 'Approve'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
 
@@ -721,14 +915,60 @@ export function ShootView(): React.JSX.Element {
           </div>
 
           <div className="mt-auto space-y-2 pt-1">
-            <button
-              type="button"
-              disabled={!activeShot}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-45"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{isZh ? '开始拍摄' : 'Shoot'}</span>
-            </button>
+            {shootError && (
+              <div className="flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 p-2.5 text-[11px] leading-relaxed text-rose-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                <span className="min-w-0 flex-1 break-words">{shootError}</span>
+                <button
+                  type="button"
+                  onClick={() => setShootError(null)}
+                  className="shrink-0 rounded p-0.5 text-rose-300/80 hover:bg-rose-500/20 hover:text-rose-100"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
+            {shooting && shootProgress && (
+              <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-2.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium text-blue-200">
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />
+                    <span className="truncate">{shootProgress.message}</span>
+                  </span>
+                  <span className="mono shrink-0 text-[10px] text-blue-300">
+                    {shootProgress.percent}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/40">
+                  <div
+                    className="h-full rounded-full bg-blue-500 transition-all duration-300"
+                    style={{ width: `${Math.max(4, Math.min(100, shootProgress.percent))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {shooting ? (
+              <button
+                type="button"
+                onClick={() => void handleCancelShoot()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 py-2.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+                <span>{isZh ? '取消拍摄' : 'Cancel'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!activeShot}
+                onClick={() => void handleShoot()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-45"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{isZh ? '开始拍摄' : 'Shoot'}</span>
+              </button>
+            )}
           </div>
         </aside>
       </div>

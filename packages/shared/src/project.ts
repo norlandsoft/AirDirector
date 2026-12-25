@@ -280,6 +280,49 @@ export interface TakeRecord {
   createdAt: string;
 }
 
+export const ShootShotInputSchema = z.object({
+  jobId: z.string().trim().min(1).max(128).optional(),
+  shotId: z.string().trim().min(1).max(128),
+  workstationId: z.string().trim().min(1).max(128).optional(),
+  engine: z.enum(['comfyui', 'tela']).optional(),
+  seed: z.number().int().min(-1).max(9007199254740991).nullable().optional(),
+});
+
+export type ShootShotInput = z.input<typeof ShootShotInputSchema>;
+
+export type ShootGenerationStage =
+  | 'queued'
+  | 'uploading'
+  | 'submitting'
+  | 'running'
+  | 'downloading'
+  | 'saving'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface ShootGenerationProgress {
+  jobId: string;
+  shotId: string;
+  workflowId: 'V78' | 'V80';
+  stage: ShootGenerationStage;
+  percent: number;
+  step?: number;
+  maxSteps?: number;
+  message: string;
+}
+
+export interface ShootShotResult {
+  jobId: string;
+  shotId: string;
+  workflowId: 'V78' | 'V80';
+  engine: 'comfyui' | 'tela';
+  take: TakeRecord;
+  seed: number;
+  durationMs: number;
+  deduplicated: boolean;
+}
+
 export interface LinkRecord {
   id: string;
   shotId: string | null;

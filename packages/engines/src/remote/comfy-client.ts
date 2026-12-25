@@ -41,6 +41,50 @@ export function pickComfyImageOutputs(outputs: Record<string, unknown>): ComfyOu
   return files.sort((a, b) => a.filename.localeCompare(b.filename));
 }
 
+const VIDEO_OUTPUT_EXT = /\.(mp4|mov|webm|mkv|avi|m4v)$/i;
+
+/**
+ * Extracts video outputs from ComfyUI `/history/:promptId` outputs.
+ * Supports `VHS_VideoCombine` (which reports `.mp4` under `gifs`), native `SaveVideo` (`videos`),
+ * and fallback video files listed under `images`.
+ */
+export function pickComfyVideoOutputs(outputs: Record<string, unknown>): ComfyOutputFile[] {
+  const files: ComfyOutputFile[] = [];
+  const seen = new Set<string>();
+  const pushItem = (f: { filename?: string; subfolder?: string; type?: string }): void => {
+    if (!f?.filename || f.type === 'input' || f.type === 'temp') return;
+    if (!VIDEO_OUTPUT_EXT.test(f.filename)) return;
+    const key = `${f.type ?? 'output'}:${f.subfolder ?? ''}:${f.filename}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    files.push({
+      filename: f.filename,
+      subfolder: f.subfolder,
+      type: f.type,
+      media: 'video',
+    });
+  };
+
+  for (const value of Object.values(outputs)) {
+    if (!value || typeof value !== 'object') continue;
+    const item = value as {
+      videos?: Array<{ filename?: string; subfolder?: string; type?: string }>;
+      gifs?: Array<{ filename?: string; subfolder?: string; type?: string }>;
+      images?: Array<{ filename?: string; subfolder?: string; type?: string }>;
+    };
+    for (const f of item.videos ?? []) pushItem(f);
+    for (const f of item.gifs ?? []) pushItem(f);
+    for (const f of item.images ?? []) pushItem(f);
+  }
+
+  return files.sort((a, b) => {
+    const aMp4 = a.filename.toLowerCase().endsWith('.mp4') ? 0 : 1;
+    const bMp4 = b.filename.toLowerCase().endsWith('.mp4') ? 0 : 1;
+    if (aMp4 !== bMp4) return aMp4 - bMp4;
+    return a.filename.localeCompare(b.filename);
+  });
+}
+
 export type PromptExecutionState =
   | { state: 'queued' }
   | { state: 'running' }

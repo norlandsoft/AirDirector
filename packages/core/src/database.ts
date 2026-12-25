@@ -921,6 +921,86 @@ export class ProjectDB {
     };
   }
 
+  listTakesByShot(shotId: string): TakeRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, shot_id, version, engine, tier, prompt, context_ir, params_json,
+                recipe_hash, file_rel_path, file_sha256, proxy_rel_path,
+                duration_ms, width, height, fps, is_pruned, cost_cny, created_at
+         FROM takes
+         WHERE shot_id = ? AND is_pruned = 0
+         ORDER BY created_at DESC`
+      )
+      .all(shotId) as Array<{
+      id: string;
+      shot_id: string;
+      version: string;
+      engine: string;
+      tier: TakeRecord['tier'];
+      prompt: string | null;
+      context_ir: string | null;
+      params_json: string;
+      recipe_hash: string | null;
+      file_rel_path: string;
+      file_sha256: string;
+      proxy_rel_path: string | null;
+      duration_ms: number | null;
+      width: number | null;
+      height: number | null;
+      fps: number | null;
+      is_pruned: number;
+      cost_cny: number;
+      created_at: string;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      shotId: r.shot_id,
+      version: r.version,
+      engine: r.engine,
+      tier: r.tier,
+      prompt: r.prompt,
+      contextIr: r.context_ir,
+      paramsJson: r.params_json,
+      recipeHash: r.recipe_hash,
+      fileRelPath: r.file_rel_path,
+      fileSha256: r.file_sha256,
+      proxyRelPath: r.proxy_rel_path,
+      durationMs: r.duration_ms,
+      width: r.width,
+      height: r.height,
+      fps: r.fps,
+      isPruned: Boolean(r.is_pruned),
+      costCny: r.cost_cny,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async setShotStatus(shotId: string, status: ShotRecord['status']): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(`UPDATE shots SET status = ?, updated_at = ? WHERE id = ?`)
+        .run(status, now, shotId);
+    });
+  }
+
+  async approveTake(shotId: string, takeId: string): Promise<boolean> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.db
+        .prepare(`SELECT id FROM takes WHERE id = ? AND shot_id = ? AND is_pruned = 0`)
+        .get(takeId, shotId);
+      if (!existing) return false;
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE shots SET approved_take_id = ?, status = 'approved', updated_at = ? WHERE id = ?`
+        )
+        .run(takeId, now, shotId);
+      return true;
+    });
+  }
+
   async addLink(input: {
     id: string;
     shotId?: string | null;

@@ -4,6 +4,7 @@ import {
   type AirDirectorBridgeApi,
   type AssetGenerationProgress,
   type EngineHealthStatus,
+  type ShootGenerationProgress,
   type TaskProgress,
   type WorkstationProvisionProgress,
 } from '@airdirector/shared';
@@ -30,6 +31,18 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_UPDATE_BRIEF, shotId, patch),
   reorderShots: (chapterId, orderedShotIds) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_REORDER, chapterId, orderedShotIds),
+  listTakesByShot: (shotId) => ipcRenderer.invoke(IPC_CHANNELS.TAKE_LIST_BY_SHOT, shotId),
+  approveTake: (shotId, takeId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TAKE_APPROVE, shotId, takeId),
+  generateShotVideo: (input) => ipcRenderer.invoke(IPC_CHANNELS.SHOOT_GENERATE_SHOT, input),
+  cancelShotGeneration: (jobId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SHOOT_CANCEL_GENERATION, jobId),
+  onShootGenerationProgress: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, progress: ShootGenerationProgress) =>
+      cb(progress);
+    ipcRenderer.on(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, listener);
+  },
   getProjectScript: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET),
   saveProjectScript: (doc) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_SAVE, doc),
   getScriptIndex: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET_INDEX),

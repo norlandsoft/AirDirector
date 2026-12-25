@@ -668,7 +668,7 @@ export function ShotEditorView(): React.JSX.Element {
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       <span>{isZh ? 'AI 优化中…' : 'Optimizing…'}</span>
-                      <Square className="h-2.5 w-2.5 fill-current" />
+                      <Square className="h-2.5 w-2.5 fill-current text-rose-500" />
                     </>
                   ) : (
                     <>

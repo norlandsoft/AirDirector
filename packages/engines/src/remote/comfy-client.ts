@@ -172,6 +172,18 @@ export class ComfyClient {
     }
   }
 
+  async getObjectInfoKeys(timeoutMs = 15000): Promise<Set<string> | null> {
+    try {
+      const res = await this.request('/object_info', { method: 'GET' }, timeoutMs);
+      if (!res.ok) return null;
+      const data = (await res.json()) as Record<string, unknown>;
+      if (!data || typeof data !== 'object') return null;
+      return new Set(Object.keys(data));
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Reconciles a remote `promptId` against `/queue` and `/history/:promptId`.
    * Crucially, transient gateway errors (404/502/503/504 or network failure)

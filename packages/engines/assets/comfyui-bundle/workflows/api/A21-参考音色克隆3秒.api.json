@@ -1,0 +1,53 @@
+{
+ "1": {
+  "class_type": "LoadAudio",
+  "inputs": {
+   "audio": "af-voice-reference.wav"
+  },
+  "_meta": {
+   "title": "参考声音（原声，超过 3 秒）"
+  }
+ },
+ "2": {
+  "class_type": "FB_Qwen3TTSVoiceClone",
+  "inputs": {
+   "target_text": "你好，这是我的音色参考。",
+   "model_choice": "0.6B",
+   "device": "auto",
+   "precision": "bf16",
+   "language": "Chinese",
+   "ref_audio": [
+    "1",
+    0
+   ],
+   "ref_text": "",
+   "seed": 0,
+   "max_new_tokens": 1024,
+   "top_p": 1,
+   "top_k": 50,
+   "temperature": 0.9,
+   "repetition_penalty": 1.05,
+   "x_vector_only": true,
+   "instruct": "",
+   "attention": "auto",
+   "unload_model_after_generate": false,
+   "custom_model_path": ""
+  },
+  "_meta": {
+   "title": "Qwen3-TTS 零样本音色克隆（仅声纹）"
+  }
+ },
+ "3": {
+  "class_type": "SaveAudio",
+  "inputs": {
+   "audio": [
+    "2",
+    0
+   ],
+   "filename_prefix": "audio/af-voice-clone"
+  },
+  "_meta": {
+   "title": "克隆音频产物"
+  }
+ }
+}

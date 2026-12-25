@@ -1,0 +1,408 @@
+{
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "type": "qwen_image",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "Qwen3-VL 文本编码器"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+    },
+    "_meta": {
+      "title": "Qwen-Image 2.1 VAE"
+    }
+  },
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "qwen_image_2.1_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "③ 融合主模型 Qwen-Image 2.1"
+    }
+  },
+  "30": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "qwen_image_2.1_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "① 抠图主模型 Qwen-Image 2.1"
+    }
+  },
+  "31": {
+    "class_type": "TextEncodeQwenImage21",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "prompt": "抠出图中的主体，移除背景及所有外部遮挡物；自然补全被遮挡或缺失的主体部分，确保主体完整，无任何遮挡残留。\n\n保持主体在原图中的位置、比例、视角、形状、颜色、材质及细节不变，不移动、不缩放、不旋转、不变形、不重新构图。\n\n输出透明背景 PNG，主体边缘完整、干净、自然。",
+      "negative_prompt": "",
+      "resolution": 1024,
+      "images.image_1": [
+        "34",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "① 抠图条件（原生透明 RGBA）"
+    }
+  },
+  "32": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "35",
+        0
+      ],
+      "positive": [
+        "31",
+        0
+      ],
+      "negative": [
+        "31",
+        1
+      ],
+      "latent_image": [
+        "31",
+        2
+      ],
+      "seed": 20261214,
+      "steps": 25,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    },
+    "_meta": {
+      "title": "① 抠图采样（25 步）"
+    }
+  },
+  "33": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "32",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "① 抠图结果（RGBA 主体）"
+    }
+  },
+  "10": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "a05_background.png"
+    },
+    "_meta": {
+      "title": "① 背景图"
+    }
+  },
+  "11": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "a05_subject.png"
+    },
+    "_meta": {
+      "title": "① 融合图（主体原图）"
+    }
+  },
+  "15": {
+    "class_type": "AddLayer",
+    "inputs": {
+      "image": [
+        "10",
+        0
+      ],
+      "name": "背景",
+      "z_index": 0
+    },
+    "_meta": {
+      "title": "② 背景图层"
+    }
+  },
+  "16": {
+    "class_type": "AddLayer",
+    "inputs": {
+      "image": [
+        "33",
+        0
+      ],
+      "layers": [
+        "15",
+        0
+      ],
+      "name": "主体",
+      "x": [
+        "24",
+        1
+      ],
+      "y": [
+        "25",
+        1
+      ],
+      "width": [
+        "23",
+        1
+      ],
+      "height": [
+        "22",
+        1
+      ],
+      "z_index": 1
+    },
+    "_meta": {
+      "title": "② 主体图层（位置/大小可调）"
+    }
+  },
+  "17": {
+    "class_type": "ImageCompositor",
+    "inputs": {
+      "layers": [
+        "16",
+        0
+      ],
+      "compositor": {}
+    },
+    "_meta": {
+      "title": "② 合成与摆位（手动拖拽/缩放）"
+    }
+  },
+  "20": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "10",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "背景尺寸"
+    }
+  },
+  "21": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "33",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "抠图主体尺寸"
+    }
+  },
+  "22": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "round(a * 0.85)",
+      "values.a": [
+        "20",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "默认高度 = 背景高 85%"
+    }
+  },
+  "23": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "round(a * c / b)",
+      "values.a": [
+        "22",
+        1
+      ],
+      "values.b": [
+        "21",
+        1
+      ],
+      "values.c": [
+        "21",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "默认宽度 = 高度 × 主体宽高比"
+    }
+  },
+  "24": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "round((a - b) / 2)",
+      "values.a": [
+        "20",
+        0
+      ],
+      "values.b": [
+        "23",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "默认 X = 水平居中"
+    }
+  },
+  "25": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "round(a * 0.1)",
+      "values.a": [
+        "20",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "默认 Y = 背景高 10%（脚落在 95%）"
+    }
+  },
+  "4": {
+    "class_type": "TextEncodeQwenImage21",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "prompt": "Blend the object into the image seamlessly. Keep the object's original appearance, position and size; add natural contact shadow and lighting that match the scene; keep the scene structure, camera angle and composition unchanged; no text, no watermark.",
+      "negative_prompt": "",
+      "resolution": 2048,
+      "images.image_1": [
+        "17",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "③ 融合条件（合成画面）"
+    }
+  },
+  "5": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "37",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "4",
+        1
+      ],
+      "latent_image": [
+        "4",
+        2
+      ],
+      "seed": 20261214,
+      "steps": 25,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    },
+    "_meta": {
+      "title": "③ 融合采样（25 步）"
+    }
+  },
+  "6": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "5",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "7": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "af_a05_fusion",
+      "images": [
+        "6",
+        0
+      ]
+    }
+  },
+  "34": {
+    "class_type": "SplitImageWithAlpha",
+    "inputs": {
+      "image": [
+        "11",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "① 只取 RGB（输入 alpha 不参与推理）"
+    }
+  },
+  "35": {
+    "class_type": "QwenImage21Cache",
+    "inputs": {
+      "model": [
+        "30",
+        0
+      ],
+      "device": "auto",
+      "dtype": "default"
+    },
+    "_meta": {
+      "title": "① Qwen-Image 2.1 KV 缓存"
+    }
+  },
+  "36": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "lora_name": "Fusion_2000.safetensors",
+      "strength_model": 1.0
+    },
+    "_meta": {
+      "title": "③ 融合 LoRA（Image Blend Fusion Edit）"
+    }
+  },
+  "37": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "36",
+        0
+      ],
+      "lora_name": "qwen-image-2.1-consistency.safetensors",
+      "strength_model": 0.8
+    },
+    "_meta": {
+      "title": "③ 一致性 LoRA（防画面漂移）"
+    }
+  }
+}

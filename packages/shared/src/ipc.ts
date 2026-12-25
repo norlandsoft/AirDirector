@@ -69,7 +69,11 @@ import type {
   SetWorkspaceDirResult,
   WorkspaceConfigInfo,
   WorkstationInput,
+  WorkstationProvisionProgress,
+  WorkstationProvisionSyncInput,
+  WorkstationProvisionSyncResult,
   WorkstationRecord,
+  WorkstationResourceInspection,
   WorkstationTestResult,
 } from './settings.js';
 
@@ -150,6 +154,9 @@ export const IPC_CHANNELS = {
   WORKSTATION_AGENT_STATUS: 'workstation:agentStatus',
   WORKSTATION_UPDATE_AGENT: 'workstation:updateAgent',
   WORKSTATION_ROLLBACK_AGENT: 'workstation:rollbackAgent',
+  WORKSTATION_INSPECT_RESOURCES: 'workstation:inspectResources',
+  WORKSTATION_SYNC_RESOURCES: 'workstation:syncResources',
+  WORKSTATION_PROVISION_PROGRESS: 'workstation:provisionProgress',
   WORKSPACE_GET_CONFIG: 'workspace:getConfig',
   WORKSPACE_SET_DIR: 'workspace:setDir',
   WORKSPACE_RESET_DEFAULT: 'workspace:resetDefault',
@@ -266,6 +273,14 @@ export interface AirDirectorBridgeApi {
   getWorkstationAgentStatus(id: string): Promise<AgentStatusInfo | null>;
   updateWorkstationAgent(id: string): Promise<AgentUpdateResult>;
   rollbackWorkstationAgent(id: string): Promise<AgentRollbackResult>;
+  inspectWorkstationResources(id: string): Promise<WorkstationResourceInspection>;
+  syncWorkstationResources(
+    id: string,
+    input: WorkstationProvisionSyncInput
+  ): Promise<WorkstationProvisionSyncResult>;
+  onWorkstationProvisionProgress(
+    cb: (progress: WorkstationProvisionProgress) => void
+  ): () => void;
   getWorkspaceConfig(): Promise<WorkspaceConfigInfo>;
   setWorkspaceDir(input: SetWorkspaceDirInput): Promise<SetWorkspaceDirResult>;
   resetWorkspaceDir(): Promise<SetWorkspaceDirResult>;

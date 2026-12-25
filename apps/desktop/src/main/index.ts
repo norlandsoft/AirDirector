@@ -45,6 +45,7 @@ import {
   UpdateGlobalAssetInputSchema,
   UpdateProjectAssetInputSchema,
   UpdateScriptUnitMetaInputSchema,
+  WorkstationProvisionSyncInputSchema,
   inferWorkstationProvider,
   type AgentCliAuthStatus,
   type AgentCliProvider,
@@ -59,6 +60,7 @@ import {
   type TelaMode,
   type WorkspaceConfigInfo,
   type WorkstationInput,
+  type WorkstationProvisionProgress,
   type WorkstationTestResult,
 } from '@airdirector/shared';
 import {
@@ -70,9 +72,12 @@ import {
   buildA02Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
   computeWorkflowShape,
+  inspectWorkstationResources,
   packAgentBundle,
   pickComfyImageOutputs,
   resolveCliExecutable,
+  resolveComfyBundleDir,
+  syncWorkstationResources,
 } from '@airdirector/engines';
 import {
   LibraryDB,
@@ -1806,6 +1811,63 @@ function registerIpcHandlers(): void {
     const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
     return agent.rollbackAgent();
   });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_INSPECT_RESOURCES, async (_event, id: string) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws) {
+      throw new Error('Workstation not found.');
+    }
+    if (!ws.agentUrl) {
+      throw new Error('Agent (:6008) URL is required for resource inspection.');
+    }
+    const bundleDir = resolveComfyBundleDir([
+      path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'comfyui-bundle'),
+      path.resolve(app.getAppPath(), '../../packages/engines/assets/comfyui-bundle'),
+    ]);
+    const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+    return inspectWorkstationResources({
+      workstationId: ws.id,
+      agentClient,
+      comfyClient,
+      bundleDir,
+    });
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_SYNC_RESOURCES,
+    async (event, id: string, rawInput: unknown) => {
+      const ws = getSettingsDb().getWorkstation(id);
+      if (!ws) {
+        throw new Error('Workstation not found.');
+      }
+      if (!ws.agentUrl) {
+        throw new Error('Agent (:6008) URL is required for resource sync.');
+      }
+      const parsed = WorkstationProvisionSyncInputSchema.parse(rawInput);
+      const bundleDir = resolveComfyBundleDir([
+        path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'comfyui-bundle'),
+        path.resolve(app.getAppPath(), '../../packages/engines/assets/comfyui-bundle'),
+      ]);
+      const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+      const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+      const sender = event.sender;
+      return syncWorkstationResources({
+        workstationId: ws.id,
+        agentClient,
+        comfyClient,
+        scopes: parsed.scopes,
+        restartOnNodes: parsed.restartOnNodes,
+        modelMirror: parsed.modelMirror,
+        bundleDir,
+        onProgress: (progress: WorkstationProvisionProgress) => {
+          if (!sender.isDestroyed()) {
+            sender.send(IPC_CHANNELS.WORKSTATION_PROVISION_PROGRESS, progress);
+          }
+        },
+      });
+    }
+  );
 
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_GET_CONFIG, () => getWorkspaceLayout());
 

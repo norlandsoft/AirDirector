@@ -229,22 +229,182 @@ export class AgentClient {
     return text;
   }
 
-  async listModels(): Promise<unknown> {
-    const res = await this.request('/api/models', { method: 'GET' });
+  async listModels(): Promise<{
+    dir?: string;
+    realDir?: string;
+    items?: Array<{ folder?: string; filename?: string; relPath?: string; bytes?: number }>;
+    storage?: { autodlFsAvailable?: boolean; [key: string]: unknown };
+    [key: string]: unknown;
+  }> {
+    const res = await this.request('/api/models', { method: 'GET' }, 30000);
     if (!res.ok) throw new Error(`Agent /api/models failed (HTTP ${res.status})`);
-    return res.json();
+    return (await res.json()) as {
+      dir?: string;
+      realDir?: string;
+      items?: Array<{ folder?: string; filename?: string; relPath?: string; bytes?: number }>;
+      storage?: { autodlFsAvailable?: boolean; [key: string]: unknown };
+      [key: string]: unknown;
+    };
   }
 
-  async listWorkflows(): Promise<unknown> {
-    const res = await this.request('/api/workflows', { method: 'GET' });
+  async listWorkflows(): Promise<{
+    items: Array<{ name: string; file: string; bytes: number }>;
+  }> {
+    const res = await this.request('/api/workflows', { method: 'GET' }, 30000);
     if (!res.ok) throw new Error(`Agent /api/workflows failed (HTTP ${res.status})`);
-    return res.json();
+    const raw = (await res.json()) as {
+      items?: Array<{ name: string; file: string; bytes: number }>;
+    };
+    return { items: Array.isArray(raw.items) ? raw.items : [] };
   }
 
-  async listNodes(): Promise<unknown> {
-    const res = await this.request('/api/nodes', { method: 'GET' });
+  async getWorkflow(name: string): Promise<Record<string, unknown> | null> {
+    const res = await this.request(
+      `/api/workflows/get?name=${encodeURIComponent(name)}`,
+      { method: 'GET' },
+      30000
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Agent /api/workflows/get failed (HTTP ${res.status})`);
+    return (await res.json()) as Record<string, unknown>;
+  }
+
+  async saveWorkflow(name: string, workflow: Record<string, unknown>): Promise<void> {
+    const res = await this.request(
+      '/api/workflows/save',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, workflow }),
+      },
+      60000
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(
+        `Agent /api/workflows/save failed for ${name} (HTTP ${res.status})${text ? `: ${text.slice(0, 200)}` : ''}`
+      );
+    }
+  }
+
+  async listNodes(): Promise<{
+    items: Array<{ name: string; [key: string]: unknown }>;
+  }> {
+    const res = await this.request('/api/nodes', { method: 'GET' }, 30000);
     if (!res.ok) throw new Error(`Agent /api/nodes failed (HTTP ${res.status})`);
-    return res.json();
+    const raw = (await res.json()) as {
+      items?: Array<{ name: string; [key: string]: unknown }>;
+    };
+    return { items: Array.isArray(raw.items) ? raw.items : [] };
+  }
+
+  async statFile(relPath: string): Promise<{ exists: boolean; type?: string; size?: number }> {
+    const res = await this.request(
+      `/api/files/stat?path=${encodeURIComponent(relPath)}`,
+      { method: 'GET' },
+      30000
+    );
+    if (res.status === 404) return { exists: false };
+    if (!res.ok) throw new Error(`Agent /api/files/stat failed (HTTP ${res.status})`);
+    return (await res.json()) as { exists: boolean; type?: string; size?: number };
+  }
+
+  /**
+   * Executes a shell command on the remote host via `POST /api/exec` (chunked text stream)
+   * and parses the trailing `__AF_EXEC_DONE__` JSON footer for exit code and duration.
+   */
+  async execStream(
+    command: string,
+    options?: {
+      timeoutSec?: number;
+      signal?: AbortSignal;
+      onLine?: (line: string) => void;
+    }
+  ): Promise<{ code: number; durationMs: number; output: string }> {
+    const timeoutSec = Math.max(5, Math.min(3600, Math.floor(options?.timeoutSec ?? 900)));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), (timeoutSec + 30) * 1000);
+    const onAbort = () => controller.abort();
+    options?.signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      const res = await fetch(`${this.baseUrl}/api/exec`, {
+        method: 'POST',
+        headers: this.headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ command, timeoutSec }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(
+          `Agent /api/exec failed (HTTP ${res.status})${text ? `: ${text.slice(0, 200)}` : ''}`
+        );
+      }
+
+      const lines: string[] = [];
+      let exitCode = 0;
+      let durationMs = 0;
+      let sawFooter = false;
+      const footerPrefix = '__AF_EXEC_DONE__';
+
+      const handleLine = (rawLine: string): void => {
+        const line = rawLine.replace(/\r$/, '');
+        if (line.startsWith(footerPrefix)) {
+          sawFooter = true;
+          try {
+            const parsed = JSON.parse(line.slice(footerPrefix.length)) as {
+              code?: number;
+              durationMs?: number;
+            };
+            exitCode = typeof parsed.code === 'number' ? parsed.code : 0;
+            durationMs = typeof parsed.durationMs === 'number' ? parsed.durationMs : 0;
+          } catch {
+            exitCode = 1;
+          }
+          return;
+        }
+        lines.push(line);
+        options?.onLine?.(line);
+      };
+
+      if (res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split('\n');
+          buffer = parts.pop() ?? '';
+          for (const part of parts) {
+            handleLine(part);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.length > 0) {
+          handleLine(buffer);
+        }
+      } else {
+        const text = await res.text();
+        for (const part of text.split('\n')) {
+          if (part.length > 0) handleLine(part);
+        }
+      }
+
+      if (!sawFooter) {
+        exitCode = 1;
+      }
+
+      return {
+        code: exitCode,
+        durationMs,
+        output: lines.join('\n'),
+      };
+    } finally {
+      clearTimeout(timer);
+      options?.signal?.removeEventListener('abort', onAbort);
+    }
   }
 
   async getAgentStatus(): Promise<AgentStatusInfo> {

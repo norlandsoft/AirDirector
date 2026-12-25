@@ -183,6 +183,99 @@ export interface AgentRollbackResult {
   message: string;
 }
 
+export const WorkstationProvisionScopeSchema = z.enum(['workflows', 'nodes', 'models']);
+export type WorkstationProvisionScope = z.infer<typeof WorkstationProvisionScopeSchema>;
+
+export const WorkstationModelMirrorSchema = z.enum(['hf-mirror', 'modelscope']);
+export type WorkstationModelMirror = z.infer<typeof WorkstationModelMirrorSchema>;
+
+export const WorkstationProvisionSyncInputSchema = z.object({
+  scopes: z.array(WorkstationProvisionScopeSchema).min(1),
+  restartOnNodes: z.boolean().optional().default(true),
+  modelMirror: WorkstationModelMirrorSchema.optional().default('hf-mirror'),
+});
+
+export type WorkstationProvisionSyncInput = z.input<typeof WorkstationProvisionSyncInputSchema>;
+
+export interface WorkstationInspectedWorkflow {
+  id: string;
+  name: string;
+  file: string;
+  relPath: string;
+  bytes: number;
+  sha256: string;
+  present: boolean;
+  shaMatch: boolean;
+  serverBytes: number | null;
+}
+
+export interface WorkstationInspectedNodeType {
+  name: string;
+  present: boolean;
+}
+
+export interface WorkstationInspectedNodePack {
+  name: string;
+  repo?: string;
+  installed: boolean;
+  nodeTypes: WorkstationInspectedNodeType[];
+  ok: boolean;
+}
+
+export interface WorkstationInspectedModel {
+  path: string;
+  repo: string;
+  sourcePath: string;
+  sizeLabel: string;
+  present: boolean;
+  bytes: number | null;
+  downloadable: boolean;
+}
+
+export interface WorkstationResourceInspection {
+  workstationId: string;
+  checkedAt: string;
+  objectInfoReachable: boolean;
+  autodlFsAvailable: boolean | null;
+  modelsRealDir?: string;
+  workflows: WorkstationInspectedWorkflow[];
+  customNodes: WorkstationInspectedNodePack[];
+  coreNodes: WorkstationInspectedNodeType[];
+  models: WorkstationInspectedModel[];
+  summary: {
+    workflows: { present: number; total: number };
+    customNodes: { present: number; total: number };
+    coreNodes: { present: number; total: number };
+    models: { present: number; total: number; downloadableMissing: number };
+    inSync: boolean;
+  };
+  missing: string[];
+}
+
+export interface WorkstationProvisionProgress {
+  workstationId: string;
+  stage: 'inspect' | 'workflows' | 'nodes' | 'restart' | 'models' | 'done' | 'error';
+  message: string;
+  scope?: WorkstationProvisionScope;
+  current?: number;
+  total?: number;
+  logLine?: string;
+}
+
+export interface WorkstationProvisionSyncResult {
+  ok: boolean;
+  workstationId: string;
+  scopes: WorkstationProvisionScope[];
+  workflowsPushed: string[];
+  nodesUpdated: boolean;
+  restartedComfy: boolean;
+  modelsDownloaded: string[];
+  modelsSkipped: string[];
+  log: string;
+  inspection: WorkstationResourceInspection | null;
+  message: string;
+}
+
 export const PLATFORM_WORKSPACE_SUBDIRS = [
   'config',
   'library',

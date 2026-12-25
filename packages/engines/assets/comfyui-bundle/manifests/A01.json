@@ -1,0 +1,47 @@
+{
+ "id": "A01",
+ "workflow": "A01-图片4K放大",
+ "version": 2,
+ "primary": true,
+ "internal": true,
+ "domain": "aux",
+ "outputs": {
+  "count": 1,
+  "media": "image"
+ },
+ "extension": "jpg",
+ "refs": [
+  {
+   "node": "2",
+   "role": "source",
+   "required": true
+  }
+ ],
+ "params": [
+  {
+   "node": "3",
+   "input": "upscale",
+   "role": "scale"
+  },
+  {
+   "node": "3",
+   "input": "seed",
+   "role": "seed"
+  },
+  {
+   "node": "4",
+   "input": "width",
+   "role": "width"
+  },
+  {
+   "node": "4",
+   "input": "height",
+   "role": "height"
+  },
+  {
+   "node": "6",
+   "input": "alpha",
+   "role": "sharpenAlpha"
+  }
+ ]
+}

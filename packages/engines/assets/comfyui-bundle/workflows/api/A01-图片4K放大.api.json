@@ -1,0 +1,80 @@
+{
+ "1": {
+  "class_type": "VOSR2ModelLoader",
+  "inputs": {
+   "model": "VOSR2",
+   "dtype": "default"
+  }
+ },
+ "2": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "source.png"
+  }
+ },
+ "3": {
+  "class_type": "VOSR2Upscale",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "image": [
+    "2",
+    0
+   ],
+   "upscale": 2,
+   "seed": 42,
+   "color_alignment": "wavelet",
+   "tile_size": 512,
+   "tile_overlap": 32,
+   "vae_tile_size": 1024,
+   "vae_tile_overlap": 32
+  }
+ },
+ "4": {
+  "class_type": "ImageScale",
+  "inputs": {
+   "upscale_method": "lanczos",
+   "width": 3840,
+   "height": 2160,
+   "crop": "disabled",
+   "image": [
+    "3",
+    0
+   ]
+  }
+ },
+ "5": {
+  "class_type": "GemSaveImageAdvanced",
+  "inputs": {
+   "images": [
+    "6",
+    0
+   ],
+   "filename_prefix": "hq/A01-upscale",
+   "format": "jpg",
+   "bit_depth": "8-bit",
+   "input_color_space": "sRGB",
+   "channels": "auto",
+   "avif_crf": 18,
+   "jpg_quality_mode": "auto (min size @ target PSNR)",
+   "jpg_quality": 96,
+   "jpg_target_psnr": 47,
+   "jpg_subsampling": "4:4:4 (no chroma loss)",
+   "jpg_pick_smaller_layout": true
+  }
+ },
+ "6": {
+  "class_type": "ImageSharpen",
+  "inputs": {
+   "image": [
+    "4",
+    0
+   ],
+   "sharpen_radius": 2,
+   "sigma": 1,
+   "alpha": 0.05
+  }
+ }
+}

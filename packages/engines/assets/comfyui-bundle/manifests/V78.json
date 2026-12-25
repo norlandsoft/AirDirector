@@ -1,0 +1,127 @@
+{
+  "id": "V78",
+  "workflow": "V78-参考生视频",
+  "version": 1,
+  "primary": true,
+  "outputs": {
+    "count": 1,
+    "media": "video"
+  },
+  "extension": "mp4",
+  "domain": "video",
+  "shotVideo": {
+    "promptMode": "ref2v",
+    "keepNativeSize": true
+  },
+  "refs": [
+    {
+      "node": "235",
+      "role": "reference",
+      "required": true
+    },
+    {
+      "node": "270",
+      "role": "reference2",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "271",
+      "role": "reference3",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "272",
+      "role": "reference4",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "273",
+      "role": "reference5",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "274",
+      "role": "reference6",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "283",
+      "role": "reference7",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "284",
+      "role": "reference8",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "285",
+      "role": "reference9",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "276",
+      "role": "video1",
+      "input": "video",
+      "removeWhenUnused": true
+    }
+  ],
+  "params": [
+    {
+      "node": "217",
+      "input": "value",
+      "role": "prompt"
+    },
+    {
+      "node": "129",
+      "input": "noise_seed",
+      "role": "seed"
+    },
+    {
+      "node": "268",
+      "input": "ref_image_size",
+      "role": "refImageSize"
+    },
+    {
+      "node": "236",
+      "input": "value",
+      "role": "durationSec"
+    },
+    {
+      "node": "163",
+      "input": "steps",
+      "role": "steps"
+    },
+    {
+      "node": "264",
+      "input": "step",
+      "role": "splitStep"
+    },
+    {
+      "node": "115",
+      "input": "megapixels",
+      "role": "megapixels"
+    },
+    {
+      "node": "267",
+      "input": "value",
+      "role": "upscaling"
+    },
+    {
+      "node": "282",
+      "input": "width",
+      "role": "cropWidth"
+    },
+    {
+      "node": "282",
+      "input": "height",
+      "role": "cropHeight"
+    }
+  ],
+  "chunkFeedForward": {
+    "node": "901",
+    "model": "229",
+    "chunks": 2,
+    "seqThreshold": 4096
+  }
+}

@@ -1,0 +1,68 @@
+diffusion_models/qwen_image_2.1_int8_convrot.safetensors|Comfy-Org/Qwen-Image-2.1|diffusion_models/qwen_image_2.1_int8_convrot.safetensors|7.26GB
+text_encoders/qwen3vl_8b_int8_convrot.safetensors|Comfy-Org/Qwen-Image-2.1|text_encoders/qwen3vl_8b_int8_convrot.safetensors|9.35GB
+vae/qwen_image_2.1_vae_bf16.safetensors|Comfy-Org/Qwen-Image-2.1|vae/qwen_image_2.1_vae_bf16.safetensors|0.68GB
+# G02 可选风格 LoRA（Qwen-Image 2.1，35mm 胶片质感；默认关闭，设置 → 画面风格可开启）
+loras/krea2_film.safetensors|HuggingbaseHuggingbase/FlixTest|Lora-Fetch/krea2_film_texture_qwen21_r64_000002500.safetensors|304.05MB
+# ===== MiniMax H3-Image 模型（G11/G12 工作流已删除；模型保留登记）：文本编码器复用 H3 视频的 32B NVFP4 =====
+diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3-Image|diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors|20.98GB
+vae/minimax_h3_image_vae_fp16.safetensors|Comfy-Org/MiniMax-H3-Image|vae/minimax_h3_image_vae_fp16.safetensors|1.17GB
+vae/minimax_h3_video_vae_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|vae/minimax_h3_video_vae_int8_convrot.safetensors|2.81GB
+vae/minimax_h3_audio_vae_fp32.safetensors|Comfy-Org/MiniMax-H3|vae/minimax_h3_audio_vae_fp32.safetensors|0.61GB
+text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors|Comfy-Org/MiniMax-H3|text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors|15.69GB
+latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors|LBH-123-AI/Minimax_h3_latent_Upscaler|minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors|0.69GB
+# ===== MiniMax-H3 官方 base（fl2va / ref2va 的 pruned 版）与 V78 定版 Singularity V2 =====
+diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors|20.97GB
+diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors|20.97GB
+diffusion_models/Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors|-|-|20.97GB
+# V78 主模型配套的 Ref2V Turbo LoRA（定版 8step 768p 强度 0.88；4step 保留登记）
+loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors|Comfy-Org/MiniMax-H3|loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors|1.96GB
+loras/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors|-|-|1.96GB
+vae_approx/taeh3.safetensors|Kijai/MiniMax-H3-TAE|vae_approx/taeh3.safetensors|0.01GB
+diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors|Comfy-Org/RelayVSR|diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors|5.16GB
+vae/relayvsr_flash_vae_x2_fp32.safetensors|Comfy-Org/RelayVSR|vae/relayvsr_flash_vae_x2_fp32.safetensors|0.12GB
+# V80 首尾帧生视频用官方 fl2va 主模型与 DMAD 蒸馏 LoRA（PDMD 模型保留登记，UI 节点已旁路）
+diffusion_models/s3_raw_int8.safetensors|SulphurAI/Sulphur-3|quantized/s3_raw_int8.safetensors|20.95GB
+loras/dmad_minimax_h3_8step_full_critic_comfyui.safetensors|ZhengmingYu/DMAD|minimax_h3/dmad_minimax_h3_8step_full_critic_comfyui.safetensors|1.96GB
+loras/minimax_h3_pdmd_4nfe_comfyui_v6.safetensors|Iwannapose/minimax_h3_pdmd_4nfe_comfyui|minimax_h3_pdmd_4nfe_comfyui_v6.safetensors|1.96GB
+# Qwen3-TTS 0.6B Base（音色克隆：超过 3 秒的参考声音 → 固定句 3 秒成品）
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/config.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|config.json|4.5KB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/configuration.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|configuration.json|0.1KB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/generation_config.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|generation_config.json|0.3KB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/merges.txt|Qwen/Qwen3-TTS-12Hz-0.6B-Base|merges.txt|1.7MB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/model.safetensors|Qwen/Qwen3-TTS-12Hz-0.6B-Base|model.safetensors|1.83GB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/preprocessor_config.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|preprocessor_config.json|0.2KB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/speech_tokenizer/config.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|speech_tokenizer/config.json|2.3KB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/speech_tokenizer/configuration.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|speech_tokenizer/configuration.json|0.1KB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/speech_tokenizer/model.safetensors|Qwen/Qwen3-TTS-12Hz-0.6B-Base|speech_tokenizer/model.safetensors|0.68GB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/speech_tokenizer/preprocessor_config.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|speech_tokenizer/preprocessor_config.json|0.3KB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/tokenizer_config.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|tokenizer_config.json|7.3KB
+qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/vocab.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|vocab.json|2.8MB
+# Qwen3-TTS 共享音频 tokenizer（节点启动时按需加载）
+qwen-tts/Qwen3-TTS-Tokenizer-12Hz/config.json|Qwen/Qwen3-TTS-Tokenizer-12Hz|config.json|2.3KB
+qwen-tts/Qwen3-TTS-Tokenizer-12Hz/configuration.json|Qwen/Qwen3-TTS-Tokenizer-12Hz|configuration.json|0.1KB
+qwen-tts/Qwen3-TTS-Tokenizer-12Hz/model.safetensors|Qwen/Qwen3-TTS-Tokenizer-12Hz|model.safetensors|0.68GB
+qwen-tts/Qwen3-TTS-Tokenizer-12Hz/preprocessor_config.json|Qwen/Qwen3-TTS-Tokenizer-12Hz|preprocessor_config.json|0.3KB
+# ===== A01 图片 4K 放大（VOSR2 bundle）=====
+# 目标目录固定 models/vosr2/VOSR2/（子目录名 = VOSR2ModelLoader 的 model 取值）。
+# DINOv2 由加载器首跑把 .pth 转成 .safetensors 后落位，平台直接按转换后的文件检查。
+vosr2/VOSR2/args.json|CSWRY/VOSR|VOSR2/args.json|816B
+vosr2/VOSR2/checkpoints/ema_model.safetensors|CSWRY/VOSR|VOSR2/checkpoints/ema_model.safetensors|5.58GB
+vosr2/VOSR2/Qwen-Image-vae-2d/config.json|CSWRY/VOSR|Qwen-Image-vae-2d/config.json|811B
+vosr2/VOSR2/Qwen-Image-vae-2d/diffusion_pytorch_model.safetensors|CSWRY/VOSR|Qwen-Image-vae-2d/diffusion_pytorch_model.safetensors|0.17GB
+vosr2/VOSR2/dinov2_vitl14.safetensors|-|-|1.16GB
+# ===== A02 图片 4K 放大（Kandinsky ImageSR 2.0，NidAll 单文件 + FLUX VAE）=====
+# 权重为单文件 safetensors；VAE 使用官方 Kandinsky bundle 内的 FLUX.1-schnell VAE。
+diffusion_models/kandinsky_imagesr2_bf16.safetensors|NidAll/Kandinsky-ImageSR-2.0-ComfyUI|kandinsky-imagesr-2.0-bf16.safetensors|7.95GB
+vae/ae.safetensors|kandinskylab/Kandinsky-ImageSR-2.0|vae/diffusion_pytorch_model.safetensors|167.7MB
+# ===== A03 局部移除 / A04 局部重绘 / A05 图片融合（Qwen-Image 2.1 Turbo）=====
+# Turbo 主模型沿用同一套 qwen3vl 文本编码器与 Qwen-Image 2.1 VAE（见上方基础三件套）。
+# 两个 LoRA 来自 GooHAI 仓库：移除 LoRA 用于 A03，一致性无偏移 LoRA 用于 A04。
+# A06 抠图沿用上方 Qwen-Image 2.1 基础三件套，不新增模型。
+diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors|Comfy-Org/Qwen-Image-2.1|diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors|7.26GB
+loras/Qwen2.1_万物移除Remove_GH.safetensors|GooHAI/Qwen-image-2.1_loras|Qwen2.1_万物移除Remove_GH.safetensors|159.4MB
+loras/Qwen2.1 一致性无偏移_GH_V1.0.safetensors|GooHAI/Qwen-image-2.1_loras|Qwen2.1 一致性无偏移_GH_V1.0.safetensors|159.4MB
+# ===== A05 图片融合：Qwen-Image 2.1 一致性 LoRA（编辑保持原画面位置/减少重绘漂移）=====
+loras/qwen-image-2.1-consistency.safetensors|ausboss/Qwen-Image-2.1-Consistency-LoRA|qwen-image-2.1-consistency.safetensors|159.4MB
+# ===== A05 图片融合：Qwen-Image 2.1 融合 LoRA（Image Blend Fusion Edit，cranpeach，Civitai 2548669）=====
+# 无国内可下载来源（Civitai 地区限制），需手动放入 models/loras/；不参与自动下载。
+loras/Fusion_2000.safetensors|-|-|152.05MB

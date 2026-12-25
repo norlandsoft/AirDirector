@@ -5,6 +5,7 @@ import {
   type AssetGenerationProgress,
   type EngineHealthStatus,
   type TaskProgress,
+  type WorkstationProvisionProgress,
 } from '@airdirector/shared';
 
 const api: AirDirectorBridgeApi = {
@@ -108,6 +109,19 @@ const api: AirDirectorBridgeApi = {
   updateWorkstationAgent: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_UPDATE_AGENT, id),
   rollbackWorkstationAgent: (id) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_ROLLBACK_AGENT, id),
+  inspectWorkstationResources: (id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_INSPECT_RESOURCES, id),
+  syncWorkstationResources: (id, input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_SYNC_RESOURCES, id, input),
+  onWorkstationProvisionProgress: (cb) => {
+    const listener = (
+      _e: Electron.IpcRendererEvent,
+      progress: WorkstationProvisionProgress
+    ) => cb(progress);
+    ipcRenderer.on(IPC_CHANNELS.WORKSTATION_PROVISION_PROGRESS, listener);
+    return () =>
+      ipcRenderer.removeListener(IPC_CHANNELS.WORKSTATION_PROVISION_PROGRESS, listener);
+  },
   getWorkspaceConfig: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_GET_CONFIG),
   setWorkspaceDir: (input) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SET_DIR, input),
   resetWorkspaceDir: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_RESET_DEFAULT),

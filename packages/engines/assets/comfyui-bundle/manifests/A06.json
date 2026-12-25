@@ -1,0 +1,46 @@
+{
+ "id": "A06",
+ "workflow": "A06-抠图",
+ "version": 1,
+ "primary": true,
+ "domain": "aux",
+ "outputs": {
+  "count": 1,
+  "media": "image"
+ },
+ "extension": "png",
+ "refs": [
+  {
+   "node": "7",
+   "role": "source",
+   "required": true
+  }
+ ],
+ "params": [
+  {
+   "node": "5",
+   "input": "prompt",
+   "role": "prompt"
+  },
+  {
+   "node": "5",
+   "input": "negative_prompt",
+   "role": "negativePrompt"
+  },
+  {
+   "node": "5",
+   "input": "resolution",
+   "role": "resolution"
+  },
+  {
+   "node": "10",
+   "input": "seed",
+   "role": "seed"
+  },
+  {
+   "node": "10",
+   "input": "steps",
+   "role": "steps"
+  }
+ ]
+}

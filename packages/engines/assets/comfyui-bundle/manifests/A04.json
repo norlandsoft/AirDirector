@@ -1,0 +1,41 @@
+{
+ "id": "A04",
+ "workflow": "A04-局部重绘",
+ "version": 1,
+ "primary": true,
+ "domain": "aux",
+ "outputs": {
+  "count": 1,
+  "media": "image"
+ },
+ "extension": "png",
+ "refs": [
+  {
+   "node": "299",
+   "role": "source",
+   "required": true
+  },
+  {
+   "node": "298",
+   "role": "mask",
+   "required": true
+  }
+ ],
+ "params": [
+  {
+   "node": "255",
+   "input": "prompt",
+   "role": "prompt"
+  },
+  {
+   "node": "267",
+   "input": "noise_seed",
+   "role": "seed"
+  },
+  {
+   "node": "288",
+   "input": "值",
+   "role": "maxSize"
+  }
+ ]
+}

@@ -15,6 +15,7 @@ import {
   Square,
   Trash2,
   Undo2,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -24,6 +25,7 @@ import type {
   WorkstationRecord,
 } from '@airdirector/shared';
 import { ModalDialog } from './ModalDialog';
+import { WorkstationProvisionModal } from './WorkstationProvisionModal';
 import { useAppStore } from '../stores/useAppStore';
 
 interface FormState {
@@ -57,6 +59,7 @@ export function WorkstationsSection(): React.JSX.Element {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [logsModal, setLogsModal] = useState<{ title: string; content: string } | null>(null);
+  const [provisionWs, setProvisionWs] = useState<WorkstationRecord | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const handleCopy = async (key: string, text: string): Promise<void> => {
@@ -416,6 +419,18 @@ export function WorkstationsSection(): React.JSX.Element {
                     <PlugZap className="h-3 w-3 text-blue-400" />
                     <span>{zh ? '测试' : 'Test'}</span>
                   </button>
+                  {ws.agentUrl && (
+                    <button
+                      type="button"
+                      disabled={busyId === ws.id}
+                      onClick={() => setProvisionWs(ws)}
+                      title={zh ? '巡检并一键对齐工作流、自定义节点与模型' : 'Inspect & Sync Workflows, Nodes & Models'}
+                      className="flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/15 px-2 py-1 text-[11px] font-medium text-blue-200 hover:bg-blue-500/25 disabled:opacity-50"
+                    >
+                      <Wrench className="h-3 w-3 text-blue-300" />
+                      <span>{zh ? '巡检/对齐' : 'Inspect/Sync'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busyId === ws.id}
@@ -551,6 +566,12 @@ export function WorkstationsSection(): React.JSX.Element {
           ))}
         </div>
       )}
+
+      <WorkstationProvisionModal
+        workstation={provisionWs}
+        onClose={() => setProvisionWs(null)}
+        zh={zh}
+      />
 
       <ModalDialog
         open={Boolean(logsModal)}

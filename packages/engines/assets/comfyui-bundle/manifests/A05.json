@@ -1,0 +1,101 @@
+{
+  "id": "A05",
+  "workflow": "A05-图片融合",
+  "version": 1,
+  "primary": true,
+  "domain": "aux",
+  "outputs": {
+    "count": 1,
+    "media": "image"
+  },
+  "extension": "png",
+  "refs": [
+    {
+      "node": "10",
+      "role": "background",
+      "required": true
+    },
+    {
+      "node": "11",
+      "role": "subject",
+      "required": true
+    }
+  ],
+  "params": [
+    {
+      "node": "4",
+      "input": "prompt",
+      "role": "prompt"
+    },
+    {
+      "node": "4",
+      "input": "negative_prompt",
+      "role": "negativePrompt"
+    },
+    {
+      "node": "4",
+      "input": "resolution",
+      "role": "resolution"
+    },
+    {
+      "node": "5",
+      "input": "seed",
+      "role": "seed"
+    },
+    {
+      "node": "5",
+      "input": "steps",
+      "role": "steps"
+    },
+    {
+      "node": "31",
+      "input": "prompt",
+      "role": "cutPrompt"
+    },
+    {
+      "node": "31",
+      "input": "resolution",
+      "role": "cutResolution"
+    },
+    {
+      "node": "32",
+      "input": "seed",
+      "role": "cutSeed"
+    },
+    {
+      "node": "32",
+      "input": "steps",
+      "role": "cutSteps"
+    },
+    {
+      "node": "16",
+      "input": "x",
+      "role": "x"
+    },
+    {
+      "node": "16",
+      "input": "y",
+      "role": "y"
+    },
+    {
+      "node": "16",
+      "input": "width",
+      "role": "width"
+    },
+    {
+      "node": "16",
+      "input": "height",
+      "role": "height"
+    },
+    {
+      "node": "36",
+      "input": "strength_model",
+      "role": "fusionStrength"
+    },
+    {
+      "node": "37",
+      "input": "strength_model",
+      "role": "consistencyStrength"
+    }
+  ]
+}

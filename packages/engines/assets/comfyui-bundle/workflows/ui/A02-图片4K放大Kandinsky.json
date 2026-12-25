@@ -1,0 +1,689 @@
+{
+  "id": "a02b1f7e-2a4c-4f6f-9f0e-6a1b2c3d4e5f",
+  "revision": 0,
+  "last_node_id": 7,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "KandinskyImageSR2Loader",
+      "pos": [
+        100,
+        90
+      ],
+      "size": [
+        300,
+        130
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "model_name",
+          "name": "model_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "model_name"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "compute_dtype",
+          "name": "compute_dtype",
+          "type": "COMBO",
+          "widget": {
+            "name": "compute_dtype"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "fast_gelu_fusion",
+          "name": "fast_gelu_fusion",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "fast_gelu_fusion"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "exact_mode",
+          "name": "exact_mode",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "exact_mode"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KandinskyImageSR2Loader"
+      },
+      "widgets_values": [
+        "kandinsky_imagesr2_bf16.safetensors",
+        "bfloat16",
+        false,
+        false
+      ],
+      "widgets_values_named": {
+        "model_name": "kandinsky_imagesr2_bf16.safetensors",
+        "compute_dtype": "bfloat16",
+        "fast_gelu_fusion": false,
+        "exact_mode": false
+      }
+    },
+    {
+      "id": 2,
+      "type": "LoadImage",
+      "pos": [
+        100,
+        270
+      ],
+      "size": [
+        300,
+        110
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "图像",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "选择文件上传",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        },
+        {
+          "localized_name": "遮罩",
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "source.png",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "source.png",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 7,
+      "type": "VAELoader",
+      "pos": [
+        100,
+        430
+      ],
+      "size": [
+        300,
+        60
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "vae_name",
+          "name": "vae_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "ae.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "ae.safetensors"
+      }
+    },
+    {
+      "id": 3,
+      "type": "KandinskyImageSR2Upscale",
+      "pos": [
+        500,
+        90
+      ],
+      "size": [
+        340,
+        246
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        },
+        {
+          "localized_name": "vae",
+          "name": "vae",
+          "type": "VAE",
+          "link": 6
+        },
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "localized_name": "upscale_factor",
+          "name": "upscale_factor",
+          "type": "COMBO",
+          "widget": {
+            "name": "upscale_factor"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "creativity",
+          "name": "creativity",
+          "type": "INT",
+          "widget": {
+            "name": "creativity"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "overlap",
+          "name": "overlap",
+          "type": "FLOAT",
+          "widget": {
+            "name": "overlap"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "tile_batch_size",
+          "name": "tile_batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "tile_batch_size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "one_step_t_override",
+          "name": "one_step_t_override",
+          "type": "COMBO",
+          "widget": {
+            "name": "one_step_t_override"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "vae_decode_mode",
+          "name": "vae_decode_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae_decode_mode"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KandinskyImageSR2Upscale"
+      },
+      "widgets_values": [
+        "2",
+        1,
+        0.25,
+        1,
+        "auto",
+        "fast_pixel_blend"
+      ],
+      "widgets_values_named": {
+        "upscale_factor": "2",
+        "creativity": 1,
+        "overlap": 0.25,
+        "tile_batch_size": 1,
+        "one_step_t_override": "auto",
+        "vae_decode_mode": "fast_pixel_blend"
+      }
+    },
+    {
+      "id": 4,
+      "type": "ImageScale",
+      "pos": [
+        900,
+        90
+      ],
+      "size": [
+        270,
+        130
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "图像",
+          "name": "image",
+          "type": "IMAGE",
+          "link": 3
+        },
+        {
+          "localized_name": "缩放算法",
+          "name": "upscale_method",
+          "type": "COMBO",
+          "widget": {
+            "name": "upscale_method"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "宽度",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "高度",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "裁剪",
+          "name": "crop",
+          "type": "COMBO",
+          "widget": {
+            "name": "crop"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        "lanczos",
+        3840,
+        2160,
+        "disabled"
+      ],
+      "widgets_values_named": {
+        "upscale_method": "lanczos",
+        "width": 3840,
+        "height": 2160,
+        "crop": "disabled"
+      }
+    },
+    {
+      "id": 6,
+      "type": "ImageSharpen",
+      "pos": [
+        900,
+        270
+      ],
+      "size": [
+        270,
+        130
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "图像",
+          "name": "image",
+          "type": "IMAGE",
+          "link": 4
+        },
+        {
+          "localized_name": "锐化半径",
+          "name": "sharpen_radius",
+          "type": "INT",
+          "widget": {
+            "name": "sharpen_radius"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "sigma",
+          "name": "sigma",
+          "type": "FLOAT",
+          "widget": {
+            "name": "sigma"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "alpha",
+          "name": "alpha",
+          "type": "FLOAT",
+          "widget": {
+            "name": "alpha"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageSharpen"
+      },
+      "widgets_values": [
+        2,
+        1,
+        0.05
+      ],
+      "widgets_values_named": {
+        "sharpen_radius": 2,
+        "sigma": 1,
+        "alpha": 0.05
+      }
+    },
+    {
+      "id": 5,
+      "type": "GemSaveImageAdvanced",
+      "pos": [
+        1240,
+        90
+      ],
+      "size": [
+        390,
+        298
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 5
+        },
+        {
+          "localized_name": "filename_prefix",
+          "name": "filename_prefix",
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "format",
+          "name": "format",
+          "type": "COMBO",
+          "widget": {
+            "name": "format"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "bit_depth",
+          "name": "bit_depth",
+          "type": "COMBO",
+          "widget": {
+            "name": "bit_depth"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "input_color_space",
+          "name": "input_color_space",
+          "type": "COMBO",
+          "widget": {
+            "name": "input_color_space"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "channels",
+          "name": "channels",
+          "type": "COMBO",
+          "widget": {
+            "name": "channels"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "avif_crf",
+          "name": "avif_crf",
+          "type": "INT",
+          "widget": {
+            "name": "avif_crf"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "jpg_quality_mode",
+          "name": "jpg_quality_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "jpg_quality_mode"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "jpg_quality",
+          "name": "jpg_quality",
+          "type": "INT",
+          "widget": {
+            "name": "jpg_quality"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "jpg_target_psnr",
+          "name": "jpg_target_psnr",
+          "type": "FLOAT",
+          "widget": {
+            "name": "jpg_target_psnr"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "jpg_subsampling",
+          "name": "jpg_subsampling",
+          "type": "COMBO",
+          "widget": {
+            "name": "jpg_subsampling"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "jpg_pick_smaller_layout",
+          "name": "jpg_pick_smaller_layout",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "jpg_pick_smaller_layout"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "GemSaveImageAdvanced"
+      },
+      "widgets_values": [
+        "hq/A02-kandinsky",
+        "jpg",
+        "8-bit",
+        "sRGB",
+        "auto",
+        18,
+        "auto (min size @ target PSNR)",
+        96,
+        47,
+        "4:4:4 (no chroma loss)",
+        true
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "hq/A02-kandinsky",
+        "format": "jpg",
+        "bit_depth": "8-bit",
+        "input_color_space": "sRGB",
+        "channels": "auto",
+        "avif_crf": 18,
+        "jpg_quality_mode": "auto (min size @ target PSNR)",
+        "jpg_quality": 96,
+        "jpg_target_psnr": 47,
+        "jpg_subsampling": "4:4:4 (no chroma loss)",
+        "jpg_pick_smaller_layout": true
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      3,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      2,
+      "IMAGE"
+    ],
+    [
+      6,
+      7,
+      0,
+      3,
+      1,
+      "VAE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      4,
+      0,
+      6,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      6,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.9,
+      "offset": [
+        416,
+        110
+      ]
+    }
+  },
+  "version": 0.4
+}

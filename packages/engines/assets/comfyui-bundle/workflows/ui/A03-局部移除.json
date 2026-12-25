@@ -1,0 +1,1846 @@
+{
+ "id": "701bbecc-aba6-4a23-93f0-a0a14cb339ca",
+ "revision": 0,
+ "last_node_id": 300,
+ "last_link_id": 30,
+ "nodes": [
+  {
+   "id": 36,
+   "type": "Note",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    1500,
+    80
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {
+    "text": "A03 · Qwen-Image 2.1 局部移除（Turbo 少步）｜在源图节点右键 Open in MaskEditor 画遮罩"
+   },
+   "widgets_values": [
+    "A03 · Qwen-Image 2.1 局部移除（Turbo 少步）｜在源图节点右键 Open in MaskEditor 画遮罩"
+   ]
+  },
+  {
+   "id": 8,
+   "type": "UNETLoader",
+   "pos": [
+    1960,
+    410
+   ],
+   "size": [
+    330,
+    100
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 1,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "UNETLoader",
+    "cnr_id": "comfy-core",
+    "ver": "0.37.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      30
+     ]
+    }
+   ],
+   "widgets_values": [
+    "qwen_image_2.1_turbo_int8_convrot.safetensors",
+    "default"
+   ],
+   "widgets_values_named": {
+    "unet_name": "qwen_image_2.1_turbo_int8_convrot.safetensors",
+    "weight_dtype": "default"
+   },
+   "color": "#346279",
+   "bgcolor": "#204e65",
+   "title": "Qwen-Image 2.1 Turbo"
+  },
+  {
+   "id": 9,
+   "type": "CLIPLoader",
+   "pos": [
+    1960,
+    170
+   ],
+   "size": [
+    330,
+    110
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 2,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "CLIPLoader",
+    "cnr_id": "comfy-core",
+    "ver": "0.37.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "widgets_values": [
+    "qwen3vl_8b_int8_convrot.safetensors",
+    "qwen_image",
+    "default"
+   ],
+   "widgets_values_named": {
+    "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+    "type": "qwen_image",
+    "device": "default"
+   },
+   "color": "#346279",
+   "bgcolor": "#204e65",
+   "title": "Qwen3-VL 文本编码"
+  },
+  {
+   "id": 10,
+   "type": "VAELoader",
+   "pos": [
+    1960,
+    310
+   ],
+   "size": [
+    330,
+    70
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 3,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "VAELoader",
+    "cnr_id": "comfy-core",
+    "ver": "0.37.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      14,
+      26
+     ]
+    }
+   ],
+   "widgets_values": [
+    "qwen_image_2.1_vae_bf16.safetensors"
+   ],
+   "widgets_values_named": {
+    "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+   },
+   "color": "#346279",
+   "bgcolor": "#204e65",
+   "title": "Qwen-Image 2.1 VAE"
+  },
+  {
+   "id": 217,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    1960,
+    540
+   ],
+   "size": [
+    285,
+    100
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 4,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "LoraLoaderModelOnly",
+    "cnr_id": "comfy-core",
+    "ver": "0.39.2",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 30
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      18
+     ]
+    }
+   ],
+   "widgets_values": [
+    "Qwen2.1_万物移除Remove_GH.safetensors",
+    1
+   ],
+   "widgets_values_named": {
+    "lora_name": "Qwen2.1_万物移除Remove_GH.safetensors",
+    "strength_model": 1
+   },
+   "color": "#54726c",
+   "bgcolor": "#405e58",
+   "title": "万物移除 LoRA"
+  },
+  {
+   "id": 288,
+   "type": "GoohaiUniversalSlider",
+   "pos": [
+    1000,
+    650
+   ],
+   "size": [
+    570,
+    135
+   ],
+   "flags": {
+    "pinned": true
+   },
+   "order": 5,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "GoohaiUniversalSlider",
+    "sliderType": "int",
+    "sliderMin": 1024,
+    "sliderMax": 3840,
+    "sliderStep": 128,
+    "sliderLabel": "值",
+    "sliderColor": "#66c4ff",
+    "widget_ue_connectable": {}
+   },
+   "inputs": [
+    {
+     "name": "值",
+     "type": "FLOAT",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "*",
+     "type": "*",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "最大采样尺寸（长边）",
+   "widgets_values": [
+    2048,
+    "int"
+   ],
+   "widgets_values_named": {
+    "值": 2048,
+    "output_type": "int"
+   },
+   "color": "#2D384D",
+   "bgcolor": "#2D384D"
+  },
+  {
+   "id": 201,
+   "type": "GH_MaskCropV2",
+   "pos": [
+    1000,
+    170
+   ],
+   "size": [
+    270,
+    290
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 6,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "GH_MaskCropV2",
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {},
+    "aux_id": "goohai/Goohaitools-comfyui"
+   },
+   "inputs": [
+    {
+     "name": "图像",
+     "type": "IMAGE",
+     "link": 1
+    },
+    {
+     "name": "遮罩",
+     "type": "MASK",
+     "link": 2
+    },
+    {
+     "name": "遮罩填充",
+     "type": "BOOLEAN",
+     "link": null
+    },
+    {
+     "name": "扩展系数上",
+     "type": "FLOAT",
+     "link": null
+    },
+    {
+     "name": "扩展系数下",
+     "type": "FLOAT",
+     "link": null
+    },
+    {
+     "name": "扩展系数左",
+     "type": "FLOAT",
+     "link": null
+    },
+    {
+     "name": "扩展系数右",
+     "type": "FLOAT",
+     "link": null
+    },
+    {
+     "name": "输出尺寸",
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "name": "自定义宽",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "自定义高",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "倍数取整",
+     "type": "INT",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "接缝",
+     "type": "SEAM",
+     "links": [
+      27
+     ]
+    },
+    {
+     "name": "裁剪图像",
+     "type": "IMAGE",
+     "links": [
+      3
+     ]
+    },
+    {
+     "name": "裁剪遮罩",
+     "type": "MASK",
+     "links": [
+      5,
+      12
+     ]
+    }
+   ],
+   "widgets_values": [
+    true,
+    1.3,
+    1.4,
+    1.4,
+    1.4,
+    "原像素",
+    1024,
+    1024,
+    0
+   ],
+   "widgets_values_named": {
+    "遮罩填充": true,
+    "扩展系数上": 1.3,
+    "扩展系数下": 1.4,
+    "扩展系数左": 1.4,
+    "扩展系数右": 1.4,
+    "输出尺寸": "原像素",
+    "自定义宽": 1024,
+    "自定义高": 1024,
+    "倍数取整": 0
+   },
+   "title": "遮罩裁剪 V2"
+  },
+  {
+   "id": 204,
+   "type": "GulfSeaImageMergeMask",
+   "pos": [
+    1320,
+    170
+   ],
+   "size": [
+    270,
+    170
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 7,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "GulfSeaImageMergeMask",
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {},
+    "aux_id": "goohai/Goohaitools-comfyui"
+   },
+   "inputs": [
+    {
+     "name": "背景图",
+     "type": "IMAGE",
+     "link": 3
+    },
+    {
+     "name": "覆盖图",
+     "type": "IMAGE",
+     "link": 4
+    },
+    {
+     "name": "透明度",
+     "type": "FLOAT",
+     "link": null
+    },
+    {
+     "name": "遮罩扩展",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "模糊半径",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "匹配图像大小",
+     "type": "BOOLEAN",
+     "link": null
+    },
+    {
+     "name": "遮罩",
+     "type": "MASK",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "图像",
+     "type": "IMAGE",
+     "links": [
+      6,
+      11
+     ]
+    }
+   ],
+   "widgets_values": [
+    0.4000000000000001,
+    0,
+    0,
+    true
+   ],
+   "widgets_values_named": {
+    "透明度": 0.4000000000000001,
+    "遮罩扩展": 0,
+    "模糊半径": 0,
+    "匹配图像大小": true
+   },
+   "title": "绿色标记合成"
+  },
+  {
+   "id": 207,
+   "type": "图像缩放范围孤海",
+   "pos": [
+    1320,
+    380
+   ],
+   "size": [
+    270,
+    155
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 8,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "图像缩放范围孤海",
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.5.2"
+    },
+    "widget_ue_connectable": {
+     "限制模式": true,
+     "最大尺寸": true,
+     "最小尺寸": true,
+     "整除数": true
+    },
+    "aux_id": "goohai/Goohaitools-comfyui"
+   },
+   "inputs": [
+    {
+     "name": "图像",
+     "type": "IMAGE",
+     "link": 6
+    },
+    {
+     "name": "遮罩",
+     "type": "MASK",
+     "link": null
+    },
+    {
+     "name": "限制模式",
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "name": "最小尺寸",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "最大尺寸",
+     "type": "INT",
+     "link": 7
+    },
+    {
+     "name": "整除数",
+     "type": "INT",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "图像",
+     "type": "IMAGE",
+     "links": [
+      8
+     ]
+    },
+    {
+     "name": "遮罩",
+     "type": "MASK",
+     "links": []
+    }
+   ],
+   "widgets_values": [
+    "长边",
+    768,
+    2048,
+    32
+   ],
+   "widgets_values_named": {
+    "限制模式": "长边",
+    "最小尺寸": 768,
+    "最大尺寸": 2048,
+    "整除数": 32
+   },
+   "color": "#432",
+   "bgcolor": "#653",
+   "title": "尺寸范围"
+  },
+  {
+   "id": 208,
+   "type": "Get Image Size",
+   "pos": [
+    1640,
+    170
+   ],
+   "size": [
+    260,
+    50
+   ],
+   "flags": {
+    "collapsed": false,
+    "disabled": false
+   },
+   "order": 9,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "Get Image Size",
+    "cnr_id": "masquerade-nodes-comfyui",
+    "ver": "432cb4d146a391b387a0cd25ace824328b5b61cf",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.5.2"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 8
+    }
+   ],
+   "outputs": [
+    {
+     "name": "width",
+     "type": "INT",
+     "links": [
+      9
+     ]
+    },
+    {
+     "name": "height",
+     "type": "INT",
+     "links": [
+      10
+     ]
+    }
+   ],
+   "title": "读取尺寸"
+  },
+  {
+   "id": 209,
+   "type": "图像缩放V2_孤海",
+   "pos": [
+    1640,
+    250
+   ],
+   "size": [
+    270,
+    350
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 10,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "图像缩放V2_孤海",
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.5.2"
+    },
+    "widget_ue_connectable": {
+     "宽度": true,
+     "缩放模式": true,
+     "填充颜色": true,
+     "固定方向": true,
+     "缩放方法": true,
+     "缩放插值": true,
+     "高度": true,
+     "执行条件": true,
+     "将边缩放到": true,
+     "整除数": true
+    },
+    "aux_id": "goohai/Goohaitools-comfyui"
+   },
+   "inputs": [
+    {
+     "name": "宽度",
+     "type": "INT",
+     "link": 9
+    },
+    {
+     "name": "高度",
+     "type": "INT",
+     "link": 10
+    },
+    {
+     "name": "缩放方法",
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "name": "将边缩放到",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "缩放插值",
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "name": "缩放模式",
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "name": "固定方向",
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "name": "执行条件",
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "name": "填充颜色",
+     "type": "GHCOLOR",
+     "link": null
+    },
+    {
+     "name": "整除数",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "图像",
+     "type": "IMAGE",
+     "link": 11
+    },
+    {
+     "name": "遮罩",
+     "type": "MASK",
+     "link": 12
+    }
+   ],
+   "outputs": [
+    {
+     "name": "图像",
+     "type": "IMAGE",
+     "links": [
+      15
+     ]
+    },
+    {
+     "name": "宽度",
+     "type": "INT",
+     "links": [
+      16
+     ]
+    },
+    {
+     "name": "高度",
+     "type": "INT",
+     "links": [
+      17
+     ]
+    },
+    {
+     "name": "遮罩",
+     "type": "MASK",
+     "links": []
+    }
+   ],
+   "widgets_values": [
+    512,
+    512,
+    "自定义宽高",
+    1024,
+    "Lanczos",
+    "拉伸",
+    "居中",
+    "总是",
+    "#364254",
+    0
+   ],
+   "widgets_values_named": {
+    "宽度": 512,
+    "高度": 512,
+    "缩放方法": "自定义宽高",
+    "将边缩放到": 1024,
+    "缩放插值": "Lanczos",
+    "缩放模式": "拉伸",
+    "固定方向": "居中",
+    "执行条件": "总是",
+    "填充颜色": "#364254",
+    "整除数": 0
+   },
+   "title": "尺寸对齐"
+  },
+  {
+   "id": 118,
+   "type": "TextEncodeQwenImage21GH",
+   "pos": [
+    2320,
+    170
+   ],
+   "size": [
+    280,
+    480
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 11,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "TextEncodeQwenImage21GH",
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {
+     "latent_height": true,
+     "latent_width": true,
+     "ref_image_size": true
+    },
+    "aux_id": "goohai/Goohaitools-comfyui"
+   },
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 13
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 14
+    },
+    {
+     "name": "mask",
+     "type": "MASK",
+     "link": null
+    },
+    {
+     "name": "image_01",
+     "type": "IMAGE",
+     "link": 15
+    },
+    {
+     "name": "image_02",
+     "type": "IMAGE",
+     "link": null
+    },
+    {
+     "name": "prompt",
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "name": "negative_prompt",
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "name": "latent_width",
+     "type": "INT",
+     "link": 16
+    },
+    {
+     "name": "latent_height",
+     "type": "INT",
+     "link": 17
+    },
+    {
+     "name": "mode",
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "name": "ref_image_size",
+     "type": "COMBO",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "links": [
+      19
+     ]
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "links": []
+    },
+    {
+     "name": "latent",
+     "type": "LATENT",
+     "links": [
+      24
+     ]
+    },
+    {
+     "name": "info",
+     "type": "QWEN_IMAGE_21_GH_RESTORE_INFO",
+     "links": []
+    }
+   ],
+   "widgets_values": [
+    "移除图像中的绿色区域",
+    "",
+    1024,
+    1024,
+    "填充",
+    "自动"
+   ],
+   "widgets_values_named": {
+    "prompt": "移除图像中的绿色区域",
+    "negative_prompt": "",
+    "latent_width": 1024,
+    "latent_height": 1024,
+    "mode": "填充",
+    "ref_image_size": "自动"
+   },
+   "color": "#323",
+   "bgcolor": "#535",
+   "title": "移除提示词编码"
+  },
+  {
+   "id": 267,
+   "type": "RandomNoise",
+   "pos": [
+    1640,
+    650
+   ],
+   "size": [
+    575,
+    90
+   ],
+   "flags": {
+    "collapsed": false,
+    "disabled": false
+   },
+   "order": 12,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "RandomNoise",
+    "cnr_id": "comfy-core",
+    "ver": "0.39.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "NOISE",
+     "type": "NOISE",
+     "links": [
+      20
+     ]
+    }
+   ],
+   "widgets_values": [
+    408728651782633,
+    "randomize"
+   ],
+   "widgets_values_named": {
+    "noise_seed": 408728651782633,
+    "control_after_generate": "randomize"
+   },
+   "color": "#223",
+   "bgcolor": "#335",
+   "title": "随机种子"
+  },
+  {
+   "id": 268,
+   "type": "KSamplerSelect",
+   "pos": [
+    2320,
+    760
+   ],
+   "size": [
+    287,
+    68
+   ],
+   "flags": {
+    "collapsed": false,
+    "disabled": false
+   },
+   "order": 13,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "KSamplerSelect",
+    "cnr_id": "comfy-core",
+    "ver": "0.39.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "SAMPLER",
+     "type": "SAMPLER",
+     "links": [
+      22
+     ]
+    }
+   ],
+   "widgets_values": [
+    "euler"
+   ],
+   "widgets_values_named": {
+    "sampler_name": "euler"
+   },
+   "color": "#323",
+   "bgcolor": "#535",
+   "title": "采样器"
+  },
+  {
+   "id": 271,
+   "type": "ManualSigmas",
+   "pos": [
+    2320,
+    850
+   ],
+   "size": [
+    270,
+    60
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 14,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "ManualSigmas",
+    "cnr_id": "comfy-core",
+    "ver": "0.39.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [
+    {
+     "name": "sigmas",
+     "type": "STRING",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "SIGMAS",
+     "type": "SIGMAS",
+     "links": [
+      23
+     ]
+    }
+   ],
+   "widgets_values": [
+    "1.0, 0.978453, 0.954180, 0.926626, 0.895080, 0.845148, 0.704534, 0.414568, 0.150000,0"
+   ],
+   "widgets_values_named": {
+    "sigmas": "1.0, 0.978453, 0.954180, 0.926626, 0.895080, 0.845148, 0.704534, 0.414568, 0.150000,0"
+   },
+   "title": "Turbo Sigma（固定）"
+  },
+  {
+   "id": 269,
+   "type": "BasicGuider",
+   "pos": [
+    2320,
+    680
+   ],
+   "size": [
+    270,
+    50
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 15,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "BasicGuider",
+    "cnr_id": "comfy-core",
+    "ver": "0.39.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 18
+    },
+    {
+     "name": "conditioning",
+     "type": "CONDITIONING",
+     "link": 19
+    }
+   ],
+   "outputs": [
+    {
+     "name": "GUIDER",
+     "type": "GUIDER",
+     "links": [
+      21
+     ]
+    }
+   ]
+  },
+  {
+   "id": 270,
+   "type": "SamplerCustomAdvanced",
+   "pos": [
+    2650,
+    170
+   ],
+   "size": [
+    284,
+    689
+   ],
+   "flags": {
+    "collapsed": false,
+    "disabled": false
+   },
+   "order": 16,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "SamplerCustomAdvanced",
+    "cnr_id": "comfy-core",
+    "ver": "0.39.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [
+    {
+     "name": "noise",
+     "type": "NOISE",
+     "link": 20
+    },
+    {
+     "name": "guider",
+     "type": "GUIDER",
+     "link": 21
+    },
+    {
+     "name": "sampler",
+     "type": "SAMPLER",
+     "link": 22
+    },
+    {
+     "name": "sigmas",
+     "type": "SIGMAS",
+     "link": 23
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 24
+    }
+   ],
+   "outputs": [
+    {
+     "name": "output",
+     "type": "LATENT",
+     "links": [
+      25
+     ]
+    },
+    {
+     "name": "denoised_output",
+     "type": "LATENT",
+     "links": []
+    }
+   ],
+   "color": "#223",
+   "bgcolor": "#335",
+   "title": "采样"
+  },
+  {
+   "id": 272,
+   "type": "VAEDecode",
+   "pos": [
+    2990,
+    170
+   ],
+   "size": [
+    270,
+    50
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 17,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "VAEDecode",
+    "cnr_id": "comfy-core",
+    "ver": "0.37.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 25
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 26
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      28
+     ]
+    }
+   ],
+   "title": "VAE 解码"
+  },
+  {
+   "id": 212,
+   "type": "GH_CropRestore",
+   "pos": [
+    2990,
+    280
+   ],
+   "size": [
+    270,
+    166
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 18,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "GH_CropRestore",
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {},
+    "aux_id": "goohai/Goohaitools-comfyui"
+   },
+   "inputs": [
+    {
+     "name": "接缝",
+     "type": "SEAM",
+     "link": 27
+    },
+    {
+     "name": "裁剪图像",
+     "type": "IMAGE",
+     "link": 28
+    },
+    {
+     "name": "遮罩扩展百分比",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "遮罩羽化百分比",
+     "type": "INT",
+     "link": null
+    },
+    {
+     "name": "裁剪遮罩",
+     "type": "MASK",
+     "link": null
+    },
+    {
+     "name": "背景图像",
+     "type": "IMAGE",
+     "link": null
+    },
+    {
+     "name": "颜色还原强度",
+     "type": "FLOAT",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "图像",
+     "type": "IMAGE",
+     "links": [
+      29
+     ]
+    }
+   ],
+   "widgets_values": [
+    4,
+    5,
+    1
+   ],
+   "widgets_values_named": {
+    "遮罩扩展百分比": 4,
+    "遮罩羽化百分比": 5,
+    "颜色还原强度": 1
+   },
+   "title": "裁剪恢复"
+  },
+  {
+   "id": 300,
+   "type": "SaveImage",
+   "pos": [
+    3320,
+    170
+   ],
+   "size": [
+    545,
+    780
+   ],
+   "flags": {
+    "collapsed": false,
+    "disabled": false
+   },
+   "order": 19,
+   "mode": 0,
+   "properties": {
+    "Node name for S&R": "SaveImage",
+    "cnr_id": "comfy-core",
+    "ver": "0.37.0",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 29
+    }
+   ],
+   "outputs": [
+    {
+     "name": "image_urls",
+     "type": "STRING",
+     "links": []
+    },
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": []
+    }
+   ],
+   "widgets_values": [
+    "af_a03_remove"
+   ],
+   "widgets_values_named": {
+    "filename_prefix": "ComfyUI"
+   },
+   "title": "保存图像"
+  },
+  {
+   "id": 299,
+   "type": "LoadImage",
+   "pos": [
+    40,
+    170
+   ],
+   "size": [
+    380,
+    500
+   ],
+   "flags": {},
+   "order": 20,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "图像",
+     "name": "image",
+     "type": "COMBO",
+     "widget": {
+      "name": "image"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "选择文件上传",
+     "name": "upload",
+     "type": "IMAGEUPLOAD",
+     "widget": {
+      "name": "upload"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      1
+     ]
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [
+      2
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadImage",
+    "cnr_id": "comfy-core",
+    "ver": "0.37.0"
+   },
+   "widgets_values": [
+    "source.png",
+    "image"
+   ],
+   "title": "源图"
+  },
+  {
+   "id": 205,
+   "type": "EmptyImage",
+   "pos": [
+    1000,
+    490
+   ],
+   "size": [
+    270,
+    110
+   ],
+   "flags": {},
+   "order": 22,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "宽度",
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "高度",
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "批量大小",
+     "name": "batch_size",
+     "type": "INT",
+     "widget": {
+      "name": "batch_size"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "颜色",
+     "name": "color",
+     "type": "INT",
+     "widget": {
+      "name": "color"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "EmptyImage",
+    "cnr_id": "comfy-core",
+    "ver": "0.37.0"
+   },
+   "widgets_values": [
+    512,
+    512,
+    1,
+    65280
+   ],
+   "title": "绿色画布"
+  }
+ ],
+ "links": [
+  [
+   1,
+   299,
+   0,
+   201,
+   0,
+   "IMAGE"
+  ],
+  [
+   2,
+   299,
+   1,
+   201,
+   1,
+   "MASK"
+  ],
+  [
+   3,
+   201,
+   1,
+   204,
+   0,
+   "IMAGE"
+  ],
+  [
+   4,
+   205,
+   0,
+   204,
+   1,
+   "IMAGE"
+  ],
+  [
+   5,
+   201,
+   2,
+   204,
+   6,
+   "MASK"
+  ],
+  [
+   6,
+   204,
+   0,
+   207,
+   0,
+   "IMAGE"
+  ],
+  [
+   7,
+   288,
+   0,
+   207,
+   4,
+   "*"
+  ],
+  [
+   8,
+   207,
+   0,
+   208,
+   0,
+   "IMAGE"
+  ],
+  [
+   9,
+   208,
+   0,
+   209,
+   0,
+   "INT"
+  ],
+  [
+   10,
+   208,
+   1,
+   209,
+   1,
+   "INT"
+  ],
+  [
+   11,
+   204,
+   0,
+   209,
+   10,
+   "IMAGE"
+  ],
+  [
+   12,
+   201,
+   2,
+   209,
+   11,
+   "MASK"
+  ],
+  [
+   13,
+   9,
+   0,
+   118,
+   0,
+   "CLIP"
+  ],
+  [
+   14,
+   10,
+   0,
+   118,
+   1,
+   "VAE"
+  ],
+  [
+   15,
+   209,
+   0,
+   118,
+   3,
+   "IMAGE"
+  ],
+  [
+   16,
+   209,
+   1,
+   118,
+   7,
+   "INT"
+  ],
+  [
+   17,
+   209,
+   2,
+   118,
+   8,
+   "INT"
+  ],
+  [
+   18,
+   217,
+   0,
+   269,
+   0,
+   "MODEL"
+  ],
+  [
+   19,
+   118,
+   0,
+   269,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   20,
+   267,
+   0,
+   270,
+   0,
+   "NOISE"
+  ],
+  [
+   21,
+   269,
+   0,
+   270,
+   1,
+   "GUIDER"
+  ],
+  [
+   22,
+   268,
+   0,
+   270,
+   2,
+   "SAMPLER"
+  ],
+  [
+   23,
+   271,
+   0,
+   270,
+   3,
+   "SIGMAS"
+  ],
+  [
+   24,
+   118,
+   2,
+   270,
+   4,
+   "LATENT"
+  ],
+  [
+   25,
+   270,
+   0,
+   272,
+   0,
+   "LATENT"
+  ],
+  [
+   26,
+   10,
+   0,
+   272,
+   1,
+   "VAE"
+  ],
+  [
+   27,
+   201,
+   0,
+   212,
+   0,
+   "SEAM"
+  ],
+  [
+   28,
+   272,
+   0,
+   212,
+   1,
+   "IMAGE"
+  ],
+  [
+   29,
+   212,
+   0,
+   300,
+   0,
+   "IMAGE"
+  ],
+  [
+   30,
+   8,
+   0,
+   217,
+   0,
+   "MODEL"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "原图",
+   "bounding": [
+    0,
+    110,
+    900,
+    880
+   ],
+   "color": "#b58b2a",
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "移除",
+   "bounding": [
+    960,
+    110,
+    2320,
+    1050
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "保存图像",
+   "bounding": [
+    3300,
+    110,
+    620,
+    880
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "links_added_by_ue": [],
+  "KKvideo_latentpreview": false,
+  "0246.VERSION": [
+   0,
+   0,
+   4
+  ],
+  "VHS_latentpreview": false,
+  "ds": {
+   "scale": 0.55,
+   "offset": [
+    40,
+    40
+   ]
+  },
+  "gradientNodeSettings": {},
+  "VHS_KeepIntermediate": true,
+  "ue_links": [],
+  "VHS_MetadataImage": true,
+  "KKvideo_latentpreviewrate": 0,
+  "pixaromaGroups": [],
+  "VHS_latentpreviewrate": 0,
+  "frontendVersion": "1.61.17"
+ },
+ "version": 0.4
+}

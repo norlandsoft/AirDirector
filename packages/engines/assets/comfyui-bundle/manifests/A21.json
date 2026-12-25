@@ -1,0 +1,32 @@
+{
+ "id": "A21",
+ "workflow": "A21-参考音色克隆3秒",
+ "version": 1,
+ "outputs": {
+  "count": 1,
+  "media": "audio"
+ },
+ "domain": "aux",
+ "extension": ".wav",
+ "refs": [
+  {
+   "node": "1",
+   "role": "audio1",
+   "input": "audio",
+   "media": "audio",
+   "required": true
+  }
+ ],
+ "params": [
+  {
+   "node": "2",
+   "input": "target_text",
+   "role": "text"
+  },
+  {
+   "node": "2",
+   "input": "seed",
+   "role": "seed"
+  }
+ ]
+}

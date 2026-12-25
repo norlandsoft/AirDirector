@@ -1,0 +1,20 @@
+{
+ "id": "A11",
+ "workflow": "A11-视频4K放大RelayVSR",
+ "version": 1,
+ "outputs": {
+  "count": 1,
+  "media": "video"
+ },
+ "extension": "mp4",
+ "domain": "aux",
+ "refs": [
+  {
+   "node": "1",
+   "role": "video1",
+   "input": "video",
+   "required": true
+  }
+ ],
+ "params": []
+}

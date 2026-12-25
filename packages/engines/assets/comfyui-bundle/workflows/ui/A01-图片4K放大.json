@@ -1,0 +1,596 @@
+{
+ "id": "80eae8ad-99bb-4fe6-b0ca-8d81537360b5",
+ "revision": 0,
+ "last_node_id": 6,
+ "last_link_id": 5,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "VOSR2ModelLoader",
+   "pos": [
+    100,
+    130
+   ],
+   "size": [
+    270,
+    82
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "COMBO",
+     "widget": {
+      "name": "model"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "dtype",
+     "name": "dtype",
+     "type": "COMBO",
+     "widget": {
+      "name": "dtype"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "VOSR2_MODEL",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VOSR2ModelLoader"
+   },
+   "widgets_values": [
+    "VOSR2",
+    "default"
+   ],
+   "widgets_values_named": {
+    "model": "VOSR2",
+    "dtype": "default"
+   }
+  },
+  {
+   "id": 2,
+   "type": "LoadImage",
+   "pos": [
+    100,
+    342
+   ],
+   "size": [
+    270,
+    102
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "图像",
+     "name": "image",
+     "type": "COMBO",
+     "widget": {
+      "name": "image"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "选择文件上传",
+     "name": "upload",
+     "type": "IMAGEUPLOAD",
+     "widget": {
+      "name": "upload"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "图像",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      2
+     ]
+    },
+    {
+     "localized_name": "遮罩",
+     "name": "MASK",
+     "type": "MASK",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "source.png",
+    "image"
+   ],
+   "widgets_values_named": {
+    "image": "source.png",
+    "upload": "image"
+   }
+  },
+  {
+   "id": 3,
+   "type": "VOSR2Upscale",
+   "pos": [
+    470,
+    130
+   ],
+   "size": [
+    270,
+    246
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "VOSR2_MODEL",
+     "link": 1
+    },
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 2
+    },
+    {
+     "localized_name": "upscale",
+     "name": "upscale",
+     "type": "INT",
+     "widget": {
+      "name": "upscale"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "seed",
+     "name": "seed",
+     "type": "INT",
+     "widget": {
+      "name": "seed"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "color_alignment",
+     "name": "color_alignment",
+     "type": "COMBO",
+     "widget": {
+      "name": "color_alignment"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "tile_size",
+     "name": "tile_size",
+     "type": "INT",
+     "widget": {
+      "name": "tile_size"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "tile_overlap",
+     "name": "tile_overlap",
+     "type": "INT",
+     "widget": {
+      "name": "tile_overlap"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "vae_tile_size",
+     "name": "vae_tile_size",
+     "type": "INT",
+     "widget": {
+      "name": "vae_tile_size"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "vae_tile_overlap",
+     "name": "vae_tile_overlap",
+     "type": "INT",
+     "widget": {
+      "name": "vae_tile_overlap"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "图像",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      3
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VOSR2Upscale"
+   },
+   "widgets_values": [
+    2,
+    42,
+    "fixed",
+    "wavelet",
+    512,
+    32,
+    1024,
+    32
+   ],
+   "widgets_values_named": {
+    "upscale": 2,
+    "seed": 42,
+    "control_after_generate": "fixed",
+    "color_alignment": "wavelet",
+    "tile_size": 512,
+    "tile_overlap": 32,
+    "vae_tile_size": 1024,
+    "vae_tile_overlap": 32
+   }
+  },
+  {
+   "id": 4,
+   "type": "ImageScale",
+   "pos": [
+    840,
+    130
+   ],
+   "size": [
+    270,
+    130
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "图像",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 3
+    },
+    {
+     "localized_name": "缩放算法",
+     "name": "upscale_method",
+     "type": "COMBO",
+     "widget": {
+      "name": "upscale_method"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "宽度",
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "高度",
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "裁剪",
+     "name": "crop",
+     "type": "COMBO",
+     "widget": {
+      "name": "crop"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "图像",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageScale"
+   },
+   "widgets_values": [
+    "lanczos",
+    3840,
+    2160,
+    "disabled"
+   ],
+   "widgets_values_named": {
+    "upscale_method": "lanczos",
+    "width": 3840,
+    "height": 2160,
+    "crop": "disabled"
+   }
+  },
+  {
+   "id": 5,
+   "type": "GemSaveImageAdvanced",
+   "pos": [
+    1210,
+    130
+   ],
+   "size": [
+    389.3609375,
+    298
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 5
+    },
+    {
+     "localized_name": "filename_prefix",
+     "name": "filename_prefix",
+     "type": "STRING",
+     "widget": {
+      "name": "filename_prefix"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "format",
+     "name": "format",
+     "type": "COMBO",
+     "widget": {
+      "name": "format"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "bit_depth",
+     "name": "bit_depth",
+     "type": "COMBO",
+     "widget": {
+      "name": "bit_depth"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "input_color_space",
+     "name": "input_color_space",
+     "type": "COMBO",
+     "widget": {
+      "name": "input_color_space"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "channels",
+     "name": "channels",
+     "type": "COMBO",
+     "widget": {
+      "name": "channels"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "avif_crf",
+     "name": "avif_crf",
+     "type": "INT",
+     "widget": {
+      "name": "avif_crf"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "jpg_quality_mode",
+     "name": "jpg_quality_mode",
+     "type": "COMBO",
+     "widget": {
+      "name": "jpg_quality_mode"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "jpg_quality",
+     "name": "jpg_quality",
+     "type": "INT",
+     "widget": {
+      "name": "jpg_quality"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "jpg_target_psnr",
+     "name": "jpg_target_psnr",
+     "type": "FLOAT",
+     "widget": {
+      "name": "jpg_target_psnr"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "jpg_subsampling",
+     "name": "jpg_subsampling",
+     "type": "COMBO",
+     "widget": {
+      "name": "jpg_subsampling"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "jpg_pick_smaller_layout",
+     "name": "jpg_pick_smaller_layout",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "jpg_pick_smaller_layout"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "GemSaveImageAdvanced"
+   },
+   "widgets_values": [
+    "hq/A01-upscale",
+    "jpg",
+    "8-bit",
+    "sRGB",
+    "auto",
+    18,
+    "auto (min size @ target PSNR)",
+    96,
+    47,
+    "4:4:4 (no chroma loss)",
+    true
+   ],
+   "widgets_values_named": {
+    "filename_prefix": "hq/A12-upscale",
+    "format": "jpg",
+    "bit_depth": "8-bit",
+    "input_color_space": "sRGB",
+    "channels": "auto",
+    "avif_crf": 18,
+    "jpg_quality_mode": "auto (min size @ target PSNR)",
+    "jpg_quality": 96,
+    "jpg_target_psnr": 47,
+    "jpg_subsampling": "4:4:4 (no chroma loss)",
+    "jpg_pick_smaller_layout": true
+   },
+   "color": "#8a63d2",
+   "bgcolor": "#241f38"
+  },
+  {
+   "id": 6,
+   "type": "ImageSharpen",
+   "pos": [
+    1180,
+    130
+   ],
+   "size": [
+    270,
+    130
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "图像",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "图像",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageSharpen"
+   },
+   "widgets_values": [
+    2,
+    1,
+    0.05
+   ],
+   "widgets_values_named": {
+    "sharpen_radius": 2,
+    "sigma": 1,
+    "alpha": 0.05
+   }
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   3,
+   0,
+   "VOSR2_MODEL"
+  ],
+  [
+   2,
+   2,
+   0,
+   3,
+   1,
+   "IMAGE"
+  ],
+  [
+   3,
+   3,
+   0,
+   4,
+   0,
+   "IMAGE"
+  ],
+  [
+   4,
+   4,
+   0,
+   6,
+   0,
+   "IMAGE"
+  ],
+  [
+   5,
+   6,
+   0,
+   5,
+   0,
+   "IMAGE"
+  ]
+ ],
+ "groups": [],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.9,
+   "offset": [
+    416,
+    110
+   ]
+  }
+ },
+ "version": 0.4
+}

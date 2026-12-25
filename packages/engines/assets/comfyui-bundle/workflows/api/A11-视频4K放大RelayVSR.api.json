@@ -1,0 +1,120 @@
+{
+ "1": {
+  "class_type": "VHS_LoadVideo",
+  "inputs": {
+   "video": "V78-ref-video.mp4",
+   "force_rate": 24,
+   "custom_width": 0,
+   "custom_height": 0,
+   "frame_load_cap": 0,
+   "skip_first_frames": 0,
+   "select_every_nth": 1
+  },
+  "_meta": {
+   "title": "输入 1080p 视频"
+  }
+ },
+ "2": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  },
+  "_meta": {
+   "title": "RelayVSR x2（1080p→4K）"
+  }
+ },
+ "3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "relayvsr_flash_vae_x2_fp32.safetensors"
+  }
+ },
+ "4": {
+  "class_type": "RelayVSRConditioning",
+  "inputs": {
+   "model": [
+    "2",
+    0
+   ],
+   "images": [
+    "1",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "RelayVSR 条件"
+  }
+ },
+ "5": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "2",
+    0
+   ],
+   "positive": [
+    "4",
+    0
+   ],
+   "negative": [
+    "4",
+    0
+   ],
+   "latent_image": [
+    "4",
+    1
+   ],
+   "seed": 0,
+   "steps": 1,
+   "cfg": 1,
+   "sampler_name": "euler",
+   "scheduler": "simple",
+   "denoise": 1
+  }
+ },
+ "6": {
+  "class_type": "VSRDecode",
+  "inputs": {
+   "vae": [
+    "3",
+    0
+   ],
+   "samples": [
+    "5",
+    0
+   ],
+   "images": [
+    "1",
+    0
+   ],
+   "detail": 1
+  },
+  "_meta": {
+   "title": "VSR 解码 4K"
+  }
+ },
+ "7": {
+  "class_type": "VHS_VideoCombine",
+  "inputs": {
+   "images": [
+    "6",
+    0
+   ],
+   "audio": [
+    "1",
+    2
+   ],
+   "frame_rate": 24,
+   "loop_count": 0,
+   "filename_prefix": "A11-视频4K放大RelayVSR",
+   "format": "video/h264-mp4",
+   "crf": 12,
+   "pingpong": false,
+   "save_output": true
+  },
+  "_meta": {
+   "title": "输出 4K 视频"
+  }
+ }
+}

@@ -750,8 +750,8 @@ export function AssetGenerationSidebar({
         </div>
 
         {/* Aspect Ratio */}
-        <div className="space-y-1.5">
-          <label className="text-[11px] font-medium text-slate-300">
+        <div className="space-y-2.5">
+          <label className="block text-[11px] font-medium text-slate-300">
             {isZh ? '输出画幅' : 'Aspect Ratio'}
           </label>
           <div className="grid grid-cols-4 gap-1.5">
@@ -773,8 +773,8 @@ export function AssetGenerationSidebar({
         </div>
 
         {/* Output Resolution (2K vs 4K A02 Upscale) */}
-        <div className="space-y-1.5">
-          <label className="text-[11px] font-medium text-slate-300">
+        <div className="space-y-2.5">
+          <label className="block text-[11px] font-medium text-slate-300">
             {isZh ? '输出分辨率' : 'Resolution'}
           </label>
           <div className="grid grid-cols-2 gap-1.5">
@@ -810,7 +810,7 @@ export function AssetGenerationSidebar({
         </div>
 
         {/* Target Category */}
-        <div className="space-y-1.5">
+        <div className="space-y-2.5">
           <label className="block text-[11px] font-medium text-slate-300">
             {isZh ? '入库分类' : 'Save to Category'}
           </label>

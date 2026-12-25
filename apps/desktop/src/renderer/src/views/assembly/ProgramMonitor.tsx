@@ -39,6 +39,7 @@ interface ProgramMonitorProps {
   aspectRatio: number;
   resolutionLabel: string;
   projectTitle: string;
+  prevClip: RenderedVideoClip | null;
   activeClip: RenderedVideoClip | null;
   activeVideoUrl: string | null;
   nextClip: RenderedVideoClip | null;
@@ -79,6 +80,7 @@ interface TransitionFrameStyle {
 const EMPTY_SLOT: DeckSlot = { clipId: null, url: null, trimInSec: 0 };
 
 function computeTransitionStyle(
+  prevClip: RenderedVideoClip | null,
   activeClip: RenderedVideoClip | null,
   playheadSec: number,
   hasStandbyVideo: boolean
@@ -97,24 +99,38 @@ function computeTransitionStyle(
 
   const elapsedSec = Math.max(0, playheadSec - activeClip.startSec);
   const remainingSec = Math.max(0, activeClip.endSec - playheadSec);
-  const maxHalfDur = activeClip.durationSec * 0.5;
 
-  const transIn = activeClip.clip.transitionIn;
-  const transOut = activeClip.clip.transitionOut;
+  // 1. Second half of seam transition between prevClip and activeClip (centered on cut: [cut, cut + D/2])
+  // Seam transitions are stored canonically on prevClip.clip.transitionOut (also supports legacy activeClip.clip.transitionIn).
+  const incomingSeam =
+    prevClip && prevClip.clip.transitionOut.type !== 'none'
+      ? prevClip.clip.transitionOut
+      : activeClip.clip.transitionIn;
 
-  // 1. Incoming transition (start of clip)
-  if (transIn.type !== 'none' && transIn.durationMs > 0) {
-    const durSec = Math.min(maxHalfDur, transIn.durationMs / 1000);
-    if (durSec > 0.02 && elapsedSec < durSec) {
-      const p = Math.min(1, Math.max(0, elapsedSec / durSec));
-      if (transIn.type === 'dip-black') {
+  if (incomingSeam.type !== 'none' && incomingSeam.durationMs > 0) {
+    const isSharedSeam = Boolean(prevClip && prevClip.clip.transitionOut.type !== 'none');
+    const halfDur = isSharedSeam
+      ? Math.min(
+          activeClip.durationSec * 0.5,
+          (prevClip?.durationSec ?? activeClip.durationSec) * 0.5,
+          incomingSeam.durationMs / 2000
+        )
+      : Math.min(activeClip.durationSec * 0.5, incomingSeam.durationMs / 1000);
+
+    if (halfDur > 0.02 && elapsedSec < halfDur) {
+      // For centered shared seam: progress p goes 0.5 -> 1.0; for standalone clip-in: 0 -> 1.0
+      const localT = Math.min(1, Math.max(0, elapsedSec / halfDur));
+      const p = isSharedSeam ? 0.5 + 0.5 * localT : localT;
+
+      if (incomingSeam.type === 'dip-black') {
+        // Symmetric dip-to-black: fades up cleanly from pure black (0 -> 1) after cut
         return {
           ...neutral,
-          activeOpacityFactor: p,
+          activeOpacityFactor: localT,
           activeTransitionType: 'dip-black',
         };
       }
-      if (transIn.type === 'cross-dissolve') {
+      if (incomingSeam.type === 'cross-dissolve') {
         return {
           ...neutral,
           activeOpacityFactor: p,
@@ -123,15 +139,15 @@ function computeTransitionStyle(
           activeTransitionType: 'cross-dissolve',
         };
       }
-      if (transIn.type === 'smooth-cut') {
+      if (incomingSeam.type === 'smooth-cut') {
         return {
           ...neutral,
-          activeOpacityFactor: 0.15 + 0.85 * p,
-          activeScaleFactor: 1 + (1 - p) * 0.04,
-          activeBlurPx: (1 - p) * 3.5,
+          activeOpacityFactor: p,
+          activeScaleFactor: 1 + (1 - localT) * 0.035,
+          activeBlurPx: (1 - localT) * 3.0,
           showStandbyUnderneath: hasStandbyVideo,
-          standbyBlurPx: p * 2.5,
-          standbyScaleFactor: 1 + p * 0.02,
+          standbyBlurPx: localT * 2.5,
+          standbyScaleFactor: 1 + localT * 0.02,
           isIncomingBlend: true,
           activeTransitionType: 'smooth-cut',
         };
@@ -139,19 +155,24 @@ function computeTransitionStyle(
     }
   }
 
-  // 2. Outgoing transition (end of clip)
-  if (transOut.type !== 'none' && transOut.durationMs > 0) {
-    const durSec = Math.min(maxHalfDur, transOut.durationMs / 1000);
-    if (durSec > 0.02 && remainingSec < durSec) {
-      const p = Math.min(1, Math.max(0, 1 - remainingSec / durSec));
-      if (transOut.type === 'dip-black') {
+  // 2. First half of seam transition between activeClip and nextClip (centered on cut: [cut - D/2, cut])
+  const outgoingSeam = activeClip.clip.transitionOut;
+  if (outgoingSeam.type !== 'none' && outgoingSeam.durationMs > 0) {
+    const halfDur = Math.min(activeClip.durationSec * 0.5, outgoingSeam.durationMs / 2000);
+    if (halfDur > 0.02 && remainingSec < halfDur) {
+      // localT goes 0 -> 1 as we approach the cut; centered progress p goes 0 -> 0.5
+      const localT = Math.min(1, Math.max(0, 1 - remainingSec / halfDur));
+      const p = 0.5 * localT;
+
+      if (outgoingSeam.type === 'dip-black') {
+        // Symmetric dip-to-black: fades smoothly to pure black (1 -> 0) into the cut
         return {
           ...neutral,
-          activeOpacityFactor: 1 - p,
+          activeOpacityFactor: 1 - localT,
           activeTransitionType: 'dip-black',
         };
       }
-      if (transOut.type === 'cross-dissolve') {
+      if (outgoingSeam.type === 'cross-dissolve') {
         return {
           ...neutral,
           activeOpacityFactor: 1 - p,
@@ -159,15 +180,15 @@ function computeTransitionStyle(
           activeTransitionType: 'cross-dissolve',
         };
       }
-      if (transOut.type === 'smooth-cut') {
+      if (outgoingSeam.type === 'smooth-cut') {
         return {
           ...neutral,
           activeOpacityFactor: 1 - p,
-          activeScaleFactor: 1 + p * 0.04,
-          activeBlurPx: p * 3.5,
+          activeScaleFactor: 1 + localT * 0.035,
+          activeBlurPx: localT * 3.0,
           showStandbyUnderneath: hasStandbyVideo,
-          standbyBlurPx: (1 - p) * 3.0,
-          standbyScaleFactor: 1 + (1 - p) * 0.03,
+          standbyBlurPx: (1 - localT) * 3.0,
+          standbyScaleFactor: 1 + (1 - localT) * 0.025,
           activeTransitionType: 'smooth-cut',
         };
       }
@@ -183,6 +204,7 @@ export function ProgramMonitor({
   aspectRatio,
   resolutionLabel,
   projectTitle,
+  prevClip,
   activeClip,
   activeVideoUrl,
   nextClip,
@@ -245,14 +267,22 @@ export function ProgramMonitor({
   const nextClipId = nextClip?.clip.id ?? null;
   const nextTrimInSec = (nextClip?.clip.trimInMs ?? 0) / 1000;
 
-  // Check if we are currently in an incoming blend window (so we keep the previous clip's tail frame in standbySlot until the dissolve finishes!)
+  // Check if we are currently in the second half of an incoming seam blend (hold previous clip's tail frame in standbySlot until the dissolve finishes!)
+  const incomingSeamType =
+    prevClip && prevClip.clip.transitionOut.type !== 'none'
+      ? prevClip.clip.transitionOut.type
+      : activeClip?.clip.transitionIn.type ?? 'none';
+  const incomingSeamDurationMs =
+    prevClip && prevClip.clip.transitionOut.type !== 'none'
+      ? prevClip.clip.transitionOut.durationMs
+      : activeClip?.clip.transitionIn.durationMs ?? 0;
+
   const inIncomingBlendWindow = Boolean(
     activeClip &&
-      (activeClip.clip.transitionIn.type === 'cross-dissolve' ||
-        activeClip.clip.transitionIn.type === 'smooth-cut') &&
-      activeClip.clip.transitionIn.durationMs > 0 &&
+      (incomingSeamType === 'cross-dissolve' || incomingSeamType === 'smooth-cut') &&
+      incomingSeamDurationMs > 0 &&
       playheadSec - activeClip.startSec <
-        Math.min(activeClip.durationSec * 0.5, activeClip.clip.transitionIn.durationMs / 1000)
+        Math.min(activeClip.durationSec * 0.5, incomingSeamDurationMs / 2000)
   );
 
   // Reconcile Dual-Deck slots whenever activeClip or nextClip changes
@@ -463,7 +493,7 @@ export function ProgramMonitor({
 
   // Compute live GPU-composited transition visual state for the current frame
   const hasStandbyVideo = Boolean(standbySlotData.url) && standbySlotData.clipId !== activeClipId;
-  const transitionStyle = computeTransitionStyle(activeClip, playheadSec, hasStandbyVideo);
+  const transitionStyle = computeTransitionStyle(prevClip, activeClip, playheadSec, hasStandbyVideo);
 
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#0d1016]">

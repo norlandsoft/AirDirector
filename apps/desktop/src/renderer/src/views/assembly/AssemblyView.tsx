@@ -50,7 +50,6 @@ import {
   trimAudioClipEdgeMs,
   trimSubtitleCueEdgeMs,
   trimVideoClipEdge,
-  updateVideoClipTransition,
   type EditLayoutPrefs,
   type EditTool,
   type LeftDockTab,
@@ -105,6 +104,7 @@ export function AssemblyView(): React.JSX.Element {
   const [subtitles, setSubtitles] = useState<TimelineSubtitleCue[]>([]);
   const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [selectedTransitionClipId, setSelectedTransitionClipId] = useState<string | null>(null);
   const [selectedAudioClipId, setSelectedAudioClipId] = useState<string | null>(null);
   const [selectedSubtitleId, setSelectedSubtitleId] = useState<string | null>(null);
   const [historyPast, setHistoryPast] = useState<TimelineHistorySnapshot[]>([]);
@@ -741,7 +741,36 @@ export function AssemblyView(): React.JSX.Element {
     [tracksState.v1.locked, commitClipsChange]
   );
 
+  const handleSetSeamTransition = useCallback(
+    (leftClipId: string, type: VideoTransitionType, durationMs = 500) => {
+      if (tracksState.v1.locked) return;
+      commitClipsChange((prev) => {
+        const idx = prev.findIndex((c) => c.id === leftClipId);
+        if (idx === -1) return prev;
+        return prev.map((c, i) => {
+          if (i === idx) {
+            return { ...c, transitionOut: { type, durationMs: type === 'none' ? 0 : durationMs } };
+          }
+          if (i === idx + 1 && c.transitionIn.type !== 'none') {
+            return { ...c, transitionIn: { type: 'none', durationMs: 0 } };
+          }
+          return c;
+        });
+      });
+      if (type === 'none') {
+        setSelectedTransitionClipId((curr) => (curr === leftClipId ? null : curr));
+      } else {
+        setSelectedTransitionClipId(leftClipId);
+      }
+    },
+    [tracksState.v1.locked, commitClipsChange]
+  );
+
   const handleDeleteSelectedClip = useCallback(() => {
+    if (selectedTransitionClipId && !tracksState.v1.locked) {
+      handleSetSeamTransition(selectedTransitionClipId, 'none', 0);
+      return;
+    }
     if (selectedSubtitleId && !tracksState.s1.locked) {
       handleDeleteSubtitle(selectedSubtitleId);
       return;
@@ -758,6 +787,8 @@ export function AssemblyView(): React.JSX.Element {
     commitClipsChange((prev) => prev.filter((c) => c.id !== targetId));
     setSelectedClipId(null);
   }, [
+    selectedTransitionClipId,
+    handleSetSeamTransition,
     selectedSubtitleId,
     handleDeleteSubtitle,
     selectedAudioClipId,
@@ -833,14 +864,43 @@ export function AssemblyView(): React.JSX.Element {
     [tracksState.v1.locked, commitClipsChange]
   );
 
-  const handleApplyTransition = useCallback(
-    (edge: 'in' | 'out', type: VideoTransitionType, durationMs: number) => {
-      if (tracksState.v1.locked || !activeClip) return;
-      commitClipsChange((prev) =>
-        updateVideoClipTransition(prev, activeClip.clip.id, edge, type, durationMs)
-      );
+  const handleResizeSeamTransitionLive = useCallback(
+    (leftClipId: string, durationMs: number) => {
+      if (tracksState.v1.locked) return;
+      setVideoClips((prev) => {
+        if (!trimSnapshotRef.current) {
+          trimSnapshotRef.current = { videoClips: prev, audioClips, subtitles };
+        }
+        return prev.map((c) =>
+          c.id === leftClipId
+            ? { ...c, transitionOut: { ...c.transitionOut, durationMs } }
+            : c
+        );
+      });
     },
-    [tracksState.v1.locked, activeClip, commitClipsChange]
+    [tracksState.v1.locked, audioClips, subtitles]
+  );
+
+  const handleApplyTransitionToSeam = useCallback(
+    (type: VideoTransitionType, durationMs: number) => {
+      if (tracksState.v1.locked || renderedClips.length < 2) return;
+      const target =
+        (selectedTransitionClipId
+          ? renderedClips.find((c) => c.clip.id === selectedTransitionClipId)
+          : undefined) ??
+        (activeClip && activeClip.index < renderedClips.length - 1
+          ? activeClip
+          : renderedClips[0]);
+      if (!target || target.index >= renderedClips.length - 1) return;
+      handleSetSeamTransition(target.clip.id, type, durationMs);
+    },
+    [
+      tracksState.v1.locked,
+      renderedClips,
+      selectedTransitionClipId,
+      activeClip,
+      handleSetSeamTransition,
+    ]
   );
 
   // Batch pre-fetch takes for ALL shots currently on V1 so clip-to-clip cuts never wait on IPC
@@ -911,6 +971,21 @@ export function AssemblyView(): React.JSX.Element {
     () => resolveClipVideoUrl(activeClip),
     [resolveClipVideoUrl, activeClip]
   );
+
+  const prevClip = useMemo(() => {
+    if (!activeClip || activeClip.index <= 0) return null;
+    return renderedClips[activeClip.index - 1] ?? null;
+  }, [activeClip, renderedClips]);
+
+  const selectedTransitionSeam = useMemo(() => {
+    if (!selectedTransitionClipId) return null;
+    const idx = renderedClips.findIndex((c) => c.clip.id === selectedTransitionClipId);
+    if (idx === -1 || idx >= renderedClips.length - 1) return null;
+    const leftClip = renderedClips[idx];
+    const rightClip = renderedClips[idx + 1];
+    if (leftClip.clip.transitionOut.type === 'none') return null;
+    return { leftClip, rightClip };
+  }, [selectedTransitionClipId, renderedClips]);
 
   // Determine the next clip on V1 so ProgramMonitor can pre-buffer its first frame in the standby deck
   const nextClip = useMemo(() => {
@@ -1321,10 +1396,12 @@ export function AssemblyView(): React.JSX.Element {
                 clips={renderedClips}
                 subtitleCues={subtitles}
                 selectedSubtitleId={selectedSubtitleId}
+                selectedTransitionClipId={selectedTransitionClipId}
                 activeClip={activeClip}
                 chapterCodeById={chapterCodeById}
                 onSelectShot={(shotId, jumpToStartSec) => {
                   setSelectedShotId(shotId);
+                  setSelectedTransitionClipId(null);
                   setSelectedAudioClipId(null);
                   setSelectedSubtitleId(null);
                   const match = renderedClips.find((c) => c.clip.shotId === shotId);
@@ -1336,6 +1413,7 @@ export function AssemblyView(): React.JSX.Element {
                 onAddSubtitleAtPlayhead={handleAddSubtitleAtPlayhead}
                 onSelectSubtitle={(cueId, jumpToSec) => {
                   setSelectedSubtitleId(cueId);
+                  setSelectedTransitionClipId(null);
                   setSelectedAudioClipId(null);
                   setRightTab('subtitle');
                   if (typeof jumpToSec === 'number') setPlayheadSec(jumpToSec);
@@ -1344,7 +1422,7 @@ export function AssemblyView(): React.JSX.Element {
                 onSyncSubtitlesFromDialogue={handleSyncSubtitlesFromDialogue}
                 onImportSrtText={handleImportSrtText}
                 onExportSrt={handleExportSrt}
-                onApplyTransition={handleApplyTransition}
+                onApplyTransitionToSeam={handleApplyTransitionToSeam}
                 onGoToShoot={() => setActiveRoute('shoot')}
               />
               <div
@@ -1371,6 +1449,7 @@ export function AssemblyView(): React.JSX.Element {
             aspectRatio={aspectRatio}
             resolutionLabel={resolutionLabel}
             projectTitle={activeProject?.title ?? (isZh ? '时间线预览' : 'Timeline Preview')}
+            prevClip={prevClip}
             activeClip={activeClip}
             activeVideoUrl={activeVideoUrl}
             nextClip={nextClip}
@@ -1427,6 +1506,7 @@ export function AssemblyView(): React.JSX.Element {
                 onTabChange={setRightTab}
                 onCollapse={() => setLayoutPrefs((prev) => ({ ...prev, rightOpen: false }))}
                 activeClip={activeClip}
+                selectedTransitionSeam={selectedTransitionSeam}
                 activeAudioClip={activeAudioClip}
                 audioClips={audioClips}
                 activeSubtitle={activeSubtitleForInspector}
@@ -1441,6 +1521,7 @@ export function AssemblyView(): React.JSX.Element {
                 onTrackVolumeChange={handleTrackVolumeChange}
                 onUpdateClip={handleUpdateClip}
                 onResetClip={handleResetClip}
+                onSetSeamTransition={handleSetSeamTransition}
                 onUpdateAudioClip={handleUpdateAudioClip}
                 onDeleteAudioClip={handleDeleteAudioClip}
                 onUpdateSubtitle={handleUpdateSubtitle}
@@ -1492,6 +1573,7 @@ export function AssemblyView(): React.JSX.Element {
           selectedAudioClipId={selectedAudioClipId}
           subtitleCues={subtitles}
           selectedSubtitleId={selectedSubtitleId}
+          selectedTransitionClipId={selectedTransitionClipId}
           chapterCodeById={chapterCodeById}
           activeClip={activeClip}
           playheadSec={playheadSec}
@@ -1508,12 +1590,22 @@ export function AssemblyView(): React.JSX.Element {
           onSeek={(sec) => setPlayheadSec(sec)}
           onSelectClip={(clipId, startSec) => {
             setSelectedClipId(clipId);
+            setSelectedTransitionClipId(null);
             setSelectedAudioClipId(null);
             setSelectedSubtitleId(null);
             const found = renderedClips.find((c) => c.clip.id === clipId);
             if (found?.clip.shotId) setSelectedShotId(found.clip.shotId);
             setPlayheadSec(startSec);
           }}
+          onSelectTransitionSeam={(leftClipId) => {
+            setSelectedTransitionClipId(leftClipId);
+            setSelectedClipId(leftClipId);
+            setSelectedAudioClipId(null);
+            setSelectedSubtitleId(null);
+            setRightTab('video');
+          }}
+          onSetSeamTransition={handleSetSeamTransition}
+          onResizeSeamTransitionLive={handleResizeSeamTransitionLive}
           onSelectAudioClip={(clipId) => {
             setSelectedAudioClipId(clipId);
             setSelectedSubtitleId(null);

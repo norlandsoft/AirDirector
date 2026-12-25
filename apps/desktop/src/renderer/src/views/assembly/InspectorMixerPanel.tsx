@@ -29,12 +29,17 @@ const SUBTITLE_COLORS = ['#ffffff', '#fde047', '#bae6fd', '#e2e8f0'] as const;
 
 const DB_MARKS = ['0', '-5', '-10', '-15', '-20', '-30', '-45', '-60'];
 const SPEED_PRESETS = [0.5, 1, 1.5, 2] as const;
+const TRANSITION_DURATION_PRESETS_MS = [300, 500, 1000, 1500, 2000] as const;
 const TRANSITION_OPTIONS: Array<{ value: VideoTransitionType; zh: string; en: string }> = [
-  { value: 'none', zh: '无转场', en: 'None' },
   { value: 'cross-dissolve', zh: '交叉叠化', en: 'Cross Dissolve' },
   { value: 'dip-black', zh: '黑场过渡', en: 'Dip to Black' },
   { value: 'smooth-cut', zh: '平滑硬切', en: 'Smooth Cut' },
 ];
+
+export interface SelectedTransitionSeam {
+  leftClip: RenderedVideoClip;
+  rightClip: RenderedVideoClip;
+}
 
 interface InspectorMixerPanelProps {
   isZh: boolean;
@@ -44,6 +49,7 @@ interface InspectorMixerPanelProps {
   onTabChange: (tab: RightDockTab) => void;
   onCollapse: () => void;
   activeClip: RenderedVideoClip | null;
+  selectedTransitionSeam: SelectedTransitionSeam | null;
   activeAudioClip: TimelineAudioClip | null;
   audioClips: TimelineAudioClip[];
   activeSubtitle: TimelineSubtitleCue | null;
@@ -58,6 +64,11 @@ interface InspectorMixerPanelProps {
   onTrackVolumeChange: (track: TrackId, volume: number) => void;
   onUpdateClip: (clipId: string, patch: Partial<TimelineVideoClip>) => void;
   onResetClip: (clipId: string) => void;
+  onSetSeamTransition: (
+    leftClipId: string,
+    type: VideoTransitionType,
+    durationMs?: number
+  ) => void;
   onUpdateAudioClip: (clipId: string, patch: Partial<TimelineAudioClip>) => void;
   onDeleteAudioClip: (clipId: string) => void;
   onUpdateSubtitle: (cueId: string, patch: Partial<TimelineSubtitleCue>) => void;
@@ -73,6 +84,7 @@ export function InspectorMixerPanel({
   onTabChange,
   onCollapse,
   activeClip,
+  selectedTransitionSeam,
   activeAudioClip,
   audioClips,
   activeSubtitle,
@@ -87,6 +99,7 @@ export function InspectorMixerPanel({
   onTrackVolumeChange,
   onUpdateClip,
   onResetClip,
+  onSetSeamTransition,
   onUpdateAudioClip,
   onDeleteAudioClip,
   onUpdateSubtitle,
@@ -170,6 +183,130 @@ export function InspectorMixerPanel({
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {activeTab === 'video' && (
           <div className="space-y-3">
+            {/* Dedicated Cut-Seam Transition Inspector when a seam transition is selected */}
+            {selectedTransitionSeam && (
+              <div className="space-y-2.5 rounded-lg border border-indigo-500/40 bg-indigo-950/20 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold text-indigo-300">
+                    {isZh ? '剪辑点转场设置' : 'Cut-Point Transition'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSetSeamTransition(selectedTransitionSeam.leftClip.clip.id, 'none', 0)
+                    }
+                    title={isZh ? '移除此转场' : 'Remove Transition'}
+                    className="flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] text-rose-300 transition hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-2.5 w-2.5" />
+                    <span>{isZh ? '移除' : 'Remove'}</span>
+                  </button>
+                </div>
+
+                <div className="mono truncate rounded bg-black/25 px-2 py-1 text-[9px] text-slate-300">
+                  {selectedTransitionSeam.leftClip.clip.title} ⇄{' '}
+                  {selectedTransitionSeam.rightClip.clip.title}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 text-[10px]">
+                  {TRANSITION_OPTIONS.map((opt) => {
+                    const active =
+                      selectedTransitionSeam.leftClip.clip.transitionOut.type === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          onSetSeamTransition(
+                            selectedTransitionSeam.leftClip.clip.id,
+                            opt.value,
+                            selectedTransitionSeam.leftClip.clip.transitionOut.durationMs || 500
+                          )
+                        }
+                        className={`rounded py-1 font-medium transition ${
+                          active
+                            ? 'border border-indigo-400/60 bg-indigo-500/30 text-indigo-100'
+                            : 'border border-transparent bg-white/5 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {isZh ? opt.zh : opt.en}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(() => {
+                  const maxMs = Math.min(
+                    3000,
+                    Math.max(
+                      300,
+                      Math.round(
+                        Math.min(
+                          selectedTransitionSeam.leftClip.durationSec,
+                          selectedTransitionSeam.rightClip.durationSec
+                        ) * 1000
+                      )
+                    )
+                  );
+                  const curMs = Math.min(
+                    maxMs,
+                    selectedTransitionSeam.leftClip.clip.transitionOut.durationMs || 500
+                  );
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-slate-400">{isZh ? '持续时长' : 'Duration'}</span>
+                        <span className="mono text-indigo-200">
+                          {(curMs / 1000).toFixed(2)}s
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={150}
+                        max={maxMs}
+                        step={50}
+                        value={curMs}
+                        onChange={(e) =>
+                          onSetSeamTransition(
+                            selectedTransitionSeam.leftClip.clip.id,
+                            selectedTransitionSeam.leftClip.clip.transitionOut.type === 'none'
+                              ? 'cross-dissolve'
+                              : selectedTransitionSeam.leftClip.clip.transitionOut.type,
+                            Number(e.target.value)
+                          )
+                        }
+                        className="h-1 w-full accent-indigo-400"
+                      />
+                      <div className="grid grid-cols-5 gap-1">
+                        {TRANSITION_DURATION_PRESETS_MS.filter((ms) => ms <= maxMs).map((ms) => (
+                          <button
+                            key={ms}
+                            type="button"
+                            onClick={() =>
+                              onSetSeamTransition(
+                                selectedTransitionSeam.leftClip.clip.id,
+                                selectedTransitionSeam.leftClip.clip.transitionOut.type === 'none'
+                                  ? 'cross-dissolve'
+                                  : selectedTransitionSeam.leftClip.clip.transitionOut.type,
+                                ms
+                              )
+                            }
+                            className={`rounded py-0.5 mono text-[9px] transition ${
+                              Math.abs(curMs - ms) < 30
+                                ? 'border border-indigo-400/50 bg-indigo-500/30 text-indigo-100'
+                                : 'border border-transparent bg-white/5 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {(ms / 1000).toFixed(1)}s
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
             {activeClip ? (
               <>
                 <div className="rounded-lg border border-white/8 bg-[#11141b] p-2.5">
@@ -331,109 +468,6 @@ export function InspectorMixerPanel({
                       className="h-1 w-full accent-blue-500"
                     />
                   </div>
-                </div>
-
-                {/* Transitions */}
-                <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    {isZh ? '片头 / 片尾转场' : 'Clip Transitions'}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[10px]">
-                    <label className="space-y-1">
-                      <span className="text-[9px] text-slate-500">{isZh ? '入场转场' : 'In'}</span>
-                      <select
-                        value={activeClip.clip.transitionIn.type}
-                        onChange={(e) =>
-                          onUpdateClip(activeClip.clip.id, {
-                            transitionIn: {
-                              type: e.target.value as VideoTransitionType,
-                              durationMs: activeClip.clip.transitionIn.durationMs || 500,
-                            },
-                          })
-                        }
-                        className="w-full rounded border border-white/10 bg-[#151820] px-1.5 py-1 text-[10px] text-slate-200 outline-none focus:border-blue-500"
-                      >
-                        {TRANSITION_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {isZh ? opt.zh : opt.en}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[9px] text-slate-500">{isZh ? '出场转场' : 'Out'}</span>
-                      <select
-                        value={activeClip.clip.transitionOut.type}
-                        onChange={(e) =>
-                          onUpdateClip(activeClip.clip.id, {
-                            transitionOut: {
-                              type: e.target.value as VideoTransitionType,
-                              durationMs: activeClip.clip.transitionOut.durationMs || 500,
-                            },
-                          })
-                        }
-                        className="w-full rounded border border-white/10 bg-[#151820] px-1.5 py-1 text-[10px] text-slate-200 outline-none focus:border-blue-500"
-                      >
-                        {TRANSITION_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {isZh ? opt.zh : opt.en}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  {activeClip.clip.transitionIn.type !== 'none' && (
-                    <div className="space-y-0.5 pt-1">
-                      <div className="flex items-center justify-between text-[9px]">
-                        <span className="text-slate-400">{isZh ? '入场转场时长' : 'In Duration'}</span>
-                        <span className="mono text-indigo-300">
-                          {(activeClip.clip.transitionIn.durationMs / 1000).toFixed(2)}s
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={150}
-                        max={2000}
-                        step={50}
-                        value={activeClip.clip.transitionIn.durationMs}
-                        onChange={(e) =>
-                          onUpdateClip(activeClip.clip.id, {
-                            transitionIn: {
-                              ...activeClip.clip.transitionIn,
-                              durationMs: Number(e.target.value),
-                            },
-                          })
-                        }
-                        className="h-1 w-full accent-indigo-500"
-                      />
-                    </div>
-                  )}
-                  {activeClip.clip.transitionOut.type !== 'none' && (
-                    <div className="space-y-0.5 pt-1">
-                      <div className="flex items-center justify-between text-[9px]">
-                        <span className="text-slate-400">{isZh ? '出场转场时长' : 'Out Duration'}</span>
-                        <span className="mono text-indigo-300">
-                          {(activeClip.clip.transitionOut.durationMs / 1000).toFixed(2)}s
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={150}
-                        max={2000}
-                        step={50}
-                        value={activeClip.clip.transitionOut.durationMs}
-                        onChange={(e) =>
-                          onUpdateClip(activeClip.clip.id, {
-                            transitionOut: {
-                              ...activeClip.clip.transitionOut,
-                              durationMs: Number(e.target.value),
-                            },
-                          })
-                        }
-                        className="h-1 w-full accent-indigo-500"
-                      />
-                    </div>
-                  )}
                 </div>
               </>
             ) : (

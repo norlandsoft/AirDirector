@@ -55,6 +55,7 @@ interface MediaToolboxPanelProps {
   clips: RenderedVideoClip[];
   subtitleCues: TimelineSubtitleCue[];
   selectedSubtitleId: string | null;
+  selectedTransitionClipId: string | null;
   activeClip: RenderedVideoClip | null;
   chapterCodeById: Map<string, string>;
   onSelectShot: (shotId: string, jumpToStartSec?: number) => void;
@@ -66,7 +67,7 @@ interface MediaToolboxPanelProps {
   onSyncSubtitlesFromDialogue: () => void;
   onImportSrtText: (srtText: string) => void;
   onExportSrt: () => void;
-  onApplyTransition: (edge: 'in' | 'out', type: VideoTransitionType, durationMs: number) => void;
+  onApplyTransitionToSeam: (type: VideoTransitionType, durationMs: number) => void;
   onGoToShoot: () => void;
 }
 
@@ -127,6 +128,7 @@ export function MediaToolboxPanel({
   clips,
   subtitleCues,
   selectedSubtitleId,
+  selectedTransitionClipId,
   activeClip,
   chapterCodeById,
   onSelectShot,
@@ -138,13 +140,12 @@ export function MediaToolboxPanel({
   onSyncSubtitlesFromDialogue,
   onImportSrtText,
   onExportSrt,
-  onApplyTransition,
+  onApplyTransitionToSeam,
   onGoToShoot,
 }: MediaToolboxPanelProps): React.JSX.Element {
   const [poolQuery, setPoolQuery] = useState('');
   const [poolView, setPoolView] = useState<PoolView>('list');
   const [poolFilter, setPoolFilter] = useState<PoolFilter>('all');
-  const [transitionEdge, setTransitionEdge] = useState<'in' | 'out'>('in');
   const srtInputRef = useRef<HTMLInputElement | null>(null);
 
   // Audio Bin state
@@ -758,82 +759,70 @@ export function MediaToolboxPanel({
         </div>
       )}
 
-      {/* Tab 4: Transitions & Effects */}
+      {/* Tab 4: Cut-Seam Transitions (Click or Drag onto any V1 cut seam) */}
       {activeTab === 'effects' && (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5 space-y-2">
-          <div className="flex items-center justify-between gap-1 px-0.5">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              <Sparkles className="h-3 w-3 text-blue-400" />
-              <span>{isZh ? '视频转场' : 'Video Transitions'}</span>
-            </div>
-            <div className="flex rounded border border-white/10 bg-[#11141b] p-0.5 text-[9px]">
-              <button
-                type="button"
-                onClick={() => setTransitionEdge('in')}
-                className={`rounded px-1.5 py-0.5 transition ${
-                  transitionEdge === 'in'
-                    ? 'bg-blue-500/25 text-blue-300'
-                    : 'text-slate-500 hover:text-slate-200'
-                }`}
-              >
-                {isZh ? '入场' : 'In'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTransitionEdge('out')}
-                className={`rounded px-1.5 py-0.5 transition ${
-                  transitionEdge === 'out'
-                    ? 'bg-blue-500/25 text-blue-300'
-                    : 'text-slate-500 hover:text-slate-200'
-                }`}
-              >
-                {isZh ? '出场' : 'Out'}
-              </button>
-            </div>
+          <div className="flex items-center gap-1.5 px-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            <Sparkles className="h-3 w-3 text-indigo-400" />
+            <span>{isZh ? '剪辑点转场（单次生效）' : 'Cut-Point Transitions'}</span>
           </div>
 
-          {!activeClip && (
-            <div className="rounded-md border border-dashed border-white/10 p-2.5 text-[10px] text-slate-500">
-              {isZh ? '请先在 V1 时间线中选中一个片段' : 'Select a V1 clip first to apply'}
-            </div>
-          )}
+          <div className="rounded-md border border-indigo-500/20 bg-indigo-500/8 p-2 text-[10px] leading-relaxed text-slate-400">
+            {isZh
+              ? '悬停 V1 两段接缝点击「+」或直接将下方转场拖到接缝处；也可选中接缝后一键切换，无需设置两次。'
+              : 'Click + on any V1 cut seam or drag a transition below onto a seam. Drag transition edges to adjust duration.'}
+          </div>
 
-          {VIDEO_TRANSITIONS.map((fx) => {
-            const currentType =
-              transitionEdge === 'in'
-                ? activeClip?.clip.transitionIn.type
-                : activeClip?.clip.transitionOut.type;
-            const applied = currentType === fx.id;
-            return (
-              <button
-                key={fx.id}
-                type="button"
-                disabled={!activeClip}
-                onClick={() => onApplyTransition(transitionEdge, fx.id, fx.durationMs)}
-                className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-[11px] transition disabled:opacity-45 ${
-                  applied
-                    ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
-                    : 'border-white/8 bg-[#11141b] text-slate-200 hover:border-blue-500/35'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{isZh ? fx.zh : fx.en}</div>
-                  <div className="text-[9px] text-slate-500">
-                    {transitionEdge === 'in'
-                      ? isZh
-                        ? '应用于片段入点'
-                        : 'Apply to Clip In'
-                      : isZh
-                        ? '应用于片段出点'
-                        : 'Apply to Clip Out'}
+          {(() => {
+            const targetClip =
+              (selectedTransitionClipId
+                ? clips.find((c) => c.clip.id === selectedTransitionClipId)
+                : undefined) ??
+              (activeClip && activeClip.index < clips.length - 1 ? activeClip : clips[0] ?? null);
+            const hasSeam = Boolean(targetClip && targetClip.index < clips.length - 1);
+
+            return VIDEO_TRANSITIONS.map((fx) => {
+              const applied = hasSeam && targetClip?.clip.transitionOut.type === fx.id;
+              return (
+                <button
+                  key={fx.id}
+                  type="button"
+                  draggable={fx.id !== 'none'}
+                  onDragStart={(e) => {
+                    if (fx.id === 'none') return;
+                    e.dataTransfer.setData(
+                      'application/x-airdirector-transition',
+                      JSON.stringify({ type: fx.id, durationMs: fx.durationMs })
+                    );
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                  disabled={!hasSeam}
+                  onClick={() => onApplyTransitionToSeam(fx.id, fx.durationMs)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-[11px] transition disabled:opacity-45 ${
+                    applied
+                      ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-200'
+                      : 'border-white/8 bg-[#11141b] text-slate-200 hover:border-indigo-400/40'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{isZh ? fx.zh : fx.en}</div>
+                    <div className="text-[9px] text-slate-500">
+                      {fx.id === 'none'
+                        ? isZh
+                          ? '清除当前接缝转场'
+                          : 'Clear selected seam transition'
+                        : isZh
+                          ? '居中横跨前后两段接缝'
+                          : 'Centered across cut seam'}
+                    </div>
                   </div>
-                </div>
-                <span className="mono shrink-0 rounded bg-white/6 px-1.5 py-0.5 text-[9px] text-slate-400">
-                  {fx.durationMs > 0 ? `${(fx.durationMs / 1000).toFixed(2)}s` : '—'}
-                </span>
-              </button>
-            );
-          })}
+                  <span className="mono shrink-0 rounded bg-white/6 px-1.5 py-0.5 text-[9px] text-slate-400">
+                    {fx.durationMs > 0 ? `${(fx.durationMs / 1000).toFixed(2)}s` : '—'}
+                  </span>
+                </button>
+              );
+            });
+          })()}
         </div>
       )}
     </aside>

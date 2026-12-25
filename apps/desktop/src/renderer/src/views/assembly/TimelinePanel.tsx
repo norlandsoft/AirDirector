@@ -22,6 +22,7 @@ import type {
   ChapterRecord,
   TimelineAudioClip,
   TimelineSubtitleCue,
+  VideoTransitionType,
 } from '@airdirector/shared';
 import {
   formatTimecode,
@@ -41,6 +42,7 @@ interface TimelinePanelProps {
   selectedAudioClipId: string | null;
   subtitleCues: TimelineSubtitleCue[];
   selectedSubtitleId: string | null;
+  selectedTransitionClipId: string | null;
   chapterCodeById: Map<string, string>;
   activeClip: RenderedVideoClip | null;
   playheadSec: number;
@@ -56,6 +58,13 @@ interface TimelinePanelProps {
   onZoomChange: (zoom: number) => void;
   onSeek: (sec: number) => void;
   onSelectClip: (clipId: string, startSec: number) => void;
+  onSelectTransitionSeam: (leftClipId: string) => void;
+  onSetSeamTransition: (
+    leftClipId: string,
+    type: VideoTransitionType,
+    durationMs?: number
+  ) => void;
+  onResizeSeamTransitionLive: (leftClipId: string, durationMs: number) => void;
   onSelectAudioClip: (clipId: string) => void;
   onMoveAudioClipLive: (clipId: string, newStartMs: number) => void;
   onTrimAudioClipLive: (clipId: string, edge: 'in' | 'out', deltaMs: number) => void;
@@ -100,6 +109,7 @@ export function TimelinePanel({
   selectedAudioClipId,
   subtitleCues,
   selectedSubtitleId,
+  selectedTransitionClipId,
   chapterCodeById,
   activeClip,
   playheadSec,
@@ -115,6 +125,9 @@ export function TimelinePanel({
   onZoomChange,
   onSeek,
   onSelectClip,
+  onSelectTransitionSeam,
+  onSetSeamTransition,
+  onResizeSeamTransitionLive,
   onSelectAudioClip,
   onMoveAudioClipLive,
   onTrimAudioClipLive,
@@ -327,6 +340,38 @@ export function TimelinePanel({
     };
     const onUp = (): void => {
       onAudioEditCommit();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startSeamTransitionResize = (
+    e: React.MouseEvent,
+    leftItem: RenderedVideoClip,
+    rightItem: RenderedVideoClip,
+    edge: 'left' | 'right'
+  ): void => {
+    if (v1Locked) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const origDurMs = leftItem.clip.transitionOut.durationMs || 500;
+    const maxDurMs = Math.min(
+      3000,
+      Math.round(Math.min(leftItem.durationSec, rightItem.durationSec) * 1000)
+    );
+    const onMove = (ev: MouseEvent): void => {
+      const dx = ev.clientX - startX;
+      // Symmetric centered resize: dragging right edge outward or left edge outward expands duration by 2 * dx
+      const signedPx = edge === 'right' ? dx : -dx;
+      const deltaMs = Math.round(((signedPx * 2) / pxPerSec) * 1000);
+      const nextDurMs = Math.max(150, Math.min(maxDurMs, origDurMs + deltaMs));
+      onResizeSeamTransitionLive(leftItem.clip.id, nextDurMs);
+    };
+    const onUp = (): void => {
+      onTrimClipCommit();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -682,8 +727,6 @@ export function TimelinePanel({
                   const selected = activeClip?.clip.id === item.clip.id;
                   const showTrimHandles = !v1Locked && (selected || tool === 'trim');
                   const isApproved = item.shot?.status === 'approved';
-                  const hasTransIn = item.clip.transitionIn.type !== 'none';
-                  const hasTransOut = item.clip.transitionOut.type !== 'none';
                   const isDropTarget = dropTargetIdx === item.index && draggingClipId !== item.clip.id;
 
                   return (
@@ -742,21 +785,6 @@ export function TimelinePanel({
                             : 'border-white/15 bg-[#1e2636] hover:border-blue-400/60'
                       }`}
                     >
-                      {/* Transition In visual marker */}
-                      {hasTransIn && (
-                        <div
-                          title={`${isZh ? '入场转场' : 'In'}: ${item.clip.transitionIn.type}`}
-                          className="pointer-events-none absolute left-0 top-0 bottom-0 w-2.5 bg-gradient-to-r from-indigo-400/55 to-transparent"
-                        />
-                      )}
-                      {/* Transition Out visual marker */}
-                      {hasTransOut && (
-                        <div
-                          title={`${isZh ? '出场转场' : 'Out'}: ${item.clip.transitionOut.type}`}
-                          className="pointer-events-none absolute right-0 top-0 bottom-0 w-2.5 bg-gradient-to-l from-indigo-400/55 to-transparent"
-                        />
-                      )}
-
                       {/* Left Trim Handle */}
                       {showTrimHandles && (
                         <div
@@ -792,6 +820,141 @@ export function TimelinePanel({
                   );
                 })
               )}
+
+              {/* Centered Cut-Seam Transition Controls (DaVinci-style between adjacent V1 clips) */}
+              {clips.length > 1 &&
+                clips.slice(0, -1).map((leftItem, idx) => {
+                  const rightItem = clips[idx + 1];
+                  const cutPx = Math.round(leftItem.endSec * pxPerSec);
+                  const trans = leftItem.clip.transitionOut;
+                  const hasTrans = trans.type !== 'none';
+                  const isSelected = selectedTransitionClipId === leftItem.clip.id;
+
+                  if (!hasTrans) {
+                    return (
+                      <button
+                        key={`seam-${leftItem.clip.id}`}
+                        type="button"
+                        disabled={v1Locked}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSetSeamTransition(leftItem.clip.id, 'cross-dissolve', 500);
+                          onSelectTransitionSeam(leftItem.clip.id);
+                        }}
+                        onDragOver={(e) => {
+                          if (e.dataTransfer.types.includes('application/x-airdirector-transition')) {
+                            e.preventDefault();
+                          }
+                        }}
+                        onDrop={(e) => {
+                          const raw = e.dataTransfer.getData('application/x-airdirector-transition');
+                          if (!raw || v1Locked) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          try {
+                            const parsed = JSON.parse(raw) as {
+                              type: VideoTransitionType;
+                              durationMs: number;
+                            };
+                            onSetSeamTransition(leftItem.clip.id, parsed.type, parsed.durationMs);
+                            onSelectTransitionSeam(leftItem.clip.id);
+                          } catch {
+                            // Ignore malformed drag payload
+                          }
+                        }}
+                        title={
+                          isZh
+                            ? '点击在过渡区域添加转场（或拖入左侧转场效果）'
+                            : 'Click to add transition on cut seam (or drop effect here)'
+                        }
+                        style={{ left: `${cutPx - 9}px` }}
+                        className="absolute top-1/2 z-20 flex h-[18px] w-[18px] -translate-y-1/2 items-center justify-center rounded-full border border-indigo-400/40 bg-[#151820]/90 text-[10px] font-bold text-indigo-300 opacity-0 shadow transition hover:scale-110 hover:border-indigo-300 hover:bg-indigo-600 hover:text-white hover:opacity-100 focus:opacity-100"
+                      >
+                        +
+                      </button>
+                    );
+                  }
+
+                  const transWidthPx = Math.max(
+                    42,
+                    Math.round((trans.durationMs / 1000) * pxPerSec)
+                  );
+                  const shortLabel =
+                    trans.type === 'cross-dissolve'
+                      ? isZh
+                        ? '叠化'
+                        : 'Diss'
+                      : trans.type === 'dip-black'
+                        ? isZh
+                          ? '黑场'
+                          : 'Dip'
+                        : isZh
+                          ? '平滑'
+                          : 'Cut';
+
+                  return (
+                    <div
+                      key={`seam-${leftItem.clip.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectTransitionSeam(leftItem.clip.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (e.dataTransfer.types.includes('application/x-airdirector-transition')) {
+                          e.preventDefault();
+                        }
+                      }}
+                      onDrop={(e) => {
+                        const raw = e.dataTransfer.getData('application/x-airdirector-transition');
+                        if (!raw || v1Locked) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        try {
+                          const parsed = JSON.parse(raw) as {
+                            type: VideoTransitionType;
+                            durationMs: number;
+                          };
+                          onSetSeamTransition(leftItem.clip.id, parsed.type, parsed.durationMs);
+                          onSelectTransitionSeam(leftItem.clip.id);
+                        } catch {
+                          // Ignore
+                        }
+                      }}
+                      title={`${shortLabel} · ${(trans.durationMs / 1000).toFixed(2)}s (${isZh ? '拖拽左右边缘可调时长' : 'Drag edges to resize duration'})`}
+                      style={{
+                        left: `${Math.round(cutPx - transWidthPx / 2)}px`,
+                        width: `${transWidthPx}px`,
+                      }}
+                      className={`absolute top-2 bottom-2 z-20 flex cursor-pointer items-center justify-center overflow-hidden rounded border px-1.5 backdrop-blur-sm transition ${
+                        isSelected
+                          ? 'border-indigo-300 bg-indigo-500/80 text-white shadow-lg ring-1 ring-indigo-300/70'
+                          : 'border-indigo-400/70 bg-indigo-600/60 text-indigo-50 hover:bg-indigo-500/75'
+                      }`}
+                    >
+                      {!v1Locked && (
+                        <div
+                          onMouseDown={(e) =>
+                            startSeamTransitionResize(e, leftItem, rightItem, 'left')
+                          }
+                          title={isZh ? '拖拽调整转场持续时长' : 'Drag to resize transition duration'}
+                          className="absolute left-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize hover:bg-white/40"
+                        />
+                      )}
+                      <span className="pointer-events-none truncate mono text-[9px] font-semibold">
+                        {shortLabel} {(trans.durationMs / 1000).toFixed(1)}s
+                      </span>
+                      {!v1Locked && (
+                        <div
+                          onMouseDown={(e) =>
+                            startSeamTransitionResize(e, leftItem, rightItem, 'right')
+                          }
+                          title={isZh ? '拖拽调整转场持续时长' : 'Drag to resize transition duration'}
+                          className="absolute right-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize hover:bg-white/40"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
 
               {/* Razor Hover Cut Guide */}
               {tool === 'razor' && !v1Locked && razorHoverSec !== null && (

@@ -7,10 +7,21 @@ import {
 } from '../dist/index.js';
 
 describe('Video workflow builder (V78 / V80) & video output picker', () => {
-  it('normalizes Chinese and Qwen reference tokens into H3 <Picture N> tags', () => {
+  it('normalizes editor @mention chips, Chinese, and Qwen reference tokens into H3 <Picture N> tags', () => {
     assert.equal(
       normalizeH3ReferenceTags('保持图1场景和图片2人物，融合<image3>光影'),
       '保持<Picture 1>场景和<Picture 2>人物，融合<Picture 3>光影'
+    );
+    assert.equal(
+      normalizeH3ReferenceTags(
+        'subject_definitions:\n<Subject 1>: @{{sha_b|图片1}} in @{{sha_a|图片2}}',
+        ['sha_a', 'sha_b']
+      ),
+      'subject_definitions:\n<Subject 1>: <Picture 2> in <Picture 1>'
+    );
+    assert.equal(
+      normalizeH3ReferenceTags('玻璃豪宅 @{{unknown_sha|图片1}} 静立雾中'),
+      '玻璃豪宅 <Picture 1> 静立雾中'
     );
   });
 

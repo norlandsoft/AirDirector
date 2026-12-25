@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   AudioWaveform,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
   FileText,
   FolderOpen,
   ImagePlus,
+  Loader2,
   Save,
   Search,
   Sliders,
+  Sparkles,
+  Undo2,
+  Wand2,
+  X,
 } from 'lucide-react';
 import {
   resolveShotShootMode,
@@ -24,6 +31,12 @@ import {
 import { ModalDialog } from '../../components/ModalDialog';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
+import {
+  buildH3OptimizationInstruction,
+  cleanH3OptimizerOutput,
+  hydrateH3PromptChips,
+  validateH3PromptStructure,
+} from './h3PromptOptimizer';
 
 type PickerTarget = 'start' | 'end' | 'reference' | null;
 
@@ -97,6 +110,16 @@ export function ShotEditorView(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
+  // AI H3 prompt optimization state
+  const [optimizing, setOptimizing] = useState(false);
+  const [optimizeRunId, setOptimizeRunId] = useState<string | null>(null);
+  const [promptBeforeOptimize, setPromptBeforeOptimize] = useState<string | null>(null);
+  const [extraDirection, setExtraDirection] = useState('');
+  const [optimizeFeedback, setOptimizeFeedback] = useState<{
+    tone: 'ok' | 'warn' | 'error';
+    text: string;
+  } | null>(null);
+
   // Asset picker modal state
   const [pickerTarget, setPickerTarget] = useState<PickerTarget>(null);
   const [pickerAssets, setPickerAssets] = useState<ProjectAssetRecord[]>([]);
@@ -129,6 +152,8 @@ export function ShotEditorView(): React.JSX.Element {
     setReferenceAssets(b.referenceAssets ?? []);
     setDirty(false);
     setSaveNotice(null);
+    setPromptBeforeOptimize(null);
+    setOptimizeFeedback(null);
   }, [shot?.id]);
 
   const openAssetPicker = async (target: PickerTarget): Promise<void> => {
@@ -295,11 +320,179 @@ export function ShotEditorView(): React.JSX.Element {
     );
   }
 
+  const activeChapter = chapterIndex >= 0 ? chapters[chapterIndex] : null;
   const prevShot = shotIndexInChapter > 0 ? chapterShots[shotIndexInChapter - 1] : null;
   const nextShot =
     shotIndexInChapter >= 0 && shotIndexInChapter < chapterShots.length - 1
       ? chapterShots[shotIndexInChapter + 1]
       : null;
+
+  const loadScriptExcerptForChapter = useCallback(async (): Promise<string> => {
+    const bridge = window.airDirector;
+    if (!bridge) return '';
+    try {
+      const idx = await bridge.getScriptIndex();
+      if (idx && idx.units.length > 0) {
+        const chTitle = (activeChapter?.title ?? '').trim().toLowerCase();
+        const chCode = (activeChapter?.code ?? '').trim().toLowerCase();
+        const matched =
+          idx.units.find(
+            (u) =>
+              (chCode && u.code.toLowerCase() === chCode) ||
+              (chTitle && u.title.toLowerCase().includes(chTitle))
+          ) ??
+          (chapterIndex >= 0 ? idx.units[Math.min(chapterIndex, idx.units.length - 1)] : idx.units[0]);
+
+        const parts: string[] = [];
+        if (idx.bible?.logline?.trim()) parts.push(`Logline: ${idx.bible.logline.trim()}`);
+        if (idx.bible?.styleNotes?.trim()) parts.push(`Style Notes: ${idx.bible.styleNotes.trim()}`);
+        if (idx.bible?.charactersNote?.trim()) {
+          parts.push(`Characters:\n${idx.bible.charactersNote.trim().slice(0, 600)}`);
+        } else if (idx.bible?.document?.trim()) {
+          parts.push(`Global Brief:\n${idx.bible.document.trim().slice(0, 600)}`);
+        }
+        if (matched) {
+          const unitContent = await bridge.readScriptUnit(matched.id).catch(() => null);
+          const body =
+            unitContent?.scriptText?.trim() ||
+            unitContent?.expandedText?.trim() ||
+            unitContent?.sourceText?.trim() ||
+            '';
+          if (body) {
+            parts.push(`[${matched.code} ${matched.title}]\n${body.slice(0, 2000)}`);
+          }
+        }
+        return parts.join('\n\n');
+      }
+      const legacy = await bridge.getProjectScript();
+      if (legacy) {
+        const parts: string[] = [];
+        if (legacy.logline?.trim()) parts.push(`Logline: ${legacy.logline.trim()}`);
+        if (legacy.styleNotes?.trim()) parts.push(`Style Notes: ${legacy.styleNotes.trim()}`);
+        const body = legacy.scriptMarkdown?.trim() || legacy.storyOutline?.trim() || '';
+        if (body) parts.push(body.slice(0, 2200));
+        return parts.join('\n\n');
+      }
+    } catch {
+      // Non-fatal: continue optimization with shot/chapter context
+    }
+    return '';
+  }, [activeChapter?.code, activeChapter?.title, chapterIndex]);
+
+  const handleOptimizePrompt = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !shot) return;
+
+    if (optimizing && optimizeRunId) {
+      await bridge.cancelAgentCliRun(optimizeRunId);
+      setOptimizing(false);
+      setOptimizeRunId(null);
+      setOptimizeFeedback({
+        tone: 'warn',
+        text: isZh ? '已取消提示词优化。' : 'Prompt optimization cancelled.',
+      });
+      return;
+    }
+
+    const runId = `h3-opt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    setOptimizing(true);
+    setOptimizeRunId(runId);
+    setOptimizeFeedback(null);
+
+    try {
+      const scriptExcerpt = await loadScriptExcerptForChapter();
+      const instruction = buildH3OptimizationInstruction({
+        project: activeProject,
+        chapter: activeChapter,
+        shot,
+        prevShot,
+        nextShot,
+        scriptExcerpt,
+        title,
+        draftPrompt: prompt,
+        durationSec,
+        shootMode,
+        referenceAssets,
+        projectAssets: allProjectAssets,
+        startFrameRelPath,
+        endFrameRelPath,
+        extraDirection,
+        isZh,
+      });
+
+      const res = await bridge.runAgentCliTask({
+        runId,
+        prompt: instruction,
+        timeoutSec: 120,
+      });
+
+      if (res.cancelled) return;
+      if (!res.ok) {
+        throw new Error(
+          res.error ||
+            res.stderr?.trim() ||
+            (isZh
+              ? '智能体优化失败，请检查「设置 → Agent」中的默认智能体配置。'
+              : 'Agent optimization failed. Check default Agent settings.')
+        );
+      }
+
+      const cleaned = cleanH3OptimizerOutput(res.stdout);
+      if (!cleaned) {
+        throw new Error(isZh ? '智能体未返回有效提示词内容。' : 'Agent returned empty output.');
+      }
+
+      const validation = validateH3PromptStructure(cleaned, shootMode);
+      const hydrated = hydrateH3PromptChips(cleaned, shootMode, referenceAssets, isZh);
+
+      setPromptBeforeOptimize(prompt);
+      setPrompt(hydrated);
+      setDirty(true);
+
+      if (validation.ok && validation.hasTimeline) {
+        setOptimizeFeedback({
+          tone: 'ok',
+          text: isZh
+            ? `已按 MiniMax-H3 影视级规范优化（含 ${durationSec}s 逐秒时间轴、运镜、光影与声景设计），请检查后点击「保存」。`
+            : `Optimized to MiniMax-H3 cinematic format with ${durationSec}s timeline. Review and click Save.`,
+        });
+      } else {
+        const notes: string[] = [];
+        if (validation.missingSections.length > 0) {
+          notes.push(
+            isZh
+              ? `缺少段：${validation.missingSections.join(', ')}`
+              : `Missing: ${validation.missingSections.join(', ')}`
+          );
+        }
+        if (!validation.hasTimeline) {
+          notes.push(isZh ? '未检测到逐秒时间轴标记' : 'No per-second timeline detected');
+        }
+        setOptimizeFeedback({
+          tone: 'warn',
+          text: isZh
+            ? `已生成优化提示词（${notes.join('；')}），可补充要求后重新优化或手动微调。`
+            : `Optimized with notes (${notes.join('; ')}).`,
+        });
+      }
+    } catch (err) {
+      setOptimizeFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setOptimizing(false);
+      setOptimizeRunId(null);
+    }
+  };
+
+  const handleUndoOptimize = (): void => {
+    if (promptBeforeOptimize === null) return;
+    setPrompt(promptBeforeOptimize);
+    setPromptBeforeOptimize(null);
+    setOptimizeFeedback(null);
+    setDirty(true);
+  };
 
   const startPreviewUrl = buildAssetMediaUrl(
     startFrameRelPath,
@@ -437,6 +630,78 @@ export function ShotEditorView(): React.JSX.Element {
             projectId={activeProject?.projectId ?? null}
             onOpenAssetPicker={() => void openAssetPicker('reference')}
             isZh={isZh}
+            promptHeaderActions={
+              <>
+                {promptBeforeOptimize !== null && !optimizing && (
+                  <button
+                    type="button"
+                    onClick={handleUndoOptimize}
+                    title={isZh ? '恢复优化前的原始提示词' : 'Restore prompt before optimization'}
+                    className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-300 transition hover:bg-[#242a38] hover:text-slate-100"
+                  >
+                    <Undo2 className="h-3 w-3" />
+                    <span>{isZh ? '撤销优化' : 'Undo'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleOptimizePrompt()}
+                  title={
+                    optimizing
+                      ? isZh
+                        ? '点击取消 AI 优化'
+                        : 'Click to cancel AI optimization'
+                      : isZh
+                        ? '结合剧情、相邻镜头与参考素材，按 MiniMax-H3 影视级规范生成逐秒时间轴提示词'
+                        : 'Optimize prompt into MiniMax-H3 cinematic timeline format using full story context'
+                  }
+                  className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                    optimizing
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                      : 'border-indigo-500/45 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25'
+                  }`}
+                >
+                  {optimizing ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>{isZh ? 'AI 优化中…（点击取消）' : 'Optimizing… (Cancel)'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="h-3.5 w-3.5" />
+                      <span>{isZh ? 'AI 优化提示词' : 'AI Optimize Prompt'}</span>
+                    </>
+                  )}
+                </button>
+              </>
+            }
+            promptFooterBanner={
+              optimizeFeedback ? (
+                <div
+                  className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${
+                    optimizeFeedback.tone === 'ok'
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                      : optimizeFeedback.tone === 'warn'
+                        ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                        : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                  }`}
+                >
+                  {optimizeFeedback.tone === 'ok' ? (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="min-w-0 flex-1 break-words">{optimizeFeedback.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setOptimizeFeedback(null)}
+                    className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ) : null
+            }
             framesContent={
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {/* Start Frame */}
@@ -601,6 +866,56 @@ export function ShotEditorView(): React.JSX.Element {
                   <span>15s</span>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Director AI Optimization Guidance */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400">
+              <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+              <span>{isZh ? '智能体优化指引' : 'AI DIRECTOR NOTES'}</span>
+            </div>
+            <div
+              className="space-y-2.5 rounded-xl border p-3.5"
+              style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+            >
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                {isZh
+                  ? 'AI 优化会自动读取当前剧本剧情、场次连戏设定、前后镜头与绑定素材，生成符合 MiniMax-H3 规范的逐秒时间轴、运镜、打光、表演与声景提示词。'
+                  : 'AI optimization reads script context, chapter continuity, neighboring shots, and bound references to generate a MiniMax-H3 timeline prompt.'}
+              </p>
+              <textarea
+                rows={3}
+                value={extraDirection}
+                onChange={(e) => setExtraDirection(e.target.value)}
+                placeholder={
+                  isZh
+                    ? '可选补充导演意图，例如：28mm 广角缓慢推进、强化冷暖光对比、台词第 2 秒开口、最后 1 秒定格…'
+                    : 'Optional extra direction: e.g. 28mm slow push-in, hard rim light, dialogue starts at 2s...'
+                }
+                className="w-full resize-none rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void handleOptimizePrompt()}
+                className={`flex w-full items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-medium transition ${
+                  optimizing
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : 'border-indigo-500/45 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25'
+                }`}
+              >
+                {optimizing ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>{isZh ? '正在优化…（点击取消）' : 'Optimizing… (Cancel)'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="h-3.5 w-3.5" />
+                    <span>{isZh ? '智能体优化为影视级提示词' : 'Optimize to Cinematic Prompt'}</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </aside>

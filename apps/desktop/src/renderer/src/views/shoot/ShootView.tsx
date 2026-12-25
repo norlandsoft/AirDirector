@@ -269,7 +269,9 @@ export function ShootView(): React.JSX.Element {
   const brief = activeShot?.brief;
   const mode: ShootMode = resolveShotShootMode(brief);
   const durationSec = Math.round(brief?.durationSec ?? 5);
-  const prompt = (brief?.prompt ?? '').trim();
+  const prompt = (brief?.prompt ?? '')
+    .replace(/@\{\{[^|}]+\|([^}]+)\}\}/g, '[$1]')
+    .trim();
   const referenceAssets = brief?.referenceAssets ?? [];
   const startFrameRelPath = brief?.startFrameRelPath ?? null;
   const startFrameSource = brief?.startFrameSource ?? 'local';

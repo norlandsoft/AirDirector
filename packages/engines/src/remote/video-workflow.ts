@@ -50,11 +50,35 @@ interface VideoWorkflowManifest {
 }
 
 /**
- * Normalizes Chinese (`图1`, `图片1`) and Qwen (`<image1>`) reference tokens
- * into MiniMax-H3's native `<Picture 1>`..`<Picture N>` syntax.
+ * Normalizes editor mention chips (`@{{sha256|图片1}}`), Chinese (`图1`, `图片1`),
+ * and Qwen (`<image1>`) reference tokens into MiniMax-H3's native `<Picture 1>`..`<Picture N>` syntax.
  */
-export function normalizeH3ReferenceTags(prompt: string): string {
-  return prompt
+export function normalizeH3ReferenceTags(
+  prompt: string,
+  orderedRefSha256s: string[] = []
+): string {
+  const shaIndex = new Map<string, number>();
+  orderedRefSha256s.forEach((sha, idx) => {
+    if (sha) shaIndex.set(sha, idx + 1);
+  });
+
+  const withResolvedMentions = prompt.replace(
+    /@\{\{([^|}]+)\|([^}]+)\}\}/g,
+    (_full, rawSha: string, rawLabel: string) => {
+      const sha = rawSha.trim();
+      const matchedIdx = shaIndex.get(sha);
+      if (matchedIdx) {
+        return `<Picture ${matchedIdx}>`;
+      }
+      const numMatch = /(?:图片|图|Image|Picture)\s*([1-9]\d*)/i.exec(rawLabel.trim());
+      if (numMatch) {
+        return `<Picture ${numMatch[1]}>`;
+      }
+      return rawLabel.trim();
+    }
+  );
+
+  return withResolvedMentions
     .replace(/<image\s*([1-9]\d*)>/gi, '<Picture $1>')
     .replace(/图片\s*([1-9]\d*)/g, '<Picture $1>')
     .replace(/图\s*([1-9]\d*)/g, '<Picture $1>');
@@ -109,6 +133,8 @@ export interface BuildShotVideoWorkflowOptions {
   seed: number;
   /** Uploaded ComfyUI input filenames for V78 (`ingredients` mode, 1–9 images). */
   uploadedRefNames?: string[];
+  /** Optional ordered SHA-256 list matching `uploadedRefNames` so `@{{sha|label}}` chips resolve accurately. */
+  refSha256Order?: string[];
   /** Uploaded ComfyUI input filename for V80 start frame (`frames` mode). */
   uploadedStartFrame?: string | null;
   /** Uploaded ComfyUI input filename for V80 end frame (`frames` mode). */
@@ -148,7 +174,10 @@ export function buildShotVideoWorkflow(
 
   const workflow = JSON.parse(fs.readFileSync(apiPath, 'utf8')) as ComfyWorkflowGraph;
   const durationSec = Math.min(15, Math.max(3, Math.round(options.durationSec || 5)));
-  const normalizedPrompt = normalizeH3ReferenceTags(options.prompt.trim());
+  const normalizedPrompt = normalizeH3ReferenceTags(
+    options.prompt.trim(),
+    options.refSha256Order
+  );
 
   const roleValues: Record<string, string> = {};
   let branch: string | undefined;

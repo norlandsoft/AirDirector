@@ -24,6 +24,8 @@ export interface PromptAssetEditorProps {
   projectId: string | null;
   onOpenAssetPicker: () => void;
   framesContent: React.ReactNode;
+  promptHeaderActions?: React.ReactNode;
+  promptFooterBanner?: React.ReactNode;
   isZh: boolean;
 }
 
@@ -173,6 +175,8 @@ export function PromptAssetEditor({
   projectId,
   onOpenAssetPicker,
   framesContent,
+  promptHeaderActions,
+  promptFooterBanner,
   isZh,
 }: PromptAssetEditorProps): React.JSX.Element {
   const isIngredientsMode = mode === 'ingredients';
@@ -809,44 +813,55 @@ export function PromptAssetEditor({
       )}
 
       {/* Unified Rich Prompt Editor (Always Below) */}
-      <div className="relative">
-        {!value.trim() && (
-          <div className="pointer-events-none absolute left-3.5 top-3 text-xs leading-relaxed text-slate-500">
-            {isIngredientsMode
-              ? isZh
-                ? '输入完整分镜提示词、动作描述、台词与音效… 输入 @ 可随时嵌入参考素材'
-                : 'Write full shot prompt, action, dialogue, and sound cues... Type @ to embed assets'
-              : isZh
-                ? '输入首尾帧之间的过渡动作、运镜节奏、台词与音效提示词…'
-                : 'Describe transition motion, camera pacing, dialogue, and sound between start & end frames...'}
+      <div className="space-y-2">
+        {promptHeaderActions && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <span className="text-[11px] font-medium text-slate-400">
+              {isZh ? '镜头提示词' : 'Shot Prompt'}
+            </span>
+            <div className="flex items-center gap-1.5">{promptHeaderActions}</div>
           </div>
         )}
-        <div
-          ref={editorRef}
-          contentEditable
-          suppressContentEditableWarning
-          role="textbox"
-          aria-multiline="true"
-          aria-label={isZh ? '分镜提示词编辑器' : 'Shot Prompt Editor'}
-          onCompositionStart={() => {
-            isComposingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            isComposingRef.current = false;
-            emitChangeFromDom();
-            detectAtTrigger();
-          }}
-          onInput={() => {
-            if (isComposingRef.current) return;
-            emitChangeFromDom();
-            detectAtTrigger();
-          }}
-          onKeyDown={handleEditorKeyDown}
-          onPaste={handlePaste}
-          onMouseMove={handleEditorMouseMove}
-          onMouseLeave={() => setHoverPreview(null)}
-          className="min-h-[168px] w-full rounded-xl border border-white/10 bg-[#11141b] px-3.5 py-3 text-[13px] leading-7 text-slate-100 outline-none transition focus:border-blue-500/60"
-        />
+        <div className="relative">
+          {!value.trim() && (
+            <div className="pointer-events-none absolute left-3.5 top-3 text-xs leading-relaxed text-slate-500">
+              {isIngredientsMode
+                ? isZh
+                  ? '输入完整分镜提示词、动作描述、台词与音效… 输入 @ 可随时嵌入参考素材'
+                  : 'Write full shot prompt, action, dialogue, and sound cues... Type @ to embed assets'
+                : isZh
+                  ? '输入首尾帧之间的过渡动作、运镜节奏、台词与音效提示词…'
+                  : 'Describe transition motion, camera pacing, dialogue, and sound between start & end frames...'}
+            </div>
+          )}
+          <div
+            ref={editorRef}
+            contentEditable
+            suppressContentEditableWarning
+            role="textbox"
+            aria-multiline="true"
+            aria-label={isZh ? '分镜提示词编辑器' : 'Shot Prompt Editor'}
+            onCompositionStart={() => {
+              isComposingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              isComposingRef.current = false;
+              emitChangeFromDom();
+              detectAtTrigger();
+            }}
+            onInput={() => {
+              if (isComposingRef.current) return;
+              emitChangeFromDom();
+              detectAtTrigger();
+            }}
+            onKeyDown={handleEditorKeyDown}
+            onPaste={handlePaste}
+            onMouseMove={handleEditorMouseMove}
+            onMouseLeave={() => setHoverPreview(null)}
+            className="min-h-[240px] max-h-[540px] w-full overflow-y-auto rounded-xl border border-white/10 bg-[#11141b] px-3.5 py-3 text-[13px] leading-7 text-slate-100 outline-none transition focus:border-blue-500/60"
+          />
+        </div>
+        {promptFooterBanner}
       </div>
 
       {/* @ Mention Floating Picker */}

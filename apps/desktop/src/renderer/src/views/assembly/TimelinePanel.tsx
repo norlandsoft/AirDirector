@@ -43,6 +43,7 @@ interface TimelinePanelProps {
   subtitleCues: TimelineSubtitleCue[];
   selectedSubtitleId: string | null;
   selectedTransitionClipId: string | null;
+  selectedVideoClipId: string | null;
   chapterCodeById: Map<string, string>;
   activeClip: RenderedVideoClip | null;
   playheadSec: number;
@@ -58,6 +59,7 @@ interface TimelinePanelProps {
   onZoomChange: (zoom: number) => void;
   onSeek: (sec: number) => void;
   onSelectClip: (clipId: string, startSec: number) => void;
+  onClearSelection: () => void;
   onSelectTransitionSeam: (leftClipId: string) => void;
   onSetSeamTransition: (
     leftClipId: string,
@@ -110,6 +112,7 @@ export function TimelinePanel({
   subtitleCues,
   selectedSubtitleId,
   selectedTransitionClipId,
+  selectedVideoClipId,
   chapterCodeById,
   activeClip,
   playheadSec,
@@ -125,6 +128,7 @@ export function TimelinePanel({
   onZoomChange,
   onSeek,
   onSelectClip,
+  onClearSelection,
   onSelectTransitionSeam,
   onSetSeamTransition,
   onResizeSeamTransitionLive,
@@ -711,6 +715,7 @@ export function TimelinePanel({
 
             {/* V1 Video Track (Interactive: Select/Reorder, Trim Handles, Blade Split, Transitions) */}
             <div
+              onClick={() => onClearSelection()}
               onMouseLeave={() => setRazorHoverSec(null)}
               className={`relative h-14 border-b border-white/8 p-1 ${
                 tracksState.v1.muted ? 'opacity-40' : ''
@@ -724,7 +729,7 @@ export function TimelinePanel({
                 </div>
               ) : (
                 clips.map((item) => {
-                  const selected = activeClip?.clip.id === item.clip.id;
+                  const selected = selectedVideoClipId === item.clip.id;
                   const showTrimHandles = !v1Locked && (selected || tool === 'trim');
                   const isApproved = item.shot?.status === 'approved';
                   const isDropTarget = dropTargetIdx === item.index && draggingClipId !== item.clip.id;
@@ -762,8 +767,8 @@ export function TimelinePanel({
                         }
                       }}
                       onClick={(e) => {
+                        e.stopPropagation();
                         if (tool === 'razor' && !v1Locked) {
-                          e.stopPropagation();
                           onSplitClipAtSec(item.clip.id, resolveRazorSec(e.clientX, item));
                           return;
                         }
@@ -895,63 +900,88 @@ export function TimelinePanel({
                   return (
                     <div
                       key={`seam-${leftItem.clip.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectTransitionSeam(leftItem.clip.id);
-                      }}
-                      onDragOver={(e) => {
-                        if (e.dataTransfer.types.includes('application/x-airdirector-transition')) {
-                          e.preventDefault();
-                        }
-                      }}
-                      onDrop={(e) => {
-                        const raw = e.dataTransfer.getData('application/x-airdirector-transition');
-                        if (!raw || v1Locked) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        try {
-                          const parsed = JSON.parse(raw) as {
-                            type: VideoTransitionType;
-                            durationMs: number;
-                          };
-                          onSetSeamTransition(leftItem.clip.id, parsed.type, parsed.durationMs);
-                          onSelectTransitionSeam(leftItem.clip.id);
-                        } catch {
-                          // Ignore
-                        }
-                      }}
-                      title={`${shortLabel} · ${(trans.durationMs / 1000).toFixed(2)}s (${isZh ? '拖拽左右边缘可调时长' : 'Drag edges to resize duration'})`}
                       style={{
                         left: `${Math.round(cutPx - transWidthPx / 2)}px`,
                         width: `${transWidthPx}px`,
                       }}
-                      className={`absolute top-2 bottom-2 z-20 flex cursor-pointer items-center justify-center overflow-hidden rounded border px-1.5 backdrop-blur-sm transition ${
-                        isSelected
-                          ? 'border-indigo-300 bg-indigo-500/80 text-white shadow-lg ring-1 ring-indigo-300/70'
-                          : 'border-indigo-400/70 bg-indigo-600/60 text-indigo-50 hover:bg-indigo-500/75'
-                      }`}
+                      className="pointer-events-none absolute top-1 bottom-1 z-20"
                     >
-                      {!v1Locked && (
-                        <div
-                          onMouseDown={(e) =>
-                            startSeamTransitionResize(e, leftItem, rightItem, 'left')
+                      {/* Ultra-subtle translucent range guide over clip seam (never obscures clip text) */}
+                      <div
+                        className={`pointer-events-none absolute inset-x-0 top-4 bottom-0.5 border-x transition ${
+                          isSelected
+                            ? 'border-indigo-300/65 bg-indigo-400/12'
+                            : 'border-indigo-400/30 bg-indigo-500/5'
+                        }`}
+                      />
+
+                      {/* DaVinci-style slim top-edge transition ribbon (16px tall, clickable & edge-resizable) */}
+                      <div
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectTransitionSeam(leftItem.clip.id);
+                        }}
+                        onDragOver={(e) => {
+                          if (e.dataTransfer.types.includes('application/x-airdirector-transition')) {
+                            e.preventDefault();
                           }
-                          title={isZh ? '拖拽调整转场持续时长' : 'Drag to resize transition duration'}
-                          className="absolute left-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize hover:bg-white/40"
-                        />
-                      )}
-                      <span className="pointer-events-none truncate mono text-[9px] font-semibold">
-                        {shortLabel} {(trans.durationMs / 1000).toFixed(1)}s
-                      </span>
-                      {!v1Locked && (
-                        <div
-                          onMouseDown={(e) =>
-                            startSeamTransitionResize(e, leftItem, rightItem, 'right')
+                        }}
+                        onDrop={(e) => {
+                          const raw = e.dataTransfer.getData('application/x-airdirector-transition');
+                          if (!raw || v1Locked) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          try {
+                            const parsed = JSON.parse(raw) as {
+                              type: VideoTransitionType;
+                              durationMs: number;
+                            };
+                            onSetSeamTransition(leftItem.clip.id, parsed.type, parsed.durationMs);
+                            onSelectTransitionSeam(leftItem.clip.id);
+                          } catch {
+                            // Ignore
                           }
-                          title={isZh ? '拖拽调整转场持续时长' : 'Drag to resize transition duration'}
-                          className="absolute right-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize hover:bg-white/40"
-                        />
-                      )}
+                        }}
+                        title={`${shortLabel} · ${(trans.durationMs / 1000).toFixed(2)}s (${isZh ? '点击编辑，拖拽左右边缘可调时长' : 'Click to inspect, drag edges to resize'})`}
+                        className={`pointer-events-auto relative flex h-4 w-full cursor-pointer items-center justify-center overflow-hidden rounded-t-sm border px-1.5 backdrop-blur-sm transition ${
+                          isSelected
+                            ? 'border-indigo-300 bg-indigo-500/90 text-white shadow ring-1 ring-indigo-300/70'
+                            : 'border-indigo-400/65 bg-[#232844]/90 text-indigo-200 hover:border-indigo-300 hover:bg-indigo-600/80 hover:text-white'
+                        }`}
+                      >
+                        {/* Subtle DaVinci bowtie diagonal lines */}
+                        <svg
+                          aria-hidden="true"
+                          viewBox="0 0 100 16"
+                          preserveAspectRatio="none"
+                          className="pointer-events-none absolute inset-0 h-full w-full opacity-30"
+                        >
+                          <line x1="0" y1="16" x2="100" y2="0" stroke="currentColor" strokeWidth="1" />
+                          <line x1="0" y1="0" x2="100" y2="16" stroke="currentColor" strokeWidth="1" />
+                        </svg>
+
+                        {!v1Locked && (
+                          <div
+                            onMouseDown={(e) =>
+                              startSeamTransitionResize(e, leftItem, rightItem, 'left')
+                            }
+                            title={isZh ? '拖拽调整转场持续时长' : 'Drag to resize transition duration'}
+                            className="absolute left-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize hover:bg-white/45"
+                          />
+                        )}
+                        <span className="pointer-events-none relative z-[1] truncate mono text-[8px] font-semibold leading-none">
+                          {shortLabel} {(trans.durationMs / 1000).toFixed(1)}s
+                        </span>
+                        {!v1Locked && (
+                          <div
+                            onMouseDown={(e) =>
+                              startSeamTransitionResize(e, leftItem, rightItem, 'right')
+                            }
+                            title={isZh ? '拖拽调整转场持续时长' : 'Drag to resize transition duration'}
+                            className="absolute right-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize hover:bg-white/45"
+                          />
+                        )}
+                      </div>
                     </div>
                   );
                 })}

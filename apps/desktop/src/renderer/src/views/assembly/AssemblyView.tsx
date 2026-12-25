@@ -460,13 +460,16 @@ export function AssemblyView(): React.JSX.Element {
     return subtitles.find((s) => ms >= s.startMs && ms < s.endMs) ?? null;
   }, [subtitles, playheadSec]);
 
-  const activeSubtitleForInspector = useMemo(() => {
-    if (selectedSubtitleId) {
-      const found = subtitles.find((s) => s.id === selectedSubtitleId);
-      if (found) return found;
-    }
-    return activeSubtitleForMonitor;
-  }, [subtitles, selectedSubtitleId, activeSubtitleForMonitor]);
+  // Strictly selection-driven Inspector targets: only show properties for what is currently selected
+  const inspectedVideoClip = useMemo(() => {
+    if (!selectedClipId || selectedTransitionClipId) return null;
+    return renderedClips.find((c) => c.clip.id === selectedClipId) ?? null;
+  }, [renderedClips, selectedClipId, selectedTransitionClipId]);
+
+  const inspectedSubtitle = useMemo(() => {
+    if (!selectedSubtitleId) return null;
+    return subtitles.find((s) => s.id === selectedSubtitleId) ?? null;
+  }, [subtitles, selectedSubtitleId]);
 
   // V1 Editing Actions
   const handleSplitClipAtSec = useCallback(
@@ -1505,11 +1508,11 @@ export function AssemblyView(): React.JSX.Element {
                 activeTab={rightTab}
                 onTabChange={setRightTab}
                 onCollapse={() => setLayoutPrefs((prev) => ({ ...prev, rightOpen: false }))}
-                activeClip={activeClip}
+                activeClip={inspectedVideoClip}
                 selectedTransitionSeam={selectedTransitionSeam}
                 activeAudioClip={activeAudioClip}
                 audioClips={audioClips}
-                activeSubtitle={activeSubtitleForInspector}
+                activeSubtitle={inspectedSubtitle}
                 subtitleStyle={subtitleStyle}
                 playing={playing}
                 playheadSec={playheadSec}
@@ -1574,6 +1577,7 @@ export function AssemblyView(): React.JSX.Element {
           subtitleCues={subtitles}
           selectedSubtitleId={selectedSubtitleId}
           selectedTransitionClipId={selectedTransitionClipId}
+          selectedVideoClipId={selectedTransitionClipId ? null : selectedClipId}
           chapterCodeById={chapterCodeById}
           activeClip={activeClip}
           playheadSec={playheadSec}
@@ -1588,18 +1592,25 @@ export function AssemblyView(): React.JSX.Element {
           onToggleLinked={() => setLinked((l) => !l)}
           onZoomChange={setZoom}
           onSeek={(sec) => setPlayheadSec(sec)}
+          onClearSelection={() => {
+            setSelectedClipId(null);
+            setSelectedTransitionClipId(null);
+            setSelectedAudioClipId(null);
+            setSelectedSubtitleId(null);
+          }}
           onSelectClip={(clipId, startSec) => {
             setSelectedClipId(clipId);
             setSelectedTransitionClipId(null);
             setSelectedAudioClipId(null);
             setSelectedSubtitleId(null);
+            setRightTab('video');
             const found = renderedClips.find((c) => c.clip.id === clipId);
             if (found?.clip.shotId) setSelectedShotId(found.clip.shotId);
             setPlayheadSec(startSec);
           }}
           onSelectTransitionSeam={(leftClipId) => {
             setSelectedTransitionClipId(leftClipId);
-            setSelectedClipId(leftClipId);
+            setSelectedClipId(null);
             setSelectedAudioClipId(null);
             setSelectedSubtitleId(null);
             setRightTab('video');
@@ -1608,6 +1619,8 @@ export function AssemblyView(): React.JSX.Element {
           onResizeSeamTransitionLive={handleResizeSeamTransitionLive}
           onSelectAudioClip={(clipId) => {
             setSelectedAudioClipId(clipId);
+            setSelectedClipId(null);
+            setSelectedTransitionClipId(null);
             setSelectedSubtitleId(null);
             setRightTab('audio');
           }}
@@ -1617,6 +1630,8 @@ export function AssemblyView(): React.JSX.Element {
           onSplitAudioClipAtSec={handleSplitAudioClipAtSec}
           onSelectSubtitle={(cueId, startSec) => {
             setSelectedSubtitleId(cueId);
+            setSelectedClipId(null);
+            setSelectedTransitionClipId(null);
             setSelectedAudioClipId(null);
             setRightTab('subtitle');
             if (typeof startSec === 'number') setPlayheadSec(startSec);

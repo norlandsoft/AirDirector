@@ -183,8 +183,8 @@ export function InspectorMixerPanel({
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {activeTab === 'video' && (
           <div className="space-y-3">
-            {/* Dedicated Cut-Seam Transition Inspector when a seam transition is selected */}
-            {selectedTransitionSeam && (
+            {/* Strictly exclusive: show Transition Inspector OR Video Clip Inspector OR empty hint */}
+            {selectedTransitionSeam ? (
               <div className="space-y-2.5 rounded-lg border border-indigo-500/40 bg-indigo-950/20 p-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-semibold text-indigo-300">
@@ -305,9 +305,7 @@ export function InspectorMixerPanel({
                   );
                 })()}
               </div>
-            )}
-
-            {activeClip ? (
+            ) : activeClip ? (
               <>
                 <div className="rounded-lg border border-white/8 bg-[#11141b] p-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -472,7 +470,9 @@ export function InspectorMixerPanel({
               </>
             ) : (
               <div className="rounded-lg border border-dashed border-white/10 p-5 text-center text-[11px] text-slate-500">
-                {isZh ? '在时间线中选中片段以调整剪辑参数' : 'Select a clip on the timeline to inspect'}
+                {isZh
+                  ? '在时间线中选中视频片段或转场以查看属性'
+                  : 'Select a video clip or transition on the timeline to inspect'}
               </div>
             )}
           </div>

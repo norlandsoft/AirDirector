@@ -17,7 +17,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ASSET_ASPECT_RATIOS,
   type AssetAspectRatio,
   type AssetGenerationProgress,
   type AssetImg2ImgReference,
@@ -51,6 +50,7 @@ interface AssetGenerationSidebarProps {
 }
 
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
+const VISIBLE_ASPECT_RATIOS: readonly AssetAspectRatio[] = ['16:9', '9:16', '4:3', '3:4'];
 
 function encodeRelPath(relPath: string): string {
   return relPath
@@ -755,7 +755,7 @@ export function AssetGenerationSidebar({
             {isZh ? '输出画幅' : 'Aspect Ratio'}
           </label>
           <div className="grid grid-cols-4 gap-1.5">
-            {ASSET_ASPECT_RATIOS.map((ratio) => (
+            {VISIBLE_ASPECT_RATIOS.map((ratio) => (
               <button
                 key={ratio}
                 type="button"

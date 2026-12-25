@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -168,6 +169,15 @@ export function AssetGenerationSidebar({
   const [polishRunId, setPolishRunId] = useState<string | null>(null);
   const [promptBeforePolish, setPromptBeforePolish] = useState<string | null>(null);
 
+  // Hover floating preview for reference thumbnails
+  const [hoveredRef, setHoveredRef] = useState<{
+    item: SidebarReferenceItem;
+    index: number;
+    left: number;
+    top: number;
+  } | null>(null);
+
+  const asideRef = useRef<HTMLElement | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Sync default category when user changes sidebar category filter (only if valid)
@@ -254,6 +264,7 @@ export function AssetGenerationSidebar({
   };
 
   const handleRemoveReference = (id: string): void => {
+    setHoveredRef((prev) => (prev?.item.id === id ? null : prev));
     onChangeReferences((prev) => prev.filter((r) => r.id !== id));
   };
 
@@ -456,6 +467,7 @@ export function AssetGenerationSidebar({
 
   return (
     <aside
+      ref={asideRef}
       className="flex w-[380px] xl:w-[410px] shrink-0 flex-col border-l"
       style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
     >
@@ -481,7 +493,10 @@ export function AssetGenerationSidebar({
       </div>
 
       {/* Scrollable Form Body */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+      <div
+        className="flex-1 overflow-y-auto p-3.5 space-y-4"
+        onScroll={() => setHoveredRef(null)}
+      >
         {/* Workstation selector */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
@@ -553,11 +568,28 @@ export function AssetGenerationSidebar({
                 : 'Click "+ Ref" on any asset card or upload local images (1–6) for img2img; leave empty for text-to-image.'}
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-1.5">
               {references.map((ref, idx) => (
                 <div
                   key={ref.id}
-                  className="group relative overflow-hidden rounded-lg border border-white/10 bg-[#10141c]"
+                  onMouseEnter={(e) => {
+                    if (!ref.thumbUrl) return;
+                    const cardRect = e.currentTarget.getBoundingClientRect();
+                    const sidebarLeft =
+                      asideRef.current?.getBoundingClientRect().left ?? cardRect.left;
+                    const popoverW = 336;
+                    const popoverH = 380;
+                    const left = Math.max(12, sidebarLeft - popoverW - 12);
+                    const top = Math.max(
+                      12,
+                      Math.min(cardRect.top - 16, window.innerHeight - popoverH - 12)
+                    );
+                    setHoveredRef({ item: ref, index: idx, left, top });
+                  }}
+                  onMouseLeave={() =>
+                    setHoveredRef((prev) => (prev?.item.id === ref.id ? null : prev))
+                  }
+                  className="group relative overflow-hidden rounded-lg border border-white/10 bg-[#10141c] transition hover:border-blue-500/50"
                 >
                   <div className="aspect-square w-full overflow-hidden">
                     {ref.thumbUrl ? (
@@ -567,24 +599,24 @@ export function AssetGenerationSidebar({
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-1.5 text-center text-slate-400">
-                        <FolderOpen className="h-5 w-5 text-blue-400/80" />
-                        <span className="line-clamp-2 break-all text-[9px]">{ref.fileName}</span>
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 p-1 text-center text-slate-400">
+                        <FolderOpen className="h-4 w-4 text-blue-400/80" />
+                        <span className="line-clamp-2 break-all text-[8px]">{ref.fileName}</span>
                       </div>
                     )}
                   </div>
-                  <span className="absolute top-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold text-blue-300 backdrop-blur">
+                  <span className="absolute top-0.5 left-0.5 rounded bg-black/75 px-1 py-0.25 text-[9px] font-semibold text-blue-300 backdrop-blur">
                     {isZh ? `图${idx + 1}` : `#${idx + 1}`}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleRemoveReference(ref.id)}
                     title={isZh ? '移除参考图' : 'Remove reference'}
-                    className="absolute top-1 right-1 rounded-full bg-black/70 p-0.5 text-slate-300 opacity-85 transition hover:bg-rose-600 hover:text-white"
+                    className="absolute top-0.5 right-0.5 rounded-full bg-black/70 p-0.5 text-slate-300 opacity-85 transition hover:bg-rose-600 hover:text-white"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-2.5 w-2.5" />
                   </button>
-                  <div className="truncate bg-black/65 px-1.5 py-0.5 text-[9px] text-slate-300">
+                  <div className="truncate bg-black/65 px-1 py-0.5 text-[9px] text-slate-300">
                     {ref.title}
                   </div>
                 </div>
@@ -923,6 +955,32 @@ export function AssetGenerationSidebar({
           </button>
         )}
       </div>
+      {hoveredRef &&
+        hoveredRef.item.thumbUrl &&
+        createPortal(
+          <div
+            className="pointer-events-none fixed z-50 w-[336px] overflow-hidden rounded-xl border border-white/15 bg-[#0e121a]/95 shadow-2xl backdrop-blur-md"
+            style={{ left: hoveredRef.left, top: hoveredRef.top }}
+          >
+            <div className="flex max-h-[320px] min-h-[180px] w-full items-center justify-center bg-black/50 p-2">
+              <img
+                src={hoveredRef.item.thumbUrl}
+                alt={hoveredRef.item.title}
+                className="max-h-[304px] max-w-full rounded-lg object-contain"
+              />
+            </div>
+            <div className="flex items-center gap-2 border-t border-white/10 px-3 py-2 text-xs">
+              <span className="shrink-0 rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
+                {isZh ? `图${hoveredRef.index + 1}` : `#${hoveredRef.index + 1}`}
+              </span>
+              <span className="truncate font-medium text-slate-100">{hoveredRef.item.title}</span>
+              <span className="mono ml-auto shrink-0 truncate max-w-[120px] text-[10px] text-slate-400">
+                {hoveredRef.item.fileName}
+              </span>
+            </div>
+          </div>,
+          document.body
+        )}
     </aside>
   );
 }

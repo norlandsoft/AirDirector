@@ -15,7 +15,6 @@ import {
   Save,
   Search,
   Sliders,
-  Sparkles,
   Undo2,
   Wand2,
   X,
@@ -114,7 +113,6 @@ export function ShotEditorView(): React.JSX.Element {
   const [optimizing, setOptimizing] = useState(false);
   const [optimizeRunId, setOptimizeRunId] = useState<string | null>(null);
   const [promptBeforeOptimize, setPromptBeforeOptimize] = useState<string | null>(null);
-  const [extraDirection, setExtraDirection] = useState('');
   const [optimizeFeedback, setOptimizeFeedback] = useState<{
     tone: 'ok' | 'warn' | 'error';
     text: string;
@@ -416,7 +414,6 @@ export function ShotEditorView(): React.JSX.Element {
         projectAssets: allProjectAssets,
         startFrameRelPath,
         endFrameRelPath,
-        extraDirection,
         isZh,
       });
 
@@ -866,56 +863,6 @@ export function ShotEditorView(): React.JSX.Element {
                   <span>15s</span>
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* Director AI Optimization Guidance */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400">
-              <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-              <span>{isZh ? '智能体优化指引' : 'AI DIRECTOR NOTES'}</span>
-            </div>
-            <div
-              className="space-y-2.5 rounded-xl border p-3.5"
-              style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-            >
-              <p className="text-[11px] leading-relaxed text-slate-400">
-                {isZh
-                  ? 'AI 优化会自动读取当前剧本剧情、场次连戏设定、前后镜头与绑定素材，生成符合 MiniMax-H3 规范的逐秒时间轴、运镜、打光、表演与声景提示词。'
-                  : 'AI optimization reads script context, chapter continuity, neighboring shots, and bound references to generate a MiniMax-H3 timeline prompt.'}
-              </p>
-              <textarea
-                rows={3}
-                value={extraDirection}
-                onChange={(e) => setExtraDirection(e.target.value)}
-                placeholder={
-                  isZh
-                    ? '可选补充导演意图，例如：28mm 广角缓慢推进、强化冷暖光对比、台词第 2 秒开口、最后 1 秒定格…'
-                    : 'Optional extra direction: e.g. 28mm slow push-in, hard rim light, dialogue starts at 2s...'
-                }
-                className="w-full resize-none rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => void handleOptimizePrompt()}
-                className={`flex w-full items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-medium transition ${
-                  optimizing
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                    : 'border-indigo-500/45 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25'
-                }`}
-              >
-                {optimizing ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>{isZh ? '正在优化…（点击取消）' : 'Optimizing… (Cancel)'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="h-3.5 w-3.5" />
-                    <span>{isZh ? '智能体优化为影视级提示词' : 'Optimize to Cinematic Prompt'}</span>
-                  </>
-                )}
-              </button>
             </div>
           </div>
         </aside>

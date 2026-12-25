@@ -5,6 +5,7 @@ import {
   type EditTimelineDoc,
   type EditTimelineDocInput,
   type ShotRecord,
+  type TimelineAudioClip,
   type TimelineSubtitleCue,
   type TimelineVideoClip,
 } from '@airdirector/shared';
@@ -193,6 +194,126 @@ export function rippleDeleteVideoClip(
   clipId: string
 ): TimelineVideoClip[] {
   return clips.filter((c) => c.id !== clipId);
+}
+
+/**
+ * Moves an audio clip to a new start timestamp (clamped >= 0).
+ */
+export function moveAudioClip(
+  clips: TimelineAudioClip[],
+  clipId: string,
+  newStartMs: number
+): TimelineAudioClip[] {
+  const safeStart = Math.max(0, Math.round(newStartMs));
+  return clips.map((clip) => (clip.id === clipId ? { ...clip, startMs: safeStart } : clip));
+}
+
+/**
+ * Trims either the in or out edge of an audio clip safely within [0, sourceDurationMs].
+ * Trimming 'in' shifts startMs forward/backward so the remaining audio stays aligned on the timeline.
+ */
+export function trimAudioClipEdge(
+  clips: TimelineAudioClip[],
+  clipId: string,
+  edge: 'in' | 'out',
+  deltaMs: number
+): TimelineAudioClip[] {
+  return clips.map((clip) => {
+    if (clip.id !== clipId) return clip;
+    if (edge === 'in') {
+      const nextIn = Math.max(
+        0,
+        Math.min(clip.trimOutMs - MIN_CLIP_DURATION_MS, Math.round(clip.trimInMs + deltaMs))
+      );
+      const actualDelta = nextIn - clip.trimInMs;
+      return {
+        ...clip,
+        trimInMs: nextIn,
+        startMs: Math.max(0, clip.startMs + actualDelta),
+      };
+    }
+    const nextOut = Math.min(
+      clip.sourceDurationMs,
+      Math.max(clip.trimInMs + MIN_CLIP_DURATION_MS, Math.round(clip.trimOutMs + deltaMs))
+    );
+    return { ...clip, trimOutMs: nextOut };
+  });
+}
+
+/**
+ * Splits an audio clip at a given timeline timestamp (ms) into two contiguous clips.
+ */
+export function splitAudioClipAtMs(
+  clips: TimelineAudioClip[],
+  clipId: string,
+  timelineMs: number,
+  newClipId?: string
+): TimelineAudioClip[] | null {
+  const idx = clips.findIndex((c) => c.id === clipId);
+  if (idx === -1) return null;
+  const target = clips[idx];
+  const durationMs = target.trimOutMs - target.trimInMs;
+  const offsetMs = Math.round(timelineMs - target.startMs);
+  if (offsetMs < MIN_CLIP_DURATION_MS || durationMs - offsetMs < MIN_CLIP_DURATION_MS) {
+    return null;
+  }
+  const splitSourceMs = target.trimInMs + offsetMs;
+  const leftClip: TimelineAudioClip = {
+    ...target,
+    trimOutMs: splitSourceMs,
+    fadeOutMs: 0,
+  };
+  const rightClip: TimelineAudioClip = {
+    ...target,
+    id: newClipId ?? `${target.id}-part-${Date.now().toString(36)}`,
+    startMs: target.startMs + offsetMs,
+    trimInMs: splitSourceMs,
+    fadeInMs: 0,
+  };
+  const next = [...clips];
+  next.splice(idx, 1, leftClip, rightClip);
+  return next;
+}
+
+/**
+ * Computes effective playback gain (0..1) for an audio clip at a timeline timestamp,
+ * applying fade-in, fade-out, track/master volume, and auto-ducking (-12 dB = 0.25x) under A1 voiceover.
+ */
+export function computeEffectiveAudioGain(
+  clip: TimelineAudioClip,
+  timelineMs: number,
+  allAudioClips: TimelineAudioClip[],
+  trackVolume: number,
+  masterVolume: number
+): number {
+  const clipDurationMs = Math.max(1, clip.trimOutMs - clip.trimInMs);
+  const offsetMs = timelineMs - clip.startMs;
+  if (offsetMs < 0 || offsetMs > clipDurationMs) return 0;
+
+  let fadeFactor = 1;
+  if (clip.fadeInMs > 0 && offsetMs < clip.fadeInMs) {
+    fadeFactor = Math.min(fadeFactor, offsetMs / clip.fadeInMs);
+  }
+  const remainingMs = clipDurationMs - offsetMs;
+  if (clip.fadeOutMs > 0 && remainingMs < clip.fadeOutMs) {
+    fadeFactor = Math.min(fadeFactor, remainingMs / clip.fadeOutMs);
+  }
+
+  let duckFactor = 1;
+  if (clip.autoDuck && clip.track !== 'a1') {
+    const voiceoverActive = allAudioClips.some(
+      (other) =>
+        other.track === 'a1' &&
+        timelineMs >= other.startMs &&
+        timelineMs <= other.startMs + (other.trimOutMs - other.trimInMs)
+    );
+    if (voiceoverActive) {
+      duckFactor = 0.25;
+    }
+  }
+
+  const gain = clip.gain * fadeFactor * duckFactor * trackVolume * masterVolume;
+  return Math.max(0, Math.min(1, gain));
 }
 
 /**

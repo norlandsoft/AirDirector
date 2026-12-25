@@ -1,21 +1,28 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioLines,
   Captions,
   Film,
+  FolderPlus,
   LayoutGrid,
   List,
-  Mic,
   Music,
+  Play,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
+  Square,
   Volume2,
   Wand2,
 } from 'lucide-react';
-import type { ShotRecord, VideoTransitionType } from '@airdirector/shared';
+import type {
+  AudioTrackKind,
+  ShotRecord,
+  VideoTransitionType,
+} from '@airdirector/shared';
 import { SidebarCollapseButton } from '../../components/SidebarToggle';
 import {
+  buildAudioMediaUrl,
   formatTimecode,
   type LeftDockTab,
   type PoolFilter,
@@ -24,9 +31,19 @@ import {
   type SubtitleCue,
 } from './types';
 
+export interface AudioBinItem {
+  id: string;
+  title: string;
+  relPath: string;
+  sha256: string | null;
+  source: 'project' | 'library';
+  fileSizeBytes: number;
+}
+
 interface MediaToolboxPanelProps {
   isZh: boolean;
   fps: number;
+  projectId: string | null;
   widthPx: number;
   activeTab: LeftDockTab;
   onTabChange: (tab: LeftDockTab) => void;
@@ -38,10 +55,13 @@ interface MediaToolboxPanelProps {
   chapterCodeById: Map<string, string>;
   onSelectShot: (shotId: string, jumpToStartSec?: number) => void;
   onAppendShotToTimeline: (shot: ShotRecord) => void;
+  onAddAudioAssetToTimeline: (item: AudioBinItem, track: AudioTrackKind, durationMs: number) => void;
   onApplyTransition: (edge: 'in' | 'out', type: VideoTransitionType, durationMs: number) => void;
   onGoToShoot: () => void;
   onJumpToTime: (sec: number) => void;
 }
+
+const AUDIO_EXT_REGEX = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
 
 const VIDEO_TRANSITIONS: Array<{
   id: VideoTransitionType;
@@ -55,9 +75,41 @@ const VIDEO_TRANSITIONS: Array<{
   { id: 'none', zh: '清除转场', en: 'Remove Transition', durationMs: 0 },
 ];
 
+function probeAudioDurationMs(url: string | null, fallbackMs = 10_000): Promise<number> {
+  if (!url) return Promise.resolve(fallbackMs);
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    const done = (ms: number): void => {
+      audio.src = '';
+      resolve(Math.max(500, Math.round(ms)));
+    };
+    const timer = setTimeout(() => done(fallbackMs), 2500);
+    audio.onloadedmetadata = () => {
+      clearTimeout(timer);
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        done(audio.duration * 1000);
+      } else {
+        done(fallbackMs);
+      }
+    };
+    audio.onerror = () => {
+      clearTimeout(timer);
+      done(fallbackMs);
+    };
+    audio.src = url;
+  });
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function MediaToolboxPanel({
   isZh,
   fps,
+  projectId,
   widthPx,
   activeTab,
   onTabChange,
@@ -69,6 +121,7 @@ export function MediaToolboxPanel({
   chapterCodeById,
   onSelectShot,
   onAppendShotToTimeline,
+  onAddAudioAssetToTimeline,
   onApplyTransition,
   onGoToShoot,
   onJumpToTime,
@@ -78,7 +131,108 @@ export function MediaToolboxPanel({
   const [poolFilter, setPoolFilter] = useState<PoolFilter>('all');
   const [transitionEdge, setTransitionEdge] = useState<'in' | 'out'>('in');
 
+  // Audio Bin state
+  const [audioSourceTab, setAudioSourceTab] = useState<'project' | 'library'>('project');
+  const [targetAudioTrack, setTargetAudioTrack] = useState<AudioTrackKind>('a1');
+  const [audioItems, setAudioItems] = useState<AudioBinItem[]>([]);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [auditioningId, setAuditioningId] = useState<string | null>(null);
+  const auditionAudioRef = useRef<HTMLAudioElement | null>(null);
+
   const compact = widthPx < 245;
+
+  const loadAudioBin = useCallback(async () => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    setAudioLoading(true);
+    try {
+      if (audioSourceTab === 'project') {
+        const res = await bridge.queryProjectAssets({ format: 'audio' });
+        setAudioItems(
+          res.assets.map((item) => ({
+            id: item.id,
+            title: item.title || item.fileName,
+            relPath: item.relPath,
+            sha256: item.sha256,
+            source: item.source === 'global_link' ? 'library' : 'project',
+            fileSizeBytes: item.fileSizeBytes,
+          }))
+        );
+      } else {
+        const res = await bridge.queryGlobalAssets({ category: 'audio' });
+        setAudioItems(
+          res.assets.map((item) => ({
+            id: item.sha256,
+            title: item.title || item.fileName,
+            relPath: item.relPath,
+            sha256: item.sha256,
+            source: 'library',
+            fileSizeBytes: item.fileSizeBytes,
+          }))
+        );
+      }
+    } catch {
+      setAudioItems([]);
+    } finally {
+      setAudioLoading(false);
+    }
+  }, [audioSourceTab]);
+
+  useEffect(() => {
+    if (activeTab === 'audio') {
+      void loadAudioBin();
+    }
+  }, [activeTab, loadAudioBin]);
+
+  // Cleanup audition audio on unmount or tab change
+  useEffect(() => {
+    return () => {
+      auditionAudioRef.current?.pause();
+      auditionAudioRef.current = null;
+    };
+  }, []);
+
+  const handleToggleAudition = (item: AudioBinItem): void => {
+    if (auditioningId === item.id) {
+      auditionAudioRef.current?.pause();
+      setAuditioningId(null);
+      return;
+    }
+    auditionAudioRef.current?.pause();
+    const url = buildAudioMediaUrl(projectId, item.source, item.relPath);
+    if (!url) return;
+    const audio = new Audio(url);
+    audio.onended = () => setAuditioningId(null);
+    auditionAudioRef.current = audio;
+    setAuditioningId(item.id);
+    void audio.play().catch(() => setAuditioningId(null));
+  };
+
+  const handleImportLocalAudio = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    const files = await bridge.selectFiles();
+    const audioFiles = files.filter((f) => AUDIO_EXT_REGEX.test(f));
+    if (audioFiles.length === 0) return;
+    await bridge.importProjectAssets({
+      filePaths: audioFiles,
+      category: 'audio_inputs',
+      tags: [targetAudioTrack === 'a1' ? 'voiceover' : targetAudioTrack === 'a2' ? 'bgm' : 'sfx'],
+    });
+    setAudioSourceTab('project');
+    await loadAudioBin();
+  };
+
+  const handlePlaceAudioOnTrack = async (item: AudioBinItem): Promise<void> => {
+    const bridge = window.airDirector;
+    // Zero-copy SHA-256 logical link when referencing a Global Audio Library asset
+    if (item.source === 'library' && item.sha256 && bridge?.linkGlobalAssetToProject) {
+      void bridge.linkGlobalAssetToProject({ sha256: item.sha256 }).catch(() => undefined);
+    }
+    const url = buildAudioMediaUrl(projectId, item.source, item.relPath);
+    const durationMs = await probeAudioDurationMs(url, targetAudioTrack === 'a2' ? 20_000 : 8_000);
+    onAddAudioAssetToTimeline(item, targetAudioTrack, durationMs);
+  };
 
   const poolShots = useMemo(() => {
     const q = poolQuery.trim().toLowerCase();
@@ -320,50 +474,151 @@ export function MediaToolboxPanel({
         </>
       )}
 
-      {/* Tab 2: Voiceover, BGM & SFX Audio Bin */}
+      {/* Tab 2: Interactive Audio Bin (Voiceover / BGM / SFX) */}
       {activeTab === 'audio' && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5 space-y-2.5">
-          <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/8 p-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-              <Mic className="h-3.5 w-3.5 shrink-0" />
-              <span>{isZh ? 'A1 · 旁白 / 配音 (Voiceover)' : 'A1 · Voiceover'}</span>
+        <>
+          <div className="space-y-2 border-b p-2.5 shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
+            {/* Source Switch: Project Audio vs Global Library */}
+            <div className="flex items-center gap-1">
+              <div className="grid flex-1 grid-cols-2 gap-1 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setAudioSourceTab('project')}
+                  className={`rounded py-1 font-medium transition ${
+                    audioSourceTab === 'project'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                      : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+                  }`}
+                >
+                  {isZh ? '项目音频' : 'Project'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAudioSourceTab('library')}
+                  className={`rounded py-1 font-medium transition ${
+                    audioSourceTab === 'library'
+                      ? 'bg-teal-500/20 text-teal-300 border border-teal-500/35'
+                      : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+                  }`}
+                >
+                  {isZh ? '公共音频库' : 'Library'}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadAudioBin()}
+                title={isZh ? '刷新音频列表' : 'Refresh Audio'}
+                className="rounded border border-white/10 bg-[#11141b] p-1 text-slate-400 hover:text-slate-200"
+              >
+                <RefreshCw className={`h-3 w-3 ${audioLoading ? 'animate-spin' : ''}`} />
+              </button>
             </div>
-            <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
-              {isZh
-                ? '支持导入配音音频、麦克风录制或按分镜台词生成 AI 旁白并自动对齐到 A1 轨。'
-                : 'Import voiceover tracks, record narration, or generate TTS aligned to A1.'}
-            </p>
+
+            {/* Target Track Selector */}
+            <div className="space-y-1">
+              <div className="text-[9px] text-slate-500">
+                {isZh ? '添加至目标音轨（插入当前播放头）' : 'Target Track (at Playhead)'}
+              </div>
+              <div className="grid grid-cols-3 gap-1 text-[10px]">
+                {(
+                  [
+                    ['a1', isZh ? 'A1 旁白' : 'A1 VO', 'emerald'],
+                    ['a2', isZh ? 'A2 配乐' : 'A2 BGM', 'teal'],
+                    ['a3', isZh ? 'A3 音效' : 'A3 SFX', 'sky'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTargetAudioTrack(id)}
+                    className={`rounded py-1 font-medium transition ${
+                      targetAudioTrack === id
+                        ? 'bg-blue-500/20 text-blue-300 border border-blue-500/35'
+                        : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
-          <div className="rounded-lg border border-teal-500/25 bg-teal-500/8 p-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-teal-300">
-              <Music className="h-3.5 w-3.5 shrink-0" />
-              <span>{isZh ? 'A2 · 背景配乐 (BGM)' : 'A2 · Background Music'}</span>
-            </div>
-            <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
-              {isZh
-                ? '从全局音频资产库挂接 BGM（零拷贝逻辑引用），支持自动闪避（Auto-Ducking）。'
-                : 'Link BGM from the shared audio library with auto-ducking under dialogue.'}
-            </p>
+          <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-1.5">
+            {audioItems.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-500">
+                <Volume2 className="mx-auto mb-1.5 h-4 w-4 opacity-60" />
+                {audioSourceTab === 'project'
+                  ? isZh
+                    ? '项目暂无音频素材，点击下方导入配音/BGM/音效文件（MP3 / WAV / M4A）。'
+                    : 'No project audio yet. Import MP3 / WAV / M4A below.'
+                  : isZh
+                    ? '全局公共音频库暂无素材，可在「公共素材库」入库后零拷贝挂接。'
+                    : 'No global audio assets yet.'}
+              </div>
+            ) : (
+              audioItems.map((item) => {
+                const playingThis = auditioningId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="group flex items-center justify-between gap-1.5 rounded-md border border-white/8 bg-[#11141b] px-2 py-1.5 transition hover:border-emerald-500/35"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAudition(item)}
+                      title={playingThis ? (isZh ? '停止试听' : 'Stop') : isZh ? '试听' : 'Audition'}
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${
+                        playingThis
+                          ? 'border-emerald-400 bg-emerald-500/25 text-emerald-300'
+                          : 'border-white/10 bg-white/5 text-slate-300 hover:border-emerald-400/50 hover:text-emerald-300'
+                      }`}
+                    >
+                      {playingThis ? (
+                        <Square className="h-2.5 w-2.5 fill-current" />
+                      ) : (
+                        <Play className="h-2.5 w-2.5 translate-x-[0.5px]" />
+                      )}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px] font-medium text-slate-200">
+                        {item.title}
+                      </div>
+                      <div className="mono text-[9px] text-slate-500">
+                        {formatSize(item.fileSizeBytes)}
+                        {item.source === 'library' ? ' · Link' : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handlePlaceAudioOnTrack(item)}
+                      title={
+                        isZh
+                          ? `添加到 ${targetAudioTrack.toUpperCase()} 轨道`
+                          : `Add to ${targetAudioTrack.toUpperCase()}`
+                      }
+                      className="flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-1 mono text-[9px] font-medium text-emerald-300 transition hover:bg-emerald-500/35"
+                    >
+                      <Plus className="h-2.5 w-2.5" />
+                      <span>{targetAudioTrack.toUpperCase()}</span>
+                    </button>
+                  </div>
+                );
+              })
+            )}
           </div>
 
-          <div className="rounded-lg border border-sky-500/25 bg-sky-500/8 p-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-300">
-              <AudioLines className="h-3.5 w-3.5 shrink-0" />
-              <span>{isZh ? 'A3 · 环境音效 (SFX)' : 'A3 · Sound Effects'}</span>
-            </div>
-            <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
-              {isZh
-                ? '放置转场音效、环境底噪与拟音点，配合右侧混音器实时监听电平。'
-                : 'Place transitions, ambience, and foley cues monitored via the Mixer.'}
-            </p>
+          <div className="shrink-0 border-t p-2" style={{ borderColor: 'var(--border-subtle)' }}>
+            <button
+              type="button"
+              onClick={() => void handleImportLocalAudio()}
+              className="flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/12 py-1.5 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+              <span className="truncate">{isZh ? '导入本地配音 / 配乐' : 'Import Audio Files'}</span>
+            </button>
           </div>
-
-          <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[10px] text-slate-500">
-            <Volume2 className="mx-auto mb-1.5 h-4 w-4 opacity-60" />
-            {isZh ? '音频挂载与混音预览将在 Phase 3 接入' : 'Audio linking & mixing coming in Phase 3'}
-          </div>
-        </div>
+        </>
       )}
 
       {/* Tab 3: Subtitles Cue List */}
@@ -422,7 +677,7 @@ export function MediaToolboxPanel({
         </div>
       )}
 
-      {/* Tab 4: Transitions & Effects (Interactive for selected V1 clip) */}
+      {/* Tab 4: Transitions & Effects */}
       {activeTab === 'effects' && (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-1 px-0.5">

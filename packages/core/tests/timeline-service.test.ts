@@ -2,15 +2,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ShotRecord } from '@airdirector/shared';
+import type { ShotRecord, TimelineAudioClip } from '@airdirector/shared';
 import {
   buildInitialTimelineFromShots,
+  computeEffectiveAudioGain,
   computeVideoClipRanges,
+  moveAudioClip,
   readEditTimeline,
   reorderVideoClip,
   rippleDeleteVideoClip,
   saveEditTimeline,
+  splitAudioClipAtMs,
   splitVideoClipAtMs,
+  trimAudioClipEdge,
   trimVideoClipEdge,
 } from '../src/timeline-service.js';
 
@@ -126,5 +130,63 @@ describe('timeline-service V1 editing & persistence', () => {
         videoClips: [{ ...doc.videoClips[0], mediaRelPath: '/abs/path/bad.mp4' }],
       })
     ).toThrow();
+  });
+
+  it('supports audio clip move, trim, split, and auto-ducking under A1 voiceover', () => {
+    const voClip: TimelineAudioClip = {
+      id: 'a-vo-1',
+      track: 'a1',
+      title: 'Narration',
+      assetSha256: null,
+      source: 'project',
+      relPath: '01_brief/assets/vo.wav',
+      startMs: 2000,
+      sourceDurationMs: 6000,
+      trimInMs: 0,
+      trimOutMs: 4000,
+      gain: 1,
+      fadeInMs: 0,
+      fadeOutMs: 0,
+      autoDuck: false,
+    };
+    const bgmClip: TimelineAudioClip = {
+      id: 'a-bgm-1',
+      track: 'a2',
+      title: 'Theme BGM',
+      assetSha256: null,
+      source: 'library',
+      relPath: 'audio/theme.mp3',
+      startMs: 0,
+      sourceDurationMs: 10000,
+      trimInMs: 0,
+      trimOutMs: 10000,
+      gain: 1,
+      fadeInMs: 1000,
+      fadeOutMs: 1000,
+      autoDuck: true,
+    };
+
+    // Move clamps >= 0
+    const moved = moveAudioClip([bgmClip], bgmClip.id, -500);
+    expect(moved[0].startMs).toBe(0);
+
+    // Trim in shifts startMs forward
+    const trimmed = trimAudioClipEdge([bgmClip], bgmClip.id, 'in', 1000);
+    expect(trimmed[0].trimInMs).toBe(1000);
+    expect(trimmed[0].startMs).toBe(1000);
+
+    // Split BGM at 4000ms
+    const split = splitAudioClipAtMs([bgmClip], bgmClip.id, 4000, 'a-bgm-2');
+    expect(split).toHaveLength(2);
+    expect(split![0].trimOutMs).toBe(4000);
+    expect(split![1].startMs).toBe(4000);
+    expect(split![1].trimInMs).toBe(4000);
+
+    // Effective gain: fade-in at 500ms = 0.5
+    expect(computeEffectiveAudioGain(bgmClip, 500, [voClip, bgmClip], 1, 1)).toBeCloseTo(0.5, 2);
+    // Under active A1 VO at 3000ms -> ducked to 0.25x
+    expect(computeEffectiveAudioGain(bgmClip, 3000, [voClip, bgmClip], 1, 1)).toBeCloseTo(0.25, 2);
+    // After VO ends at 7000ms -> full gain 1.0
+    expect(computeEffectiveAudioGain(bgmClip, 7000, [voClip, bgmClip], 1, 1)).toBeCloseTo(1.0, 2);
   });
 });

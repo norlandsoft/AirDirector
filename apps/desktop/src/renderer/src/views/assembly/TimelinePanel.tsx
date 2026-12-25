@@ -17,7 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { ChapterRecord } from '@airdirector/shared';
+import type { AudioTrackKind, ChapterRecord, TimelineAudioClip } from '@airdirector/shared';
 import {
   formatTimecode,
   type EditTool,
@@ -33,6 +33,8 @@ interface TimelinePanelProps {
   heightPx: number;
   chapters: ChapterRecord[];
   clips: RenderedVideoClip[];
+  audioClips: TimelineAudioClip[];
+  selectedAudioClipId: string | null;
   subtitleCues: SubtitleCue[];
   chapterCodeById: Map<string, string>;
   activeClip: RenderedVideoClip | null;
@@ -49,6 +51,11 @@ interface TimelinePanelProps {
   onZoomChange: (zoom: number) => void;
   onSeek: (sec: number) => void;
   onSelectClip: (clipId: string, startSec: number) => void;
+  onSelectAudioClip: (clipId: string) => void;
+  onMoveAudioClipLive: (clipId: string, newStartMs: number) => void;
+  onTrimAudioClipLive: (clipId: string, edge: 'in' | 'out', deltaMs: number) => void;
+  onAudioEditCommit: () => void;
+  onSplitAudioClipAtSec: (clipId: string, timelineSec: number) => void;
   onSplitClipAtSec: (clipId: string, timelineSec: number) => void;
   onSplitAtPlayhead: () => void;
   onTrimClipEdgeLive: (clipId: string, edge: 'in' | 'out', deltaSourceMs: number) => void;
@@ -80,6 +87,8 @@ export function TimelinePanel({
   heightPx,
   chapters,
   clips,
+  audioClips,
+  selectedAudioClipId,
   subtitleCues,
   chapterCodeById,
   activeClip,
@@ -96,6 +105,11 @@ export function TimelinePanel({
   onZoomChange,
   onSeek,
   onSelectClip,
+  onSelectAudioClip,
+  onMoveAudioClipLive,
+  onTrimAudioClipLive,
+  onAudioEditCommit,
+  onSplitAudioClipAtSec,
   onSplitClipAtSec,
   onSplitAtPlayhead,
   onTrimClipEdgeLive,
@@ -190,6 +204,63 @@ export function TimelinePanel({
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+  };
+
+  const startAudioMove = (e: React.MouseEvent, clip: TimelineAudioClip): void => {
+    if (tracksState[clip.track].locked || tool !== 'select') return;
+    e.stopPropagation();
+    const startX = e.clientX;
+    const origStartMs = clip.startMs;
+    const onMove = (ev: MouseEvent): void => {
+      const dx = ev.clientX - startX;
+      let nextMs = Math.max(0, Math.round(origStartMs + (dx / pxPerSec) * 1000));
+      if (snap && Math.abs((nextMs / 1000 - playheadSec) * pxPerSec) <= 10) {
+        nextMs = Math.round(playheadSec * 1000);
+      }
+      onMoveAudioClipLive(clip.id, nextMs);
+    };
+    const onUp = (): void => {
+      onAudioEditCommit();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startAudioTrim = (
+    e: React.MouseEvent,
+    clip: TimelineAudioClip,
+    edge: 'in' | 'out'
+  ): void => {
+    if (tracksState[clip.track].locked) return;
+    e.stopPropagation();
+    e.preventDefault();
+    let lastX = e.clientX;
+    const onMove = (ev: MouseEvent): void => {
+      const dx = ev.clientX - lastX;
+      if (Math.abs(dx) < 1) return;
+      lastX = ev.clientX;
+      onTrimAudioClipLive(clip.id, edge, (dx / pxPerSec) * 1000);
+    };
+    const onUp = (): void => {
+      onAudioEditCommit();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const resolveAudioRazorSec = (clientX: number, clip: TimelineAudioClip): number => {
+    const el = rulerRef.current;
+    if (!el) return (clip.startMs + (clip.trimOutMs - clip.trimInMs) / 2) / 1000;
+    const rect = el.getBoundingClientRect();
+    let sec = Math.max(0, (clientX - rect.left) / pxPerSec);
+    if (snap && Math.abs((sec - playheadSec) * pxPerSec) <= 10) {
+      sec = playheadSec;
+    }
+    return sec;
   };
 
   const resolveRazorSec = (clientX: number, clip: RenderedVideoClip): number => {
@@ -661,44 +732,129 @@ export function TimelinePanel({
               )}
             </div>
 
-            {/* A1 Voiceover Track */}
-            <div
-              className={`relative h-11 border-b border-white/8 p-1 ${
-                tracksState.a1.muted ? 'opacity-40' : ''
-              }`}
-            >
-              <div
-                style={{ width: `${Math.max(180, totalDurationSec * pxPerSec - 4)}px` }}
-                className="flex h-full items-center gap-2 rounded-md border border-emerald-500/25 bg-emerald-950/35 px-2.5 text-[10px] text-emerald-300/85"
-              >
-                <span className="mono shrink-0">A1</span>
-                <span className="truncate">
-                  {isZh ? '主旁白 / 角色配音轨（Phase 3 接入）' : 'Master Voiceover & Dialogue'}
-                </span>
-              </div>
-            </div>
+            {/* A1 / A2 / A3 Audio Tracks (Voiceover / BGM / SFX) */}
+            {(
+              [
+                {
+                  id: 'a1' as AudioTrackKind,
+                  heightClass: 'h-11',
+                  emptyZh: 'A1 · 从左侧「音频」面板导入或添加旁白/配音',
+                  emptyEn: 'A1 · Add voiceover from the Audio bin',
+                  baseClass: 'border-emerald-500/40 bg-emerald-950/45 text-emerald-200',
+                  selectedClass: 'border-emerald-300 bg-emerald-600/35 ring-1 ring-emerald-400/60',
+                  barClass: 'bg-emerald-400/45',
+                },
+                {
+                  id: 'a2' as AudioTrackKind,
+                  heightClass: 'h-10',
+                  emptyZh: 'A2 · 从左侧「音频」面板挂接背景配乐 (BGM，支持自动闪避)',
+                  emptyEn: 'A2 · Add background music (supports Auto-Ducking)',
+                  baseClass: 'border-teal-500/40 bg-teal-950/45 text-teal-200',
+                  selectedClass: 'border-teal-300 bg-teal-600/35 ring-1 ring-teal-400/60',
+                  barClass: 'bg-teal-400/45',
+                },
+                {
+                  id: 'a3' as AudioTrackKind,
+                  heightClass: 'h-10',
+                  emptyZh: 'A3 · 环境音与转场音效 (SFX)',
+                  emptyEn: 'A3 · Ambience & sound effects (SFX)',
+                  baseClass: 'border-sky-500/40 bg-sky-950/45 text-sky-200',
+                  selectedClass: 'border-sky-300 bg-sky-600/35 ring-1 ring-sky-400/60',
+                  barClass: 'bg-sky-400/45',
+                },
+              ] as const
+            ).map((lane) => {
+              const laneClips = audioClips.filter((c) => c.track === lane.id);
+              const locked = tracksState[lane.id].locked;
+              return (
+                <div
+                  key={lane.id}
+                  className={`relative ${lane.heightClass} border-b border-white/8 p-1 ${
+                    tracksState[lane.id].muted ? 'opacity-40' : ''
+                  } ${tool === 'razor' && !locked ? 'cursor-crosshair' : ''}`}
+                >
+                  {laneClips.length === 0 ? (
+                    <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
+                      {isZh ? lane.emptyZh : lane.emptyEn}
+                    </div>
+                  ) : (
+                    laneClips.map((ac) => {
+                      const durSec = Math.max(0.2, (ac.trimOutMs - ac.trimInMs) / 1000);
+                      const leftPx = Math.round((ac.startMs / 1000) * pxPerSec);
+                      const widthPx = Math.max(44, Math.round(durSec * pxPerSec));
+                      const selected = selectedAudioClipId === ac.id;
+                      const showTrim = !locked && (selected || tool === 'trim');
+                      return (
+                        <div
+                          key={ac.id}
+                          onMouseDown={(e) => {
+                            if (tool === 'select') startAudioMove(e, ac);
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (tool === 'razor' && !locked) {
+                              onSplitAudioClipAtSec(ac.id, resolveAudioRazorSec(e.clientX, ac));
+                              return;
+                            }
+                            onSelectAudioClip(ac.id);
+                          }}
+                          style={{ left: `${leftPx}px`, width: `${widthPx}px` }}
+                          className={`group absolute top-1 bottom-1 flex items-center justify-between overflow-hidden rounded-md border px-2 text-left transition ${
+                            tool === 'select' && !locked ? 'cursor-grab active:cursor-grabbing' : ''
+                          } ${selected ? lane.selectedClass : lane.baseClass}`}
+                        >
+                          {/* Subtle decorative waveform */}
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-1 bottom-0.5 flex h-3 items-end gap-[2px] opacity-60"
+                          >
+                            {Array.from({ length: Math.min(36, Math.max(6, Math.floor(widthPx / 8))) }).map(
+                              (_, i) => (
+                                <span
+                                  key={i}
+                                  className={`w-[2px] rounded-full ${lane.barClass}`}
+                                  style={{
+                                    height: `${28 + ((i * 37 + ac.title.length * 13) % 70)}%`,
+                                  }}
+                                />
+                              )
+                            )}
+                          </div>
 
-            {/* A2 BGM Track */}
-            <div
-              className={`relative h-10 border-b border-white/8 p-1 ${
-                tracksState.a2.muted ? 'opacity-40' : ''
-              }`}
-            >
-              <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
-                {isZh ? 'A2 · 背景配乐 (BGM)' : 'A2 · Background Music'}
-              </div>
-            </div>
+                          {showTrim && (
+                            <div
+                              onMouseDown={(e) => startAudioTrim(e, ac, 'in')}
+                              title={isZh ? '拖拽裁剪音频入点' : 'Trim Audio In'}
+                              className="absolute left-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40"
+                            />
+                          )}
 
-            {/* A3 SFX Track */}
-            <div
-              className={`relative h-10 border-b border-white/8 p-1 ${
-                tracksState.a3.muted ? 'opacity-40' : ''
-              }`}
-            >
-              <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
-                {isZh ? 'A3 · 环境音与转场音效 (SFX)' : 'A3 · Ambience & SFX'}
-              </div>
-            </div>
+                          <div className="relative z-[1] flex min-w-0 items-center gap-1.5">
+                            <span className="truncate text-[10px] font-medium">{ac.title}</span>
+                            {ac.autoDuck && (
+                              <span className="shrink-0 rounded bg-black/35 px-1 py-0.2 mono text-[8px] text-amber-200">
+                                Duck
+                              </span>
+                            )}
+                          </div>
+                          <span className="relative z-[1] ml-1 shrink-0 mono text-[9px] opacity-75">
+                            {durSec.toFixed(1)}s
+                          </span>
+
+                          {showTrim && (
+                            <div
+                              onMouseDown={(e) => startAudioTrim(e, ac, 'out')}
+                              title={isZh ? '拖拽裁剪音频出点' : 'Trim Audio Out'}
+                              className="absolute right-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40"
+                            />
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })}
 
             {/* S1 Subtitles Track */}
             <div

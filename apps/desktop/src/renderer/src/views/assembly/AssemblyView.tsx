@@ -8,8 +8,10 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type {
+  AudioTrackKind,
   ShotRecord,
   TakeRecord,
+  TimelineAudioClip,
   TimelineVideoClip,
   VideoTransitionType,
 } from '@airdirector/shared';
@@ -19,21 +21,26 @@ import {
 } from '../../components/PageHeroHeader';
 import { useAppStore } from '../../stores/useAppStore';
 import { CompactMasterVuStrip, InspectorMixerPanel } from './InspectorMixerPanel';
-import { MediaToolboxPanel } from './MediaToolboxPanel';
+import { MediaToolboxPanel, type AudioBinItem } from './MediaToolboxPanel';
 import { ProgramMonitor } from './ProgramMonitor';
 import { TimelinePanel } from './TimelinePanel';
 import {
+  buildAudioMediaUrl,
   buildProjectMediaUrl,
   buildRenderedVideoClips,
   clamp,
+  computeAudioClipGain,
   createVideoClipFromShot,
   DEFAULT_LAYOUT_PREFS,
   INITIAL_TRACKS_STATE,
   LAYOUT_LIMITS,
   loadEditLayoutPrefs,
+  moveAudioClipMs,
   reorderVideoClips,
   saveEditLayoutPrefs,
+  splitAudioClipAtSec,
   splitVideoClipAtSec,
+  trimAudioClipEdgeMs,
   trimVideoClipEdge,
   updateVideoClipTransition,
   type EditLayoutPrefs,
@@ -44,6 +51,11 @@ import {
   type TrackId,
   type TracksStateMap,
 } from './types';
+
+interface TimelineHistorySnapshot {
+  videoClips: TimelineVideoClip[];
+  audioClips: TimelineAudioClip[];
+}
 
 const MAX_UNDO_STEPS = 50;
 
@@ -79,14 +91,17 @@ export function AssemblyView(): React.JSX.Element {
   const [leftTab, setLeftTab] = useState<LeftDockTab>('media');
   const [rightTab, setRightTab] = useState<RightDockTab>('video');
 
-  // Persistent V1 Timeline clips + Undo/Redo stacks
+  // Persistent V1 Video + A1/A2/A3 Audio Timeline clips + Unified Undo/Redo stacks
   const [videoClips, setVideoClips] = useState<TimelineVideoClip[]>([]);
+  const [audioClips, setAudioClips] = useState<TimelineAudioClip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
-  const [historyPast, setHistoryPast] = useState<TimelineVideoClip[][]>([]);
-  const [historyFuture, setHistoryFuture] = useState<TimelineVideoClip[][]>([]);
+  const [selectedAudioClipId, setSelectedAudioClipId] = useState<string | null>(null);
+  const [historyPast, setHistoryPast] = useState<TimelineHistorySnapshot[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<TimelineHistorySnapshot[]>([]);
   const [timelineHydrated, setTimelineHydrated] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const trimSnapshotRef = useRef<TimelineVideoClip[] | null>(null);
+  const trimSnapshotRef = useRef<TimelineHistorySnapshot | null>(null);
+  const audioPlayersRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Transport & Timeline UI state
@@ -136,20 +151,24 @@ export function AssemblyView(): React.JSX.Element {
       const saved = bridge?.getEditTimeline ? await bridge.getEditTimeline().catch(() => null) : null;
       if (cancelled) return;
 
-      if (saved && saved.videoClips.length > 0) {
+      if (saved && (saved.videoClips.length > 0 || saved.audioClips.length > 0)) {
         setVideoClips(saved.videoClips);
+        setAudioClips(saved.audioClips);
         setSelectedClipId(saved.videoClips[0]?.id ?? null);
+        setSelectedAudioClipId(null);
         setTracksState({
-          v1: { muted: saved.tracks.v1.muted, solo: saved.tracks.v1.solo, locked: saved.tracks.v1.locked },
-          a1: { muted: saved.tracks.a1.muted, solo: saved.tracks.a1.solo, locked: saved.tracks.a1.locked },
-          a2: { muted: saved.tracks.a2.muted, solo: saved.tracks.a2.solo, locked: saved.tracks.a2.locked },
-          a3: { muted: saved.tracks.a3.muted, solo: saved.tracks.a3.solo, locked: saved.tracks.a3.locked },
-          s1: { muted: saved.tracks.s1.muted, solo: saved.tracks.s1.solo, locked: saved.tracks.s1.locked },
+          v1: { ...saved.tracks.v1 },
+          a1: { ...saved.tracks.a1 },
+          a2: { ...saved.tracks.a2 },
+          a3: { ...saved.tracks.a3 },
+          s1: { ...saved.tracks.s1 },
         });
       } else {
         const seeded = shots.map((s) => createVideoClipFromShot(s));
         setVideoClips(seeded);
+        setAudioClips([]);
         setSelectedClipId(seeded[0]?.id ?? null);
+        setSelectedAudioClipId(null);
       }
       setTimelineHydrated(true);
     };
@@ -172,7 +191,11 @@ export function AssemblyView(): React.JSX.Element {
 
   // Debounced auto-save to `03_edit/timeline.json`
   const persistTimeline = useCallback(
-    (nextClips: TimelineVideoClip[], nextTracks: TracksStateMap) => {
+    (
+      nextVideoClips: TimelineVideoClip[],
+      nextAudioClips: TimelineAudioClip[],
+      nextTracks: TracksStateMap
+    ) => {
       if (!timelineHydrated || !projectId || !window.airDirector?.saveEditTimeline) return;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       setSaveState('saving');
@@ -181,16 +204,10 @@ export function AssemblyView(): React.JSX.Element {
           .saveEditTimeline({
             schemaVersion: '1.0',
             fps,
-            videoClips: nextClips,
-            audioClips: [],
+            videoClips: nextVideoClips,
+            audioClips: nextAudioClips,
             subtitles: [],
-            tracks: {
-              v1: { ...nextTracks.v1, volume: 1 },
-              a1: { ...nextTracks.a1, volume: 1 },
-              a2: { ...nextTracks.a2, volume: 0.65 },
-              a3: { ...nextTracks.a3, volume: 0.85 },
-              s1: { ...nextTracks.s1, volume: 1 },
-            },
+            tracks: nextTracks,
           })
           .then(() => setSaveState('saved'))
           .catch(() => setSaveState('idle'));
@@ -202,49 +219,78 @@ export function AssemblyView(): React.JSX.Element {
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      audioPlayersRef.current.forEach((audio) => {
+        audio.pause();
+        audio.src = '';
+      });
+      audioPlayersRef.current.clear();
     };
   }, []);
 
-  // Commit a clip edit with Undo/Redo support
+  // Commit a clip edit with unified Undo/Redo support
   const commitClipsChange = useCallback(
     (updater: (prev: TimelineVideoClip[]) => TimelineVideoClip[]) => {
       setVideoClips((prev) => {
         const next = updater(prev);
         if (next === prev) return prev;
-        setHistoryPast((past) => [...past.slice(-(MAX_UNDO_STEPS - 1)), prev]);
+        setHistoryPast((past) => [
+          ...past.slice(-(MAX_UNDO_STEPS - 1)),
+          { videoClips: prev, audioClips },
+        ]);
         setHistoryFuture([]);
-        persistTimeline(next, tracksState);
+        persistTimeline(next, audioClips, tracksState);
         return next;
       });
     },
-    [persistTimeline, tracksState]
+    [audioClips, persistTimeline, tracksState]
+  );
+
+  const commitAudioChange = useCallback(
+    (updater: (prev: TimelineAudioClip[]) => TimelineAudioClip[]) => {
+      setAudioClips((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        setHistoryPast((past) => [
+          ...past.slice(-(MAX_UNDO_STEPS - 1)),
+          { videoClips, audioClips: prev },
+        ]);
+        setHistoryFuture([]);
+        persistTimeline(videoClips, next, tracksState);
+        return next;
+      });
+    },
+    [videoClips, persistTimeline, tracksState]
   );
 
   const handleUndo = useCallback(() => {
     setHistoryPast((past) => {
       if (past.length === 0) return past;
       const previous = past[past.length - 1];
-      setVideoClips((current) => {
-        setHistoryFuture((future) => [current, ...future.slice(0, MAX_UNDO_STEPS - 1)]);
-        persistTimeline(previous, tracksState);
-        return previous;
-      });
+      setHistoryFuture((future) => [
+        { videoClips, audioClips },
+        ...future.slice(0, MAX_UNDO_STEPS - 1),
+      ]);
+      setVideoClips(previous.videoClips);
+      setAudioClips(previous.audioClips);
+      persistTimeline(previous.videoClips, previous.audioClips, tracksState);
       return past.slice(0, -1);
     });
-  }, [persistTimeline, tracksState]);
+  }, [videoClips, audioClips, persistTimeline, tracksState]);
 
   const handleRedo = useCallback(() => {
     setHistoryFuture((future) => {
       if (future.length === 0) return future;
       const next = future[0];
-      setVideoClips((current) => {
-        setHistoryPast((past) => [...past.slice(-(MAX_UNDO_STEPS - 1)), current]);
-        persistTimeline(next, tracksState);
-        return next;
-      });
+      setHistoryPast((past) => [
+        ...past.slice(-(MAX_UNDO_STEPS - 1)),
+        { videoClips, audioClips },
+      ]);
+      setVideoClips(next.videoClips);
+      setAudioClips(next.audioClips);
+      persistTimeline(next.videoClips, next.audioClips, tracksState);
       return future.slice(1);
     });
-  }, [persistTimeline, tracksState]);
+  }, [videoClips, audioClips, persistTimeline, tracksState]);
 
   const preset = activeProject?.preset ?? 'film';
   const groupUnit = preset === 'film' ? 'SC' : preset === 'tutorial' ? 'SEC' : 'SEG';
@@ -279,8 +325,68 @@ export function AssemblyView(): React.JSX.Element {
     [renderedClips]
   );
 
-  const totalDurationSec =
-    renderedClips.length > 0 ? renderedClips[renderedClips.length - 1].endSec : 30;
+  const totalDurationSec = useMemo(() => {
+    const videoEnd =
+      renderedClips.length > 0 ? renderedClips[renderedClips.length - 1].endSec : 0;
+    const audioEnd = audioClips.reduce(
+      (max, c) => Math.max(max, (c.startMs + (c.trimOutMs - c.trimInMs)) / 1000),
+      0
+    );
+    return Math.max(videoEnd, audioEnd, 30);
+  }, [renderedClips, audioClips]);
+
+  const activeAudioClip = useMemo(
+    () => (selectedAudioClipId ? audioClips.find((c) => c.id === selectedAudioClipId) ?? null : null),
+    [audioClips, selectedAudioClipId]
+  );
+
+  // Synchronized multi-track HTMLAudio playback engine (Fade In/Out + Auto-Ducking + Mixer)
+  useEffect(() => {
+    const players = audioPlayersRef.current;
+    const activeIds = new Set(audioClips.map((c) => c.id));
+    for (const [id, audio] of players.entries()) {
+      if (!activeIds.has(id)) {
+        audio.pause();
+        audio.src = '';
+        players.delete(id);
+      }
+    }
+
+    const timelineMs = Math.round(playheadSec * 1000);
+    for (const clip of audioClips) {
+      const url = buildAudioMediaUrl(projectId, clip.source, clip.relPath);
+      if (!url) continue;
+      let audio = players.get(clip.id);
+      if (!audio) {
+        audio = new Audio(url);
+        audio.preload = 'auto';
+        players.set(clip.id, audio);
+      } else if (audio.src !== url && !audio.src.endsWith(url)) {
+        audio.src = url;
+      }
+
+      const clipEndMs = clip.startMs + (clip.trimOutMs - clip.trimInMs);
+      const inRange = timelineMs >= clip.startMs && timelineMs < clipEndMs;
+      const gain = computeAudioClipGain(clip, timelineMs, audioClips, tracksState, volume);
+      audio.volume = gain;
+
+      if (playing && inRange && gain > 0.001) {
+        const targetSourceSec = (clip.trimInMs + (timelineMs - clip.startMs)) / 1000;
+        if (Math.abs(audio.currentTime - targetSourceSec) > 0.3) {
+          try {
+            audio.currentTime = targetSourceSec;
+          } catch {
+            // Ignore seek before metadata loaded
+          }
+        }
+        if (audio.paused) {
+          void audio.play().catch(() => undefined);
+        }
+      } else if (!audio.paused) {
+        audio.pause();
+      }
+    }
+  }, [audioClips, playheadSec, playing, projectId, tracksState, volume]);
 
   const activeClip = useMemo(() => {
     const atPlayhead = renderedClips.find(
@@ -330,25 +436,101 @@ export function AssemblyView(): React.JSX.Element {
       if (tracksState.v1.locked) return;
       setVideoClips((prev) => {
         if (!trimSnapshotRef.current) {
-          trimSnapshotRef.current = prev;
+          trimSnapshotRef.current = { videoClips: prev, audioClips };
         }
         return trimVideoClipEdge(prev, clipId, edge, deltaSourceMs);
       });
     },
-    [tracksState.v1.locked]
+    [tracksState.v1.locked, audioClips]
   );
 
   const handleTrimClipCommit = useCallback(() => {
     const snapshot = trimSnapshotRef.current;
     trimSnapshotRef.current = null;
     if (!snapshot) return;
-    setVideoClips((current) => {
-      setHistoryPast((past) => [...past.slice(-(MAX_UNDO_STEPS - 1)), snapshot]);
-      setHistoryFuture([]);
-      persistTimeline(current, tracksState);
-      return current;
-    });
-  }, [persistTimeline, tracksState]);
+    setHistoryPast((past) => [...past.slice(-(MAX_UNDO_STEPS - 1)), snapshot]);
+    setHistoryFuture([]);
+    persistTimeline(videoClips, audioClips, tracksState);
+  }, [videoClips, audioClips, persistTimeline, tracksState]);
+
+  // Audio clip actions (A1 / A2 / A3)
+  const handleAddAudioAssetToTimeline = useCallback(
+    (item: AudioBinItem, track: AudioTrackKind, durationMs: number) => {
+      if (tracksState[track].locked) return;
+      const safeDur = Math.max(500, Math.round(durationMs));
+      const newClip: TimelineAudioClip = {
+        id: `aclip-${track}-${Date.now().toString(36)}`,
+        track,
+        title: item.title,
+        assetSha256: item.sha256,
+        source: item.source,
+        relPath: item.relPath,
+        startMs: Math.round(playheadSec * 1000),
+        sourceDurationMs: safeDur,
+        trimInMs: 0,
+        trimOutMs: safeDur,
+        gain: 1,
+        fadeInMs: track === 'a2' ? 500 : 0,
+        fadeOutMs: track === 'a2' ? 800 : 0,
+        autoDuck: track === 'a2',
+      };
+      commitAudioChange((prev) => [...prev, newClip]);
+      setSelectedAudioClipId(newClip.id);
+      setRightTab('audio');
+    },
+    [tracksState, playheadSec, commitAudioChange]
+  );
+
+  const handleMoveAudioClipLive = useCallback(
+    (clipId: string, newStartMs: number) => {
+      setAudioClips((prev) => {
+        if (!trimSnapshotRef.current) {
+          trimSnapshotRef.current = { videoClips, audioClips: prev };
+        }
+        return moveAudioClipMs(prev, clipId, newStartMs);
+      });
+    },
+    [videoClips]
+  );
+
+  const handleTrimAudioClipLive = useCallback(
+    (clipId: string, edge: 'in' | 'out', deltaMs: number) => {
+      setAudioClips((prev) => {
+        if (!trimSnapshotRef.current) {
+          trimSnapshotRef.current = { videoClips, audioClips: prev };
+        }
+        return trimAudioClipEdgeMs(prev, clipId, edge, deltaMs);
+      });
+    },
+    [videoClips]
+  );
+
+  const handleSplitAudioClipAtSec = useCallback(
+    (clipId: string, timelineSec: number) => {
+      const result = splitAudioClipAtSec(audioClips, clipId, timelineSec);
+      if (!result) return;
+      commitAudioChange(() => result.nextClips);
+      setSelectedAudioClipId(result.rightClipId);
+    },
+    [audioClips, commitAudioChange]
+  );
+
+  const handleUpdateAudioClip = useCallback(
+    (clipId: string, patch: Partial<TimelineAudioClip>) => {
+      commitAudioChange((prev) =>
+        prev.map((c) => (c.id === clipId ? { ...c, ...patch } : c))
+      );
+    },
+    [commitAudioChange]
+  );
+
+  const handleDeleteAudioClip = useCallback(
+    (clipId: string) => {
+      commitAudioChange((prev) => prev.filter((c) => c.id !== clipId));
+      setSelectedAudioClipId((curr) => (curr === clipId ? null : curr));
+    },
+    [commitAudioChange]
+  );
 
   const handleReorderClip = useCallback(
     (clipId: string, targetIndex: number) => {
@@ -359,11 +541,18 @@ export function AssemblyView(): React.JSX.Element {
   );
 
   const handleDeleteSelectedClip = useCallback(() => {
+    if (selectedAudioClipId) {
+      const targetAudio = audioClips.find((c) => c.id === selectedAudioClipId);
+      if (targetAudio && !tracksState[targetAudio.track].locked) {
+        handleDeleteAudioClip(selectedAudioClipId);
+        return;
+      }
+    }
     if (tracksState.v1.locked || !activeClip) return;
     const targetId = activeClip.clip.id;
     commitClipsChange((prev) => prev.filter((c) => c.id !== targetId));
     setSelectedClipId(null);
-  }, [tracksState.v1.locked, activeClip, commitClipsChange]);
+  }, [selectedAudioClipId, audioClips, tracksState, handleDeleteAudioClip, activeClip, commitClipsChange]);
 
   const handleAppendShotToTimeline = useCallback(
     (shot: ShotRecord) => {
@@ -728,11 +917,25 @@ export function AssemblyView(): React.JSX.Element {
           ...prev,
           [track]: { ...prev[track], [flag]: !prev[track][flag] },
         };
-        persistTimeline(videoClips, next);
+        persistTimeline(videoClips, audioClips, next);
         return next;
       });
     },
-    [persistTimeline, videoClips]
+    [persistTimeline, videoClips, audioClips]
+  );
+
+  const handleTrackVolumeChange = useCallback(
+    (track: TrackId, nextVol: number) => {
+      setTracksState((prev) => {
+        const next = {
+          ...prev,
+          [track]: { ...prev[track], volume: clamp(nextVol, 0, 1.5) },
+        };
+        persistTimeline(videoClips, audioClips, next);
+        return next;
+      });
+    },
+    [persistTimeline, videoClips, audioClips]
   );
 
   const handleResetLayout = useCallback(() => {
@@ -834,6 +1037,7 @@ export function AssemblyView(): React.JSX.Element {
               <MediaToolboxPanel
                 isZh={isZh}
                 fps={fps}
+                projectId={projectId}
                 widthPx={effectiveLeftWidth}
                 activeTab={leftTab}
                 onTabChange={setLeftTab}
@@ -845,11 +1049,13 @@ export function AssemblyView(): React.JSX.Element {
                 chapterCodeById={chapterCodeById}
                 onSelectShot={(shotId, jumpToStartSec) => {
                   setSelectedShotId(shotId);
+                  setSelectedAudioClipId(null);
                   const match = renderedClips.find((c) => c.clip.shotId === shotId);
                   if (match) setSelectedClipId(match.clip.id);
                   if (typeof jumpToStartSec === 'number') setPlayheadSec(jumpToStartSec);
                 }}
                 onAppendShotToTimeline={handleAppendShotToTimeline}
+                onAddAudioAssetToTimeline={handleAddAudioAssetToTimeline}
                 onApplyTransition={handleApplyTransition}
                 onGoToShoot={() => setActiveRoute('shoot')}
                 onJumpToTime={(sec) => setPlayheadSec(sec)}
@@ -930,6 +1136,8 @@ export function AssemblyView(): React.JSX.Element {
                 onTabChange={setRightTab}
                 onCollapse={() => setLayoutPrefs((prev) => ({ ...prev, rightOpen: false }))}
                 activeClip={activeClip}
+                activeAudioClip={activeAudioClip}
+                audioClips={audioClips}
                 activeSubtitle={activeSubtitle}
                 playing={playing}
                 playheadSec={playheadSec}
@@ -937,8 +1145,12 @@ export function AssemblyView(): React.JSX.Element {
                 onMasterVolumeChange={setVolume}
                 tracksState={tracksState}
                 onToggleTrackMute={(track) => handleToggleTrackFlag(track, 'muted')}
+                onToggleTrackSolo={(track) => handleToggleTrackFlag(track, 'solo')}
+                onTrackVolumeChange={handleTrackVolumeChange}
                 onUpdateClip={handleUpdateClip}
                 onResetClip={handleResetClip}
+                onUpdateAudioClip={handleUpdateAudioClip}
+                onDeleteAudioClip={handleDeleteAudioClip}
               />
             </>
           ) : (
@@ -981,6 +1193,8 @@ export function AssemblyView(): React.JSX.Element {
           heightPx={timelineHeightPx}
           chapters={chapters}
           clips={renderedClips}
+          audioClips={audioClips}
+          selectedAudioClipId={selectedAudioClipId}
           subtitleCues={subtitleCues}
           chapterCodeById={chapterCodeById}
           activeClip={activeClip}
@@ -998,10 +1212,19 @@ export function AssemblyView(): React.JSX.Element {
           onSeek={(sec) => setPlayheadSec(sec)}
           onSelectClip={(clipId, startSec) => {
             setSelectedClipId(clipId);
+            setSelectedAudioClipId(null);
             const found = renderedClips.find((c) => c.clip.id === clipId);
             if (found?.clip.shotId) setSelectedShotId(found.clip.shotId);
             setPlayheadSec(startSec);
           }}
+          onSelectAudioClip={(clipId) => {
+            setSelectedAudioClipId(clipId);
+            setRightTab('audio');
+          }}
+          onMoveAudioClipLive={handleMoveAudioClipLive}
+          onTrimAudioClipLive={handleTrimAudioClipLive}
+          onAudioEditCommit={handleTrimClipCommit}
+          onSplitAudioClipAtSec={handleSplitAudioClipAtSec}
           onSplitClipAtSec={handleSplitClipAtSec}
           onSplitAtPlayhead={handleSplitAtPlayhead}
           onTrimClipEdgeLive={handleTrimClipEdgeLive}

@@ -1,5 +1,7 @@
 import type {
+  AudioTrackKind,
   ShotRecord,
+  TimelineAudioClip,
   TimelineVideoClip,
   VideoTransitionType,
 } from '@airdirector/shared';
@@ -17,6 +19,7 @@ export interface TrackToggleState {
   muted: boolean;
   solo: boolean;
   locked: boolean;
+  volume: number;
 }
 
 export type TracksStateMap = Record<TrackId, TrackToggleState>;
@@ -145,6 +148,18 @@ export function buildProjectMediaUrl(
 ): string | null {
   if (!projectId || !relPath) return null;
   return `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`;
+}
+
+export function buildAudioMediaUrl(
+  projectId: string | null | undefined,
+  source: 'project' | 'library',
+  relPath: string | null | undefined
+): string | null {
+  if (!relPath) return null;
+  if (source === 'library') {
+    return `airmedia://library/${encodeRelPath(relPath)}`;
+  }
+  return buildProjectMediaUrl(projectId, relPath);
 }
 
 export function getClipDurationSec(clip: TimelineVideoClip): number {
@@ -311,10 +326,116 @@ export function updateVideoClipTransition(
   });
 }
 
+export function moveAudioClipMs(
+  clips: TimelineAudioClip[],
+  clipId: string,
+  newStartMs: number
+): TimelineAudioClip[] {
+  const safeStart = Math.max(0, Math.round(newStartMs));
+  return clips.map((clip) => (clip.id === clipId ? { ...clip, startMs: safeStart } : clip));
+}
+
+export function trimAudioClipEdgeMs(
+  clips: TimelineAudioClip[],
+  clipId: string,
+  edge: 'in' | 'out',
+  deltaMs: number
+): TimelineAudioClip[] {
+  return clips.map((clip) => {
+    if (clip.id !== clipId) return clip;
+    if (edge === 'in') {
+      const nextIn = clamp(
+        Math.round(clip.trimInMs + deltaMs),
+        0,
+        clip.trimOutMs - MIN_CLIP_DURATION_MS
+      );
+      const actualDelta = nextIn - clip.trimInMs;
+      return { ...clip, trimInMs: nextIn, startMs: Math.max(0, clip.startMs + actualDelta) };
+    }
+    const nextOut = clamp(
+      Math.round(clip.trimOutMs + deltaMs),
+      clip.trimInMs + MIN_CLIP_DURATION_MS,
+      clip.sourceDurationMs
+    );
+    return { ...clip, trimOutMs: nextOut };
+  });
+}
+
+export function splitAudioClipAtSec(
+  clips: TimelineAudioClip[],
+  clipId: string,
+  timelineSec: number
+): { nextClips: TimelineAudioClip[]; rightClipId: string } | null {
+  const idx = clips.findIndex((c) => c.id === clipId);
+  if (idx === -1) return null;
+  const target = clips[idx];
+  const durationMs = target.trimOutMs - target.trimInMs;
+  const offsetMs = Math.round(timelineSec * 1000 - target.startMs);
+  if (offsetMs < MIN_CLIP_DURATION_MS || durationMs - offsetMs < MIN_CLIP_DURATION_MS) {
+    return null;
+  }
+  const splitSourceMs = target.trimInMs + offsetMs;
+  const rightClipId = `${target.id}-cut-${Date.now().toString(36)}`;
+  const leftClip: TimelineAudioClip = { ...target, trimOutMs: splitSourceMs, fadeOutMs: 0 };
+  const rightClip: TimelineAudioClip = {
+    ...target,
+    id: rightClipId,
+    startMs: target.startMs + offsetMs,
+    trimInMs: splitSourceMs,
+    fadeInMs: 0,
+  };
+  const nextClips = [...clips];
+  nextClips.splice(idx, 1, leftClip, rightClip);
+  return { nextClips, rightClipId };
+}
+
+export function isAudioTrackAudible(track: AudioTrackKind, tracksState: TracksStateMap): boolean {
+  const anySolo = tracksState.a1.solo || tracksState.a2.solo || tracksState.a3.solo;
+  if (tracksState[track].muted) return false;
+  if (anySolo && !tracksState[track].solo) return false;
+  return true;
+}
+
+export function computeAudioClipGain(
+  clip: TimelineAudioClip,
+  timelineMs: number,
+  allAudioClips: TimelineAudioClip[],
+  tracksState: TracksStateMap,
+  masterVolume: number
+): number {
+  if (!isAudioTrackAudible(clip.track, tracksState)) return 0;
+  const clipDurationMs = Math.max(1, clip.trimOutMs - clip.trimInMs);
+  const offsetMs = timelineMs - clip.startMs;
+  if (offsetMs < 0 || offsetMs > clipDurationMs) return 0;
+
+  let fadeFactor = 1;
+  if (clip.fadeInMs > 0 && offsetMs < clip.fadeInMs) {
+    fadeFactor = Math.min(fadeFactor, offsetMs / clip.fadeInMs);
+  }
+  const remainingMs = clipDurationMs - offsetMs;
+  if (clip.fadeOutMs > 0 && remainingMs < clip.fadeOutMs) {
+    fadeFactor = Math.min(fadeFactor, remainingMs / clip.fadeOutMs);
+  }
+
+  let duckFactor = 1;
+  if (clip.autoDuck && clip.track !== 'a1' && isAudioTrackAudible('a1', tracksState)) {
+    const voiceoverActive = allAudioClips.some(
+      (other) =>
+        other.track === 'a1' &&
+        timelineMs >= other.startMs &&
+        timelineMs <= other.startMs + (other.trimOutMs - other.trimInMs)
+    );
+    if (voiceoverActive) duckFactor = 0.25;
+  }
+
+  const trackVol = tracksState[clip.track].volume;
+  return clamp(clip.gain * fadeFactor * duckFactor * trackVol * masterVolume, 0, 1);
+}
+
 export const INITIAL_TRACKS_STATE: TracksStateMap = {
-  v1: { muted: false, solo: false, locked: false },
-  a1: { muted: false, solo: false, locked: false },
-  a2: { muted: false, solo: false, locked: false },
-  a3: { muted: false, solo: false, locked: false },
-  s1: { muted: false, solo: false, locked: false },
+  v1: { muted: false, solo: false, locked: false, volume: 1 },
+  a1: { muted: false, solo: false, locked: false, volume: 1 },
+  a2: { muted: false, solo: false, locked: false, volume: 0.65 },
+  a3: { muted: false, solo: false, locked: false, volume: 0.85 },
+  s1: { muted: false, solo: false, locked: false, volume: 1 },
 };

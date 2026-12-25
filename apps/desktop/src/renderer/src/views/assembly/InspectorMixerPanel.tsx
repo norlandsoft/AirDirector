@@ -4,11 +4,18 @@ import {
   PanelRightClose,
   RotateCcw,
   Sliders,
+  Trash2,
   Volume2,
 } from 'lucide-react';
-import type { TimelineVideoClip, VideoTransitionType } from '@airdirector/shared';
+import type {
+  AudioTrackKind,
+  TimelineAudioClip,
+  TimelineVideoClip,
+  VideoTransitionType,
+} from '@airdirector/shared';
 import {
   formatTimecode,
+  isAudioTrackAudible,
   MIN_CLIP_DURATION_MS,
   type RenderedVideoClip,
   type RightDockTab,
@@ -34,6 +41,8 @@ interface InspectorMixerPanelProps {
   onTabChange: (tab: RightDockTab) => void;
   onCollapse: () => void;
   activeClip: RenderedVideoClip | null;
+  activeAudioClip: TimelineAudioClip | null;
+  audioClips: TimelineAudioClip[];
   activeSubtitle: SubtitleCue | null;
   playing: boolean;
   playheadSec: number;
@@ -41,8 +50,12 @@ interface InspectorMixerPanelProps {
   onMasterVolumeChange: (val: number) => void;
   tracksState: TracksStateMap;
   onToggleTrackMute: (track: TrackId) => void;
+  onToggleTrackSolo: (track: TrackId) => void;
+  onTrackVolumeChange: (track: TrackId, volume: number) => void;
   onUpdateClip: (clipId: string, patch: Partial<TimelineVideoClip>) => void;
   onResetClip: (clipId: string) => void;
+  onUpdateAudioClip: (clipId: string, patch: Partial<TimelineAudioClip>) => void;
+  onDeleteAudioClip: (clipId: string) => void;
 }
 
 export function InspectorMixerPanel({
@@ -53,6 +66,8 @@ export function InspectorMixerPanel({
   onTabChange,
   onCollapse,
   activeClip,
+  activeAudioClip,
+  audioClips,
   activeSubtitle,
   playing,
   playheadSec,
@@ -60,8 +75,12 @@ export function InspectorMixerPanel({
   onMasterVolumeChange,
   tracksState,
   onToggleTrackMute,
+  onToggleTrackSolo,
+  onTrackVolumeChange,
   onUpdateClip,
   onResetClip,
+  onUpdateAudioClip,
+  onDeleteAudioClip,
 }: InspectorMixerPanelProps): React.JSX.Element {
   const compact = widthPx < 255;
 
@@ -72,11 +91,23 @@ export function InspectorMixerPanel({
     { id: 'mixer', icon: Sliders, zh: '混音', en: 'Mixer' },
   ];
 
-  const levelFor = (seed: number, muted: boolean): number => {
-    if (!playing || muted) return 0;
+  const playheadMs = Math.round(playheadSec * 1000);
+  const trackHasActiveClip = (track: AudioTrackKind): boolean =>
+    audioClips.some(
+      (c) =>
+        c.track === track &&
+        playheadMs >= c.startMs &&
+        playheadMs <= c.startMs + (c.trimOutMs - c.trimInMs)
+    );
+
+  const levelForTrack = (track: AudioTrackKind, seed: number): number => {
+    if (!playing || !isAudioTrackAudible(track, tracksState)) return 0;
+    const hasClip = trackHasActiveClip(track);
+    if (!hasClip && audioClips.length > 0) return 0;
+    const trackVol = tracksState[track].volume;
     const raw =
       38 + Math.sin(playheadSec * (6 + seed * 1.7) + seed) * 28 + Math.cos(playheadSec * 4.3) * 10;
-    return Math.min(94, Math.max(12, raw * masterVolume));
+    return Math.min(96, Math.max(8, raw * trackVol * masterVolume));
   };
 
   return (
@@ -352,47 +383,174 @@ export function InspectorMixerPanel({
 
         {activeTab === 'audio' && (
           <div className="space-y-3">
-            <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                {isZh ? '主音量与淡入淡出' : 'Master Gain & Fades'}
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">{isZh ? '输出增益' : 'Output Volume'}</span>
-                  <span className="mono text-emerald-300">{Math.round(masterVolume * 100)}%</span>
+            {activeAudioClip ? (
+              <>
+                <div className="rounded-lg border border-emerald-500/25 bg-[#11141b] p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mono text-[10px] font-semibold uppercase text-emerald-300">
+                      {activeAudioClip.track} · {activeAudioClip.source === 'library' ? 'Library' : 'Project'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteAudioClip(activeAudioClip.id)}
+                      title={isZh ? '删除音频片段' : 'Delete Audio Clip'}
+                      className="rounded p-1 text-slate-400 transition hover:bg-red-500/15 hover:text-red-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <div className="mt-1 truncate text-xs font-medium text-slate-200">
+                    {activeAudioClip.title}
+                  </div>
+                  <div className="mono mt-1 text-[9px] text-slate-500">
+                    {formatTimecode(activeAudioClip.startMs / 1000, fps)} ·{' '}
+                    {((activeAudioClip.trimOutMs - activeAudioClip.trimInMs) / 1000).toFixed(2)}s
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={masterVolume}
-                  onChange={(e) => onMasterVolumeChange(Number(e.target.value))}
-                  className="h-1 w-full accent-emerald-500"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2 pt-1 text-[10px]">
-                <div className="flex items-center justify-between rounded bg-white/5 px-2 py-1">
-                  <span className="text-slate-500">{isZh ? '淡入' : 'Fade In'}</span>
-                  <span className="mono text-slate-200">0.0s</span>
-                </div>
-                <div className="flex items-center justify-between rounded bg-white/5 px-2 py-1">
-                  <span className="text-slate-500">{isZh ? '淡出' : 'Fade Out'}</span>
-                  <span className="mono text-slate-200">0.0s</span>
-                </div>
-              </div>
-            </div>
 
-            <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                {isZh ? '配乐闪避 (Auto-Ducking)' : 'BGM Auto-Ducking'}
+                {/* Track reassignment */}
+                <div className="space-y-1.5 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    {isZh ? '所属音轨' : 'Audio Track'}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 text-[10px]">
+                    {(
+                      [
+                        ['a1', isZh ? 'A1 旁白' : 'A1 VO'],
+                        ['a2', isZh ? 'A2 配乐' : 'A2 BGM'],
+                        ['a3', isZh ? 'A3 音效' : 'A3 SFX'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onUpdateAudioClip(activeAudioClip.id, { track: id })}
+                        className={`rounded py-1 font-medium transition ${
+                          activeAudioClip.track === id
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Gain & Fades */}
+                <div className="space-y-2.5 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    {isZh ? '片段增益与淡入淡出' : 'Clip Gain & Fades'}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">{isZh ? '音量增益' : 'Gain'}</span>
+                      <span className="mono text-emerald-300">
+                        {Math.round(activeAudioClip.gain * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      value={activeAudioClip.gain}
+                      onChange={(e) =>
+                        onUpdateAudioClip(activeAudioClip.id, { gain: Number(e.target.value) })
+                      }
+                      className="h-1 w-full accent-emerald-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">{isZh ? '淡入 (Fade In)' : 'Fade In'}</span>
+                      <span className="mono text-slate-200">
+                        {(activeAudioClip.fadeInMs / 1000).toFixed(1)}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={5000}
+                      step={100}
+                      value={activeAudioClip.fadeInMs}
+                      onChange={(e) =>
+                        onUpdateAudioClip(activeAudioClip.id, { fadeInMs: Number(e.target.value) })
+                      }
+                      className="h-1 w-full accent-emerald-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">{isZh ? '淡出 (Fade Out)' : 'Fade Out'}</span>
+                      <span className="mono text-slate-200">
+                        {(activeAudioClip.fadeOutMs / 1000).toFixed(1)}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={5000}
+                      step={100}
+                      value={activeAudioClip.fadeOutMs}
+                      onChange={(e) =>
+                        onUpdateAudioClip(activeAudioClip.id, { fadeOutMs: Number(e.target.value) })
+                      }
+                      className="h-1 w-full accent-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Auto-Ducking Toggle */}
+                {activeAudioClip.track !== 'a1' && (
+                  <label className="flex cursor-pointer items-start justify-between gap-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+                    <div>
+                      <div className="text-[10px] font-semibold text-teal-300">
+                        {isZh ? '人声自动闪避 (Auto-Ducking)' : 'Auto-Ducking under VO'}
+                      </div>
+                      <p className="mt-0.5 text-[9px] leading-relaxed text-slate-500">
+                        {isZh
+                          ? 'A1 旁白发声时自动压低此片段 -12 dB'
+                          : 'Ducks this clip by -12 dB whenever A1 VO plays'}
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={activeAudioClip.autoDuck}
+                      onChange={(e) =>
+                        onUpdateAudioClip(activeAudioClip.id, { autoDuck: e.target.checked })
+                      }
+                      className="mt-0.5 accent-teal-500"
+                    />
+                  </label>
+                )}
+              </>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
+                  {isZh
+                    ? '在 A1 / A2 / A3 轨道中选中音频片段以调节增益、淡入淡出与自动闪避'
+                    : 'Select an audio clip on A1 / A2 / A3 to inspect gain, fades & ducking'}
+                </div>
+                <div className="space-y-1.5 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-400">{isZh ? '主输出音量' : 'Master Output'}</span>
+                    <span className="mono text-emerald-300">{Math.round(masterVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={masterVolume}
+                    onChange={(e) => onMasterVolumeChange(Number(e.target.value))}
+                    className="h-1 w-full accent-emerald-500"
+                  />
+                </div>
               </div>
-              <p className="text-[10px] leading-relaxed text-slate-400">
-                {isZh
-                  ? '当 A1 旁白轨道检测到人声时，自动压低 A2 背景配乐音量（默认 -12 dB）。'
-                  : 'Automatically lowers A2 BGM (-12 dB) whenever A1 voiceover is active.'}
-              </p>
-            </div>
+            )}
           </div>
         )}
 
@@ -442,24 +600,24 @@ export function InspectorMixerPanel({
         )}
 
         {activeTab === 'mixer' && (
-          <div className="flex h-full min-h-[180px] flex-col gap-2">
+          <div className="flex h-full min-h-[210px] flex-col gap-2">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               {isZh ? 'Fairlight 风格多轨混音器' : 'Multi-Track Audio Mixer'}
             </div>
-            <div className="grid flex-1 min-h-[150px] grid-cols-4 gap-1.5 rounded-lg border border-white/8 bg-[#11141b] p-2">
+            <div className="grid flex-1 min-h-[175px] grid-cols-4 gap-1.5 rounded-lg border border-white/8 bg-[#11141b] p-2">
               {(
                 [
-                  { id: 'a1' as TrackId, label: 'A1', sub: isZh ? '旁白' : 'VO', seed: 1 },
-                  { id: 'a2' as TrackId, label: 'A2', sub: 'BGM', seed: 2 },
-                  { id: 'a3' as TrackId, label: 'A3', sub: 'SFX', seed: 3 },
+                  { id: 'a1' as AudioTrackKind, label: 'A1', sub: isZh ? '旁白' : 'VO', seed: 1 },
+                  { id: 'a2' as AudioTrackKind, label: 'A2', sub: 'BGM', seed: 2 },
+                  { id: 'a3' as AudioTrackKind, label: 'A3', sub: 'SFX', seed: 3 },
                 ] as const
               ).map((ch) => {
-                const muted = tracksState[ch.id].muted;
-                const lvl = levelFor(ch.seed, muted);
+                const st = tracksState[ch.id];
+                const lvl = levelForTrack(ch.id, ch.seed);
                 return (
                   <div key={ch.id} className="flex flex-col items-center justify-between gap-1.5">
                     <span className="mono text-[9px] font-semibold text-emerald-300">{ch.label}</span>
-                    <div className="flex flex-1 w-full items-end justify-center gap-0.5 py-1">
+                    <div className="flex flex-1 w-full items-end justify-center gap-1 py-1">
                       <div className="flex h-full w-2 items-end overflow-hidden rounded-full bg-white/6">
                         <div
                           className="w-full rounded-full transition-all duration-100"
@@ -470,18 +628,43 @@ export function InspectorMixerPanel({
                         />
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onToggleTrackMute(ch.id)}
-                      className={`w-full rounded py-0.5 mono text-[9px] font-semibold transition ${
-                        muted
-                          ? 'bg-red-500/25 text-red-300 border border-red-500/40'
-                          : 'bg-white/6 text-slate-400 hover:text-slate-200 border border-transparent'
-                      }`}
-                    >
-                      M
-                    </button>
-                    <span className="truncate text-[8px] text-slate-500">{ch.sub}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      value={st.volume}
+                      onChange={(e) => onTrackVolumeChange(ch.id, Number(e.target.value))}
+                      title={`${ch.label} ${Math.round(st.volume * 100)}%`}
+                      className="h-1 w-full accent-emerald-500"
+                    />
+                    <div className="grid w-full grid-cols-2 gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onToggleTrackMute(ch.id)}
+                        className={`rounded py-0.5 mono text-[8px] font-semibold transition ${
+                          st.muted
+                            ? 'bg-red-500/25 text-red-300 border border-red-500/40'
+                            : 'bg-white/6 text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        M
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleTrackSolo(ch.id)}
+                        className={`rounded py-0.5 mono text-[8px] font-semibold transition ${
+                          st.solo
+                            ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40'
+                            : 'bg-white/6 text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        S
+                      </button>
+                    </div>
+                    <span className="truncate text-[8px] text-slate-500">
+                      {ch.sub} {Math.round(st.volume * 100)}%
+                    </span>
                   </div>
                 );
               })}
@@ -489,20 +672,36 @@ export function InspectorMixerPanel({
               <div className="flex flex-col items-center justify-between gap-1.5 border-l border-white/8 pl-1.5">
                 <span className="mono text-[9px] font-semibold text-blue-300">M1</span>
                 <div className="flex flex-1 w-full items-end justify-center gap-1 py-1">
-                  {[4, 5].map((s) => (
-                    <div key={s} className="flex h-full w-1.5 items-end overflow-hidden rounded-full bg-white/6">
+                  {[
+                    Math.max(levelForTrack('a1', 1), levelForTrack('a2', 2), levelForTrack('a3', 3)),
+                    Math.max(
+                      levelForTrack('a1', 1.4) * 0.96,
+                      levelForTrack('a2', 2.4) * 0.96,
+                      levelForTrack('a3', 3.4) * 0.96
+                    ),
+                  ].map((h, i) => (
+                    <div key={i} className="flex h-full w-1.5 items-end overflow-hidden rounded-full bg-white/6">
                       <div
                         className="w-full rounded-full transition-all duration-100"
                         style={{
-                          height: `${levelFor(s, tracksState.a1.muted && tracksState.a2.muted && tracksState.a3.muted)}%`,
+                          height: `${h}%`,
                           background: 'linear-gradient(0deg, #22c55e 0%, #eab308 72%, #ef4444 100%)',
                         }}
                       />
                     </div>
                   ))}
                 </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={masterVolume}
+                  onChange={(e) => onMasterVolumeChange(Number(e.target.value))}
+                  className="h-1 w-full accent-blue-500"
+                />
                 <span className="mono text-[8px] text-slate-400">{Math.round(masterVolume * 100)}%</span>
-                <span className="text-[8px] text-slate-500">L / R</span>
+                <span className="text-[8px] text-slate-500">Master</span>
               </div>
             </div>
           </div>

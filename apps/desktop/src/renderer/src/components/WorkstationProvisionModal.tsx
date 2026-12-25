@@ -20,6 +20,7 @@ import type {
   WorkstationResourceInspection,
 } from '@airdirector/shared';
 import { ModalDialog } from './ModalDialog';
+import { SelectMenu } from './SelectMenu';
 
 type DetailTab = 'workflows' | 'customNodes' | 'coreNodes' | 'models';
 
@@ -339,16 +340,19 @@ export function WorkstationProvisionModal({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <select
+          <SelectMenu
             value={mirror}
             disabled={busy}
-            onChange={(e) => setMirror(e.target.value as WorkstationModelMirror)}
-            className="rounded-md border border-white/10 bg-[#11141b] px-2 py-1 text-[11px] text-slate-200 outline-none"
-            title={zh ? '模型下载镜像源' : 'Model Mirror'}
-          >
-            <option value="hf-mirror">hf-mirror</option>
-            <option value="modelscope">ModelScope</option>
-          </select>
+            onChange={(val) => setMirror(val as WorkstationModelMirror)}
+            ariaLabel={zh ? '模型下载镜像源' : 'Model Mirror'}
+            align="right"
+            minMenuWidth={132}
+            triggerClassName="rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1 text-[11px] text-slate-200 hover:border-white/20"
+            options={[
+              { value: 'hf-mirror', label: 'hf-mirror' },
+              { value: 'modelscope', label: 'ModelScope' },
+            ]}
+          />
           <button
             type="button"
             disabled={busy || !workstation || (summary?.models.downloadableMissing ?? 0) === 0}

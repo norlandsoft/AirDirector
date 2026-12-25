@@ -1756,21 +1756,21 @@ export function ScriptView(): React.JSX.Element {
                     </button>
 
                     {unitContent && unitContent.scriptVersions.length > 1 && (
-                      <div className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#171c27] px-2 py-0.5 text-[11px] text-slate-300">
-                        <History className="h-3 w-3 text-slate-400" />
-                        <select
-                          value={viewingVersion ?? activeUnit.scriptVersion}
-                          onChange={(e) => void handleViewScriptVersion(Number(e.target.value))}
-                          className="mono bg-transparent text-[11px] text-slate-200 outline-none"
-                        >
-                          {unitContent.scriptVersions.map((ver) => (
-                            <option key={ver} value={ver} className="bg-[#141821]">
-                              v{String(ver).padStart(3, '0')}
-                              {ver === activeUnit.scriptVersion ? (zh ? ' (当前)' : ' (current)') : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <SelectMenu
+                        value={String(viewingVersion ?? activeUnit.scriptVersion)}
+                        onChange={(val) => void handleViewScriptVersion(Number(val))}
+                        ariaLabel={zh ? '剧本历史版本' : 'Script Versions'}
+                        align="right"
+                        minMenuWidth={140}
+                        triggerClassName="mono rounded-md border border-white/10 bg-[#171c27] px-2 py-1 text-[11px] text-slate-200 hover:border-white/20"
+                        options={unitContent.scriptVersions.map((ver) => ({
+                          value: String(ver),
+                          label: `v${String(ver).padStart(3, '0')}${
+                            ver === activeUnit.scriptVersion ? (zh ? ' (当前)' : ' (current)') : ''
+                          }`,
+                          leading: <History className="h-3 w-3 shrink-0 text-slate-400" />,
+                        }))}
+                      />
                     )}
                   </>
                 )}

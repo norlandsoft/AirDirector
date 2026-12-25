@@ -90,7 +90,6 @@ export const PROJECT_CATEGORIES: CategoryOption[] = [
   { id: 'blank_scenes', zh: '空白场景', en: 'Blank Scenes', icon: MapPin },
   { id: 'camera_designs', zh: '机位设计', en: 'Camera Designs', icon: Camera },
   { id: 'props_wardrobe', zh: '服装与道具', en: 'Wardrobe & Props', icon: Shirt },
-  { id: 'scripts_refs', zh: '剧本与参考', en: 'Scripts & Refs', icon: FileText },
   { id: 'audio_inputs', zh: '音频输入', en: 'Audio Inputs', icon: AudioWaveform },
   { id: 'other', zh: '其他输入', en: 'Other Inputs', icon: Package },
 ];

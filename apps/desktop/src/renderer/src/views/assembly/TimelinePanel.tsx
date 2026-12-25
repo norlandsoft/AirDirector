@@ -94,7 +94,7 @@ const TRACK_META: Array<{
   colorClass: string;
   heightClass: string;
 }> = [
-  { id: 'v1', badge: 'V1', zh: '视频轨', en: 'Video', colorClass: 'text-blue-300', heightClass: 'h-14' },
+  { id: 'v1', badge: 'V1', zh: '视频轨', en: 'Video', colorClass: 'text-blue-300', heightClass: 'h-[72px]' },
   { id: 'a1', badge: 'A1', zh: '旁白配音', en: 'Voiceover', colorClass: 'text-emerald-300', heightClass: 'h-11' },
   { id: 'a2', badge: 'A2', zh: '背景配乐', en: 'BGM', colorClass: 'text-teal-300', heightClass: 'h-10' },
   { id: 'a3', badge: 'A3', zh: '环境音效', en: 'SFX', colorClass: 'text-sky-300', heightClass: 'h-10' },
@@ -713,11 +713,11 @@ export function TimelinePanel({
               </div>
             </div>
 
-            {/* V1 Video Track (Interactive: Select/Reorder, Trim Handles, Blade Split, Transitions) */}
+            {/* V1 Video Track (Top 18px dedicated Transition Lane + Bottom 50px Video Clip Body — zero text overlap) */}
             <div
               onClick={() => onClearSelection()}
               onMouseLeave={() => setRazorHoverSec(null)}
-              className={`relative h-14 border-b border-white/8 p-1 ${
+              className={`relative h-[72px] border-b border-white/8 p-1 ${
                 tracksState.v1.muted ? 'opacity-40' : ''
               } ${tool === 'razor' && !v1Locked ? 'cursor-crosshair' : ''}`}
             >
@@ -778,7 +778,7 @@ export function TimelinePanel({
                         left: `${item.startSec * pxPerSec}px`,
                         width: `${Math.max(44, item.durationSec * pxPerSec - 1)}px`,
                       }}
-                      className={`group absolute top-1.5 bottom-1.5 flex flex-col justify-between overflow-hidden rounded-sm border px-2 py-1 text-left transition ${
+                      className={`group absolute top-[21px] bottom-1 flex flex-col justify-between overflow-hidden rounded-sm border px-2 py-1 text-left transition ${
                         draggingClipId === item.clip.id ? 'opacity-50' : ''
                       } ${
                         isDropTarget ? 'ring-2 ring-sky-400' : ''
@@ -873,7 +873,7 @@ export function TimelinePanel({
                             : 'Click to add transition on cut seam (or drop effect here)'
                         }
                         style={{ left: `${cutPx - 9}px` }}
-                        className="absolute top-1/2 z-20 flex h-[18px] w-[18px] -translate-y-1/2 items-center justify-center rounded-full border border-indigo-400/40 bg-[#151820]/90 text-[10px] font-bold text-indigo-300 opacity-0 shadow transition hover:scale-110 hover:border-indigo-300 hover:bg-indigo-600 hover:text-white hover:opacity-100 focus:opacity-100"
+                        className="absolute top-[2px] z-20 flex h-[17px] w-[17px] items-center justify-center rounded-full border border-indigo-400/45 bg-[#151820]/95 text-[10px] font-bold text-indigo-300 opacity-0 shadow transition hover:scale-110 hover:border-indigo-300 hover:bg-indigo-600 hover:text-white hover:opacity-100 focus:opacity-100"
                       >
                         +
                       </button>
@@ -904,18 +904,18 @@ export function TimelinePanel({
                         left: `${Math.round(cutPx - transWidthPx / 2)}px`,
                         width: `${transWidthPx}px`,
                       }}
-                      className="pointer-events-none absolute top-1 bottom-1 z-20"
+                      className="pointer-events-none absolute top-[2px] bottom-1 z-20"
                     >
-                      {/* Ultra-subtle translucent range guide over clip seam (never obscures clip text) */}
+                      {/* Ultra-subtle translucent range guide over clip body (never obscures clip text) */}
                       <div
-                        className={`pointer-events-none absolute inset-x-0 top-4 bottom-0.5 border-x transition ${
+                        className={`pointer-events-none absolute inset-x-0 top-[19px] bottom-0 border-x transition ${
                           isSelected
                             ? 'border-indigo-300/65 bg-indigo-400/12'
-                            : 'border-indigo-400/30 bg-indigo-500/5'
+                            : 'border-indigo-400/25 bg-indigo-500/5'
                         }`}
                       />
 
-                      {/* DaVinci-style slim top-edge transition ribbon (16px tall, clickable & edge-resizable) */}
+                      {/* Dedicated top Transition Strip (17px tall, completely above clip text) */}
                       <div
                         onClick={(e) => {
                           e.stopPropagation();
@@ -943,7 +943,7 @@ export function TimelinePanel({
                           }
                         }}
                         title={`${shortLabel} · ${(trans.durationMs / 1000).toFixed(2)}s (${isZh ? '点击编辑，拖拽左右边缘可调时长' : 'Click to inspect, drag edges to resize'})`}
-                        className={`pointer-events-auto relative flex h-4 w-full cursor-pointer items-center justify-center overflow-hidden rounded-t-sm border px-1.5 backdrop-blur-sm transition ${
+                        className={`pointer-events-auto relative flex h-[17px] w-full cursor-pointer items-center justify-center overflow-hidden rounded-sm border px-1.5 backdrop-blur-sm transition ${
                           isSelected
                             ? 'border-indigo-300 bg-indigo-500/90 text-white shadow ring-1 ring-indigo-300/70'
                             : 'border-indigo-400/65 bg-[#232844]/90 text-indigo-200 hover:border-indigo-300 hover:bg-indigo-600/80 hover:text-white'

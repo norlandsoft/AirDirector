@@ -110,8 +110,8 @@ export function ShootView(): React.JSX.Element {
   // Shot video generation & takes state (active progress lives in global useAppStore.tasks)
   const [takes, setTakes] = useState<TakeRecord[]>([]);
   const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
-  const [submittingLocal, setSubmittingLocal] = useState(false);
-  const [shootError, setShootError] = useState<string | null>(null);
+  const [submittingShotIds, setSubmittingShotIds] = useState<string[]>([]);
+  const [shootErrorByShotId, setShootErrorByShotId] = useState<Record<string, string>>({});
 
   const loadWorkstations = useCallback(async () => {
     const bridge = window.airDirector;
@@ -215,10 +215,13 @@ export function ShootView(): React.JSX.Element {
     return done?.taskId ?? null;
   }, [tasks, activeShot?.id]);
 
-  const shooting = Boolean(activeShotTask) || submittingLocal;
+  const activeShotId = activeShot?.id ?? null;
+  const shooting =
+    Boolean(activeShotTask) ||
+    Boolean(activeShotId && submittingShotIds.includes(activeShotId));
+  const shootError = activeShotId ? (shootErrorByShotId[activeShotId] ?? null) : null;
 
   useEffect(() => {
-    setShootError(null);
     void loadTakes(activeShot?.id, activeShot?.approvedTakeId ?? null);
   }, [activeShot?.id, activeShot?.approvedTakeId, latestCompletedShotTaskId, loadTakes]);
 
@@ -226,25 +229,33 @@ export function ShootView(): React.JSX.Element {
     const bridge = window.airDirector;
     if (!bridge || !activeShot || shooting) return;
 
+    const targetShotId = activeShot.id;
     const workflowId: 'V78' | 'V80' = mode === 'frames' ? 'V80' : 'V78';
     const jobId = `${workflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    setSubmittingLocal(true);
-    setShootError(null);
+    setSubmittingShotIds((prev) => (prev.includes(targetShotId) ? prev : [...prev, targetShotId]));
+    setShootErrorByShotId((prev) => {
+      if (!(targetShotId in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetShotId];
+      return next;
+    });
 
     try {
       const res = await bridge.generateShotVideo({
         jobId,
-        shotId: activeShot.id,
+        shotId: targetShotId,
         workstationId: selectedWorkstationId || undefined,
         engine,
       });
-      await loadTakes(activeShot.id, res.take.id);
+      if (useAppStore.getState().selectedShotId === targetShotId) {
+        await loadTakes(targetShotId, res.take.id);
+      }
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
       const clean = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
-      setShootError(clean || raw);
+      setShootErrorByShotId((prev) => ({ ...prev, [targetShotId]: clean || raw }));
     } finally {
-      setSubmittingLocal(false);
+      setSubmittingShotIds((prev) => prev.filter((id) => id !== targetShotId));
     }
   };
 
@@ -948,7 +959,14 @@ export function ShootView(): React.JSX.Element {
                 <span className="min-w-0 flex-1 break-words">{shootError}</span>
                 <button
                   type="button"
-                  onClick={() => setShootError(null)}
+                  onClick={() => {
+                    if (!activeShotId) return;
+                    setShootErrorByShotId((prev) => {
+                      const next = { ...prev };
+                      delete next[activeShotId];
+                      return next;
+                    });
+                  }}
                   className="shrink-0 rounded p-0.5 text-rose-300/80 hover:bg-rose-500/20 hover:text-rose-100"
                 >
                   <X className="h-3 w-3" />

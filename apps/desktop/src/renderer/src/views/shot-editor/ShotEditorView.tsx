@@ -15,6 +15,7 @@ import {
   Save,
   Search,
   Sliders,
+  Square,
   Undo2,
   Wand2,
   X,
@@ -661,7 +662,8 @@ export function ShotEditorView(): React.JSX.Element {
                   {optimizing ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>{isZh ? 'AI 优化中…（点击取消）' : 'Optimizing… (Cancel)'}</span>
+                      <span>{isZh ? 'AI 优化中…' : 'Optimizing…'}</span>
+                      <Square className="h-2.5 w-2.5 fill-current" />
                     </>
                   ) : (
                     <>

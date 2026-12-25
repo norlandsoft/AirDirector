@@ -843,43 +843,104 @@ export function AssemblyView(): React.JSX.Element {
     [tracksState.v1.locked, activeClip, commitClipsChange]
   );
 
-  // Fetch takes for active shot so Monitor can play real proxy/master video if present
-  const activeShotId = activeClip?.clip.shotId ?? null;
+  // Batch pre-fetch takes for ALL shots currently on V1 so clip-to-clip cuts never wait on IPC
+  const v1ShotIdsKey = useMemo(() => {
+    const ids = Array.from(
+      new Set(videoClips.map((c) => c.shotId).filter((id): id is string => Boolean(id)))
+    ).sort();
+    return ids.join(',');
+  }, [videoClips]);
+
   useEffect(() => {
-    if (!activeShotId || takesByShot[activeShotId]) return;
     const bridge = window.airDirector;
-    if (!bridge?.listTakesByShot) return;
+    if (!bridge?.listTakesByShot || !v1ShotIdsKey) return;
+    const missingIds = v1ShotIdsKey.split(',').filter((id) => !takesByShot[id]);
+    if (missingIds.length === 0) return;
+
     let cancelled = false;
-    void bridge
-      .listTakesByShot(activeShotId)
-      .then((list) => {
-        if (!cancelled) {
-          setTakesByShot((prev) => ({ ...prev, [activeShotId]: list }));
+    void Promise.all(
+      missingIds.map(async (id) => {
+        try {
+          const list = await bridge.listTakesByShot(id);
+          return [id, list] as const;
+        } catch {
+          return [id, [] as TakeRecord[]] as const;
         }
       })
-      .catch(() => undefined);
+    ).then((entries) => {
+      if (cancelled) return;
+      setTakesByShot((prev) => {
+        const next = { ...prev };
+        for (const [id, list] of entries) {
+          next[id] = list;
+        }
+        return next;
+      });
+    });
+
     return () => {
       cancelled = true;
     };
-  }, [activeShotId, takesByShot]);
+  }, [v1ShotIdsKey, takesByShot]);
 
-  const activeVideoUrl = useMemo(() => {
-    if (!activeClip || !activeProject) return null;
-    if (activeClip.clip.mediaRelPath) {
-      return buildProjectMediaUrl(activeProject.projectId, activeClip.clip.mediaRelPath);
+  const resolveClipVideoUrl = useCallback(
+    (item: (typeof renderedClips)[number] | null): string | null => {
+      if (!item || !activeProject) return null;
+      if (item.clip.mediaRelPath) {
+        return buildProjectMediaUrl(activeProject.projectId, item.clip.mediaRelPath);
+      }
+      const shotId = item.clip.shotId;
+      if (!shotId) return null;
+      const takes = takesByShot[shotId];
+      if (!takes || takes.length === 0) return null;
+      const approvedTakeId = item.shot?.approvedTakeId;
+      const chosen =
+        (approvedTakeId
+          ? takes.find((t) => t.id === approvedTakeId && !t.isPruned)
+          : undefined) ?? takes.find((t) => !t.isPruned);
+      if (!chosen) return null;
+      return buildProjectMediaUrl(
+        activeProject.projectId,
+        chosen.proxyRelPath || chosen.fileRelPath
+      );
+    },
+    [activeProject, takesByShot]
+  );
+
+  const activeVideoUrl = useMemo(
+    () => resolveClipVideoUrl(activeClip),
+    [resolveClipVideoUrl, activeClip]
+  );
+
+  // Determine the next clip on V1 so ProgramMonitor can pre-buffer its first frame in the standby deck
+  const nextClip = useMemo(() => {
+    if (!activeClip || renderedClips.length <= 1) return null;
+    const nextIdx = activeClip.index + 1;
+    if (nextIdx < renderedClips.length) return renderedClips[nextIdx];
+    if (loop) return renderedClips[0];
+    return null;
+  }, [activeClip, renderedClips, loop]);
+
+  const nextVideoUrl = useMemo(
+    () => resolveClipVideoUrl(nextClip),
+    [resolveClipVideoUrl, nextClip]
+  );
+
+  const handleActiveClipMediaEnded = useCallback(() => {
+    if (!playing || !activeClip) return;
+    // Advance straight to the next clip boundary as soon as the current media file reaches its last frame,
+    // preventing any frozen tail gap even if brief.durationSec exceeds actual take duration.
+    if (playheadSec >= activeClip.startSec + 0.15) {
+      if (activeClip.index + 1 < renderedClips.length) {
+        setPlayheadSec(renderedClips[activeClip.index + 1].startSec);
+      } else if (loop) {
+        setPlayheadSec(0);
+      } else {
+        setPlaying(false);
+        setPlayheadSec(totalDurationSec);
+      }
     }
-    const shotId = activeClip.clip.shotId;
-    if (!shotId) return null;
-    const takes = takesByShot[shotId];
-    if (!takes || takes.length === 0) return null;
-    const approvedTakeId = activeClip.shot?.approvedTakeId;
-    const chosen =
-      (approvedTakeId
-        ? takes.find((t) => t.id === approvedTakeId && !t.isPruned)
-        : undefined) ?? takes.find((t) => !t.isPruned);
-    if (!chosen) return null;
-    return buildProjectMediaUrl(activeProject.projectId, chosen.proxyRelPath || chosen.fileRelPath);
-  }, [activeClip, activeProject, takesByShot]);
+  }, [playing, activeClip, playheadSec, renderedClips, loop, totalDurationSec]);
 
   // Playhead animation loop
   useEffect(() => {
@@ -1312,6 +1373,9 @@ export function AssemblyView(): React.JSX.Element {
             projectTitle={activeProject?.title ?? (isZh ? '时间线预览' : 'Timeline Preview')}
             activeClip={activeClip}
             activeVideoUrl={activeVideoUrl}
+            nextClip={nextClip}
+            nextVideoUrl={nextVideoUrl}
+            onActiveClipMediaEnded={handleActiveClipMediaEnded}
             activeSubtitle={activeSubtitleForMonitor}
             subtitleStyle={subtitleStyle}
             subtitlesMuted={tracksState.s1.muted}

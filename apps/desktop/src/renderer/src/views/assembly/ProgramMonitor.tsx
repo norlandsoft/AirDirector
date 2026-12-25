@@ -23,6 +23,12 @@ import {
   type ViewerZoom,
 } from './types';
 
+interface DeckSlot {
+  clipId: string | null;
+  url: string | null;
+  trimInSec: number;
+}
+
 interface ProgramMonitorProps {
   isZh: boolean;
   fps: number;
@@ -31,6 +37,9 @@ interface ProgramMonitorProps {
   projectTitle: string;
   activeClip: RenderedVideoClip | null;
   activeVideoUrl: string | null;
+  nextClip: RenderedVideoClip | null;
+  nextVideoUrl: string | null;
+  onActiveClipMediaEnded: () => void;
   activeSubtitle: TimelineSubtitleCue | null;
   subtitleStyle: SubtitleStyle;
   subtitlesMuted: boolean;
@@ -52,6 +61,8 @@ interface ProgramMonitorProps {
   onVolumeChange: (val: number) => void;
 }
 
+const EMPTY_SLOT: DeckSlot = { clipId: null, url: null, trimInSec: 0 };
+
 export function ProgramMonitor({
   isZh,
   fps,
@@ -60,6 +71,9 @@ export function ProgramMonitor({
   projectTitle,
   activeClip,
   activeVideoUrl,
+  nextClip,
+  nextVideoUrl,
+  onActiveClipMediaEnded,
   activeSubtitle,
   subtitleStyle,
   subtitlesMuted,
@@ -81,11 +95,23 @@ export function ProgramMonitor({
   onVolumeChange,
 }: ProgramMonitorProps): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const deckRef0 = useRef<HTMLVideoElement | null>(null);
+  const deckRef1 = useRef<HTMLVideoElement | null>(null);
+  const deckRefs = [deckRef0, deckRef1] as const;
+
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [viewerZoom, setViewerZoom] = useState<ViewerZoom>('fit');
   const [showSubtitleOverlay, setShowSubtitleOverlay] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Dual-Deck Ping-Pong state: activeSlot plays current clip, standbySlot pre-buffers next clip's first frame
+  const [deckState, setDeckState] = useState<{
+    activeSlot: 0 | 1;
+    slots: [DeckSlot, DeckSlot];
+  }>({
+    activeSlot: 0,
+    slots: [EMPTY_SLOT, EMPTY_SLOT],
+  });
 
   useLayoutEffect(() => {
     const el = stageRef.current;
@@ -100,28 +126,167 @@ export function ProgramMonitor({
     return () => ro.disconnect();
   }, []);
 
-  // Sync <video> to clip trimInMs + speed + playhead
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !activeClip || !activeVideoUrl) return;
-    video.volume = Math.min(1, Math.max(0, volume * activeClip.clip.volume));
-    video.playbackRate = Math.min(4, Math.max(0.25, activeClip.clip.speed || 1));
+  // Reconcile Dual-Deck slots whenever activeClip or nextClip changes (instant swap if preloaded!)
+  const activeClipId = activeClip?.clip.id ?? null;
+  const activeTrimInSec = (activeClip?.clip.trimInMs ?? 0) / 1000;
+  const nextClipId = nextClip?.clip.id ?? null;
+  const nextTrimInSec = (nextClip?.clip.trimInMs ?? 0) / 1000;
+
+  useLayoutEffect(() => {
+    setDeckState((prev) => {
+      const curSlot = prev.activeSlot;
+      const standbySlot: 0 | 1 = curSlot === 0 ? 1 : 0;
+      let nextActiveSlot: 0 | 1 = curSlot;
+      const nextSlots: [DeckSlot, DeckSlot] = [prev.slots[0], prev.slots[1]];
+
+      // 1. Ensure active clip is in activeSlot (swap to standbySlot if already pre-buffered!)
+      const activeAlreadyInCur =
+        nextSlots[curSlot].clipId === activeClipId && nextSlots[curSlot].url === activeVideoUrl;
+      const activePreloadedInStandby =
+        Boolean(activeVideoUrl) &&
+        nextSlots[standbySlot].clipId === activeClipId &&
+        nextSlots[standbySlot].url === activeVideoUrl;
+
+      if (activePreloadedInStandby) {
+        nextActiveSlot = standbySlot;
+      } else if (!activeAlreadyInCur) {
+        nextSlots[curSlot] = {
+          clipId: activeClipId,
+          url: activeVideoUrl,
+          trimInSec: activeTrimInSec,
+        };
+      }
+
+      // 2. Pre-buffer the next clip into the standby slot
+      const newStandbySlot: 0 | 1 = nextActiveSlot === 0 ? 1 : 0;
+      const standbyMatchesNext =
+        nextSlots[newStandbySlot].clipId === nextClipId &&
+        nextSlots[newStandbySlot].url === nextVideoUrl &&
+        Math.abs(nextSlots[newStandbySlot].trimInSec - nextTrimInSec) < 0.01;
+
+      if (!standbyMatchesNext && nextVideoUrl) {
+        nextSlots[newStandbySlot] = {
+          clipId: nextClipId,
+          url: nextVideoUrl,
+          trimInSec: nextTrimInSec,
+        };
+      }
+
+      if (
+        nextActiveSlot === prev.activeSlot &&
+        nextSlots[0] === prev.slots[0] &&
+        nextSlots[1] === prev.slots[1]
+      ) {
+        return prev;
+      }
+      return { activeSlot: nextActiveSlot, slots: nextSlots };
+    });
+  }, [activeClipId, activeVideoUrl, activeTrimInSec, nextClipId, nextVideoUrl, nextTrimInSec]);
+
+  // Immediately start playback on the newly active deck & pause the standby deck on slot swap
+  useLayoutEffect(() => {
+    const activeVideo = deckRefs[deckState.activeSlot].current;
+    const standbyVideo = deckRefs[deckState.activeSlot === 0 ? 1 : 0].current;
+
+    if (standbyVideo && !standbyVideo.paused) {
+      standbyVideo.pause();
+    }
+    if (standbyVideo) {
+      standbyVideo.muted = true;
+    }
+
+    if (!activeVideo || !activeClip || !activeVideoUrl) return;
+    const effectiveMuted = volume <= 0.001;
+    activeVideo.muted = effectiveMuted;
+    activeVideo.volume = Math.min(1, Math.max(0, volume * activeClip.clip.volume));
+    activeVideo.playbackRate = Math.min(4, Math.max(0.25, activeClip.clip.speed || 1));
+
     const timelineOffsetSec = Math.max(0, playheadSec - activeClip.startSec);
     const targetSourceSec =
       activeClip.clip.trimInMs / 1000 + timelineOffsetSec * (activeClip.clip.speed || 1);
-    if (Math.abs(video.currentTime - targetSourceSec) > 0.25) {
+
+    // When playing, tolerate small decoder drift (0.35s) to avoid micro-stutter on cuts;
+    // when paused/scrubbing, seek tightly (0.04s) for exact frame preview.
+    const driftThreshold = playing ? 0.35 : 0.04;
+    if (
+      activeVideo.readyState >= 1 &&
+      Math.abs(activeVideo.currentTime - targetSourceSec) > driftThreshold
+    ) {
       try {
-        video.currentTime = targetSourceSec;
+        activeVideo.currentTime = targetSourceSec;
       } catch {
         // Ignore seek before metadata loaded
       }
     }
+
     if (playing) {
-      void video.play().catch(() => undefined);
-    } else {
-      video.pause();
+      if (activeVideo.paused) {
+        void activeVideo.play().catch(() => undefined);
+      }
+    } else if (!activeVideo.paused) {
+      activeVideo.pause();
     }
-  }, [activeClip, activeVideoUrl, playheadSec, playing, volume]);
+  }, [
+    deckState.activeSlot,
+    activeClip,
+    activeVideoUrl,
+    playheadSec,
+    playing,
+    volume,
+  ]);
+
+  // Pre-seek standby deck to its trimInSec whenever its metadata is already ready
+  const standbySlotIndex: 0 | 1 = deckState.activeSlot === 0 ? 1 : 0;
+  const standbySlotData = deckState.slots[standbySlotIndex];
+  useEffect(() => {
+    const standbyVideo = deckRefs[standbySlotIndex].current;
+    if (!standbyVideo || !standbySlotData.url) return;
+    standbyVideo.muted = true;
+    if (!standbyVideo.paused) standbyVideo.pause();
+    if (
+      standbyVideo.readyState >= 1 &&
+      Math.abs(standbyVideo.currentTime - standbySlotData.trimInSec) > 0.05
+    ) {
+      try {
+        standbyVideo.currentTime = standbySlotData.trimInSec;
+      } catch {
+        // Ignore until metadata loads
+      }
+    }
+  }, [standbySlotIndex, standbySlotData.clipId, standbySlotData.url, standbySlotData.trimInSec]);
+
+  const handleDeckLoadedMetadata = (slotIdx: 0 | 1): void => {
+    const video = deckRefs[slotIdx].current;
+    const slot = deckState.slots[slotIdx];
+    if (!video || !slot.url) return;
+    const isActive = slotIdx === deckState.activeSlot;
+
+    if (!isActive) {
+      // Pre-decode the standby clip's exact first frame at trimInSec!
+      video.muted = true;
+      video.pause();
+      try {
+        video.currentTime = slot.trimInSec;
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    if (activeClip) {
+      const timelineOffsetSec = Math.max(0, playheadSec - activeClip.startSec);
+      const targetSourceSec =
+        activeClip.clip.trimInMs / 1000 + timelineOffsetSec * (activeClip.clip.speed || 1);
+      try {
+        video.currentTime = targetSourceSec;
+      } catch {
+        // Ignore
+      }
+      if (playing) {
+        void video.play().catch(() => undefined);
+      }
+    }
+  };
 
   const handleToggleFullscreen = (): void => {
     const el = stageRef.current;
@@ -234,27 +399,47 @@ export function ProgramMonitor({
                 }
               : undefined
           }
-          className="relative flex aspect-video max-h-full max-w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#141822] via-[#0e1118] to-[#111722] shadow-2xl"
+          className="relative flex aspect-video max-h-full max-w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-black shadow-2xl"
         >
+          {/* Persistent Dual-Deck Video Layer (active deck on top, standby deck pre-buffering next clip underneath) */}
+          {!videoMuted && (
+            <>
+              {([0, 1] as const).map((slotIdx) => {
+                const slot = deckState.slots[slotIdx];
+                const isActive = slotIdx === deckState.activeSlot;
+                const visible = isActive && Boolean(activeVideoUrl) && Boolean(slot.url);
+                return (
+                  <video
+                    key={slotIdx}
+                    ref={deckRefs[slotIdx]}
+                    src={slot.url ?? undefined}
+                    preload="auto"
+                    playsInline
+                    muted={!isActive || effectiveMuted}
+                    onLoadedMetadata={() => handleDeckLoadedMetadata(slotIdx)}
+                    onEnded={() => {
+                      if (isActive) onActiveClipMediaEnded();
+                    }}
+                    style={{
+                      transform: isActive ? `scale(${clipZoom})` : undefined,
+                      opacity: visible ? clipOpacity : 0,
+                      zIndex: visible ? 10 : 0,
+                    }}
+                    className={`pointer-events-none absolute inset-0 h-full w-full ${
+                      viewerZoom === '100' ? 'object-cover' : 'object-contain'
+                    } bg-black`}
+                  />
+                );
+              })}
+            </>
+          )}
+
+          {/* Fallback Slate (only when V1 is muted or the current clip has no video take yet) */}
           {videoMuted ? (
-            <div className="flex flex-col items-center justify-center gap-1 text-slate-500">
+            <div className="relative z-20 flex flex-col items-center justify-center gap-1 text-slate-500">
               <span className="mono text-[11px] uppercase tracking-wider">V1 Track Disabled</span>
             </div>
-          ) : activeVideoUrl ? (
-            <video
-              ref={videoRef}
-              src={activeVideoUrl}
-              playsInline
-              muted={effectiveMuted}
-              style={{
-                transform: `scale(${clipZoom})`,
-                opacity: clipOpacity,
-              }}
-              className={`h-full w-full transition-opacity duration-100 ${
-                viewerZoom === '100' ? 'object-cover' : 'object-contain'
-              } bg-black`}
-            />
-          ) : (
+          ) : !activeVideoUrl ? (
             <button
               type="button"
               onClick={onTogglePlay}
@@ -262,7 +447,7 @@ export function ProgramMonitor({
                 transform: `scale(${clipZoom})`,
                 opacity: clipOpacity,
               }}
-              className="group flex flex-col items-center justify-center px-4 text-center focus:outline-none"
+              className="group relative z-20 flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#141822] via-[#0e1118] to-[#111722] px-4 text-center focus:outline-none"
             >
               <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300 transition group-hover:border-blue-400/50 group-hover:bg-blue-500/15 group-hover:text-blue-200">
                 {playing ? (
@@ -284,12 +469,12 @@ export function ProgramMonitor({
                 {activeClip && activeClip.clip.speed !== 1 ? ` · ${activeClip.clip.speed}x` : ''}
               </div>
             </button>
-          )}
+          ) : null}
 
           {/* Live Styled Subtitle Overlay Preview */}
           {showSubtitleOverlay && !subtitlesMuted && activeSubtitle && activeSubtitle.text.trim() && (
             <div
-              className={`pointer-events-none absolute inset-x-4 flex justify-center ${
+              className={`pointer-events-none absolute inset-x-4 z-30 flex justify-center ${
                 subtitleStyle.positionY === 'top'
                   ? 'top-3'
                   : subtitleStyle.positionY === 'middle'
@@ -317,7 +502,6 @@ export function ProgramMonitor({
         className="flex h-10 shrink-0 items-center justify-between gap-2 border-t px-3"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
-        {/* Left: Undo / Redo */}
         <div className="flex items-center gap-0.5">
           <button
             type="button"
@@ -339,7 +523,6 @@ export function ProgramMonitor({
           </button>
         </div>
 
-        {/* Center: Transport */}
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -397,7 +580,6 @@ export function ProgramMonitor({
           </button>
         </div>
 
-        {/* Right: Subtitle Overlay Toggle, Volume, Fullscreen */}
         <div className="flex items-center gap-1.5">
           <button
             type="button"

@@ -727,10 +727,10 @@ export function TimelinePanel({
                         onSelectClip(item.clip.id, item.startSec);
                       }}
                       style={{
-                        left: `${item.startSec * pxPerSec + 2}px`,
-                        width: `${Math.max(44, item.durationSec * pxPerSec - 4)}px`,
+                        left: `${item.startSec * pxPerSec}px`,
+                        width: `${Math.max(44, item.durationSec * pxPerSec - 1)}px`,
                       }}
-                      className={`group absolute top-1.5 bottom-1.5 flex flex-col justify-between overflow-hidden rounded-md border px-2 py-1 text-left transition ${
+                      className={`group absolute top-1.5 bottom-1.5 flex flex-col justify-between overflow-hidden rounded-sm border px-2 py-1 text-left transition ${
                         draggingClipId === item.clip.id ? 'opacity-50' : ''
                       } ${
                         isDropTarget ? 'ring-2 ring-sky-400' : ''

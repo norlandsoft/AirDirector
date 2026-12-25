@@ -175,7 +175,7 @@ export function ModalDialog({
 
   const content = (
     <div
-      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm`}
+      className={`titlebar-no-drag fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm`}
       role="dialog"
       aria-modal="true"
     >

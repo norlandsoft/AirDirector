@@ -2284,7 +2284,7 @@ export function ScriptView(): React.JSX.Element {
 
       {/* Global Brief Slide-Over Sidebar */}
       {bibleOpen && (
-        <div className="fixed inset-0 z-40 flex justify-end">
+        <div className="titlebar-no-drag fixed inset-0 z-40 flex justify-end">
           <div
             className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
             onClick={() => setBibleOpen(false)}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1532,24 +1533,26 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
       </ModalDialog>
 
       {/* Fullscreen Preview Lightbox */}
-      {previewAsset && (() => {
-        const previewUrl = buildMediaUrl(previewAsset, activeProject?.projectId ?? null);
-        const isImg = previewAsset.mimeType.startsWith('image/');
-        const isVid = previewAsset.mimeType.startsWith('video/');
-        const isAud = previewAsset.mimeType.startsWith('audio/');
-        const hasPrev = previewIndex > 0;
-        const hasNext = previewIndex >= 0 && previewIndex < visibleAssets.length - 1;
+      {previewAsset &&
+        createPortal(
+          (() => {
+            const previewUrl = buildMediaUrl(previewAsset, activeProject?.projectId ?? null);
+            const isImg = previewAsset.mimeType.startsWith('image/');
+            const isVid = previewAsset.mimeType.startsWith('video/');
+            const isAud = previewAsset.mimeType.startsWith('audio/');
+            const hasPrev = previewIndex > 0;
+            const hasNext = previewIndex >= 0 && previewIndex < visibleAssets.length - 1;
 
-        return (
-          <div
-            className="fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md"
-            onClick={() => setPreviewAsset(null)}
-          >
-            {/* Top Bar */}
-            <header
-              className="flex shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-black/50 px-5 py-3"
-              onClick={(e) => e.stopPropagation()}
-            >
+            return (
+              <div
+                className="titlebar-no-drag fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md"
+                onClick={() => setPreviewAsset(null)}
+              >
+                {/* Top Bar */}
+                <header
+                  className="titlebar-no-drag flex shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-black/50 px-5 py-3"
+                  onClick={(e) => e.stopPropagation()}
+                >
               <div className="min-w-0 flex items-center gap-3">
                 <AssetTypeIcon mimeType={previewAsset.mimeType} fileName={previewAsset.fileName} />
                 <div className="min-w-0">
@@ -1570,10 +1573,11 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="titlebar-no-drag flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     const target = previewAsset;
                     setPreviewAsset(null);
                     openDetailModal(target);
@@ -1718,8 +1722,10 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               </div>
             </footer>
           </div>
-        );
-      })()}
+            );
+          })(),
+          document.body
+        )}
 
       {/* Asset Detail & Tag Editor Modal */}
       <ModalDialog

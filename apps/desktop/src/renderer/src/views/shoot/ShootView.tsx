@@ -287,31 +287,33 @@ export function ShootView(): React.JSX.Element {
               </div>
             </div>
 
-            <div className="flex flex-1 flex-col space-y-2.5 overflow-hidden p-3">
+            <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
               {/* Filter pills */}
-              <div className="grid grid-cols-4 gap-1 text-[10px]">
-                {([
-                  ['all', isZh ? '全部' : 'All'],
-                  ['pending', isZh ? '待拍' : 'Todo'],
-                  ['review', isZh ? '待审' : 'Rev'],
-                  ['approved', isZh ? '锁定' : 'Done'],
-                ] as Array<[QueueFilter, string]>).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setFilter(id)}
-                    className={`rounded-md py-1 font-medium transition ${
-                      filter === id
-                        ? 'bg-blue-500/20 text-blue-300 border border-blue-500/35'
-                        : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div className="shrink-0 px-3 pt-2.5 pb-2">
+                <div className="grid grid-cols-4 gap-1 text-[10px]">
+                  {([
+                    ['all', isZh ? '全部' : 'All'],
+                    ['pending', isZh ? '待拍' : 'Todo'],
+                    ['review', isZh ? '待审' : 'Rev'],
+                    ['approved', isZh ? '锁定' : 'Done'],
+                  ] as Array<[QueueFilter, string]>).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setFilter(id)}
+                      className={`rounded-md py-1 font-medium transition ${
+                        filter === id
+                          ? 'bg-blue-500/20 text-blue-300 border border-blue-500/35'
+                          : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex-1 space-y-1 overflow-y-auto">
+              <div className="flex-1 space-y-1 overflow-y-auto px-2.5 pb-2">
                 {filteredShots.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
                     {shots.length === 0
@@ -340,27 +342,27 @@ export function ShootView(): React.JSX.Element {
                         key={shot.id}
                         type="button"
                         onClick={() => selectShot(shot)}
-                        className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
+                        className={`flex w-full flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition ${
                           active
                             ? 'border-blue-500/45 bg-blue-500/15 text-blue-200'
                             : 'border-transparent text-slate-300 hover:bg-white/5'
                         }`}
                       >
-                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="mono text-[10px] opacity-75">
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 whitespace-nowrap">
+                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                            <span className="mono text-[10px] font-medium opacity-80">
                               {chCode ? `${chCode}-` : ''}S{String(shot.shotNo).padStart(2, '0')}
                             </span>
-                            <span className="truncate text-xs font-medium">
-                              {shot.title ?? `Shot ${shot.shotNo}`}
-                            </span>
-                          </div>
-                          <div className="mono mt-0.5 flex items-center gap-1.5 text-[9px] text-slate-500">
-                            <span>{sMode === 'frames' ? (isZh ? '首尾帧' : 'Frames') : (isZh ? '参考图' : 'Refs')}</span>
-                            {sDur && <span>· {sDur}</span>}
-                            {sMode === 'ingredients' && refCount > 0 && <span>· {refCount}图</span>}
-                          </div>
+                          </span>
+                          <span className="mono shrink-0 text-[9px] text-slate-500">
+                            {sMode === 'frames' ? (isZh ? '首尾帧' : 'Frames') : (isZh ? '参考图' : 'Refs')}
+                            {sDur ? ` · ${sDur}` : ''}
+                            {sMode === 'ingredients' && refCount > 0 ? ` · ${refCount}图` : ''}
+                          </span>
+                        </div>
+                        <div className="pl-3 text-xs font-medium leading-snug break-words">
+                          {shot.title ?? `Shot ${shot.shotNo}`}
                         </div>
                       </button>
                     );
@@ -368,14 +370,19 @@ export function ShootView(): React.JSX.Element {
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveRoute('shot-studio')}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] py-2 text-[11px] font-medium text-slate-200 transition hover:bg-[#242a38]"
+              <div
+                className="shrink-0 border-t p-2.5"
+                style={{ borderColor: 'var(--border-subtle)' }}
               >
-                <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
-                <span>{isZh ? '打开镜头精修对比台' : 'Open Shot Studio'}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveRoute('shot-studio')}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] py-2 text-[11px] font-medium text-slate-200 transition hover:bg-[#242a38]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
+                  <span>{isZh ? '打开镜头精修对比台' : 'Open Shot Studio'}</span>
+                </button>
+              </div>
             </div>
           </aside>
         )}

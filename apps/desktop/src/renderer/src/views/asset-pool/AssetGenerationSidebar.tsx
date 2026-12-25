@@ -200,6 +200,11 @@ export function AssetGenerationSidebar({
 
   useEffect(() => {
     void loadWorkstations();
+    const onFocus = (): void => {
+      void loadWorkstations();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
   // Subscribe to progress events for active job
@@ -366,16 +371,32 @@ export function AssetGenerationSidebar({
 
   const handleGenerate = async (): Promise<void> => {
     const bridge = window.airDirector;
-    if (!bridge || generating) return;
+    if (!bridge || generating || polishing) return;
 
     if (!prompt.trim()) {
       setErrorText(isZh ? '请输入生图提示词。' : 'Please enter a prompt.');
       return;
     }
-    if (!selectedWorkstationId) {
+
+    let wsId = selectedWorkstationId;
+    if (!wsId) {
+      try {
+        const latest = (await bridge.listWorkstations()).filter((w) => w.enabled);
+        setWorkstations(latest);
+        const picked = latest.find((w) => w.isDefault) ?? latest[0];
+        if (picked) {
+          wsId = picked.id;
+          setSelectedWorkstationId(picked.id);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!wsId) {
       setErrorText(
         isZh
-          ? '未配置可用的远程算力节点，请先前往设置添加 ComfyUI 节点。'
+          ? '未配置可用的远程算力节点，请先前往「设置 → 算力工作站」添加 ComfyUI 节点。'
           : 'No enabled workstation found. Please add a ComfyUI workstation in Settings.'
       );
       return;
@@ -405,7 +426,7 @@ export function AssetGenerationSidebar({
       const result = await bridge.generateAssetImg2Img({
         jobId,
         scope,
-        workstationId: selectedWorkstationId,
+        workstationId: wsId,
         category: targetCategory,
         prompt: prompt.trim(),
         negativePrompt: negativePrompt.trim(),
@@ -416,7 +437,12 @@ export function AssetGenerationSidebar({
       setHistory((prev) => [result, ...prev.slice(0, 9)]);
       onGenerated(result);
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : String(err));
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const cleanMsg = rawMsg.replace(
+        /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i,
+        ''
+      );
+      setErrorText(cleanMsg || rawMsg);
     } finally {
       setGenerating(false);
     }
@@ -427,11 +453,6 @@ export function AssetGenerationSidebar({
     if (!bridge || !activeJobId) return;
     await bridge.cancelAssetGeneration(activeJobId);
   };
-
-  const canSubmit =
-    !generating &&
-    prompt.trim().length > 0 &&
-    Boolean(selectedWorkstationId);
 
   return (
     <aside
@@ -756,33 +777,6 @@ export function AssetGenerationSidebar({
           />
         </div>
 
-        {/* Error Display */}
-        {errorText && (
-          <div className="flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 p-2.5 text-[11px] leading-relaxed text-rose-200">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-            <span className="break-words">{errorText}</span>
-          </div>
-        )}
-
-        {/* Active Progress */}
-        {generating && progress && (
-          <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-3">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="flex items-center gap-1.5 font-medium text-blue-200">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
-                <span>{progress.message}</span>
-              </span>
-              <span className="mono text-[10px] text-blue-300">{progress.percent}%</span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/40">
-              <div
-                className="h-full rounded-full bg-blue-500 transition-all duration-300"
-                style={{ width: `${Math.max(4, Math.min(100, progress.percent))}%` }}
-              />
-            </div>
-          </div>
-        )}
-
         {/* Recent Generated Results */}
         {history.length > 0 && (
           <div className="space-y-2 border-t border-white/8 pt-3">
@@ -864,9 +858,42 @@ export function AssetGenerationSidebar({
 
       {/* Bottom Sticky Action Bar */}
       <div
-        className="shrink-0 border-t p-3.5"
+        className="shrink-0 space-y-2.5 border-t p-3.5"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
       >
+        {errorText && (
+          <div className="flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 p-2.5 text-[11px] leading-relaxed text-rose-200">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <span className="min-w-0 flex-1 break-words">{errorText}</span>
+            <button
+              type="button"
+              onClick={() => setErrorText(null)}
+              aria-label={isZh ? '关闭错误提示' : 'Dismiss error'}
+              className="shrink-0 rounded p-0.5 text-rose-300/80 hover:bg-rose-500/20 hover:text-rose-100"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
+        {generating && progress && (
+          <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-2.5">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="flex min-w-0 items-center gap-1.5 font-medium text-blue-200">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />
+                <span className="truncate">{progress.message}</span>
+              </span>
+              <span className="mono shrink-0 text-[10px] text-blue-300">{progress.percent}%</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/40">
+              <div
+                className="h-full rounded-full bg-blue-500 transition-all duration-300"
+                style={{ width: `${Math.max(4, Math.min(100, progress.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {generating ? (
           <button
             type="button"
@@ -879,12 +906,20 @@ export function AssetGenerationSidebar({
         ) : (
           <button
             type="button"
-            disabled={!canSubmit}
+            disabled={polishing}
             onClick={() => void handleGenerate()}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>{isZh ? '开始生成' : 'Generate'}</span>
+            <span>
+              {polishing
+                ? isZh
+                  ? '提示词润色中…'
+                  : 'Polishing Prompt…'
+                : isZh
+                  ? '开始生成'
+                  : 'Generate'}
+            </span>
           </button>
         )}
       </div>

@@ -1325,9 +1325,12 @@ function registerIpcHandlers(): void {
           : ProjectAssetCategorySchema.parse(input.category);
 
       const workstations = getSettingsDb().listWorkstations().filter((w) => w.enabled);
-      const targetWs = input.workstationId
-        ? workstations.find((w) => w.id === input.workstationId)
-        : workstations.find((w) => w.isDefault) ?? workstations[0];
+      const targetWs =
+        (input.workstationId
+          ? workstations.find((w) => w.id === input.workstationId)
+          : undefined) ??
+        workstations.find((w) => w.isDefault) ??
+        workstations[0];
 
       if (!targetWs) {
         throw new Error('未找到可用的远程算力节点，请先在「设置 → 算力节点」中添加并启用 ComfyUI 节点。');

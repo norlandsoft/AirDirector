@@ -198,6 +198,250 @@ export function buildQwenImageWorkflow(options: BuildG02Img2ImgWorkflowOptions):
 
 export const buildG02Img2ImgWorkflow = buildQwenImageWorkflow;
 
+export const MOSS_DEFAULT_NEGATIVE_PROMPT =
+  'nsfw, worst quality, bad anatomy, watermark, jpeg artifact';
+
+export interface BuildMossImageWorkflowOptions {
+  prompt: string;
+  negativePrompt?: string;
+  aspectRatio: AssetAspectRatio;
+  seed: number;
+  steps?: number;
+  cfg?: number;
+  megapixels?: number;
+  uploadedRefNames: string[];
+  filenamePrefix?: string;
+  /** Optional SkipLayerGuidanceDiTSimple toggle for G11 t2i (G12 edit always enables SLG layer 22). */
+  enableSlgForT2i?: boolean;
+}
+
+export interface BuiltMossWorkflow {
+  workflowId: 'G11' | 'G12';
+  workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+  width: number;
+  height: number;
+  normalizedPrompt: string;
+}
+
+/**
+ * Builds an API-format ComfyUI workflow for MOSS-Image SFT:
+ * - 0 reference images -> G11 (text-to-image, er_sde / simple / cfg 2.5 / 25 steps)
+ * - 1–4 reference images -> G12 (reference image-to-image via Moss-Image-Edit LoRA +
+ *   SkipLayerGuidanceDiTSimple layer 22 + TextEncodeMOSSImageEdit, euler / normal / cfg 4.0 / 30 steps)
+ */
+export function buildMossImageWorkflow(options: BuildMossImageWorkflowOptions): BuiltMossWorkflow {
+  const refs = options.uploadedRefNames.slice(0, 4);
+  const workflowId: 'G11' | 'G12' = refs.length > 0 ? 'G12' : 'G11';
+
+  const aspectSpec = G02_ASPECT_RATIO_MAP[options.aspectRatio] ?? G02_ASPECT_RATIO_MAP['16:9'];
+  const normalizedPrompt = options.prompt.trim();
+  const negativePrompt = (options.negativePrompt ?? '').trim() || MOSS_DEFAULT_NEGATIVE_PROMPT;
+
+  const isEdit = workflowId === 'G12';
+  const steps = options.steps ?? (isEdit ? 30 : 25);
+  const cfg = options.cfg ?? (isEdit ? 4.0 : 2.5);
+  const megapixels = options.megapixels ?? (isEdit ? 1.0 : 1.5);
+
+  const workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {
+    '4': {
+      class_type: 'CLIPLoader',
+      inputs: {
+        clip_name: 'qwen3.5_9b_w4a8_gptq.safetensors',
+        type: 'moss_image',
+        device: 'default',
+      },
+    },
+    '5': {
+      class_type: 'UNETLoader',
+      inputs: {
+        unet_name: 'moss_image_sft_int8_convrot.safetensors',
+        weight_dtype: 'default',
+      },
+    },
+    '13': {
+      class_type: 'VAELoader',
+      inputs: {
+        vae_name: 'flux2-vae_small.safetensors',
+      },
+    },
+    '42': {
+      class_type: 'ResolutionSelector',
+      inputs: {
+        aspect_ratio: aspectSpec.selectorLabel,
+        megapixels,
+        multiple: 16,
+      },
+    },
+    '36': {
+      class_type: 'EmptyFlux2LatentImage',
+      inputs: {
+        width: ['42', 0],
+        height: ['42', 1],
+        batch_size: 1,
+      },
+    },
+    '25': {
+      class_type: 'VAEDecode',
+      inputs: {
+        samples: ['23', 0],
+        vae: ['13', 0],
+      },
+    },
+    '44': {
+      class_type: 'ImageScale',
+      inputs: {
+        image: ['25', 0],
+        upscale_method: 'lanczos',
+        width: aspectSpec.width,
+        height: aspectSpec.height,
+        crop: 'disabled',
+      },
+    },
+    '43': {
+      class_type: 'SaveImage',
+      inputs: {
+        filename_prefix: options.filenamePrefix ?? (isEdit ? 'ad_moss_img2img' : 'ad_moss_t2i'),
+        images: ['44', 0],
+      },
+    },
+  };
+
+  if (isEdit) {
+    workflow['47'] = {
+      class_type: 'LoraLoaderModelOnly',
+      inputs: {
+        model: ['5', 0],
+        lora_name: 'moss_image_edit_lora_rank_64_bf16.safetensors',
+        strength_model: 1.0,
+      },
+    };
+    workflow['40'] = {
+      class_type: 'SkipLayerGuidanceDiTSimple',
+      inputs: {
+        model: ['47', 0],
+        double_layers: '',
+        single_layers: '22',
+        start_percent: 0.0,
+        end_percent: 1.0,
+      },
+    };
+
+    const posInputs: Record<string, unknown> = {
+      clip: ['4', 0],
+      vae: ['13', 0],
+      prompt: normalizedPrompt,
+      edit_format: 'Moss-Image-Edit',
+      image_strength: 1.0,
+    };
+    const negInputs: Record<string, unknown> = {
+      clip: ['4', 0],
+      vae: ['13', 0],
+      prompt: negativePrompt,
+      edit_format: 'Moss-Image-Edit',
+      image_strength: 1.0,
+    };
+
+    refs.forEach((uploadedName, index) => {
+      const loadNodeId = String(101 + index);
+      const scaleNodeId = String(111 + index);
+      workflow[loadNodeId] = {
+        class_type: 'LoadImage',
+        inputs: {
+          image: uploadedName,
+        },
+      };
+      workflow[scaleNodeId] = {
+        class_type: 'ImageScaleToTotalPixels',
+        inputs: {
+          image: [loadNodeId, 0],
+          upscale_method: 'lanczos',
+          megapixels: 1.0,
+          resolution_steps: 16,
+        },
+      };
+      posInputs[`images.image_${index}`] = [scaleNodeId, 0];
+      negInputs[`images.image_${index}`] = [scaleNodeId, 0];
+    });
+
+    workflow['37'] = {
+      class_type: 'TextEncodeMOSSImageEdit',
+      inputs: posInputs,
+    };
+    workflow['38'] = {
+      class_type: 'TextEncodeMOSSImageEdit',
+      inputs: negInputs,
+    };
+    workflow['23'] = {
+      class_type: 'KSampler',
+      inputs: {
+        seed: options.seed,
+        steps,
+        cfg,
+        sampler_name: 'euler',
+        scheduler: 'normal',
+        denoise: 1.0,
+        model: ['40', 0],
+        positive: ['37', 0],
+        negative: ['38', 0],
+        latent_image: ['36', 0],
+      },
+    };
+  } else {
+    let modelRef: [string, number] = ['5', 0];
+    if (options.enableSlgForT2i) {
+      workflow['40'] = {
+        class_type: 'SkipLayerGuidanceDiTSimple',
+        inputs: {
+          model: ['5', 0],
+          double_layers: '',
+          single_layers: '22',
+          start_percent: 0.0,
+          end_percent: 0.5,
+        },
+      };
+      modelRef = ['40', 0];
+    }
+
+    workflow['37'] = {
+      class_type: 'CLIPTextEncode',
+      inputs: {
+        text: normalizedPrompt,
+        clip: ['4', 0],
+      },
+    };
+    workflow['38'] = {
+      class_type: 'CLIPTextEncode',
+      inputs: {
+        text: negativePrompt,
+        clip: ['4', 0],
+      },
+    };
+    workflow['23'] = {
+      class_type: 'KSampler',
+      inputs: {
+        seed: options.seed,
+        steps,
+        cfg,
+        sampler_name: 'er_sde',
+        scheduler: 'simple',
+        denoise: 1.0,
+        model: modelRef,
+        positive: ['37', 0],
+        negative: ['38', 0],
+        latent_image: ['36', 0],
+      },
+    };
+  }
+
+  return {
+    workflowId,
+    workflow,
+    width: aspectSpec.width,
+    height: aspectSpec.height,
+    normalizedPrompt,
+  };
+}
+
 export interface BuildA02Upscale4kOptions {
   sourceImageName: string;
   aspectRatio: AssetAspectRatio;

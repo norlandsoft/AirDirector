@@ -1,0 +1,64 @@
+{
+ "id": "G11",
+ "workflow": "G11-MOSS文生图",
+ "version": 1,
+ "primary": false,
+ "outputs": {
+  "count": 1,
+  "media": "image"
+ },
+ "extension": "png",
+ "params": [
+  {
+   "node": "37",
+   "input": "text",
+   "role": "prompt"
+  },
+  {
+   "node": "38",
+   "input": "text",
+   "role": "negativePrompt"
+  },
+  {
+   "node": "42",
+   "input": "aspect_ratio",
+   "role": "aspect",
+   "map": {
+    "16:9": "16:9 (Widescreen)",
+    "9:16": "9:16 (Portrait Widescreen)",
+    "1:1": "1:1 (Square)",
+    "4:3": "4:3 (Standard)",
+    "3:4": "3:4 (Portrait Standard)",
+    "2:3": "2:3 (Portrait Photo)",
+    "3:2": "3:2 (Photo)",
+    "21:9": "21:9 (Ultrawide)"
+   }
+  },
+  {
+   "node": "42",
+   "input": "megapixels",
+   "role": "megapixels"
+  },
+  {
+   "classType": "KSampler",
+   "input": "seed",
+   "role": "seed"
+  },
+  {
+   "node": "23",
+   "input": "steps",
+   "role": "steps"
+  },
+  {
+   "node": "44",
+   "input": "width",
+   "role": "finalWidth"
+  },
+  {
+   "node": "44",
+   "input": "height",
+   "role": "finalHeight"
+  }
+ ],
+ "resizeNode": "44"
+}

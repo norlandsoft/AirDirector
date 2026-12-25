@@ -10,6 +10,7 @@ import {
   WATCHDOG_COOLDOWN_MS,
   buildA02Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
+  buildMossImageWorkflow,
   computeWorkflowShape,
   normalizeReferenceTags,
   packAgentBundle,
@@ -258,6 +259,48 @@ describe('G02 img2img workflow builder & output picker', () => {
     assert.equal(builtG01.workflow['101'], undefined);
     assert.equal(builtG01.workflow['37']?.inputs['images.image_1'], undefined);
     assert.equal(builtG01.workflow['43']?.inputs.filename_prefix, 'ad_t2i');
+  });
+
+  it('builds G11 text-to-image and G12 reference edit workflows for MOSS-Image', () => {
+    const g11 = buildMossImageWorkflow({
+      prompt: '电影感雨夜霓虹街头',
+      aspectRatio: '16:9',
+      seed: 101,
+      uploadedRefNames: [],
+    });
+    assert.equal(g11.workflowId, 'G11');
+    assert.equal(g11.width, 1920);
+    assert.equal(g11.height, 1080);
+    assert.equal(g11.workflow['4']?.inputs.type, 'moss_image');
+    assert.equal(g11.workflow['5']?.inputs.unet_name, 'moss_image_sft_int8_convrot.safetensors');
+    assert.equal(g11.workflow['36']?.class_type, 'EmptyFlux2LatentImage');
+    assert.equal(g11.workflow['42']?.inputs.multiple, 16);
+    assert.equal(g11.workflow['23']?.inputs.sampler_name, 'er_sde');
+    assert.equal(g11.workflow['23']?.inputs.cfg, 2.5);
+    assert.equal(g11.workflow['47'], undefined);
+    assert.equal(g11.workflow['101'], undefined);
+
+    const g12 = buildMossImageWorkflow({
+      prompt: '将人物的夹克换成黑色羊毛大衣，保持面部和背景不变',
+      aspectRatio: '9:16',
+      seed: 202,
+      uploadedRefNames: ['ref_a.png', 'ref_b.png'],
+    });
+    assert.equal(g12.workflowId, 'G12');
+    assert.equal(g12.width, 1080);
+    assert.equal(g12.height, 1920);
+    assert.equal(g12.workflow['47']?.inputs.lora_name, 'moss_image_edit_lora_rank_64_bf16.safetensors');
+    assert.equal(g12.workflow['40']?.class_type, 'SkipLayerGuidanceDiTSimple');
+    assert.equal(g12.workflow['37']?.class_type, 'TextEncodeMOSSImageEdit');
+    assert.equal(g12.workflow['37']?.inputs.edit_format, 'Moss-Image-Edit');
+    assert.deepEqual(g12.workflow['37']?.inputs['images.image_0'], ['111', 0]);
+    assert.deepEqual(g12.workflow['37']?.inputs['images.image_1'], ['112', 0]);
+    assert.equal(g12.workflow['37']?.inputs['images.image_2'], undefined);
+    assert.equal(g12.workflow['101']?.inputs.image, 'ref_a.png');
+    assert.equal(g12.workflow['102']?.inputs.image, 'ref_b.png');
+    assert.equal(g12.workflow['23']?.inputs.sampler_name, 'euler');
+    assert.equal(g12.workflow['23']?.inputs.scheduler, 'normal');
+    assert.equal(g12.workflow['23']?.inputs.cfg, 4.0);
   });
 
   it('builds A02 Kandinsky 4K upscale workflow at 2x target dimensions', () => {

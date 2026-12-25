@@ -427,9 +427,6 @@ export function ShootView(): React.JSX.Element {
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <span className="mono rounded-full border border-blue-500/35 bg-blue-500/12 px-2.5 py-0.5 text-[10px] font-medium text-blue-300">
-                {engineLabelMap[engine]} · {mode === 'ingredients' ? (isZh ? '参考图模式' : 'Reference') : (isZh ? '首尾帧模式' : 'Frames')} · {durationSec}s
-              </span>
             </div>
           </div>
 

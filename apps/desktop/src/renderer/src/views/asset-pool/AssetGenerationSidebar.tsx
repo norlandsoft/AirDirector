@@ -33,7 +33,6 @@ import {
   buildTextOptimizeInstruction,
   parseOptimizeResult,
   parseReversePromptResult,
-  type PromptOptimizationResult,
   type ReversePromptItem,
 } from './assetPromptOptimizer';
 
@@ -135,8 +134,6 @@ export function AssetGenerationSidebar({
   const [polishRunId, setPolishRunId] = useState<string | null>(null);
   const [promptBeforePolish, setPromptBeforePolish] = useState<string | null>(null);
   const [negativeBeforePolish, setNegativeBeforePolish] = useState<string | null>(null);
-  const [optimizationMeta, setOptimizationMeta] = useState<PromptOptimizationResult | null>(null);
-  const [showAnalysisDetails, setShowAnalysisDetails] = useState(false);
   const reversePromptCacheRef = useRef<Map<string, ReversePromptItem[]>>(new Map());
   const polishCancelledRef = useRef(false);
 
@@ -395,8 +392,6 @@ export function AssetGenerationSidebar({
       if (parsed.negativePrompt && !negativePrompt.trim()) {
         setNegativePrompt(parsed.negativePrompt);
       }
-      setOptimizationMeta(parsed);
-      setShowAnalysisDetails(Boolean(parsed.intentAnalysis || parsed.referenceBreakdown.length > 0));
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
@@ -414,7 +409,6 @@ export function AssetGenerationSidebar({
     }
     setPromptBeforePolish(null);
     setNegativeBeforePolish(null);
-    setOptimizationMeta(null);
   };
 
   const handleUseResultAsReference = (res: GenerateAssetImg2ImgResult): void => {
@@ -778,59 +772,6 @@ export function AssetGenerationSidebar({
             }
             className="w-full resize-none rounded-lg border border-white/10 bg-[#0f131b] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
           />
-          {/* Collapsible AI Analysis & Reference Reverse-Prompt Summary */}
-          {optimizationMeta &&
-            (optimizationMeta.intentAnalysis || optimizationMeta.referenceBreakdown.length > 0) && (
-              <div className="overflow-hidden rounded-lg border border-indigo-500/25 bg-indigo-950/20">
-                <button
-                  type="button"
-                  onClick={() => setShowAnalysisDetails((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[10px] text-indigo-200 transition hover:bg-indigo-500/10"
-                >
-                  <span className="flex items-center gap-1.5 font-medium">
-                    {showAnalysisDetails ? (
-                      <ChevronDown className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <ChevronRight className="h-3 w-3 shrink-0" />
-                    )}
-                    <span>
-                      {optimizationMeta.referenceBreakdown.length > 0
-                        ? isZh
-                          ? `参考图反推与需求分析 (${optimizationMeta.referenceBreakdown.length} 图)`
-                          : `Ref Reverse-Prompt & Analysis (${optimizationMeta.referenceBreakdown.length})`
-                        : isZh
-                          ? 'AI 需求分析与强化策略'
-                          : 'AI Intent Analysis'}
-                    </span>
-                  </span>
-                  <span className="text-[9px] text-indigo-300/70">
-                    {showAnalysisDetails ? (isZh ? '收起' : 'Hide') : isZh ? '展开' : 'Show'}
-                  </span>
-                </button>
-                {showAnalysisDetails && (
-                  <div className="space-y-2 border-t border-indigo-500/20 px-2.5 py-2 text-[10px] leading-relaxed text-slate-300">
-                    {optimizationMeta.intentAnalysis && (
-                      <p className="text-slate-200">{optimizationMeta.intentAnalysis}</p>
-                    )}
-                    {optimizationMeta.referenceBreakdown.length > 0 && (
-                      <div className="space-y-1">
-                        {optimizationMeta.referenceBreakdown.map((item, idx) => (
-                          <div
-                            key={`${item.ref}-${idx}`}
-                            className="rounded bg-black/25 px-2 py-1 text-[10px]"
-                          >
-                            <span className="mono mr-1.5 font-semibold text-indigo-300">
-                              {item.ref}
-                            </span>
-                            <span className="text-slate-300">{item.summary}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
 
           <button
             type="button"

@@ -15,6 +15,7 @@ import { AssetPoolView } from './views/asset-pool/AssetPoolView';
 import { ProjectAssetsView } from './views/asset-pool/ProjectAssetsView';
 import { AssemblyView } from './views/assembly/AssemblyView';
 import { DeliverView } from './views/deliver/DeliverView';
+import { TasksView } from './views/tasks/TasksView';
 
 export function App(): React.JSX.Element {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -130,7 +131,9 @@ export function App(): React.JSX.Element {
     >
       <TopBar onOpenSettings={() => setSettingsOpen(true)} />
       <main className="flex-1 min-h-0 overflow-hidden">
-        {activeRoute === 'asset-pool' ? (
+        {activeRoute === 'tasks' ? (
+          <TasksView />
+        ) : activeRoute === 'asset-pool' ? (
           <AssetPoolView />
         ) : !activeProject ? (
           <WorkbenchView onOpenNewProject={openNewProject} />

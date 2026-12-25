@@ -16,7 +16,8 @@ export type WorkbenchRoute =
   | 'assembly'
   | 'deliver'
   | 'project-assets'
-  | 'asset-pool';
+  | 'asset-pool'
+  | 'tasks';
 export type AppThemeMode = 'dark' | 'light' | 'system';
 
 const STORAGE_KEYS = {
@@ -76,6 +77,7 @@ function loadInitialSidebarCollapsed(): boolean {
 
 interface AppState {
   activeRoute: WorkbenchRoute;
+  previousRoute: WorkbenchRoute;
   sidebarCollapsed: boolean;
   themeMode: AppThemeMode;
   language: AppLanguage;
@@ -119,6 +121,7 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set) => ({
   activeRoute: 'script',
+  previousRoute: 'script',
   sidebarCollapsed: loadInitialSidebarCollapsed(),
   themeMode: loadInitialThemeMode(),
   language: loadInitialLanguage(),
@@ -133,7 +136,14 @@ export const useAppStore = create<AppState>((set) => ({
   activeAiTask: null,
   tasks: [],
   globalToast: null,
-  setActiveRoute: (activeRoute) => set({ activeRoute }),
+  setActiveRoute: (activeRoute) =>
+    set((state) => ({
+      activeRoute,
+      previousRoute:
+        state.activeRoute !== activeRoute && state.activeRoute !== 'tasks'
+          ? state.activeRoute
+          : state.previousRoute,
+    })),
   toggleSidebar: () =>
     set((state) => {
       const next = !state.sidebarCollapsed;
@@ -220,16 +230,14 @@ export const useAppStore = create<AppState>((set) => ({
   upsertTask: (task) =>
     set((state) => {
       const rest = state.tasks.filter((t) => t.taskId !== task.taskId);
-      const merged = [task, ...rest];
+      const merged = [...rest, task];
       const active = merged
         .filter((t) => t.status === 'queued' || t.status === 'running')
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const finished = merged
         .filter((t) => t.status !== 'queued' && t.status !== 'running')
-        .sort((a, b) =>
-          (b.finishedAt ?? b.updatedAt).localeCompare(a.finishedAt ?? a.updatedAt)
-        )
-        .slice(0, 30);
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .slice(-30);
       return { tasks: [...active, ...finished] };
     }),
   setGlobalToast: (globalToast) => set({ globalToast }),

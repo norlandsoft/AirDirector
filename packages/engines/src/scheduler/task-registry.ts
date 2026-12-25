@@ -167,8 +167,8 @@ export class GlobalTaskRegistry {
         active.push({ ...task });
       }
     }
-    active.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    finished.sort((a, b) => (b.finishedAt ?? b.updatedAt).localeCompare(a.finishedAt ?? a.updatedAt));
+    active.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    finished.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return [...active, ...finished];
   }
 

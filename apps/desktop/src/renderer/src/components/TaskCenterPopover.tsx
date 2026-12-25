@@ -59,6 +59,9 @@ export function TaskCenterPopover({
   const activeTasks = tasks.filter((t) => t.status === 'queued' || t.status === 'running');
   const finishedTasks = tasks.filter((t) => t.status !== 'queued' && t.status !== 'running');
   const primaryActive = activeTasks[0] ?? null;
+  const MAX_POPOVER_TASKS = 5;
+  const visibleTasks = tasks.slice(0, MAX_POPOVER_TASKS);
+  const hasMoreTasks = tasks.length > MAX_POPOVER_TASKS;
 
   const handleJump = (task: TaskProgress): void => {
     if (task.kind === 'shoot_video' && task.shotId && activeProject) {
@@ -169,7 +172,7 @@ export function TaskCenterPopover({
                 {isZh ? '当前没有运行中或最近的后台任务' : 'No active or recent background tasks'}
               </div>
             ) : (
-              tasks.map((task) => {
+              visibleTasks.map((task) => {
                 const isRunning = task.status === 'queued' || task.status === 'running';
                 const canJump =
                   (task.kind === 'shoot_video' && Boolean(task.shotId) && Boolean(activeProject)) ||
@@ -258,6 +261,28 @@ export function TaskCenterPopover({
               })
             )}
           </div>
+
+          {hasMoreTasks && (
+            <div
+              className="border-t p-2"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setActiveRoute('tasks');
+                }}
+                className="flex w-full items-center justify-center gap-1 rounded-lg bg-white/5 py-1.5 text-[11px] font-medium text-blue-300 transition hover:bg-blue-500/15"
+              >
+                <span>
+                  {isZh
+                    ? `查看全部任务（共 ${tasks.length} 条）`
+                    : `View All Tasks (${tasks.length})`}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { GlobalTaskRegistry } from '../dist/index.js';
 
 describe('GlobalTaskRegistry', () => {
-  it('tracks lifecycle transitions, broadcasts updates, and keeps active tasks ordered before finished', () => {
+  it('tracks lifecycle transitions, orders active tasks FIFO (earliest first), and keeps finished below', async () => {
     const registry = new GlobalTaskRegistry({ maxFinishedHistory: 5 });
     const events = [];
     const unsub = registry.subscribe((t) => events.push({ id: t.taskId, status: t.status, pct: t.percent }));
@@ -14,9 +14,20 @@ describe('GlobalTaskRegistry', () => {
       projectId: 'proj-1',
       shotId: 'shot-a',
       label: '拍摄 SC01-S01',
+      status: 'running',
+      percent: 26,
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    registry.register({
+      taskId: 'shoot-2',
+      kind: 'shoot_video',
+      projectId: 'proj-1',
+      shotId: 'shot-b',
+      label: '拍摄 SC01-S02',
       status: 'queued',
       percent: 4,
     });
+    await new Promise((r) => setTimeout(r, 5));
     registry.register({
       taskId: 'img-1',
       kind: 'asset_image',
@@ -31,14 +42,15 @@ describe('GlobalTaskRegistry', () => {
     registry.update('img-1', { status: 'completed', percent: 100, resultSummary: '已入库' });
 
     const list = registry.list();
-    assert.equal(list.length, 2);
+    assert.equal(list.length, 3);
     assert.equal(list[0].taskId, 'shoot-1');
-    assert.equal(list[0].status, 'running');
     assert.equal(list[0].percent, 55);
-    assert.equal(list[1].taskId, 'img-1');
-    assert.equal(list[1].status, 'completed');
-    assert.ok(list[1].finishedAt);
-    assert.equal(events.length, 4);
+    assert.equal(list[1].taskId, 'shoot-2');
+    assert.equal(list[1].status, 'queued');
+    assert.equal(list[2].taskId, 'img-1');
+    assert.equal(list[2].status, 'completed');
+    assert.ok(list[2].finishedAt);
+    assert.equal(events.length, 5);
 
     unsub();
   });

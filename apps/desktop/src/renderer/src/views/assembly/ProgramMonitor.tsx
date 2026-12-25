@@ -16,10 +16,10 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import type { SubtitleStyle, TimelineSubtitleCue } from '@airdirector/shared';
 import {
   formatTimecode,
   type RenderedVideoClip,
-  type SubtitleCue,
   type ViewerZoom,
 } from './types';
 
@@ -31,7 +31,8 @@ interface ProgramMonitorProps {
   projectTitle: string;
   activeClip: RenderedVideoClip | null;
   activeVideoUrl: string | null;
-  activeSubtitle: SubtitleCue | null;
+  activeSubtitle: TimelineSubtitleCue | null;
+  subtitleStyle: SubtitleStyle;
   subtitlesMuted: boolean;
   videoMuted: boolean;
   playheadSec: number;
@@ -60,6 +61,7 @@ export function ProgramMonitor({
   activeClip,
   activeVideoUrl,
   activeSubtitle,
+  subtitleStyle,
   subtitlesMuted,
   videoMuted,
   playheadSec,
@@ -284,10 +286,25 @@ export function ProgramMonitor({
             </button>
           )}
 
-          {/* Live Subtitle Overlay Preview */}
-          {showSubtitleOverlay && !subtitlesMuted && activeSubtitle && (
-            <div className="pointer-events-none absolute inset-x-4 bottom-3 flex justify-center">
-              <div className="max-w-[88%] rounded-md bg-black/72 px-3 py-1 text-center text-xs leading-snug text-white shadow backdrop-blur-sm">
+          {/* Live Styled Subtitle Overlay Preview */}
+          {showSubtitleOverlay && !subtitlesMuted && activeSubtitle && activeSubtitle.text.trim() && (
+            <div
+              className={`pointer-events-none absolute inset-x-4 flex justify-center ${
+                subtitleStyle.positionY === 'top'
+                  ? 'top-3'
+                  : subtitleStyle.positionY === 'middle'
+                    ? 'top-1/2 -translate-y-1/2'
+                    : 'bottom-3'
+              }`}
+            >
+              <div
+                style={{
+                  fontSize: `${Math.max(10, Math.round((subtitleStyle.fontSize / 1080) * Math.max(180, frameH) * 1.45))}px`,
+                  color: subtitleStyle.textColor,
+                  backgroundColor: `rgba(0, 0, 0, ${subtitleStyle.bgOpacity})`,
+                }}
+                className="max-w-[88%] whitespace-pre-wrap rounded-md px-3 py-1 text-center leading-snug shadow backdrop-blur-sm"
+              >
                 {activeSubtitle.text}
               </div>
             </div>

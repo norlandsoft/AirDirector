@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import type {
   AudioTrackKind,
+  SubtitleStyle,
   TimelineAudioClip,
+  TimelineSubtitleCue,
   TimelineVideoClip,
   VideoTransitionType,
 } from '@airdirector/shared';
@@ -19,10 +21,11 @@ import {
   MIN_CLIP_DURATION_MS,
   type RenderedVideoClip,
   type RightDockTab,
-  type SubtitleCue,
   type TrackId,
   type TracksStateMap,
 } from './types';
+
+const SUBTITLE_COLORS = ['#ffffff', '#fde047', '#bae6fd', '#e2e8f0'] as const;
 
 const DB_MARKS = ['0', '-5', '-10', '-15', '-20', '-30', '-45', '-60'];
 const SPEED_PRESETS = [0.5, 1, 1.5, 2] as const;
@@ -43,7 +46,8 @@ interface InspectorMixerPanelProps {
   activeClip: RenderedVideoClip | null;
   activeAudioClip: TimelineAudioClip | null;
   audioClips: TimelineAudioClip[];
-  activeSubtitle: SubtitleCue | null;
+  activeSubtitle: TimelineSubtitleCue | null;
+  subtitleStyle: SubtitleStyle;
   playing: boolean;
   playheadSec: number;
   masterVolume: number;
@@ -56,6 +60,9 @@ interface InspectorMixerPanelProps {
   onResetClip: (clipId: string) => void;
   onUpdateAudioClip: (clipId: string, patch: Partial<TimelineAudioClip>) => void;
   onDeleteAudioClip: (clipId: string) => void;
+  onUpdateSubtitle: (cueId: string, patch: Partial<TimelineSubtitleCue>) => void;
+  onDeleteSubtitle: (cueId: string) => void;
+  onUpdateSubtitleStyle: (patch: Partial<SubtitleStyle>) => void;
 }
 
 export function InspectorMixerPanel({
@@ -69,6 +76,7 @@ export function InspectorMixerPanel({
   activeAudioClip,
   audioClips,
   activeSubtitle,
+  subtitleStyle,
   playing,
   playheadSec,
   masterVolume,
@@ -81,6 +89,9 @@ export function InspectorMixerPanel({
   onResetClip,
   onUpdateAudioClip,
   onDeleteAudioClip,
+  onUpdateSubtitle,
+  onDeleteSubtitle,
+  onUpdateSubtitleStyle,
 }: InspectorMixerPanelProps): React.JSX.Element {
   const compact = widthPx < 255;
 
@@ -557,45 +568,163 @@ export function InspectorMixerPanel({
         {activeTab === 'subtitle' && (
           <div className="space-y-3">
             {activeSubtitle ? (
-              <>
-                <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="font-semibold text-amber-300">
-                      {activeSubtitle.chapterCode}
-                      {activeSubtitle.shotNo !== null
-                        ? `-S${String(activeSubtitle.shotNo).padStart(2, '0')}`
-                        : ''}
+              <div className="space-y-2 rounded-lg border border-amber-500/25 bg-[#11141b] p-2.5">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-semibold text-amber-300">
+                    {isZh ? '当前字幕条目' : 'Active Subtitle'}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="mono text-[9px] text-slate-400">
+                      {((activeSubtitle.endMs - activeSubtitle.startMs) / 1000).toFixed(2)}s
                     </span>
-                    <span className="mono text-slate-500">
-                      {formatTimecode(activeSubtitle.startSec, fps).slice(3)} –{' '}
-                      {formatTimecode(activeSubtitle.endSec, fps).slice(3)}
-                    </span>
-                  </div>
-                  <div className="rounded border border-white/10 bg-black/25 p-2 text-[11px] leading-relaxed text-slate-200">
-                    {activeSubtitle.text}
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSubtitle(activeSubtitle.id)}
+                      title={isZh ? '删除此字幕' : 'Delete Subtitle'}
+                      className="rounded p-1 text-slate-400 transition hover:bg-red-500/15 hover:text-red-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
                   </div>
                 </div>
-                <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    {isZh ? '字幕样式 (Style)' : 'Subtitle Style'}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[10px]">
-                    <div className="flex items-center justify-between rounded bg-white/5 px-2 py-1">
-                      <span className="text-slate-500">{isZh ? '字号' : 'Size'}</span>
-                      <span className="mono text-slate-200">36px</span>
-                    </div>
-                    <div className="flex items-center justify-between rounded bg-white/5 px-2 py-1">
-                      <span className="text-slate-500">{isZh ? '位置' : 'Pos Y'}</span>
-                      <span className="mono text-slate-200">Bottom</span>
-                    </div>
-                  </div>
+
+                <textarea
+                  rows={3}
+                  value={activeSubtitle.text}
+                  onChange={(e) => onUpdateSubtitle(activeSubtitle.id, { text: e.target.value })}
+                  placeholder={isZh ? '输入字幕内容（支持换行）...' : 'Enter subtitle text...'}
+                  className="w-full resize-none rounded border border-white/10 bg-black/30 p-2 text-[11px] leading-relaxed text-slate-100 outline-none focus:border-amber-400"
+                />
+
+                <div className="grid grid-cols-2 gap-2 text-[10px]">
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] text-slate-500">{isZh ? '开始 (秒)' : 'Start (s)'}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      value={Number((activeSubtitle.startMs / 1000).toFixed(2))}
+                      onChange={(e) => {
+                        const nextStart = Math.max(0, Math.round(Number(e.target.value) * 1000));
+                        if (nextStart < activeSubtitle.endMs - MIN_CLIP_DURATION_MS) {
+                          onUpdateSubtitle(activeSubtitle.id, { startMs: nextStart });
+                        }
+                      }}
+                      className="mono w-full rounded border border-white/10 bg-[#151820] px-1.5 py-1 text-[10px] text-slate-200 outline-none focus:border-amber-400"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] text-slate-500">{isZh ? '结束 (秒)' : 'End (s)'}</span>
+                    <input
+                      type="number"
+                      min={0.2}
+                      step={0.1}
+                      value={Number((activeSubtitle.endMs / 1000).toFixed(2))}
+                      onChange={(e) => {
+                        const nextEnd = Math.max(
+                          activeSubtitle.startMs + MIN_CLIP_DURATION_MS,
+                          Math.round(Number(e.target.value) * 1000)
+                        );
+                        onUpdateSubtitle(activeSubtitle.id, { endMs: nextEnd });
+                      }}
+                      className="mono w-full rounded border border-white/10 bg-[#151820] px-1.5 py-1 text-[10px] text-slate-200 outline-none focus:border-amber-400"
+                    />
+                  </label>
                 </div>
-              </>
+              </div>
             ) : (
-              <div className="rounded-lg border border-dashed border-white/10 p-5 text-center text-[11px] text-slate-500">
-                {isZh ? '当前播放头位置暂无字幕条目' : 'No subtitle cue at playhead'}
+              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
+                {isZh
+                  ? '在 S1 轨道中选中字幕或在左侧「字幕」面板新建条目'
+                  : 'Select a subtitle cue on S1 or add one in Subtitles tab'}
               </div>
             )}
+
+            {/* Global Subtitle Style */}
+            <div className="space-y-2.5 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {isZh ? '全局字幕样式 (S1 Style)' : 'Global Subtitle Style'}
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-400">{isZh ? '字号 (1080p 基准)' : 'Font Size'}</span>
+                  <span className="mono text-slate-200">{subtitleStyle.fontSize}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={18}
+                  max={64}
+                  step={2}
+                  value={subtitleStyle.fontSize}
+                  onChange={(e) => onUpdateSubtitleStyle({ fontSize: Number(e.target.value) })}
+                  className="h-1 w-full accent-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-slate-400">{isZh ? '底栏背景不透明度' : 'Backdrop Opacity'}</span>
+                  <span className="mono text-slate-200">
+                    {Math.round(subtitleStyle.bgOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={subtitleStyle.bgOpacity}
+                  onChange={(e) => onUpdateSubtitleStyle({ bgOpacity: Number(e.target.value) })}
+                  className="h-1 w-full accent-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-[10px] text-slate-400">{isZh ? '纵向位置' : 'Vertical Position'}</span>
+                <div className="grid grid-cols-3 gap-1 text-[10px]">
+                  {(
+                    [
+                      ['bottom', isZh ? '底部' : 'Bottom'],
+                      ['middle', isZh ? '居中' : 'Middle'],
+                      ['top', isZh ? '顶部' : 'Top'],
+                    ] as const
+                  ).map(([pos, label]) => (
+                    <button
+                      key={pos}
+                      type="button"
+                      onClick={() => onUpdateSubtitleStyle({ positionY: pos })}
+                      className={`rounded py-1 font-medium transition ${
+                        subtitleStyle.positionY === pos
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-0.5">
+                <span className="text-[10px] text-slate-400">{isZh ? '文字颜色' : 'Text Color'}</span>
+                <div className="flex items-center gap-1.5">
+                  {SUBTITLE_COLORS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => onUpdateSubtitleStyle({ textColor: hex })}
+                      className={`h-4 w-4 rounded-full border transition ${
+                        subtitleStyle.textColor === hex
+                          ? 'scale-110 border-blue-400 ring-1 ring-blue-400'
+                          : 'border-white/25'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

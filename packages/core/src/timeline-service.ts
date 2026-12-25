@@ -316,6 +316,138 @@ export function computeEffectiveAudioGain(
   return Math.max(0, Math.min(1, gain));
 }
 
+export function moveSubtitleCue(
+  cues: TimelineSubtitleCue[],
+  cueId: string,
+  newStartMs: number
+): TimelineSubtitleCue[] {
+  const safeStart = Math.max(0, Math.round(newStartMs));
+  return cues.map((cue) => {
+    if (cue.id !== cueId) return cue;
+    const dur = Math.max(MIN_CLIP_DURATION_MS, cue.endMs - cue.startMs);
+    return { ...cue, startMs: safeStart, endMs: safeStart + dur };
+  });
+}
+
+export function trimSubtitleCueEdge(
+  cues: TimelineSubtitleCue[],
+  cueId: string,
+  edge: 'in' | 'out',
+  deltaMs: number
+): TimelineSubtitleCue[] {
+  return cues.map((cue) => {
+    if (cue.id !== cueId) return cue;
+    if (edge === 'in') {
+      const nextStart = Math.max(
+        0,
+        Math.min(cue.endMs - MIN_CLIP_DURATION_MS, Math.round(cue.startMs + deltaMs))
+      );
+      return { ...cue, startMs: nextStart };
+    }
+    const nextEnd = Math.max(cue.startMs + MIN_CLIP_DURATION_MS, Math.round(cue.endMs + deltaMs));
+    return { ...cue, endMs: nextEnd };
+  });
+}
+
+export function splitSubtitleCueAtMs(
+  cues: TimelineSubtitleCue[],
+  cueId: string,
+  timelineMs: number,
+  newCueId?: string
+): TimelineSubtitleCue[] | null {
+  const idx = cues.findIndex((c) => c.id === cueId);
+  if (idx === -1) return null;
+  const target = cues[idx];
+  const splitMs = Math.round(timelineMs);
+  if (
+    splitMs - target.startMs < MIN_CLIP_DURATION_MS ||
+    target.endMs - splitMs < MIN_CLIP_DURATION_MS
+  ) {
+    return null;
+  }
+  const left: TimelineSubtitleCue = { ...target, endMs: splitMs };
+  const right: TimelineSubtitleCue = {
+    ...target,
+    id: newCueId ?? `${target.id}-part-${Date.now().toString(36)}`,
+    startMs: splitMs,
+  };
+  const next = [...cues];
+  next.splice(idx, 1, left, right);
+  return next;
+}
+
+function parseSrtTimestampMs(ts: string): number | null {
+  const match = ts.trim().match(/^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})$/);
+  if (!match) return null;
+  const [, h, m, s, msRaw] = match;
+  const ms = Number(msRaw.padEnd(3, '0'));
+  return ((Number(h) * 60 + Number(m)) * 60 + Number(s)) * 1000 + ms;
+}
+
+function formatSrtTimestampMs(totalMs: number): string {
+  const clamped = Math.max(0, Math.round(totalMs));
+  const ms = clamped % 1000;
+  const totalSec = Math.floor(clamped / 1000);
+  const s = totalSec % 60;
+  const m = Math.floor(totalSec / 60) % 60;
+  const h = Math.floor(totalSec / 3600);
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const p3 = (n: number) => String(n).padStart(3, '0');
+  return `${p2(h)}:${p2(m)}:${p2(s)},${p3(ms)}`;
+}
+
+/**
+ * Parses standard UTF-8 SRT subtitle text into validated TimelineSubtitleCue items.
+ */
+export function parseSrtSubtitles(srtText: string): TimelineSubtitleCue[] {
+  const normalized = srtText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const blocks = normalized.split(/\n{2,}/);
+  const cues: TimelineSubtitleCue[] = [];
+
+  for (let i = 0; i < blocks.length; i += 1) {
+    const lines = blocks[i]
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    if (lines.length < 2) continue;
+    const timeLineIdx = lines.findIndex((l) => l.includes('-->'));
+    if (timeLineIdx === -1) continue;
+    const [startRaw, endRaw] = lines[timeLineIdx].split('-->');
+    if (!startRaw || !endRaw) continue;
+    const startMs = parseSrtTimestampMs(startRaw);
+    const endMs = parseSrtTimestampMs(endRaw);
+    if (startMs === null || endMs === null || endMs <= startMs) continue;
+    const text = lines.slice(timeLineIdx + 1).join('\n').trim();
+    if (!text) continue;
+    cues.push({
+      id: `sub-srt-${i + 1}-${startMs}`,
+      shotId: null,
+      startMs,
+      endMs,
+      text,
+    });
+  }
+
+  return cues.sort((a, b) => a.startMs - b.startMs);
+}
+
+/**
+ * Serializes TimelineSubtitleCue items into standard UTF-8 SRT format.
+ */
+export function serializeSrtSubtitles(cues: TimelineSubtitleCue[]): string {
+  const ordered = [...cues]
+    .filter((c) => c.text.trim().length > 0 && c.endMs > c.startMs)
+    .sort((a, b) => a.startMs - b.startMs);
+  return (
+    ordered
+      .map(
+        (cue, idx) =>
+          `${idx + 1}\n${formatSrtTimestampMs(cue.startMs)} --> ${formatSrtTimestampMs(cue.endMs)}\n${cue.text.trim()}`
+      )
+      .join('\n\n') + (ordered.length > 0 ? '\n' : '')
+  );
+}
+
 /**
  * Reads `03_edit/timeline.json` safely inside the project root.
  * Returns null if the timeline file does not exist yet.

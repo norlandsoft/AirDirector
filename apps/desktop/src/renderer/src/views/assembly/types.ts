@@ -1,7 +1,9 @@
 import type {
   AudioTrackKind,
   ShotRecord,
+  SubtitleStyle,
   TimelineAudioClip,
+  TimelineSubtitleCue,
   TimelineVideoClip,
   VideoTransitionType,
 } from '@airdirector/shared';
@@ -430,6 +432,131 @@ export function computeAudioClipGain(
 
   const trackVol = tracksState[clip.track].volume;
   return clamp(clip.gain * fadeFactor * duckFactor * trackVol * masterVolume, 0, 1);
+}
+
+export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
+  fontSize: 36,
+  positionY: 'bottom',
+  bgOpacity: 0.72,
+  textColor: '#ffffff',
+};
+
+export function moveSubtitleCueMs(
+  cues: TimelineSubtitleCue[],
+  cueId: string,
+  newStartMs: number
+): TimelineSubtitleCue[] {
+  const safeStart = Math.max(0, Math.round(newStartMs));
+  return cues.map((cue) => {
+    if (cue.id !== cueId) return cue;
+    const dur = Math.max(MIN_CLIP_DURATION_MS, cue.endMs - cue.startMs);
+    return { ...cue, startMs: safeStart, endMs: safeStart + dur };
+  });
+}
+
+export function trimSubtitleCueEdgeMs(
+  cues: TimelineSubtitleCue[],
+  cueId: string,
+  edge: 'in' | 'out',
+  deltaMs: number
+): TimelineSubtitleCue[] {
+  return cues.map((cue) => {
+    if (cue.id !== cueId) return cue;
+    if (edge === 'in') {
+      const nextStart = clamp(
+        Math.round(cue.startMs + deltaMs),
+        0,
+        cue.endMs - MIN_CLIP_DURATION_MS
+      );
+      return { ...cue, startMs: nextStart };
+    }
+    const nextEnd = Math.max(cue.startMs + MIN_CLIP_DURATION_MS, Math.round(cue.endMs + deltaMs));
+    return { ...cue, endMs: nextEnd };
+  });
+}
+
+export function splitSubtitleCueAtSec(
+  cues: TimelineSubtitleCue[],
+  cueId: string,
+  timelineSec: number
+): { nextCues: TimelineSubtitleCue[]; rightCueId: string } | null {
+  const idx = cues.findIndex((c) => c.id === cueId);
+  if (idx === -1) return null;
+  const target = cues[idx];
+  const splitMs = Math.round(timelineSec * 1000);
+  if (
+    splitMs - target.startMs < MIN_CLIP_DURATION_MS ||
+    target.endMs - splitMs < MIN_CLIP_DURATION_MS
+  ) {
+    return null;
+  }
+  const rightCueId = `${target.id}-cut-${Date.now().toString(36)}`;
+  const left: TimelineSubtitleCue = { ...target, endMs: splitMs };
+  const right: TimelineSubtitleCue = { ...target, id: rightCueId, startMs: splitMs };
+  const nextCues = [...cues];
+  nextCues.splice(idx, 1, left, right);
+  return { nextCues, rightCueId };
+}
+
+function parseSrtTimeMs(ts: string): number | null {
+  const m = ts.trim().match(/^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})$/);
+  if (!m) return null;
+  return ((Number(m[1]) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Number(m[4].padEnd(3, '0'));
+}
+
+function formatSrtTimeMs(totalMs: number): string {
+  const clamped = Math.max(0, Math.round(totalMs));
+  const ms = clamped % 1000;
+  const totalSec = Math.floor(clamped / 1000);
+  const s = totalSec % 60;
+  const m = Math.floor(totalSec / 60) % 60;
+  const h = Math.floor(totalSec / 3600);
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const p3 = (n: number) => String(n).padStart(3, '0');
+  return `${p2(h)}:${p2(m)}:${p2(s)},${p3(ms)}`;
+}
+
+export function parseSrtText(srtText: string): TimelineSubtitleCue[] {
+  const normalized = srtText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const blocks = normalized.split(/\n{2,}/);
+  const cues: TimelineSubtitleCue[] = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    const lines = blocks[i]
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const arrowIdx = lines.findIndex((l) => l.includes('-->'));
+    if (arrowIdx === -1) continue;
+    const [startRaw, endRaw] = lines[arrowIdx].split('-->');
+    if (!startRaw || !endRaw) continue;
+    const startMs = parseSrtTimeMs(startRaw);
+    const endMs = parseSrtTimeMs(endRaw);
+    if (startMs === null || endMs === null || endMs <= startMs) continue;
+    const text = lines.slice(arrowIdx + 1).join('\n').trim();
+    if (!text) continue;
+    cues.push({
+      id: `sub-srt-${Date.now().toString(36)}-${i}`,
+      shotId: null,
+      startMs,
+      endMs,
+      text,
+    });
+  }
+  return cues.sort((a, b) => a.startMs - b.startMs);
+}
+
+export function serializeSrtText(cues: TimelineSubtitleCue[]): string {
+  const ordered = [...cues]
+    .filter((c) => c.text.trim().length > 0 && c.endMs > c.startMs)
+    .sort((a, b) => a.startMs - b.startMs);
+  return (
+    ordered
+      .map(
+        (cue, idx) =>
+          `${idx + 1}\n${formatSrtTimeMs(cue.startMs)} --> ${formatSrtTimeMs(cue.endMs)}\n${cue.text.trim()}`
+      )
+      .join('\n\n') + (ordered.length > 0 ? '\n' : '')
+  );
 }
 
 export const INITIAL_TRACKS_STATE: TracksStateMap = {

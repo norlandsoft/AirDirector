@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Captions,
+  Download,
   Film,
   FolderPlus,
   LayoutGrid,
@@ -12,12 +13,15 @@ import {
   Search,
   Sparkles,
   Square,
+  Trash2,
+  Upload,
   Volume2,
   Wand2,
 } from 'lucide-react';
 import type {
   AudioTrackKind,
   ShotRecord,
+  TimelineSubtitleCue,
   VideoTransitionType,
 } from '@airdirector/shared';
 import { SidebarCollapseButton } from '../../components/SidebarToggle';
@@ -28,7 +32,6 @@ import {
   type PoolFilter,
   type PoolView,
   type RenderedVideoClip,
-  type SubtitleCue,
 } from './types';
 
 export interface AudioBinItem {
@@ -50,15 +53,21 @@ interface MediaToolboxPanelProps {
   onCollapse: () => void;
   shots: ShotRecord[];
   clips: RenderedVideoClip[];
-  subtitleCues: SubtitleCue[];
+  subtitleCues: TimelineSubtitleCue[];
+  selectedSubtitleId: string | null;
   activeClip: RenderedVideoClip | null;
   chapterCodeById: Map<string, string>;
   onSelectShot: (shotId: string, jumpToStartSec?: number) => void;
   onAppendShotToTimeline: (shot: ShotRecord) => void;
   onAddAudioAssetToTimeline: (item: AudioBinItem, track: AudioTrackKind, durationMs: number) => void;
+  onAddSubtitleAtPlayhead: () => void;
+  onSelectSubtitle: (cueId: string, jumpToSec?: number) => void;
+  onDeleteSubtitle: (cueId: string) => void;
+  onSyncSubtitlesFromDialogue: () => void;
+  onImportSrtText: (srtText: string) => void;
+  onExportSrt: () => void;
   onApplyTransition: (edge: 'in' | 'out', type: VideoTransitionType, durationMs: number) => void;
   onGoToShoot: () => void;
-  onJumpToTime: (sec: number) => void;
 }
 
 const AUDIO_EXT_REGEX = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
@@ -117,19 +126,26 @@ export function MediaToolboxPanel({
   shots,
   clips,
   subtitleCues,
+  selectedSubtitleId,
   activeClip,
   chapterCodeById,
   onSelectShot,
   onAppendShotToTimeline,
   onAddAudioAssetToTimeline,
+  onAddSubtitleAtPlayhead,
+  onSelectSubtitle,
+  onDeleteSubtitle,
+  onSyncSubtitlesFromDialogue,
+  onImportSrtText,
+  onExportSrt,
   onApplyTransition,
   onGoToShoot,
-  onJumpToTime,
 }: MediaToolboxPanelProps): React.JSX.Element {
   const [poolQuery, setPoolQuery] = useState('');
   const [poolView, setPoolView] = useState<PoolView>('list');
   const [poolFilter, setPoolFilter] = useState<PoolFilter>('all');
   const [transitionEdge, setTransitionEdge] = useState<'in' | 'out'>('in');
+  const srtInputRef = useRef<HTMLInputElement | null>(null);
 
   // Audio Bin state
   const [audioSourceTab, setAudioSourceTab] = useState<'project' | 'library'>('project');
@@ -621,57 +637,122 @@ export function MediaToolboxPanel({
         </>
       )}
 
-      {/* Tab 3: Subtitles Cue List */}
+      {/* Tab 3: Interactive Subtitles Bin (Add / Sync Dialogue / Import & Export SRT) */}
       {activeTab === 'subtitles' && (
         <div className="flex min-h-0 flex-1 flex-col">
           <div
-            className="flex items-center justify-between border-b px-2.5 py-2 text-[10px] text-slate-400 shrink-0"
+            className="space-y-2 border-b p-2.5 shrink-0"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
-            <span>
-              {isZh ? `S1 字幕条目 (${subtitleCues.length})` : `S1 Subtitles (${subtitleCues.length})`}
-            </span>
-            <span className="mono text-[9px] text-amber-300">SRT / ASS</span>
+            <div className="flex items-center justify-between text-[10px] text-slate-400">
+              <span>
+                {isZh
+                  ? `S1 字幕条目 (${subtitleCues.length})`
+                  : `S1 Subtitles (${subtitleCues.length})`}
+              </span>
+              <div className="flex items-center gap-1">
+                <input
+                  ref={srtInputRef}
+                  type="file"
+                  accept=".srt,text/plain"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    void file.text().then((txt) => onImportSrtText(txt));
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => srtInputRef.current?.click()}
+                  title={isZh ? '导入 SRT 字幕文件' : 'Import SRT'}
+                  className="flex items-center gap-0.5 rounded border border-white/10 bg-[#11141b] px-1.5 py-0.5 text-[9px] text-slate-300 hover:border-amber-400/40 hover:text-amber-300"
+                >
+                  <Upload className="h-2.5 w-2.5" />
+                  <span>SRT</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={subtitleCues.length === 0}
+                  onClick={onExportSrt}
+                  title={isZh ? '导出 SRT 字幕文件' : 'Export SRT'}
+                  className="flex items-center gap-0.5 rounded border border-white/10 bg-[#11141b] px-1.5 py-0.5 text-[9px] text-slate-300 hover:border-amber-400/40 hover:text-amber-300 disabled:opacity-40"
+                >
+                  <Download className="h-2.5 w-2.5" />
+                  <span>SRT</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={onAddSubtitleAtPlayhead}
+                className="flex items-center justify-center gap-1 rounded border border-amber-500/35 bg-amber-500/15 py-1 text-[10px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+              >
+                <Plus className="h-3 w-3" />
+                <span>{isZh ? '新建字幕' : 'Add Cue'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onSyncSubtitlesFromDialogue}
+                className="flex items-center justify-center gap-1 rounded border border-white/10 bg-[#1d222e] py-1 text-[10px] font-medium text-slate-300 transition hover:bg-[#242a38]"
+              >
+                <RefreshCw className="h-3 w-3 text-amber-300" />
+                <span>{isZh ? '同步台词' : 'Sync Script'}</span>
+              </button>
+            </div>
           </div>
+
           <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-1.5">
             {subtitleCues.length === 0 ? (
               <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
                 {isZh
-                  ? '当前分镜暂无台词字幕。可从分镜台词同步或通过 ASR 自动生成。'
-                  : 'No subtitle cues yet. Sync from shot dialogue or run ASR.'}
+                  ? '暂无字幕条目。可点击上方「新建字幕」、「同步台词」或导入 SRT 文件。'
+                  : 'No subtitle cues yet. Add a cue, sync dialogue, or import SRT.'}
               </div>
             ) : (
-              subtitleCues.map((cue) => {
-                const isActive = cue.shotId !== null && activeClip?.clip.shotId === cue.shotId;
-                return (
-                  <button
-                    key={cue.id}
-                    type="button"
-                    onClick={() => {
-                      if (cue.shotId) onSelectShot(cue.shotId, cue.startSec);
-                      onJumpToTime(cue.startSec);
-                    }}
-                    className={`w-full rounded-md border p-2 text-left transition ${
-                      isActive
-                        ? 'border-amber-400/50 bg-amber-500/12'
-                        : 'border-white/8 bg-[#11141b] hover:border-white/20'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mono text-[9px] text-amber-300/90">
-                      <span>
-                        {cue.chapterCode}
-                        {cue.shotNo !== null ? `-S${String(cue.shotNo).padStart(2, '0')}` : ''}
-                      </span>
-                      <span className="text-slate-500">
-                        {formatTimecode(cue.startSec, fps).slice(3)} → {formatTimecode(cue.endSec, fps).slice(3)}
-                      </span>
+              [...subtitleCues]
+                .sort((a, b) => a.startMs - b.startMs)
+                .map((cue, idx) => {
+                  const isActive = selectedSubtitleId === cue.id;
+                  return (
+                    <div
+                      key={cue.id}
+                      className={`group flex items-start justify-between gap-1.5 rounded-md border p-2 transition ${
+                        isActive
+                          ? 'border-amber-400/55 bg-amber-500/15'
+                          : 'border-white/8 bg-[#11141b] hover:border-white/20'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectSubtitle(cue.id, cue.startMs / 1000)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center justify-between gap-2 mono text-[9px] text-amber-300/90">
+                          <span>#{idx + 1}</span>
+                          <span className="text-slate-500">
+                            {formatTimecode(cue.startMs / 1000, fps).slice(3)} →{' '}
+                            {formatTimecode(cue.endMs / 1000, fps).slice(3)}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-200">
+                          {cue.text || (isZh ? '（空字幕）' : '(Empty)')}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSubtitle(cue.id)}
+                        title={isZh ? '删除字幕' : 'Delete Cue'}
+                        className="hidden shrink-0 rounded p-1 text-slate-500 hover:bg-red-500/15 hover:text-red-400 group-hover:block"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-200">
-                      {cue.text}
-                    </p>
-                  </button>
-                );
-              })
+                  );
+                })
             )}
           </div>
         </div>

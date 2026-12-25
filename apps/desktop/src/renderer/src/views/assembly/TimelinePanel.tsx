@@ -17,12 +17,16 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { AudioTrackKind, ChapterRecord, TimelineAudioClip } from '@airdirector/shared';
+import type {
+  AudioTrackKind,
+  ChapterRecord,
+  TimelineAudioClip,
+  TimelineSubtitleCue,
+} from '@airdirector/shared';
 import {
   formatTimecode,
   type EditTool,
   type RenderedVideoClip,
-  type SubtitleCue,
   type TrackId,
   type TracksStateMap,
 } from './types';
@@ -35,7 +39,8 @@ interface TimelinePanelProps {
   clips: RenderedVideoClip[];
   audioClips: TimelineAudioClip[];
   selectedAudioClipId: string | null;
-  subtitleCues: SubtitleCue[];
+  subtitleCues: TimelineSubtitleCue[];
+  selectedSubtitleId: string | null;
   chapterCodeById: Map<string, string>;
   activeClip: RenderedVideoClip | null;
   playheadSec: number;
@@ -56,6 +61,10 @@ interface TimelinePanelProps {
   onTrimAudioClipLive: (clipId: string, edge: 'in' | 'out', deltaMs: number) => void;
   onAudioEditCommit: () => void;
   onSplitAudioClipAtSec: (clipId: string, timelineSec: number) => void;
+  onSelectSubtitle: (cueId: string, startSec?: number) => void;
+  onMoveSubtitleLive: (cueId: string, newStartMs: number) => void;
+  onTrimSubtitleLive: (cueId: string, edge: 'in' | 'out', deltaMs: number) => void;
+  onSplitSubtitleAtSec: (cueId: string, timelineSec: number) => void;
   onSplitClipAtSec: (clipId: string, timelineSec: number) => void;
   onSplitAtPlayhead: () => void;
   onTrimClipEdgeLive: (clipId: string, edge: 'in' | 'out', deltaSourceMs: number) => void;
@@ -90,6 +99,7 @@ export function TimelinePanel({
   audioClips,
   selectedAudioClipId,
   subtitleCues,
+  selectedSubtitleId,
   chapterCodeById,
   activeClip,
   playheadSec,
@@ -110,6 +120,10 @@ export function TimelinePanel({
   onTrimAudioClipLive,
   onAudioEditCommit,
   onSplitAudioClipAtSec,
+  onSelectSubtitle,
+  onMoveSubtitleLive,
+  onTrimSubtitleLive,
+  onSplitSubtitleAtSec,
   onSplitClipAtSec,
   onSplitAtPlayhead,
   onTrimClipEdgeLive,
@@ -266,6 +280,63 @@ export function TimelinePanel({
   const resolveRazorSec = (clientX: number, clip: RenderedVideoClip): number => {
     const el = rulerRef.current;
     if (!el) return clip.startSec + clip.durationSec / 2;
+    const rect = el.getBoundingClientRect();
+    let sec = Math.max(0, (clientX - rect.left) / pxPerSec);
+    if (snap && Math.abs((sec - playheadSec) * pxPerSec) <= 10) {
+      sec = playheadSec;
+    }
+    return sec;
+  };
+
+  const startSubtitleMove = (e: React.MouseEvent, cue: TimelineSubtitleCue): void => {
+    if (tracksState.s1.locked || tool !== 'select') return;
+    e.stopPropagation();
+    const startX = e.clientX;
+    const origStartMs = cue.startMs;
+    const onMove = (ev: MouseEvent): void => {
+      const dx = ev.clientX - startX;
+      let nextMs = Math.max(0, Math.round(origStartMs + (dx / pxPerSec) * 1000));
+      if (snap && Math.abs((nextMs / 1000 - playheadSec) * pxPerSec) <= 10) {
+        nextMs = Math.round(playheadSec * 1000);
+      }
+      onMoveSubtitleLive(cue.id, nextMs);
+    };
+    const onUp = (): void => {
+      onAudioEditCommit();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startSubtitleTrim = (
+    e: React.MouseEvent,
+    cue: TimelineSubtitleCue,
+    edge: 'in' | 'out'
+  ): void => {
+    if (tracksState.s1.locked) return;
+    e.stopPropagation();
+    e.preventDefault();
+    let lastX = e.clientX;
+    const onMove = (ev: MouseEvent): void => {
+      const dx = ev.clientX - lastX;
+      if (Math.abs(dx) < 1) return;
+      lastX = ev.clientX;
+      onTrimSubtitleLive(cue.id, edge, (dx / pxPerSec) * 1000);
+    };
+    const onUp = (): void => {
+      onAudioEditCommit();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const resolveSubtitleRazorSec = (clientX: number, cue: TimelineSubtitleCue): number => {
+    const el = rulerRef.current;
+    if (!el) return (cue.startMs + cue.endMs) / 2000;
     const rect = el.getBoundingClientRect();
     let sec = Math.max(0, (clientX - rect.left) / pxPerSec);
     if (snap && Math.abs((sec - playheadSec) * pxPerSec) <= 10) {
@@ -856,33 +927,69 @@ export function TimelinePanel({
               );
             })}
 
-            {/* S1 Subtitles Track */}
+            {/* S1 Subtitles Track (Interactive: Move, Trim, Blade Split) */}
             <div
               className={`relative h-10 border-b border-white/8 p-1 ${
                 tracksState.s1.muted ? 'opacity-40' : ''
-              }`}
+              } ${tool === 'razor' && !tracksState.s1.locked ? 'cursor-crosshair' : ''}`}
             >
               {subtitleCues.length === 0 ? (
                 <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
                   {isZh
-                    ? 'S1 · 字幕轨（支持分镜台词同步、ASR 识别与 SRT 导入）'
-                    : 'S1 · Subtitle track (dialogue / ASR / SRT)'}
+                    ? 'S1 · 字幕轨（支持新建、同步台词与 SRT 导入导出）'
+                    : 'S1 · Subtitle track (Add / Sync Dialogue / SRT)'}
                 </div>
               ) : (
-                subtitleCues.map((cue) => (
-                  <button
-                    key={cue.id}
-                    type="button"
-                    onClick={() => onSeek(cue.startSec)}
-                    style={{
-                      left: `${cue.startSec * pxPerSec + 2}px`,
-                      width: `${Math.max(48, (cue.endSec - cue.startSec) * pxPerSec - 4)}px`,
-                    }}
-                    className="absolute top-1 bottom-1 flex items-center overflow-hidden rounded border border-amber-500/35 bg-amber-950/35 px-2 text-left text-[10px] text-amber-200 transition hover:border-amber-400"
-                  >
-                    <span className="truncate">{cue.text}</span>
-                  </button>
-                ))
+                subtitleCues.map((cue) => {
+                  const selected = selectedSubtitleId === cue.id;
+                  const s1Locked = tracksState.s1.locked;
+                  const showTrim = !s1Locked && (selected || tool === 'trim');
+                  const leftPx = Math.round((cue.startMs / 1000) * pxPerSec);
+                  const widthPx = Math.max(
+                    44,
+                    Math.round(((cue.endMs - cue.startMs) / 1000) * pxPerSec)
+                  );
+                  return (
+                    <div
+                      key={cue.id}
+                      onMouseDown={(e) => {
+                        if (tool === 'select') startSubtitleMove(e, cue);
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (tool === 'razor' && !s1Locked) {
+                          onSplitSubtitleAtSec(cue.id, resolveSubtitleRazorSec(e.clientX, cue));
+                          return;
+                        }
+                        onSelectSubtitle(cue.id, cue.startMs / 1000);
+                      }}
+                      style={{ left: `${leftPx}px`, width: `${widthPx}px` }}
+                      className={`group absolute top-1 bottom-1 flex items-center overflow-hidden rounded border px-2 text-left text-[10px] transition ${
+                        tool === 'select' && !s1Locked ? 'cursor-grab active:cursor-grabbing' : ''
+                      } ${
+                        selected
+                          ? 'border-amber-300 bg-amber-500/30 text-amber-100 ring-1 ring-amber-400/60'
+                          : 'border-amber-500/35 bg-amber-950/40 text-amber-200 hover:border-amber-400'
+                      }`}
+                    >
+                      {showTrim && (
+                        <div
+                          onMouseDown={(e) => startSubtitleTrim(e, cue, 'in')}
+                          title={isZh ? '拖拽调整字幕开始时间' : 'Trim Subtitle Start'}
+                          className="absolute left-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize bg-amber-300/0 hover:bg-amber-300/50"
+                        />
+                      )}
+                      <span className="truncate">{cue.text || '…'}</span>
+                      {showTrim && (
+                        <div
+                          onMouseDown={(e) => startSubtitleTrim(e, cue, 'out')}
+                          title={isZh ? '拖拽调整字幕结束时间' : 'Trim Subtitle End'}
+                          className="absolute right-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize bg-amber-300/0 hover:bg-amber-300/50"
+                        />
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
 

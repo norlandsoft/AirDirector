@@ -10,8 +10,10 @@ import {
 import type {
   AudioTrackKind,
   ShotRecord,
+  SubtitleStyle,
   TakeRecord,
   TimelineAudioClip,
+  TimelineSubtitleCue,
   TimelineVideoClip,
   VideoTransitionType,
 } from '@airdirector/shared';
@@ -32,22 +34,27 @@ import {
   computeAudioClipGain,
   createVideoClipFromShot,
   DEFAULT_LAYOUT_PREFS,
+  DEFAULT_SUBTITLE_STYLE,
   INITIAL_TRACKS_STATE,
   LAYOUT_LIMITS,
   loadEditLayoutPrefs,
   moveAudioClipMs,
+  moveSubtitleCueMs,
+  parseSrtText,
   reorderVideoClips,
   saveEditLayoutPrefs,
+  serializeSrtText,
   splitAudioClipAtSec,
+  splitSubtitleCueAtSec,
   splitVideoClipAtSec,
   trimAudioClipEdgeMs,
+  trimSubtitleCueEdgeMs,
   trimVideoClipEdge,
   updateVideoClipTransition,
   type EditLayoutPrefs,
   type EditTool,
   type LeftDockTab,
   type RightDockTab,
-  type SubtitleCue,
   type TrackId,
   type TracksStateMap,
 } from './types';
@@ -55,6 +62,7 @@ import {
 interface TimelineHistorySnapshot {
   videoClips: TimelineVideoClip[];
   audioClips: TimelineAudioClip[];
+  subtitles: TimelineSubtitleCue[];
 }
 
 const MAX_UNDO_STEPS = 50;
@@ -91,11 +99,14 @@ export function AssemblyView(): React.JSX.Element {
   const [leftTab, setLeftTab] = useState<LeftDockTab>('media');
   const [rightTab, setRightTab] = useState<RightDockTab>('video');
 
-  // Persistent V1 Video + A1/A2/A3 Audio Timeline clips + Unified Undo/Redo stacks
+  // Persistent V1 Video + A1/A2/A3 Audio + S1 Subtitles + Unified Undo/Redo stacks
   const [videoClips, setVideoClips] = useState<TimelineVideoClip[]>([]);
   const [audioClips, setAudioClips] = useState<TimelineAudioClip[]>([]);
+  const [subtitles, setSubtitles] = useState<TimelineSubtitleCue[]>([]);
+  const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [selectedAudioClipId, setSelectedAudioClipId] = useState<string | null>(null);
+  const [selectedSubtitleId, setSelectedSubtitleId] = useState<string | null>(null);
   const [historyPast, setHistoryPast] = useState<TimelineHistorySnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<TimelineHistorySnapshot[]>([]);
   const [timelineHydrated, setTimelineHydrated] = useState(false);
@@ -151,11 +162,17 @@ export function AssemblyView(): React.JSX.Element {
       const saved = bridge?.getEditTimeline ? await bridge.getEditTimeline().catch(() => null) : null;
       if (cancelled) return;
 
-      if (saved && (saved.videoClips.length > 0 || saved.audioClips.length > 0)) {
+      if (
+        saved &&
+        (saved.videoClips.length > 0 || saved.audioClips.length > 0 || saved.subtitles.length > 0)
+      ) {
         setVideoClips(saved.videoClips);
         setAudioClips(saved.audioClips);
+        setSubtitles(saved.subtitles);
+        setSubtitleStyle(saved.subtitleStyle ?? DEFAULT_SUBTITLE_STYLE);
         setSelectedClipId(saved.videoClips[0]?.id ?? null);
         setSelectedAudioClipId(null);
+        setSelectedSubtitleId(null);
         setTracksState({
           v1: { ...saved.tracks.v1 },
           a1: { ...saved.tracks.a1 },
@@ -165,10 +182,29 @@ export function AssemblyView(): React.JSX.Element {
         });
       } else {
         const seeded = shots.map((s) => createVideoClipFromShot(s));
+        let cursorMs = 0;
+        const seededSubs: TimelineSubtitleCue[] = [];
+        for (const s of shots) {
+          const durMs = Math.max(200, Math.round((s.brief?.durationSec ?? 5) * 1000));
+          const text = s.brief?.dialogue?.trim();
+          if (text) {
+            seededSubs.push({
+              id: `sub-${s.id}`,
+              shotId: s.id,
+              startMs: cursorMs,
+              endMs: cursorMs + durMs,
+              text,
+            });
+          }
+          cursorMs += durMs;
+        }
         setVideoClips(seeded);
         setAudioClips([]);
+        setSubtitles(seededSubs);
+        setSubtitleStyle(DEFAULT_SUBTITLE_STYLE);
         setSelectedClipId(seeded[0]?.id ?? null);
         setSelectedAudioClipId(null);
+        setSelectedSubtitleId(null);
       }
       setTimelineHydrated(true);
     };
@@ -194,6 +230,8 @@ export function AssemblyView(): React.JSX.Element {
     (
       nextVideoClips: TimelineVideoClip[],
       nextAudioClips: TimelineAudioClip[],
+      nextSubtitles: TimelineSubtitleCue[],
+      nextSubtitleStyle: SubtitleStyle,
       nextTracks: TracksStateMap
     ) => {
       if (!timelineHydrated || !projectId || !window.airDirector?.saveEditTimeline) return;
@@ -206,7 +244,8 @@ export function AssemblyView(): React.JSX.Element {
             fps,
             videoClips: nextVideoClips,
             audioClips: nextAudioClips,
-            subtitles: [],
+            subtitles: nextSubtitles,
+            subtitleStyle: nextSubtitleStyle,
             tracks: nextTracks,
           })
           .then(() => setSaveState('saved'))
@@ -235,14 +274,14 @@ export function AssemblyView(): React.JSX.Element {
         if (next === prev) return prev;
         setHistoryPast((past) => [
           ...past.slice(-(MAX_UNDO_STEPS - 1)),
-          { videoClips: prev, audioClips },
+          { videoClips: prev, audioClips, subtitles },
         ]);
         setHistoryFuture([]);
-        persistTimeline(next, audioClips, tracksState);
+        persistTimeline(next, audioClips, subtitles, subtitleStyle, tracksState);
         return next;
       });
     },
-    [audioClips, persistTimeline, tracksState]
+    [audioClips, subtitles, subtitleStyle, persistTimeline, tracksState]
   );
 
   const commitAudioChange = useCallback(
@@ -252,14 +291,31 @@ export function AssemblyView(): React.JSX.Element {
         if (next === prev) return prev;
         setHistoryPast((past) => [
           ...past.slice(-(MAX_UNDO_STEPS - 1)),
-          { videoClips, audioClips: prev },
+          { videoClips, audioClips: prev, subtitles },
         ]);
         setHistoryFuture([]);
-        persistTimeline(videoClips, next, tracksState);
+        persistTimeline(videoClips, next, subtitles, subtitleStyle, tracksState);
         return next;
       });
     },
-    [videoClips, persistTimeline, tracksState]
+    [videoClips, subtitles, subtitleStyle, persistTimeline, tracksState]
+  );
+
+  const commitSubtitlesChange = useCallback(
+    (updater: (prev: TimelineSubtitleCue[]) => TimelineSubtitleCue[]) => {
+      setSubtitles((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        setHistoryPast((past) => [
+          ...past.slice(-(MAX_UNDO_STEPS - 1)),
+          { videoClips, audioClips, subtitles: prev },
+        ]);
+        setHistoryFuture([]);
+        persistTimeline(videoClips, audioClips, next, subtitleStyle, tracksState);
+        return next;
+      });
+    },
+    [videoClips, audioClips, subtitleStyle, persistTimeline, tracksState]
   );
 
   const handleUndo = useCallback(() => {
@@ -267,15 +323,22 @@ export function AssemblyView(): React.JSX.Element {
       if (past.length === 0) return past;
       const previous = past[past.length - 1];
       setHistoryFuture((future) => [
-        { videoClips, audioClips },
+        { videoClips, audioClips, subtitles },
         ...future.slice(0, MAX_UNDO_STEPS - 1),
       ]);
       setVideoClips(previous.videoClips);
       setAudioClips(previous.audioClips);
-      persistTimeline(previous.videoClips, previous.audioClips, tracksState);
+      setSubtitles(previous.subtitles);
+      persistTimeline(
+        previous.videoClips,
+        previous.audioClips,
+        previous.subtitles,
+        subtitleStyle,
+        tracksState
+      );
       return past.slice(0, -1);
     });
-  }, [videoClips, audioClips, persistTimeline, tracksState]);
+  }, [videoClips, audioClips, subtitles, subtitleStyle, persistTimeline, tracksState]);
 
   const handleRedo = useCallback(() => {
     setHistoryFuture((future) => {
@@ -283,14 +346,21 @@ export function AssemblyView(): React.JSX.Element {
       const next = future[0];
       setHistoryPast((past) => [
         ...past.slice(-(MAX_UNDO_STEPS - 1)),
-        { videoClips, audioClips },
+        { videoClips, audioClips, subtitles },
       ]);
       setVideoClips(next.videoClips);
       setAudioClips(next.audioClips);
-      persistTimeline(next.videoClips, next.audioClips, tracksState);
+      setSubtitles(next.subtitles);
+      persistTimeline(
+        next.videoClips,
+        next.audioClips,
+        next.subtitles,
+        subtitleStyle,
+        tracksState
+      );
       return future.slice(1);
     });
-  }, [videoClips, audioClips, persistTimeline, tracksState]);
+  }, [videoClips, audioClips, subtitles, subtitleStyle, persistTimeline, tracksState]);
 
   const preset = activeProject?.preset ?? 'film';
   const groupUnit = preset === 'film' ? 'SC' : preset === 'tutorial' ? 'SEC' : 'SEG';
@@ -309,22 +379,6 @@ export function AssemblyView(): React.JSX.Element {
     [videoClips, shotById, chapterCodeById, groupUnit]
   );
 
-  const subtitleCues: SubtitleCue[] = useMemo(
-    () =>
-      renderedClips
-        .filter((item) => Boolean(item.shot?.brief?.dialogue?.trim()))
-        .map((item) => ({
-          id: `${item.clip.id}-sub`,
-          shotId: item.clip.shotId,
-          startSec: item.startSec,
-          endSec: item.endSec,
-          text: item.shot?.brief?.dialogue?.trim() ?? '',
-          chapterCode: item.chapterCode,
-          shotNo: item.shot?.shotNo ?? null,
-        })),
-    [renderedClips]
-  );
-
   const totalDurationSec = useMemo(() => {
     const videoEnd =
       renderedClips.length > 0 ? renderedClips[renderedClips.length - 1].endSec : 0;
@@ -332,8 +386,9 @@ export function AssemblyView(): React.JSX.Element {
       (max, c) => Math.max(max, (c.startMs + (c.trimOutMs - c.trimInMs)) / 1000),
       0
     );
-    return Math.max(videoEnd, audioEnd, 30);
-  }, [renderedClips, audioClips]);
+    const subEnd = subtitles.reduce((max, s) => Math.max(max, s.endMs / 1000), 0);
+    return Math.max(videoEnd, audioEnd, subEnd, 30);
+  }, [renderedClips, audioClips, subtitles]);
 
   const activeAudioClip = useMemo(
     () => (selectedAudioClipId ? audioClips.find((c) => c.id === selectedAudioClipId) ?? null : null),
@@ -400,16 +455,18 @@ export function AssemblyView(): React.JSX.Element {
     return atPlayhead ?? renderedClips[0] ?? null;
   }, [renderedClips, selectedClipId, playheadSec, playing]);
 
-  const activeSubtitle = useMemo(() => {
-    const atPlayhead = subtitleCues.find(
-      (s) => playheadSec >= s.startSec && playheadSec < s.endSec
-    );
-    if (atPlayhead) return atPlayhead;
-    if (activeClip?.clip.shotId) {
-      return subtitleCues.find((s) => s.shotId === activeClip.clip.shotId) ?? null;
+  const activeSubtitleForMonitor = useMemo(() => {
+    const ms = Math.round(playheadSec * 1000);
+    return subtitles.find((s) => ms >= s.startMs && ms < s.endMs) ?? null;
+  }, [subtitles, playheadSec]);
+
+  const activeSubtitleForInspector = useMemo(() => {
+    if (selectedSubtitleId) {
+      const found = subtitles.find((s) => s.id === selectedSubtitleId);
+      if (found) return found;
     }
-    return null;
-  }, [subtitleCues, playheadSec, activeClip]);
+    return activeSubtitleForMonitor;
+  }, [subtitles, selectedSubtitleId, activeSubtitleForMonitor]);
 
   // V1 Editing Actions
   const handleSplitClipAtSec = useCallback(
@@ -436,12 +493,12 @@ export function AssemblyView(): React.JSX.Element {
       if (tracksState.v1.locked) return;
       setVideoClips((prev) => {
         if (!trimSnapshotRef.current) {
-          trimSnapshotRef.current = { videoClips: prev, audioClips };
+          trimSnapshotRef.current = { videoClips: prev, audioClips, subtitles };
         }
         return trimVideoClipEdge(prev, clipId, edge, deltaSourceMs);
       });
     },
-    [tracksState.v1.locked, audioClips]
+    [tracksState.v1.locked, audioClips, subtitles]
   );
 
   const handleTrimClipCommit = useCallback(() => {
@@ -450,8 +507,8 @@ export function AssemblyView(): React.JSX.Element {
     if (!snapshot) return;
     setHistoryPast((past) => [...past.slice(-(MAX_UNDO_STEPS - 1)), snapshot]);
     setHistoryFuture([]);
-    persistTimeline(videoClips, audioClips, tracksState);
-  }, [videoClips, audioClips, persistTimeline, tracksState]);
+    persistTimeline(videoClips, audioClips, subtitles, subtitleStyle, tracksState);
+  }, [videoClips, audioClips, subtitles, subtitleStyle, persistTimeline, tracksState]);
 
   // Audio clip actions (A1 / A2 / A3)
   const handleAddAudioAssetToTimeline = useCallback(
@@ -485,24 +542,24 @@ export function AssemblyView(): React.JSX.Element {
     (clipId: string, newStartMs: number) => {
       setAudioClips((prev) => {
         if (!trimSnapshotRef.current) {
-          trimSnapshotRef.current = { videoClips, audioClips: prev };
+          trimSnapshotRef.current = { videoClips, audioClips: prev, subtitles };
         }
         return moveAudioClipMs(prev, clipId, newStartMs);
       });
     },
-    [videoClips]
+    [videoClips, subtitles]
   );
 
   const handleTrimAudioClipLive = useCallback(
     (clipId: string, edge: 'in' | 'out', deltaMs: number) => {
       setAudioClips((prev) => {
         if (!trimSnapshotRef.current) {
-          trimSnapshotRef.current = { videoClips, audioClips: prev };
+          trimSnapshotRef.current = { videoClips, audioClips: prev, subtitles };
         }
         return trimAudioClipEdgeMs(prev, clipId, edge, deltaMs);
       });
     },
-    [videoClips]
+    [videoClips, subtitles]
   );
 
   const handleSplitAudioClipAtSec = useCallback(
@@ -532,6 +589,150 @@ export function AssemblyView(): React.JSX.Element {
     [commitAudioChange]
   );
 
+  // Subtitle actions (S1)
+  const handleAddSubtitleAtPlayhead = useCallback(() => {
+    if (tracksState.s1.locked) return;
+    const startMs = Math.round(playheadSec * 1000);
+    const newCue: TimelineSubtitleCue = {
+      id: `sub-${Date.now().toString(36)}`,
+      shotId: activeClip?.clip.shotId ?? null,
+      startMs,
+      endMs: startMs + 3000,
+      text: isZh ? '新字幕内容' : 'New subtitle',
+    };
+    commitSubtitlesChange((prev) => [...prev, newCue]);
+    setSelectedSubtitleId(newCue.id);
+    setSelectedAudioClipId(null);
+    setRightTab('subtitle');
+  }, [tracksState.s1.locked, playheadSec, activeClip, isZh, commitSubtitlesChange]);
+
+  const handleUpdateSubtitle = useCallback(
+    (cueId: string, patch: Partial<TimelineSubtitleCue>) => {
+      if (tracksState.s1.locked) return;
+      commitSubtitlesChange((prev) =>
+        prev.map((c) => (c.id === cueId ? { ...c, ...patch } : c))
+      );
+    },
+    [tracksState.s1.locked, commitSubtitlesChange]
+  );
+
+  const handleDeleteSubtitle = useCallback(
+    (cueId: string) => {
+      if (tracksState.s1.locked) return;
+      commitSubtitlesChange((prev) => prev.filter((c) => c.id !== cueId));
+      setSelectedSubtitleId((curr) => (curr === cueId ? null : curr));
+    },
+    [tracksState.s1.locked, commitSubtitlesChange]
+  );
+
+  const handleMoveSubtitleLive = useCallback(
+    (cueId: string, newStartMs: number) => {
+      if (tracksState.s1.locked) return;
+      setSubtitles((prev) => {
+        if (!trimSnapshotRef.current) {
+          trimSnapshotRef.current = { videoClips, audioClips, subtitles: prev };
+        }
+        return moveSubtitleCueMs(prev, cueId, newStartMs);
+      });
+    },
+    [tracksState.s1.locked, videoClips, audioClips]
+  );
+
+  const handleTrimSubtitleLive = useCallback(
+    (cueId: string, edge: 'in' | 'out', deltaMs: number) => {
+      if (tracksState.s1.locked) return;
+      setSubtitles((prev) => {
+        if (!trimSnapshotRef.current) {
+          trimSnapshotRef.current = { videoClips, audioClips, subtitles: prev };
+        }
+        return trimSubtitleCueEdgeMs(prev, cueId, edge, deltaMs);
+      });
+    },
+    [tracksState.s1.locked, videoClips, audioClips]
+  );
+
+  const handleSplitSubtitleAtSec = useCallback(
+    (cueId: string, timelineSec: number) => {
+      if (tracksState.s1.locked) return;
+      const result = splitSubtitleCueAtSec(subtitles, cueId, timelineSec);
+      if (!result) return;
+      commitSubtitlesChange(() => result.nextCues);
+      setSelectedSubtitleId(result.rightCueId);
+    },
+    [tracksState.s1.locked, subtitles, commitSubtitlesChange]
+  );
+
+  const handleSyncSubtitlesFromDialogue = useCallback(() => {
+    if (tracksState.s1.locked) return;
+    const synced: TimelineSubtitleCue[] = renderedClips
+      .filter((item) => Boolean(item.shot?.brief?.dialogue?.trim()))
+      .map((item) => ({
+        id: `sub-sync-${item.clip.id}`,
+        shotId: item.clip.shotId,
+        startMs: Math.round(item.startSec * 1000),
+        endMs: Math.round(item.endSec * 1000),
+        text: item.shot?.brief?.dialogue?.trim() ?? '',
+      }));
+    if (synced.length === 0) {
+      setGlobalToast({
+        tone: 'err',
+        text: isZh ? '当前分镜中没有台词内容可同步' : 'No shot dialogue found to sync',
+      });
+      return;
+    }
+    commitSubtitlesChange(() => synced);
+    setGlobalToast({
+      tone: 'ok',
+      text: isZh ? `已从分镜同步 ${synced.length} 条字幕` : `Synced ${synced.length} subtitle cues`,
+    });
+  }, [tracksState.s1.locked, renderedClips, commitSubtitlesChange, setGlobalToast, isZh]);
+
+  const handleImportSrtText = useCallback(
+    (srtText: string) => {
+      if (tracksState.s1.locked) return;
+      const parsed = parseSrtText(srtText);
+      if (parsed.length === 0) {
+        setGlobalToast({
+          tone: 'err',
+          text: isZh ? '未解析到有效的 SRT 字幕条目' : 'No valid SRT cues found',
+        });
+        return;
+      }
+      commitSubtitlesChange(() => parsed);
+      setSelectedSubtitleId(parsed[0].id);
+      setGlobalToast({
+        tone: 'ok',
+        text: isZh ? `已导入 ${parsed.length} 条 SRT 字幕` : `Imported ${parsed.length} SRT cues`,
+      });
+    },
+    [tracksState.s1.locked, commitSubtitlesChange, setGlobalToast, isZh]
+  );
+
+  const handleExportSrt = useCallback(() => {
+    const content = serializeSrtText(subtitles);
+    if (!content) return;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${projectId ?? 'airdirector'}.srt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, [subtitles, projectId]);
+
+  const handleUpdateSubtitleStyle = useCallback(
+    (patch: Partial<SubtitleStyle>) => {
+      setSubtitleStyle((prev) => {
+        const next = { ...prev, ...patch };
+        persistTimeline(videoClips, audioClips, subtitles, next, tracksState);
+        return next;
+      });
+    },
+    [persistTimeline, videoClips, audioClips, subtitles, tracksState]
+  );
+
   const handleReorderClip = useCallback(
     (clipId: string, targetIndex: number) => {
       if (tracksState.v1.locked) return;
@@ -541,6 +742,10 @@ export function AssemblyView(): React.JSX.Element {
   );
 
   const handleDeleteSelectedClip = useCallback(() => {
+    if (selectedSubtitleId && !tracksState.s1.locked) {
+      handleDeleteSubtitle(selectedSubtitleId);
+      return;
+    }
     if (selectedAudioClipId) {
       const targetAudio = audioClips.find((c) => c.id === selectedAudioClipId);
       if (targetAudio && !tracksState[targetAudio.track].locked) {
@@ -552,7 +757,16 @@ export function AssemblyView(): React.JSX.Element {
     const targetId = activeClip.clip.id;
     commitClipsChange((prev) => prev.filter((c) => c.id !== targetId));
     setSelectedClipId(null);
-  }, [selectedAudioClipId, audioClips, tracksState, handleDeleteAudioClip, activeClip, commitClipsChange]);
+  }, [
+    selectedSubtitleId,
+    handleDeleteSubtitle,
+    selectedAudioClipId,
+    audioClips,
+    tracksState,
+    handleDeleteAudioClip,
+    activeClip,
+    commitClipsChange,
+  ]);
 
   const handleAppendShotToTimeline = useCallback(
     (shot: ShotRecord) => {
@@ -917,11 +1131,11 @@ export function AssemblyView(): React.JSX.Element {
           ...prev,
           [track]: { ...prev[track], [flag]: !prev[track][flag] },
         };
-        persistTimeline(videoClips, audioClips, next);
+        persistTimeline(videoClips, audioClips, subtitles, subtitleStyle, next);
         return next;
       });
     },
-    [persistTimeline, videoClips, audioClips]
+    [persistTimeline, videoClips, audioClips, subtitles, subtitleStyle]
   );
 
   const handleTrackVolumeChange = useCallback(
@@ -931,11 +1145,11 @@ export function AssemblyView(): React.JSX.Element {
           ...prev,
           [track]: { ...prev[track], volume: clamp(nextVol, 0, 1.5) },
         };
-        persistTimeline(videoClips, audioClips, next);
+        persistTimeline(videoClips, audioClips, subtitles, subtitleStyle, next);
         return next;
       });
     },
-    [persistTimeline, videoClips, audioClips]
+    [persistTimeline, videoClips, audioClips, subtitles, subtitleStyle]
   );
 
   const handleResetLayout = useCallback(() => {
@@ -1044,21 +1258,33 @@ export function AssemblyView(): React.JSX.Element {
                 onCollapse={toggleSidebar}
                 shots={shots}
                 clips={renderedClips}
-                subtitleCues={subtitleCues}
+                subtitleCues={subtitles}
+                selectedSubtitleId={selectedSubtitleId}
                 activeClip={activeClip}
                 chapterCodeById={chapterCodeById}
                 onSelectShot={(shotId, jumpToStartSec) => {
                   setSelectedShotId(shotId);
                   setSelectedAudioClipId(null);
+                  setSelectedSubtitleId(null);
                   const match = renderedClips.find((c) => c.clip.shotId === shotId);
                   if (match) setSelectedClipId(match.clip.id);
                   if (typeof jumpToStartSec === 'number') setPlayheadSec(jumpToStartSec);
                 }}
                 onAppendShotToTimeline={handleAppendShotToTimeline}
                 onAddAudioAssetToTimeline={handleAddAudioAssetToTimeline}
+                onAddSubtitleAtPlayhead={handleAddSubtitleAtPlayhead}
+                onSelectSubtitle={(cueId, jumpToSec) => {
+                  setSelectedSubtitleId(cueId);
+                  setSelectedAudioClipId(null);
+                  setRightTab('subtitle');
+                  if (typeof jumpToSec === 'number') setPlayheadSec(jumpToSec);
+                }}
+                onDeleteSubtitle={handleDeleteSubtitle}
+                onSyncSubtitlesFromDialogue={handleSyncSubtitlesFromDialogue}
+                onImportSrtText={handleImportSrtText}
+                onExportSrt={handleExportSrt}
                 onApplyTransition={handleApplyTransition}
                 onGoToShoot={() => setActiveRoute('shoot')}
-                onJumpToTime={(sec) => setPlayheadSec(sec)}
               />
               <div
                 role="separator"
@@ -1086,7 +1312,8 @@ export function AssemblyView(): React.JSX.Element {
             projectTitle={activeProject?.title ?? (isZh ? '时间线预览' : 'Timeline Preview')}
             activeClip={activeClip}
             activeVideoUrl={activeVideoUrl}
-            activeSubtitle={activeSubtitle}
+            activeSubtitle={activeSubtitleForMonitor}
+            subtitleStyle={subtitleStyle}
             subtitlesMuted={tracksState.s1.muted}
             videoMuted={tracksState.v1.muted}
             playheadSec={playheadSec}
@@ -1138,7 +1365,8 @@ export function AssemblyView(): React.JSX.Element {
                 activeClip={activeClip}
                 activeAudioClip={activeAudioClip}
                 audioClips={audioClips}
-                activeSubtitle={activeSubtitle}
+                activeSubtitle={activeSubtitleForInspector}
+                subtitleStyle={subtitleStyle}
                 playing={playing}
                 playheadSec={playheadSec}
                 masterVolume={volume}
@@ -1151,6 +1379,9 @@ export function AssemblyView(): React.JSX.Element {
                 onResetClip={handleResetClip}
                 onUpdateAudioClip={handleUpdateAudioClip}
                 onDeleteAudioClip={handleDeleteAudioClip}
+                onUpdateSubtitle={handleUpdateSubtitle}
+                onDeleteSubtitle={handleDeleteSubtitle}
+                onUpdateSubtitleStyle={handleUpdateSubtitleStyle}
               />
             </>
           ) : (
@@ -1195,7 +1426,8 @@ export function AssemblyView(): React.JSX.Element {
           clips={renderedClips}
           audioClips={audioClips}
           selectedAudioClipId={selectedAudioClipId}
-          subtitleCues={subtitleCues}
+          subtitleCues={subtitles}
+          selectedSubtitleId={selectedSubtitleId}
           chapterCodeById={chapterCodeById}
           activeClip={activeClip}
           playheadSec={playheadSec}
@@ -1213,18 +1445,29 @@ export function AssemblyView(): React.JSX.Element {
           onSelectClip={(clipId, startSec) => {
             setSelectedClipId(clipId);
             setSelectedAudioClipId(null);
+            setSelectedSubtitleId(null);
             const found = renderedClips.find((c) => c.clip.id === clipId);
             if (found?.clip.shotId) setSelectedShotId(found.clip.shotId);
             setPlayheadSec(startSec);
           }}
           onSelectAudioClip={(clipId) => {
             setSelectedAudioClipId(clipId);
+            setSelectedSubtitleId(null);
             setRightTab('audio');
           }}
           onMoveAudioClipLive={handleMoveAudioClipLive}
           onTrimAudioClipLive={handleTrimAudioClipLive}
           onAudioEditCommit={handleTrimClipCommit}
           onSplitAudioClipAtSec={handleSplitAudioClipAtSec}
+          onSelectSubtitle={(cueId, startSec) => {
+            setSelectedSubtitleId(cueId);
+            setSelectedAudioClipId(null);
+            setRightTab('subtitle');
+            if (typeof startSec === 'number') setPlayheadSec(startSec);
+          }}
+          onMoveSubtitleLive={handleMoveSubtitleLive}
+          onTrimSubtitleLive={handleTrimSubtitleLive}
+          onSplitSubtitleAtSec={handleSplitSubtitleAtSec}
           onSplitClipAtSec={handleSplitClipAtSec}
           onSplitAtPlayhead={handleSplitAtPlayhead}
           onTrimClipEdgeLive={handleTrimClipEdgeLive}

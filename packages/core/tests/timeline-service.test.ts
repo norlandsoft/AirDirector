@@ -8,13 +8,18 @@ import {
   computeEffectiveAudioGain,
   computeVideoClipRanges,
   moveAudioClip,
+  moveSubtitleCue,
+  parseSrtSubtitles,
   readEditTimeline,
   reorderVideoClip,
   rippleDeleteVideoClip,
   saveEditTimeline,
+  serializeSrtSubtitles,
   splitAudioClipAtMs,
+  splitSubtitleCueAtMs,
   splitVideoClipAtMs,
   trimAudioClipEdge,
+  trimSubtitleCueEdge,
   trimVideoClipEdge,
 } from '../src/timeline-service.js';
 
@@ -188,5 +193,28 @@ describe('timeline-service V1 editing & persistence', () => {
     expect(computeEffectiveAudioGain(bgmClip, 3000, [voClip, bgmClip], 1, 1)).toBeCloseTo(0.25, 2);
     // After VO ends at 7000ms -> full gain 1.0
     expect(computeEffectiveAudioGain(bgmClip, 7000, [voClip, bgmClip], 1, 1)).toBeCloseTo(1.0, 2);
+  });
+
+  it('parses/serializes SRT subtitles and supports move, trim, and split', () => {
+    const sampleSrt = `\uFEFF1\r\n00:00:01,500 --> 00:00:04,000\r\n第一句台词\r\n第二行\r\n\r\n2\r\n00:00:05,000 --> 00:00:08,250\r\nSecond cue\r\n`;
+    const cues = parseSrtSubtitles(sampleSrt);
+    expect(cues).toHaveLength(2);
+    expect(cues[0]).toMatchObject({ startMs: 1500, endMs: 4000, text: '第一句台词\n第二行' });
+    expect(cues[1]).toMatchObject({ startMs: 5000, endMs: 8250, text: 'Second cue' });
+
+    const moved = moveSubtitleCue(cues, cues[0].id, 2000);
+    expect(moved[0]).toMatchObject({ startMs: 2000, endMs: 4500 });
+
+    const trimmed = trimSubtitleCueEdge(moved, cues[0].id, 'out', 500);
+    expect(trimmed[0]).toMatchObject({ startMs: 2000, endMs: 5000 });
+
+    const split = splitSubtitleCueAtMs(trimmed, cues[0].id, 3500, 'sub-split-2');
+    expect(split).toHaveLength(3);
+    expect(split![0]).toMatchObject({ startMs: 2000, endMs: 3500 });
+    expect(split![1]).toMatchObject({ id: 'sub-split-2', startMs: 3500, endMs: 5000 });
+
+    const roundtrip = serializeSrtSubtitles(cues);
+    expect(roundtrip).toContain('00:00:01,500 --> 00:00:04,000');
+    expect(roundtrip).toContain('00:00:05,000 --> 00:00:08,250');
   });
 });

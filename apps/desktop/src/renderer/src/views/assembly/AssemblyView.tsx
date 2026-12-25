@@ -443,17 +443,18 @@ export function AssemblyView(): React.JSX.Element {
     }
   }, [audioClips, playheadSec, playing, projectId, tracksState, volume]);
 
+  // Monitor ALWAYS tracks the clip at the current playhead (DaVinci behavior)
   const activeClip = useMemo(() => {
     const atPlayhead = renderedClips.find(
       (c) => playheadSec >= c.startSec && playheadSec < c.endSec
     );
-    if (playing && atPlayhead) return atPlayhead;
-    if (selectedClipId) {
-      const found = renderedClips.find((c) => c.clip.id === selectedClipId);
-      if (found) return found;
+    if (atPlayhead) return atPlayhead;
+    if (renderedClips.length === 0) return null;
+    if (playheadSec >= renderedClips[renderedClips.length - 1].endSec) {
+      return renderedClips[renderedClips.length - 1];
     }
-    return atPlayhead ?? renderedClips[0] ?? null;
-  }, [renderedClips, selectedClipId, playheadSec, playing]);
+    return renderedClips[0];
+  }, [renderedClips, playheadSec]);
 
   const activeSubtitleForMonitor = useMemo(() => {
     const ms = Math.round(playheadSec * 1000);
@@ -785,8 +786,8 @@ export function AssemblyView(): React.JSX.Element {
         return;
       }
     }
-    if (tracksState.v1.locked || !activeClip) return;
-    const targetId = activeClip.clip.id;
+    if (tracksState.v1.locked || !inspectedVideoClip) return;
+    const targetId = inspectedVideoClip.clip.id;
     commitClipsChange((prev) => prev.filter((c) => c.id !== targetId));
     setSelectedClipId(null);
   }, [
@@ -798,7 +799,7 @@ export function AssemblyView(): React.JSX.Element {
     audioClips,
     tracksState,
     handleDeleteAudioClip,
-    activeClip,
+    inspectedVideoClip,
     commitClipsChange,
   ]);
 
@@ -1402,14 +1403,14 @@ export function AssemblyView(): React.JSX.Element {
                 selectedTransitionClipId={selectedTransitionClipId}
                 activeClip={activeClip}
                 chapterCodeById={chapterCodeById}
-                onSelectShot={(shotId, jumpToStartSec) => {
+                onSelectShot={(shotId) => {
                   setSelectedShotId(shotId);
                   setSelectedTransitionClipId(null);
                   setSelectedAudioClipId(null);
                   setSelectedSubtitleId(null);
+                  setRightTab('video');
                   const match = renderedClips.find((c) => c.clip.shotId === shotId);
                   if (match) setSelectedClipId(match.clip.id);
-                  if (typeof jumpToStartSec === 'number') setPlayheadSec(jumpToStartSec);
                 }}
                 onAppendShotToTimeline={handleAppendShotToTimeline}
                 onAddAudioAssetToTimeline={handleAddAudioAssetToTimeline}
@@ -1598,7 +1599,7 @@ export function AssemblyView(): React.JSX.Element {
             setSelectedAudioClipId(null);
             setSelectedSubtitleId(null);
           }}
-          onSelectClip={(clipId, startSec) => {
+          onSelectClip={(clipId) => {
             setSelectedClipId(clipId);
             setSelectedTransitionClipId(null);
             setSelectedAudioClipId(null);
@@ -1606,7 +1607,6 @@ export function AssemblyView(): React.JSX.Element {
             setRightTab('video');
             const found = renderedClips.find((c) => c.clip.id === clipId);
             if (found?.clip.shotId) setSelectedShotId(found.clip.shotId);
-            setPlayheadSec(startSec);
           }}
           onSelectTransitionSeam={(leftClipId) => {
             setSelectedTransitionClipId(leftClipId);

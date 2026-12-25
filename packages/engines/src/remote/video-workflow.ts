@@ -156,7 +156,7 @@ export function buildShotVideoWorkflow(
   if (workflowId === 'V78') {
     const refs = (options.uploadedRefNames ?? []).filter(Boolean).slice(0, 9);
     if (refs.length === 0) {
-      throw new Error('参考图模式（V78）至少需要绑定 1 张参考图片，请先在分镜中添加参考图。');
+      throw new Error('参考图模式至少需要绑定 1 张参考图片，请先在分镜中添加参考图。');
     }
     const v78Roles = [
       'reference',

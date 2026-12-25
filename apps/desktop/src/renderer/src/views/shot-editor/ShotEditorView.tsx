@@ -568,7 +568,13 @@ export function ShotEditorView(): React.JSX.Element {
                 <span>{isZh ? '生成控制参数' : 'GENERATION CONTROLS'}</span>
               </div>
               <span className="mono rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-normal text-slate-400">
-                {shootMode === 'ingredients' ? 'ComfyUI · V78' : 'ComfyUI · V80'}
+                {shootMode === 'ingredients'
+                  ? isZh
+                    ? '参考图模式'
+                    : 'Reference'
+                  : isZh
+                    ? '首尾帧模式'
+                    : 'Frames'}
               </span>
             </div>
 

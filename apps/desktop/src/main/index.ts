@@ -1419,7 +1419,7 @@ function registerIpcHandlers(): void {
           .filter((r) => imageExtRe.test(r.relPath))
           .slice(0, 9);
         if (imageRefs.length === 0) {
-          throw new Error('参考图模式（V78）至少需要 1 张参考图片，请先在分镜中绑定参考图。');
+          throw new Error('参考图模式至少需要 1 张参考图片，请先在分镜中绑定参考图。');
         }
         for (const r of imageRefs) {
           const loaded = readAssetFile(r.relPath, r.source, r.title);
@@ -1468,7 +1468,7 @@ function registerIpcHandlers(): void {
         workflowId,
         stage: 'queued',
         percent: 4,
-        message: `等待算力节点「${targetWs.name}」空闲 (${workflowId})…`,
+        message: `等待算力节点「${targetWs.name}」空闲…`,
       });
 
       let result: ShootShotResult | null = null;
@@ -1561,8 +1561,8 @@ function registerIpcHandlers(): void {
               percent: 22,
               message:
                 workflowId === 'V78'
-                  ? `正在提交 ${engine === 'tela' ? 'Tela / ' : ''}ComfyUI V78 参考图生视频…`
-                  : `正在提交 ${engine === 'tela' ? 'Tela / ' : ''}ComfyUI V80 首尾帧生视频…`,
+                  ? '正在提交参考图生视频任务…'
+                  : '正在提交首尾帧生视频任务…',
             });
 
             const built = buildShotVideoWorkflow({
@@ -1586,7 +1586,7 @@ function registerIpcHandlers(): void {
               workflowId,
               stage: 'running',
               percent: 26,
-              message: `正在生成 ${durationSec}s 视频（${workflowId}）…`,
+              message: `正在生成 ${durationSec}s 视频…`,
             });
 
             const outputs = await client.waitForPrompt(promptId, {
@@ -1610,7 +1610,7 @@ function registerIpcHandlers(): void {
 
             const videoFile = pickComfyVideoOutputs(outputs)[0];
             if (!videoFile) {
-              throw new Error(`ComfyUI ${workflowId} 执行完成，但未检测到输出视频文件。`);
+              throw new Error('视频生成已完成，但未检测到输出视频文件。');
             }
 
             emitShootProgress({
@@ -1670,7 +1670,7 @@ function registerIpcHandlers(): void {
               id: `take_${crypto.randomUUID().slice(0, 12)}`,
               shotId: shot.id,
               version,
-              engine: `${engine}:${workflowId}`,
+              engine,
               tier: engine === 'tela' ? 'draft' : 'master',
               prompt: built.normalizedPrompt,
               paramsJson: JSON.stringify({
@@ -1881,8 +1881,8 @@ function registerIpcHandlers(): void {
               percent: 28,
               message:
                 workflowId === 'G02'
-                  ? '正在提交 G02 参考图生图工作流…'
-                  : '正在提交 G01 文生图工作流…',
+                  ? '正在提交参考图生图任务…'
+                  : '正在提交文生图任务…',
             });
 
             const built = buildG02Img2ImgWorkflow({

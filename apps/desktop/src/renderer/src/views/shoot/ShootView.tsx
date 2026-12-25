@@ -218,7 +218,7 @@ export function ShootView(): React.JSX.Element {
       workflowId,
       stage: 'queued',
       percent: 4,
-      message: isZh ? `正在准备 ${workflowId} 视频生成任务…` : `Preparing ${workflowId} job…`,
+      message: isZh ? '正在准备视频生成任务…' : 'Preparing video generation…',
     });
 
     try {
@@ -560,7 +560,9 @@ export function ShootView(): React.JSX.Element {
                   <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-blue-300">
                     {activeTake.version}
                   </span>
-                  <span>{activeTake.engine}</span>
+                  <span>
+                    {activeTake.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
+                  </span>
                   <span>·</span>
                   <span>{activeTake.fileRelPath}</span>
                   {activeShot?.approvedTakeId === activeTake.id && (
@@ -632,7 +634,9 @@ export function ShootView(): React.JSX.Element {
                         <span className="mono text-xs font-semibold text-slate-100">
                           {t.version}
                         </span>
-                        <span className="mono text-[10px] text-slate-400">{t.engine}</span>
+                        <span className="mono text-[10px] text-slate-400">
+                          {t.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
+                        </span>
                       </div>
                       <div className="mono truncate text-[10px] text-slate-500" title={t.fileRelPath}>
                         {t.fileRelPath.split('/').pop()}

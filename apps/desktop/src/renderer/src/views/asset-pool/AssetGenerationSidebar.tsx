@@ -847,7 +847,13 @@ export function AssetGenerationSidebar({
                       </div>
                       <div className="mono flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
                         <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-blue-300">
-                          {item.workflowId}
+                          {item.workflowId === 'G02'
+                            ? isZh
+                              ? '参考图生图'
+                              : 'Img2Img'
+                            : isZh
+                              ? '文生图'
+                              : 'Txt2Img'}
                         </span>
                         {item.upscaled4k && (
                           <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">

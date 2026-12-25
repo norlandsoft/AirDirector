@@ -1,17 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AudioWaveform,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
+  Cpu,
+  FileText,
   Film,
-  ImagePlus,
+  Image as ImageIcon,
   Layers,
-  Link2,
+  Pencil,
   Play,
+  RefreshCw,
+  Server,
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { resolveShotShootMode, type ShootMode, type ShotRecord } from '@airdirector/shared';
+import {
+  resolveShotShootMode,
+  type ShootMode,
+  type ShotBriefMeta,
+  type ShotRecord,
+  type WorkstationRecord,
+} from '@airdirector/shared';
 import {
   HeroActionButton,
   PageHeroHeader,
@@ -21,6 +32,68 @@ import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/Si
 import { useAppStore } from '../../stores/useAppStore';
 
 type QueueFilter = 'all' | 'pending' | 'review' | 'approved';
+type ShootEngine = NonNullable<ShotBriefMeta['engine']>;
+
+const ENGINE_OPTIONS: Array<{
+  id: ShootEngine;
+  zh: string;
+  en: string;
+  descZh: string;
+  descEn: string;
+}> = [
+  {
+    id: 'comfyui',
+    zh: 'ComfyUI（高精母版）',
+    en: 'ComfyUI (Master)',
+    descZh: 'INT8 convrot 高保真工作流（V78 / V80）',
+    descEn: 'INT8 convrot high-fidelity workflow (V78 / V80)',
+  },
+  {
+    id: 'tela',
+    zh: 'Tela（极速预览）',
+    en: 'Tela (Fast Draft)',
+    descZh: 'Blackwell + Spark 稀疏注意力极速出片',
+    descEn: 'Blackwell + Spark sparse-attention fast draft',
+  },
+  {
+    id: 'minimax-h3',
+    zh: 'MiniMax-H3（云端）',
+    en: 'MiniMax-H3 (Cloud)',
+    descZh: '云端 API 直出（受预算护栏控制）',
+    descEn: 'Cloud API generation with budget guardrails',
+  },
+  {
+    id: 'auto',
+    zh: '自动路由（Auto）',
+    en: 'Auto Route',
+    descZh: '按节点在线状态自动选择最佳引擎',
+    descEn: 'Automatically picks best available backend',
+  },
+];
+
+const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
+const VIDEO_EXT_REGEX = /\.(mp4|mov|webm|mkv|avi|m4v)$/i;
+const AUDIO_EXT_REGEX = /\.(mp3|wav|m4a|aac|ogg|flac)$/i;
+
+function encodeRelPath(relPath: string): string {
+  return relPath
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+function buildAssetMediaUrl(
+  relPath: string | null | undefined,
+  source: 'local' | 'global_link' | undefined,
+  projectId: string | null
+): string | null {
+  if (!relPath) return null;
+  if (source === 'global_link') {
+    return `airmedia://library/${encodeRelPath(relPath)}`;
+  }
+  if (!projectId) return null;
+  return `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`;
+}
 
 export function ShootView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
@@ -36,10 +109,38 @@ export function ShootView(): React.JSX.Element {
   const isZh = language === 'zh';
 
   const [filter, setFilter] = useState<QueueFilter>('all');
-  const [mode, setMode] = useState<ShootMode>('ingredients');
-  const [prompt, setPrompt] = useState('');
-  const [durationSec, setDurationSec] = useState('5');
-  const [saving, setSaving] = useState(false);
+  const [savingEngine, setSavingEngine] = useState(false);
+  const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
+  const [loadingWorkstations, setLoadingWorkstations] = useState(false);
+  const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
+
+  const loadWorkstations = useCallback(async () => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    setLoadingWorkstations(true);
+    try {
+      const list = (await bridge.listWorkstations()).filter((w) => w.enabled);
+      setWorkstations(list);
+      setSelectedWorkstationId((prev) => {
+        if (prev && list.some((w) => w.id === prev)) return prev;
+        const def = list.find((w) => w.isDefault) ?? list[0];
+        return def?.id ?? '';
+      });
+    } catch {
+      // ignore
+    } finally {
+      setLoadingWorkstations(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadWorkstations();
+    const onFocus = (): void => {
+      void loadWorkstations();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [loadWorkstations]);
 
   const preset = activeProject?.preset ?? 'film';
   const groupUnit = preset === 'film' ? 'SC' : preset === 'tutorial' ? 'SEC' : 'SEG';
@@ -67,17 +168,17 @@ export function ShootView(): React.JSX.Element {
   const prevShot = activeIndex > 0 ? shots[activeIndex - 1] : null;
   const nextShot = activeIndex >= 0 && activeIndex < shots.length - 1 ? shots[activeIndex + 1] : null;
 
-  // Auto-prefill controls & smart Ingredients/Frames switch whenever selected shot changes
-  useEffect(() => {
-    if (!activeShot) {
-      setPrompt('');
-      return;
-    }
-    const brief = activeShot.brief;
-    setPrompt(brief?.prompt ?? '');
-    setDurationSec(String(brief?.durationSec ?? 5));
-    setMode(resolveShotShootMode(brief));
-  }, [activeShot?.id]);
+  // Derived read-only storyboard settings from activeShot.brief
+  const brief = activeShot?.brief;
+  const mode: ShootMode = resolveShotShootMode(brief);
+  const durationSec = Math.round(brief?.durationSec ?? 5);
+  const prompt = (brief?.prompt ?? '').trim();
+  const referenceAssets = brief?.referenceAssets ?? [];
+  const startFrameRelPath = brief?.startFrameRelPath ?? null;
+  const startFrameSource = brief?.startFrameSource ?? 'local';
+  const endFrameRelPath = brief?.endFrameRelPath ?? null;
+  const endFrameSource = brief?.endFrameSource ?? 'local';
+  const engine: ShootEngine = brief?.engine ?? 'comfyui';
 
   // Keyboard shortcuts: Cmd+[ / Cmd+] to step Prev / Next shot
   useEffect(() => {
@@ -97,56 +198,47 @@ export function ShootView(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [prevShot, nextShot, setSelectedChapterId, setSelectedShotId]);
 
-  const persistBriefPatch = async (patch: Record<string, unknown>): Promise<void> => {
-    if (!activeShot || !window.airDirector) return;
-    setSaving(true);
+  const handleEngineChange = async (nextEngine: ShootEngine): Promise<void> => {
+    if (!activeShot || !window.airDirector || nextEngine === engine) return;
+    setSavingEngine(true);
     try {
-      await window.airDirector.updateShotBrief(activeShot.id, patch);
+      await window.airDirector.updateShotBrief(activeShot.id, { engine: nextEngine });
     } finally {
-      setSaving(false);
+      setSavingEngine(false);
     }
   };
 
   const approvedCount = shots.filter((s) => s.status === 'approved').length;
   const reviewCount = shots.filter((s) => s.status === 'reviewing').length;
   const pendingCount = shots.length - approvedCount - reviewCount;
+
+  const engineLabelMap: Record<ShootEngine, string> = {
+    comfyui: 'ComfyUI',
+    tela: 'Tela',
+    'minimax-h3': 'MiniMax-H3',
+    auto: 'Auto',
+  };
+  const workflowCode = mode === 'ingredients' ? 'V78' : 'V80';
   const activeWorkflowLabel =
     mode === 'ingredients'
       ? isZh
-        ? 'ComfyUI · V78（参考生视频）'
-        : 'ComfyUI · V78 (Reference)'
+        ? `${engineLabelMap[engine]} · ${workflowCode}（参考图生视频）`
+        : `${engineLabelMap[engine]} · ${workflowCode} (Reference)`
       : isZh
-        ? 'ComfyUI · V80（首尾帧生视频）'
-        : 'ComfyUI · V80 (Start/End Frames)';
+        ? `${engineLabelMap[engine]} · ${workflowCode}（首尾帧生视频）`
+        : `${engineLabelMap[engine]} · ${workflowCode} (Start/End Frames)`;
   const activeChapterCode = activeShot ? chapterCodeById.get(activeShot.chapterId) ?? null : null;
-
-  const ingredientSlots = [
-    {
-      id: 'char',
-      label: activeShot?.brief?.characterNames?.length
-        ? activeShot.brief.characterNames.join(' · ')
-        : '1. 角色主锚（定妆照）',
-      hint: activeShot?.brief?.characterNames?.length
-        ? '已由分镜带入角色 · 点击绑定图片'
-        : '权重最高 · 锁定人脸服饰',
-    },
-    {
-      id: 'scene',
-      label: activeShot?.brief?.locationName || '2. 场景参考（基准图）',
-      hint: activeShot?.brief?.locationName
-        ? '已由分镜带入场景 · 点击绑定图片'
-        : '锁定空间与光影色调',
-    },
-    {
-      id: 'prop',
-      label: activeShot?.brief?.propNote || '3. 道具 / 名导色卡',
-      hint: '可选 · 仅借光色构图',
-    },
-  ];
 
   const selectShot = (shot: ShotRecord): void => {
     setSelectedChapterId(shot.chapterId);
     setSelectedShotId(shot.id);
+  };
+
+  const handleEditInStoryboard = (): void => {
+    if (!activeShot) return;
+    setSelectedChapterId(activeShot.chapterId);
+    setSelectedShotId(activeShot.id);
+    setActiveRoute('shot-editor');
   };
 
   const activeShotSubtitle = activeShot
@@ -154,6 +246,19 @@ export function ShootView(): React.JSX.Element {
     : isZh
       ? '尚未选择镜头'
       : 'No shot selected';
+
+  const startPreviewUrl = buildAssetMediaUrl(
+    startFrameRelPath,
+    startFrameSource,
+    activeProject?.projectId ?? null
+  );
+  const endPreviewUrl = buildAssetMediaUrl(
+    endFrameRelPath,
+    endFrameSource,
+    activeProject?.projectId ?? null
+  );
+
+  const needsLocalWorkstation = engine === 'comfyui' || engine === 'tela' || engine === 'auto';
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -170,422 +275,481 @@ export function ShootView(): React.JSX.Element {
         }
       />
 
-    <div
-      className={`grid flex-1 min-h-0 grid-cols-1 ${
-        sidebarCollapsed ? 'lg:grid-cols-[40px_1fr_340px]' : 'lg:grid-cols-[256px_1fr_340px]'
-      }`}
-    >
-      {/* Left: Continuity Shot Queue */}
-      {sidebarCollapsed ? (
-        <CollapsedSidebarRail
-          onExpand={toggleSidebar}
-          title={isZh ? '连戏镜头队列' : 'SHOT QUEUE'}
-          isZh={isZh}
-        />
-      ) : (
-      <aside
-        className="flex flex-col overflow-hidden border-r"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+      <div
+        className={`grid flex-1 min-h-0 grid-cols-1 ${
+          sidebarCollapsed ? 'lg:grid-cols-[40px_1fr_360px]' : 'lg:grid-cols-[256px_1fr_360px]'
+        }`}
       >
-        <div
-          className="flex h-10 shrink-0 items-center justify-between border-b px-3"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          <span className="text-[11px] font-semibold tracking-wider text-slate-400">
-            {isZh ? '连戏镜头队列' : 'SHOT QUEUE'}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <span className="mono text-[10px] text-slate-500">{shots.length}</span>
-            <SidebarCollapseButton onCollapse={toggleSidebar} isZh={isZh} />
-          </div>
-        </div>
-
-        <div className="flex flex-1 flex-col space-y-2.5 overflow-hidden p-3">
-
-        {/* Filter pills */}
-        <div className="grid grid-cols-4 gap-1 text-[10px]">
-          {([
-            ['all', isZh ? '全部' : 'All'],
-            ['pending', isZh ? '待拍' : 'Todo'],
-            ['review', isZh ? '待审' : 'Rev'],
-            ['approved', isZh ? '锁定' : 'Done'],
-          ] as Array<[QueueFilter, string]>).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setFilter(id)}
-              className={`rounded-md py-1 font-medium transition ${
-                filter === id
-                  ? 'bg-blue-500/20 text-blue-300 border border-blue-500/35'
-                  : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex-1 space-y-1 overflow-y-auto">
-          {filteredShots.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
-              {shots.length === 0
-                ? isZh
-                  ? '尚未导入分镜，请先在「分镜」导入 Gemini 脚本。'
-                  : 'No shots yet. Import in Storyboard.'
-                : isZh
-                  ? '当前筛选下无镜头。'
-                  : 'No matching shots.'}
-            </div>
-          ) : (
-            filteredShots.map((shot) => {
-              const active = shot.id === activeShot?.id;
-              const chCode = chapterCodeById.get(shot.chapterId);
-              const dotClass =
-                shot.status === 'approved'
-                  ? 'bg-emerald-400'
-                  : shot.status === 'reviewing'
-                    ? 'bg-blue-400'
-                    : 'bg-amber-400';
-              return (
-                <button
-                  key={shot.id}
-                  type="button"
-                  onClick={() => selectShot(shot)}
-                  className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
-                    active
-                      ? 'border-blue-500/45 bg-blue-500/15 text-blue-200'
-                      : 'border-transparent text-slate-300 hover:bg-white/5'
-                  }`}
-                >
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="mono text-[10px] opacity-75">
-                        {chCode ? `${chCode}-` : ''}S{String(shot.shotNo).padStart(2, '0')}
-                      </span>
-                      <span className="truncate text-xs font-medium">
-                        {shot.title ?? `Shot ${shot.shotNo}`}
-                      </span>
-                    </div>
-                    {shot.brief?.framing && (
-                      <div className="mono mt-0.5 text-[9px] text-slate-500">
-                        {shot.brief.framing}
-                        {shot.brief.durationSec ? ` · ${shot.brief.durationSec}s` : ''}
-                      </div>
-                    )}
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setActiveRoute('shot-studio')}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] py-2 text-[11px] font-medium text-slate-200 transition hover:bg-[#242a38]"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
-          <span>{isZh ? '打开镜头精修对比台' : 'Open Shot Studio'}</span>
-        </button>
-        </div>
-      </aside>
-      )}
-
-      {/* Center: Monitor & Generated Takes Gallery */}
-      <section className="flex min-w-0 flex-col gap-4 overflow-y-auto p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Clapperboard className="h-4 w-4 shrink-0 text-blue-400" />
-            <h1 className="truncate text-base font-semibold text-slate-100">
-              {activeShot
-                ? `${activeChapterCode ? `${activeChapterCode} · ` : ''}Shot ${String(activeShot.shotNo).padStart(3, '0')} · ${activeShot.title ?? ''}`
-                : isZh
-                  ? '拍摄与视频生成'
-                  : 'Shoot & Generate'}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {/* Compact Progress Summary */}
-            {shots.length > 0 && (
-              <span className="mono hidden rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] text-slate-300 xl:inline">
-                {approvedCount}/{shots.length} 锁定 · {reviewCount} 待审 · {pendingCount} 待拍
-              </span>
-            )}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                disabled={!prevShot}
-                onClick={() => prevShot && selectShot(prevShot)}
-                title={isZh ? '上一镜 (⌘[)' : 'Previous Shot (⌘[)'}
-                className="rounded-md border border-white/10 bg-[#1d222e] p-1 text-slate-300 transition hover:bg-[#242a38] disabled:opacity-35"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={!nextShot}
-                onClick={() => nextShot && selectShot(nextShot)}
-                title={isZh ? '下一镜 (⌘])' : 'Next Shot (⌘])'}
-                className="rounded-md border border-white/10 bg-[#1d222e] p-1 text-slate-300 transition hover:bg-[#242a38] disabled:opacity-35"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <span className="mono rounded-full border border-blue-500/35 bg-blue-500/12 px-2.5 py-0.5 text-[10px] font-medium text-blue-300">
-              {mode === 'ingredients' ? 'ComfyUI · V78' : 'ComfyUI · V80'}
-            </span>
-          </div>
-        </div>
-
-        {/* Generation Viewport */}
-        <div
-          className="flex min-h-[260px] flex-1 flex-col items-center justify-center rounded-2xl border p-6 text-center"
-          style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300">
-            <Play className="h-5 w-5 translate-x-0.5" />
-          </div>
-          <div className="mt-3 text-xs font-medium text-slate-200">
-            {isZh
-              ? `当前工作流：${activeWorkflowLabel}`
-              : `Active Workflow: ${activeWorkflowLabel}`}
-          </div>
-          <p className="mt-1 max-w-md text-[11px] leading-relaxed text-slate-500">
-            {mode === 'ingredients'
-              ? isZh
-                ? '参考图模式：依据右侧挂载的角色定妆照、场景图与道具色卡生成一致性视频（第 1 位权重最高）。'
-                : 'Ingredients mode preserves identity & scene from up to 3 prioritized reference cards.'
-              : isZh
-                ? '首尾帧模式：精准锚定起止画面，让 H3 / Tela 平滑插值运镜过渡；支持一键承接上一镜尾帧实现连戏。'
-                : 'Frames mode interpolates smoothly between Start Frame and optional End Frame.'}
-          </p>
-        </div>
-
-        {/* Takes Strip */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold tracking-wider text-slate-400">
-              {isZh ? '已拍镜头素材 (Takes)' : 'GENERATED TAKES'}
-            </span>
-            <span className="mono text-[10px] text-slate-500">
-              {saving ? (isZh ? '正在同步至开拍单...' : 'Saving...') : '02_takes/'}
-            </span>
-          </div>
-          <div
-            className="flex items-center justify-center gap-2 rounded-xl border border-dashed py-6 text-xs text-slate-500"
-            style={{ borderColor: 'var(--border-strong)' }}
-          >
-            <Film className="h-4 w-4 opacity-70" />
-            <span>
-              {isZh
-                ? '尚未生成任何视频片段，在右侧配置参数并点击「开始拍摄」'
-                : 'No takes generated yet'}
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Right: Google Flow-inspired Dual-Mode Camera Controls */}
-      <aside
-        className="flex flex-col gap-4 overflow-y-auto border-l p-4"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-      >
-        {/* Dual-Mode Segmented Control */}
-        <div
-          className="grid grid-cols-2 rounded-xl border p-1"
-          style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setMode('ingredients');
-              void persistBriefPatch({ shootMode: 'ingredients' });
-            }}
-            className={`rounded-lg py-1.5 text-[11px] font-medium transition ${
-              mode === 'ingredients'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {isZh ? '参考图拍摄' : 'Ingredients'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('frames');
-              void persistBriefPatch({ shootMode: 'frames' });
-            }}
-            className={`rounded-lg py-1.5 text-[11px] font-medium transition ${
-              mode === 'frames'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {isZh ? '首尾帧拍摄' : 'Frames'}
-          </button>
-        </div>
-
-        {/* Mode-specific Anchor Slots */}
-        {mode === 'ingredients' ? (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-slate-300">
-                {isZh ? '参考锚点（按优先级排序）' : 'Reference Ingredients'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setActiveRoute('workbench')}
-                className="text-[10px] text-blue-400 hover:underline"
-              >
-                {isZh ? '去分镜管理' : 'Storyboard'}
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              {ingredientSlots.map((slot) => (
-                <button
-                  key={slot.id}
-                  type="button"
-                  className="flex w-full items-center gap-2.5 rounded-lg border border-dashed border-white/15 bg-[#11141b] px-3 py-2 text-left transition hover:border-blue-500/45"
-                >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-white/5 text-slate-400">
-                    <ImagePlus className="h-3.5 w-3.5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[11px] font-medium text-slate-200">
-                      {slot.label}
-                    </div>
-                    <div className="truncate text-[10px] text-slate-500">{slot.hint}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
+        {/* Left: Continuity Shot Queue */}
+        {sidebarCollapsed ? (
+          <CollapsedSidebarRail
+            onExpand={toggleSidebar}
+            title={isZh ? '连戏镜头队列' : 'SHOT QUEUE'}
+            isZh={isZh}
+          />
         ) : (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-slate-300">
-                {isZh ? '首尾帧锚点（Frames）' : 'Start & End Frames'}
+          <aside
+            className="flex flex-col overflow-hidden border-r"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div
+              className="flex h-10 shrink-0 items-center justify-between border-b px-3"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <span className="text-[11px] font-semibold tracking-wider text-slate-400">
+                {isZh ? '连戏镜头队列' : 'SHOT QUEUE'}
               </span>
-              <button
-                type="button"
-                disabled={!prevShot}
-                className="flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/12 px-2 py-0.5 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/20 disabled:opacity-40"
-              >
-                <Link2 className="h-3 w-3" />
-                <span>{isZh ? '承接上一镜尾帧' : 'Use Prev End'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <span className="mono text-[10px] text-slate-500">{shots.length}</span>
+                <SidebarCollapseButton onCollapse={toggleSidebar} isZh={isZh} />
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="flex flex-1 flex-col space-y-2.5 overflow-hidden p-3">
+              {/* Filter pills */}
+              <div className="grid grid-cols-4 gap-1 text-[10px]">
+                {([
+                  ['all', isZh ? '全部' : 'All'],
+                  ['pending', isZh ? '待拍' : 'Todo'],
+                  ['review', isZh ? '待审' : 'Rev'],
+                  ['approved', isZh ? '锁定' : 'Done'],
+                ] as Array<[QueueFilter, string]>).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setFilter(id)}
+                    className={`rounded-md py-1 font-medium transition ${
+                      filter === id
+                        ? 'bg-blue-500/20 text-blue-300 border border-blue-500/35'
+                        : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 space-y-1 overflow-y-auto">
+                {filteredShots.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
+                    {shots.length === 0
+                      ? isZh
+                        ? '尚未导入分镜，请先在「分镜」导入脚本。'
+                        : 'No shots yet. Import in Storyboard.'
+                      : isZh
+                        ? '当前筛选下无镜头。'
+                        : 'No matching shots.'}
+                  </div>
+                ) : (
+                  filteredShots.map((shot) => {
+                    const active = shot.id === activeShot?.id;
+                    const chCode = chapterCodeById.get(shot.chapterId);
+                    const dotClass =
+                      shot.status === 'approved'
+                        ? 'bg-emerald-400'
+                        : shot.status === 'reviewing'
+                          ? 'bg-blue-400'
+                          : 'bg-amber-400';
+                    const sMode = resolveShotShootMode(shot.brief);
+                    const sDur = shot.brief?.durationSec ? `${Math.round(shot.brief.durationSec)}s` : null;
+                    const refCount = shot.brief?.referenceAssets?.length ?? 0;
+                    return (
+                      <button
+                        key={shot.id}
+                        type="button"
+                        onClick={() => selectShot(shot)}
+                        className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
+                          active
+                            ? 'border-blue-500/45 bg-blue-500/15 text-blue-200'
+                            : 'border-transparent text-slate-300 hover:bg-white/5'
+                        }`}
+                      >
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="mono text-[10px] opacity-75">
+                              {chCode ? `${chCode}-` : ''}S{String(shot.shotNo).padStart(2, '0')}
+                            </span>
+                            <span className="truncate text-xs font-medium">
+                              {shot.title ?? `Shot ${shot.shotNo}`}
+                            </span>
+                          </div>
+                          <div className="mono mt-0.5 flex items-center gap-1.5 text-[9px] text-slate-500">
+                            <span>{sMode === 'frames' ? (isZh ? '首尾帧' : 'Frames') : (isZh ? '参考图' : 'Refs')}</span>
+                            {sDur && <span>· {sDur}</span>}
+                            {sMode === 'ingredients' && refCount > 0 && <span>· {refCount}图</span>}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
               <button
                 type="button"
-                className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-500/40 bg-[#11141b] p-2 text-center transition hover:border-blue-400"
+                onClick={() => setActiveRoute('shot-studio')}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] py-2 text-[11px] font-medium text-slate-200 transition hover:bg-[#242a38]"
               >
-                <ImagePlus className="h-4 w-4 text-blue-400" />
-                <span className="text-[11px] font-medium text-slate-200">
-                  {activeShot?.brief?.startFrameRelPath ? (isZh ? '已绑定首帧' : 'Start OK') : (isZh ? '首帧（必填）' : 'Start Frame')}
-                </span>
-                <span className="max-w-full truncate text-[9px] text-slate-500">
-                  {activeShot?.brief?.startFrameRelPath ?? (isZh ? '点击选图 / 拖拽' : 'Select image')}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 bg-[#11141b] p-2 text-center transition hover:border-blue-500/40"
-              >
-                <ImagePlus className="h-4 w-4 text-slate-400" />
-                <span className="text-[11px] font-medium text-slate-300">
-                  {activeShot?.brief?.endFrameRelPath ? (isZh ? '已绑定尾帧' : 'End OK') : (isZh ? '尾帧（可选）' : 'End Frame')}
-                </span>
-                <span className="max-w-full truncate text-[9px] text-slate-500">
-                  {activeShot?.brief?.endFrameRelPath ?? (isZh ? '精准转场锚点' : 'Optional target')}
-                </span>
+                <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
+                <span>{isZh ? '打开镜头精修对比台' : 'Open Shot Studio'}</span>
               </button>
             </div>
-          </div>
+          </aside>
         )}
 
-        {/* Prompt (auto-saved back to the same Shot brief on blur) */}
-        <div>
-          <label className="mb-1.5 block text-[11px] font-medium text-slate-300">
-            {mode === 'ingredients'
-              ? isZh
-                ? '动作与镜头描述'
-                : 'Action & Camera Prompt'
-              : isZh
-                ? '过渡运镜描述'
-                : 'Transition Prompt'}
-          </label>
-          <textarea
-            rows={3}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onBlur={() => {
-              if (activeShot && prompt !== (activeShot.brief?.prompt ?? '')) {
-                void persistBriefPatch({ prompt });
-              }
-            }}
-            placeholder={
-              mode === 'ingredients'
-                ? isZh
-                  ? '景别 + 运镜 + 角色动作 + 环境光影...'
-                  : 'Framing + camera move + action + lighting...'
-                : isZh
-                  ? '[运镜] + [动作变化] + [保持服饰光影一致]...'
-                  : '[Camera move] + [Transition] + [Keep lighting consistent]...'
-            }
-            className="w-full resize-none rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
-          />
-        </div>
+        {/* Center: Monitor & Generated Takes Gallery */}
+        <section className="flex min-w-0 flex-col gap-4 overflow-y-auto p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Clapperboard className="h-4 w-4 shrink-0 text-blue-400" />
+              <h1 className="truncate text-base font-semibold text-slate-100">
+                {activeShot
+                  ? `${activeChapterCode ? `${activeChapterCode} · ` : ''}Shot ${String(activeShot.shotNo).padStart(3, '0')} · ${activeShot.title ?? ''}`
+                  : isZh
+                    ? '拍摄与视频生成'
+                    : 'Shoot & Generate'}
+              </h1>
+            </div>
 
-        <div>
-          <label className="mb-1 block text-[11px] text-slate-400">
-            {isZh ? '时长 (秒)' : 'Duration (s)'}
-          </label>
-          <SelectMenu
-            className="w-full"
-            value={durationSec}
-            onChange={(v) => {
-              setDurationSec(v);
-              void persistBriefPatch({ durationSec: Number(v) });
-            }}
-            ariaLabel="Duration"
-            minMenuWidth={110}
-            options={[
-              { value: '3', label: '3 秒' },
-              { value: '4', label: '4 秒' },
-              { value: '5', label: '5 秒' },
-              { value: '8', label: '8 秒' },
-              { value: '10', label: '10 秒' },
-            ]}
-            triggerClassName="mono rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100"
-          />
-        </div>
-
-        <div className="rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-[10px] text-slate-500">
-          <div className="flex items-center gap-1.5 text-slate-300">
-            <Layers className="h-3 w-3 text-emerald-400" />
-            <span>{isZh ? '双向实时同步 · Recipe Hash 去重' : 'Live sync · Recipe Hash dedup'}</span>
+            <div className="flex items-center gap-2">
+              {shots.length > 0 && (
+                <span className="mono hidden rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] text-slate-300 xl:inline">
+                  {approvedCount}/{shots.length} 锁定 · {reviewCount} 待审 · {pendingCount} 待拍
+                </span>
+              )}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!prevShot}
+                  onClick={() => prevShot && selectShot(prevShot)}
+                  title={isZh ? '上一镜 (⌘[)' : 'Previous Shot (⌘[)'}
+                  className="rounded-md border border-white/10 bg-[#1d222e] p-1 text-slate-300 transition hover:bg-[#242a38] disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!nextShot}
+                  onClick={() => nextShot && selectShot(nextShot)}
+                  title={isZh ? '下一镜 (⌘])' : 'Next Shot (⌘])'}
+                  className="rounded-md border border-white/10 bg-[#1d222e] p-1 text-slate-300 transition hover:bg-[#242a38] disabled:opacity-35"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <span className="mono rounded-full border border-blue-500/35 bg-blue-500/12 px-2.5 py-0.5 text-[10px] font-medium text-blue-300">
+                {engineLabelMap[engine]} · {workflowCode} · {durationSec}s
+              </span>
+            </div>
           </div>
-        </div>
 
-        <div className="mt-auto space-y-2 pt-1">
-          <div className="mono text-center text-[10px] text-slate-500">
-            {activeProject?.projectId ?? 'No project'}
-          </div>
-          <button
-            type="button"
-            disabled={!activeShot}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-45"
+          {/* Generation Viewport */}
+          <div
+            className="flex min-h-[260px] flex-1 flex-col items-center justify-center rounded-2xl border p-6 text-center"
+            style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>{isZh ? '开始拍摄（提交生成）' : 'Shoot / Generate'}</span>
-          </button>
-        </div>
-      </aside>
-    </div>
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300">
+              <Play className="h-5 w-5 translate-x-0.5" />
+            </div>
+            <div className="mt-3 text-xs font-medium text-slate-200">
+              {isZh ? `当前工作流：${activeWorkflowLabel}` : `Active Workflow: ${activeWorkflowLabel}`}
+            </div>
+            <p className="mt-1 max-w-md text-[11px] leading-relaxed text-slate-500">
+              {mode === 'ingredients'
+                ? isZh
+                  ? `已承接分镜设置的参考图模式（${referenceAssets.length} 个素材 · ${durationSec}s），在右侧选择生成引擎后即可开始拍摄。`
+                  : `Using Storyboard reference setup (${referenceAssets.length} assets · ${durationSec}s). Pick an engine on the right to shoot.`
+                : isZh
+                  ? `已承接分镜设置的首尾帧模式（${durationSec}s），在右侧选择生成引擎后即可开始拍摄。`
+                  : `Using Storyboard frames setup (${durationSec}s). Pick an engine on the right to shoot.`}
+            </p>
+          </div>
+
+          {/* Takes Strip */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold tracking-wider text-slate-400">
+                {isZh ? '已拍镜头素材 (Takes)' : 'GENERATED TAKES'}
+              </span>
+              <span className="mono text-[10px] text-slate-500">
+                {savingEngine ? (isZh ? '正在保存引擎设置...' : 'Saving engine...') : '02_takes/'}
+              </span>
+            </div>
+            <div
+              className="flex items-center justify-center gap-2 rounded-xl border border-dashed py-6 text-xs text-slate-500"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              <Film className="h-4 w-4 opacity-70" />
+              <span>
+                {isZh
+                  ? '尚未生成任何视频片段，确认右侧生成引擎后点击「开始拍摄」'
+                  : 'No takes generated yet'}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Right: Read-only Storyboard Parameters + Engine Selection */}
+        <aside
+          className="flex flex-col gap-4 overflow-y-auto border-l p-4"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          {/* Section 1: Read-only Storyboard Setup */}
+          <div
+            className="space-y-3 rounded-xl border p-3.5"
+            style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-200">
+                {isZh ? '分镜拍摄要素（已锁定）' : 'Storyboard Setup'}
+              </span>
+              <button
+                type="button"
+                disabled={!activeShot}
+                onClick={handleEditInStoryboard}
+                className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px] font-medium text-blue-300 transition hover:bg-[#242a38] disabled:opacity-40"
+              >
+                <Pencil className="h-2.5 w-2.5" />
+                <span>{isZh ? '去分镜修改' : 'Edit in Storyboard'}</span>
+              </button>
+            </div>
+
+            {/* Mode & Duration Badges */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+              <span className="rounded-md border border-blue-500/35 bg-blue-500/15 px-2 py-0.5 font-medium text-blue-300">
+                {mode === 'ingredients'
+                  ? isZh
+                    ? '参考图模式 · V78'
+                    : 'Reference · V78'
+                  : isZh
+                    ? '首尾帧模式 · V80'
+                    : 'Frames · V80'}
+              </span>
+              <span className="mono rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-slate-200">
+                {isZh ? `时长 ${durationSec}s` : `${durationSec}s`}
+              </span>
+            </div>
+
+            {/* Read-only Reference Assets or Start/End Frames */}
+            {mode === 'ingredients' ? (
+              <div className="space-y-1.5">
+                <div className="text-[10px] text-slate-400">
+                  {isZh
+                    ? `参考素材 (${referenceAssets.length})`
+                    : `Reference Assets (${referenceAssets.length})`}
+                </div>
+                {referenceAssets.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-white/10 px-2.5 py-2 text-[10px] text-slate-500">
+                    {isZh ? '未在分镜中绑定参考素材' : 'No reference assets attached'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {referenceAssets.map((ref, idx) => {
+                      const url = buildAssetMediaUrl(
+                        ref.relPath,
+                        ref.source,
+                        activeProject?.projectId ?? null
+                      );
+                      const isImg = IMAGE_EXT_REGEX.test(ref.relPath);
+                      const isVid = VIDEO_EXT_REGEX.test(ref.relPath);
+                      const isAud = AUDIO_EXT_REGEX.test(ref.relPath);
+                      return (
+                        <div
+                          key={`${ref.assetId}-${ref.relPath}`}
+                          title={ref.title}
+                          className="relative overflow-hidden rounded-lg border border-white/10 bg-[#10141c]"
+                        >
+                          <div className="aspect-square w-full overflow-hidden">
+                            {isImg && url ? (
+                              <img
+                                src={url}
+                                alt={ref.title}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-slate-400">
+                                {isVid ? (
+                                  <Film className="h-4 w-4 text-sky-400" />
+                                ) : isAud ? (
+                                  <AudioWaveform className="h-4 w-4 text-emerald-400" />
+                                ) : isImg ? (
+                                  <ImageIcon className="h-4 w-4 text-blue-400" />
+                                ) : (
+                                  <FileText className="h-4 w-4 text-slate-400" />
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <span className="absolute top-0.5 left-0.5 rounded bg-black/75 px-1 text-[8px] font-semibold text-blue-300">
+                            {isZh ? `图${idx + 1}` : `#${idx + 1}`}
+                          </span>
+                          <div className="truncate bg-black/65 px-1 py-0.5 text-[8px] text-slate-300">
+                            {ref.title}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="text-[10px] text-slate-400">
+                  {isZh ? '首尾帧锚点' : 'Start & End Frames'}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="overflow-hidden rounded-lg border border-white/10 bg-[#10141c]">
+                    <div className="aspect-video w-full overflow-hidden bg-black/40 flex items-center justify-center">
+                      {startPreviewUrl ? (
+                        <img
+                          src={startPreviewUrl}
+                          alt="Start frame"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-slate-500">
+                          {isZh ? '未设首帧' : 'No Start'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate px-1.5 py-1 text-[9px] text-slate-300">
+                      {isZh ? '首帧' : 'Start'}
+                      {startFrameRelPath ? ` · ${startFrameRelPath.split('/').pop()}` : ''}
+                    </div>
+                  </div>
+                  <div className="overflow-hidden rounded-lg border border-white/10 bg-[#10141c]">
+                    <div className="aspect-video w-full overflow-hidden bg-black/40 flex items-center justify-center">
+                      {endPreviewUrl ? (
+                        <img
+                          src={endPreviewUrl}
+                          alt="End frame"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-slate-500">
+                          {isZh ? '未设尾帧' : 'No End'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate px-1.5 py-1 text-[9px] text-slate-300">
+                      {isZh ? '尾帧' : 'End'}
+                      {endFrameRelPath ? ` · ${endFrameRelPath.split('/').pop()}` : ''}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Read-only Prompt */}
+            <div className="space-y-1">
+              <div className="text-[10px] text-slate-400">{isZh ? '镜头提示词' : 'Shot Prompt'}</div>
+              <div className="max-h-28 overflow-y-auto rounded-lg border border-white/8 bg-[#0e121a] px-2.5 py-2 text-[11px] leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
+                {prompt || (
+                  <span className="text-slate-500">
+                    {isZh ? '尚未在分镜中填写提示词' : 'No prompt configured in Storyboard'}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Generation Engine (Only Editable Control in Shoot) */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+              <Cpu className="h-3.5 w-3.5 text-blue-400" />
+              <span>{isZh ? '生成引擎' : 'Generation Engine'}</span>
+            </div>
+
+            <div className="space-y-1.5">
+              {ENGINE_OPTIONS.map((opt) => {
+                const selected = engine === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={!activeShot || savingEngine}
+                    onClick={() => void handleEngineChange(opt.id)}
+                    className={`flex w-full flex-col rounded-xl border px-3 py-2 text-left transition disabled:opacity-50 ${
+                      selected
+                        ? 'border-blue-500/60 bg-blue-500/15 text-blue-100'
+                        : 'border-white/10 bg-[#11141b] text-slate-300 hover:border-white/20 hover:bg-[#171c27]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium">{isZh ? opt.zh : opt.en}</span>
+                      {selected && (
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
+                      )}
+                    </div>
+                    <span className="mt-0.5 text-[10px] text-slate-400">
+                      {isZh ? opt.descZh : opt.descEn}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Remote Workstation Selector (for ComfyUI / Tela / Auto) */}
+            {needsLocalWorkstation && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-1 text-[11px] font-medium text-slate-300">
+                    <Server className="h-3 w-3 text-slate-400" />
+                    <span>{isZh ? '远程算力节点' : 'Compute Workstation'}</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={loadingWorkstations}
+                    onClick={() => void loadWorkstations()}
+                    className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-slate-200"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingWorkstations ? 'animate-spin' : ''}`} />
+                    <span>{isZh ? '刷新' : 'Refresh'}</span>
+                  </button>
+                </div>
+                {workstations.length === 0 ? (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[10px] text-amber-200">
+                    {isZh
+                      ? '暂无已启用的算力节点，请前往「设置 → 算力工作站」配置。'
+                      : 'No enabled workstation. Configure one in Settings → Workstations.'}
+                  </div>
+                ) : (
+                  <SelectMenu
+                    className="block w-full"
+                    value={selectedWorkstationId}
+                    onChange={setSelectedWorkstationId}
+                    ariaLabel="Workstation"
+                    options={workstations.map((w) => ({
+                      value: w.id,
+                      label: `${w.name}${w.gpuModel ? ` · ${w.gpuModel}` : ''}`,
+                    }))}
+                    triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100"
+                  />
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-[10px] text-slate-500">
+            <div className="flex items-center gap-1.5 text-slate-300">
+              <Layers className="h-3 w-3 text-emerald-400" />
+              <span>{isZh ? '参数已与分镜同步 · Recipe Hash 去重' : 'Synced with Storyboard · Recipe Hash dedup'}</span>
+            </div>
+          </div>
+
+          <div className="mt-auto space-y-2 pt-1">
+            <button
+              type="button"
+              disabled={!activeShot}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-45"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{isZh ? '开始拍摄（提交生成）' : 'Shoot / Generate'}</span>
+            </button>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }

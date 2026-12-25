@@ -220,7 +220,7 @@ export function ShotEditorView(): React.JSX.Element {
       prompt: prompt.trim(),
       durationSec: cleanDuration,
       shootMode,
-      engine: 'comfyui',
+      engine: shot.brief?.engine ?? 'comfyui',
       ...(startFrameRelPath
         ? { startFrameRelPath, startFrameSource }
         : hadStartFrame

@@ -157,7 +157,7 @@ export const ShotReferenceAssetSchema = z.object({
 export type ShotReferenceAsset = z.infer<typeof ShotReferenceAssetSchema>;
 
 export const ShotBriefSchema = z.object({
-  prompt: z.string().max(16000).optional(),
+  prompt: z.string().max(32000).optional(),
   negativePrompt: z.string().max(2000).optional(),
   framing: z.string().max(64).optional(),
   cameraAngle: z.string().max(64).optional(),

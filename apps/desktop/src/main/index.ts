@@ -824,7 +824,13 @@ function registerIpcHandlers(): void {
         typeof rawObj.title === 'string' && rawObj.title.trim().length > 0
           ? rawObj.title.trim().slice(0, 200)
           : undefined;
-      const briefPatch = ShotBriefSchema.partial().parse(rawObj);
+      const parsedBrief = ShotBriefSchema.partial().safeParse(rawObj);
+      if (!parsedBrief.success) {
+        const firstIssue = parsedBrief.error.issues[0];
+        const field = firstIssue?.path?.join('.') || 'brief';
+        throw new Error(`镜头参数校验失败 (${field}): ${firstIssue?.message ?? '格式错误'}`);
+      }
+      const briefPatch = parsedBrief.data;
       const updated = await activeProjectDb.updateShotBrief(shotId, {
         ...briefPatch,
         ...(title !== undefined ? { title } : {}),

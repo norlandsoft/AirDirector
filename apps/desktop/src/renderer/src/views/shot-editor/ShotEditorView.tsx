@@ -269,9 +269,14 @@ export function ShotEditorView(): React.JSX.Element {
       });
       return true;
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const cleanMsg = rawMsg.replace(
+        /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i,
+        ''
+      );
       setSaveNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : String(err),
+        text: cleanMsg || rawMsg,
       });
       return false;
     } finally {

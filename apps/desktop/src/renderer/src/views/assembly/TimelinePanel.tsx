@@ -549,10 +549,6 @@ export function TimelinePanel({
           >
             <ZoomIn className="h-3.5 w-3.5" />
           </button>
-
-          <span className="mono ml-1 hidden rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] text-emerald-300 lg:inline">
-            FFmpeg concat -c copy
-          </span>
         </div>
       </div>
 

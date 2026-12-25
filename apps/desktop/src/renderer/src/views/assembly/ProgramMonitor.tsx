@@ -512,7 +512,7 @@ export function ProgramMonitor({
                 }${activeClip.clip.title}`
               : projectTitle}
           </span>
-          {transitionStyle.activeTransitionType !== 'none' ? (
+          {transitionStyle.activeTransitionType !== 'none' && (
             <span className="shrink-0 rounded border border-indigo-400/40 bg-indigo-500/20 px-1.5 py-0.5 mono text-[9px] text-indigo-200">
               {transitionStyle.activeTransitionType === 'cross-dissolve'
                 ? isZh
@@ -526,12 +526,6 @@ export function ProgramMonitor({
                     ? '平滑硬切'
                     : 'Smooth Cut'}
             </span>
-          ) : (
-            !compactBar && (
-              <span className="shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[9px] text-slate-400">
-                720p Proxy
-              </span>
-            )
           )}
         </div>
 

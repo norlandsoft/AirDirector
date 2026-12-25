@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   AudioWaveform,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
@@ -104,6 +105,7 @@ export function ShootView(): React.JSX.Element {
   const isZh = language === 'zh';
 
   const [filter, setFilter] = useState<QueueFilter>('all');
+  const [promptExpanded, setPromptExpanded] = useState(false);
   const [savingEngine, setSavingEngine] = useState(false);
   const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
   const [loadingWorkstations, setLoadingWorkstations] = useState(false);
@@ -903,16 +905,48 @@ export function ShootView(): React.JSX.Element {
               </div>
             )}
 
-            {/* Read-only Prompt */}
-            <div className="space-y-1">
-              <div className="text-[10px] text-slate-400">{isZh ? '镜头提示词' : 'Shot Prompt'}</div>
-              <div className="min-h-[132px] max-h-64 overflow-y-auto rounded-lg border border-white/8 bg-[#0e121a] px-3 py-2.5 text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
-                {prompt || (
-                  <span className="text-slate-500">
-                    {isZh ? '尚未在分镜中填写提示词' : 'No prompt configured in Storyboard'}
+            {/* Read-only Collapsible Prompt (collapsed by default) */}
+            <div className="overflow-hidden rounded-lg border border-white/8 bg-[#0e121a]">
+              <button
+                type="button"
+                onClick={() => setPromptExpanded((v) => !v)}
+                aria-expanded={promptExpanded}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-white/[0.03]"
+              >
+                <div className="flex min-w-0 items-center gap-1.5">
+                  {promptExpanded ? (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  )}
+                  <span className="shrink-0 text-[11px] font-medium text-slate-300">
+                    {isZh ? '镜头提示词' : 'Shot Prompt'}
                   </span>
-                )}
-              </div>
+                  {!promptExpanded && prompt && (
+                    <span className="truncate text-[10px] text-slate-500">
+                      {prompt.replace(/\s+/g, ' ').slice(0, 60)}
+                    </span>
+                  )}
+                </div>
+                <span className="shrink-0 text-[10px] text-slate-500">
+                  {promptExpanded
+                    ? isZh
+                      ? '收起'
+                      : 'Collapse'
+                    : isZh
+                      ? '展开'
+                      : 'Expand'}
+                </span>
+              </button>
+              {promptExpanded && (
+                <div className="min-h-[120px] max-h-64 overflow-y-auto border-t border-white/8 px-3 py-2.5 text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
+                  {prompt || (
+                    <span className="text-slate-500">
+                      {isZh ? '尚未在分镜中填写提示词' : 'No prompt configured in Storyboard'}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

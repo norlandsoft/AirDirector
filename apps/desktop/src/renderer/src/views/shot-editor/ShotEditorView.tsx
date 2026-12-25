@@ -113,7 +113,7 @@ export function ShotEditorView(): React.JSX.Element {
   // AI H3 prompt optimization state
   const [optimizing, setOptimizing] = useState(false);
   const [optimizeRunId, setOptimizeRunId] = useState<string | null>(null);
-  const [promptBeforeOptimize, setPromptBeforeOptimize] = useState<string | null>(null);
+  const [originalPrompt, setOriginalPrompt] = useState<string | null>(null);
   const [optimizeFeedback, setOptimizeFeedback] = useState<{
     tone: 'ok' | 'warn' | 'error';
     text: string;
@@ -149,9 +149,9 @@ export function ShotEditorView(): React.JSX.Element {
     setEndFrameRelPath(b.endFrameRelPath ?? null);
     setEndFrameSource(b.endFrameSource ?? 'local');
     setReferenceAssets(b.referenceAssets ?? []);
+    setOriginalPrompt(typeof b.originalPrompt === 'string' ? b.originalPrompt : null);
     setDirty(false);
     setSaveNotice(null);
-    setPromptBeforeOptimize(null);
     setOptimizeFeedback(null);
   }, [shot?.id]);
 
@@ -238,6 +238,7 @@ export function ShotEditorView(): React.JSX.Element {
 
     const hadStartFrame = Boolean(shot.brief?.startFrameRelPath);
     const hadEndFrame = Boolean(shot.brief?.endFrameRelPath);
+    const hadOriginalPrompt = typeof shot.brief?.originalPrompt === 'string';
 
     const patch: Partial<ShotBriefMeta> & { title?: string } = {
       title: title.trim() || `Shot ${String(shot.shotNo).padStart(3, '0')}`,
@@ -245,6 +246,11 @@ export function ShotEditorView(): React.JSX.Element {
       durationSec: cleanDuration,
       shootMode,
       engine: shot.brief?.engine ?? 'comfyui',
+      ...(originalPrompt !== null
+        ? { originalPrompt }
+        : hadOriginalPrompt
+          ? { originalPrompt: null }
+          : {}),
       ...(startFrameRelPath
         ? { startFrameRelPath, startFrameSource }
         : hadStartFrame
@@ -287,6 +293,7 @@ export function ShotEditorView(): React.JSX.Element {
     endFrameRelPath,
     endFrameSource,
     isZh,
+    originalPrompt,
     prompt,
     referenceAssets,
     saving,
@@ -448,7 +455,8 @@ export function ShotEditorView(): React.JSX.Element {
       const validation = validateH3PromptStructure(cleaned, shootMode);
       const hydrated = hydrateH3PromptChips(cleaned, shootMode, referenceAssets, isZh);
 
-      setPromptBeforeOptimize(prompt);
+      // Preserve the very first hand-written prompt across repeated AI optimizations & saves
+      setOriginalPrompt((prev) => (prev !== null ? prev : prompt));
       setPrompt(hydrated);
       setDirty(true);
 
@@ -489,11 +497,14 @@ export function ShotEditorView(): React.JSX.Element {
     }
   };
 
-  const handleUndoOptimize = (): void => {
-    if (promptBeforeOptimize === null) return;
-    setPrompt(promptBeforeOptimize);
-    setPromptBeforeOptimize(null);
-    setOptimizeFeedback(null);
+  const handleRestoreOriginalPrompt = (): void => {
+    if (originalPrompt === null) return;
+    setPrompt(originalPrompt);
+    setOriginalPrompt(null);
+    setOptimizeFeedback({
+      tone: 'ok',
+      text: isZh ? '已恢复原始手输提示词，点击「保存」即可生效。' : 'Restored original prompt. Click Save to persist.',
+    });
     setDirty(true);
   };
 
@@ -635,15 +646,19 @@ export function ShotEditorView(): React.JSX.Element {
             isZh={isZh}
             promptHeaderActions={
               <>
-                {promptBeforeOptimize !== null && !optimizing && (
+                {originalPrompt !== null && !optimizing && (
                   <button
                     type="button"
-                    onClick={handleUndoOptimize}
-                    title={isZh ? '恢复优化前的原始提示词' : 'Restore prompt before optimization'}
-                    className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-300 transition hover:bg-[#242a38] hover:text-slate-100"
+                    onClick={handleRestoreOriginalPrompt}
+                    title={
+                      isZh
+                        ? `恢复原始手输提示词：${originalPrompt.replace(/@\{\{[^|}]+\|([^}]+)\}\}/g, '[$1]').slice(0, 120)}`
+                        : `Restore original hand-written prompt: ${originalPrompt.slice(0, 120)}`
+                    }
+                    className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-amber-500/40 hover:bg-[#242a38] hover:text-amber-200"
                   >
                     <Undo2 className="h-3 w-3" />
-                    <span>{isZh ? '撤销优化' : 'Undo'}</span>
+                    <span>{isZh ? '恢复原始提示词' : 'Restore Original'}</span>
                   </button>
                 )}
                 <button

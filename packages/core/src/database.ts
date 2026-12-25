@@ -645,6 +645,9 @@ export class ProjectDB {
       if (briefPatch.seed === null) {
         delete nextBrief.seed;
       }
+      if (briefPatch.originalPrompt === null) {
+        delete nextBrief.originalPrompt;
+      }
 
       const nextTitle =
         nextTitleInput !== undefined

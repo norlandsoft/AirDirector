@@ -158,6 +158,8 @@ export type ShotReferenceAsset = z.infer<typeof ShotReferenceAssetSchema>;
 
 export const ShotBriefSchema = z.object({
   prompt: z.string().max(32000).optional(),
+  /** Preserves the user's original hand-written prompt prior to AI optimization so it can be restored anytime. */
+  originalPrompt: z.string().max(32000).nullable().optional(),
   negativePrompt: z.string().max(2000).optional(),
   framing: z.string().max(64).optional(),
   cameraAngle: z.string().max(64).optional(),

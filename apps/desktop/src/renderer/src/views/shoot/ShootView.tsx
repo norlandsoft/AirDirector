@@ -19,7 +19,6 @@ import {
 import {
   resolveShotShootMode,
   type ShootMode,
-  type ShotBriefMeta,
   type ShotRecord,
   type WorkstationRecord,
 } from '@airdirector/shared';
@@ -32,7 +31,7 @@ import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/Si
 import { useAppStore } from '../../stores/useAppStore';
 
 type QueueFilter = 'all' | 'pending' | 'review' | 'approved';
-type ShootEngine = NonNullable<ShotBriefMeta['engine']>;
+type ShootEngine = 'comfyui' | 'tela';
 
 const ENGINE_OPTIONS: Array<{
   id: ShootEngine;
@@ -45,8 +44,8 @@ const ENGINE_OPTIONS: Array<{
     id: 'comfyui',
     zh: 'ComfyUI（高精母版）',
     en: 'ComfyUI (Master)',
-    descZh: 'INT8 convrot 高保真工作流（V78 / V80）',
-    descEn: 'INT8 convrot high-fidelity workflow (V78 / V80)',
+    descZh: 'INT8 convrot 高保真视频生成',
+    descEn: 'INT8 convrot high-fidelity video generation',
   },
   {
     id: 'tela',
@@ -54,20 +53,6 @@ const ENGINE_OPTIONS: Array<{
     en: 'Tela (Fast Draft)',
     descZh: 'Blackwell + Spark 稀疏注意力极速出片',
     descEn: 'Blackwell + Spark sparse-attention fast draft',
-  },
-  {
-    id: 'minimax-h3',
-    zh: 'MiniMax-H3（云端）',
-    en: 'MiniMax-H3 (Cloud)',
-    descZh: '云端 API 直出（受预算护栏控制）',
-    descEn: 'Cloud API generation with budget guardrails',
-  },
-  {
-    id: 'auto',
-    zh: '自动路由（Auto）',
-    en: 'Auto Route',
-    descZh: '按节点在线状态自动选择最佳引擎',
-    descEn: 'Automatically picks best available backend',
   },
 ];
 
@@ -178,7 +163,7 @@ export function ShootView(): React.JSX.Element {
   const startFrameSource = brief?.startFrameSource ?? 'local';
   const endFrameRelPath = brief?.endFrameRelPath ?? null;
   const endFrameSource = brief?.endFrameSource ?? 'local';
-  const engine: ShootEngine = brief?.engine ?? 'comfyui';
+  const engine: ShootEngine = brief?.engine === 'tela' ? 'tela' : 'comfyui';
 
   // Keyboard shortcuts: Cmd+[ / Cmd+] to step Prev / Next shot
   useEffect(() => {
@@ -215,18 +200,15 @@ export function ShootView(): React.JSX.Element {
   const engineLabelMap: Record<ShootEngine, string> = {
     comfyui: 'ComfyUI',
     tela: 'Tela',
-    'minimax-h3': 'MiniMax-H3',
-    auto: 'Auto',
   };
-  const workflowCode = mode === 'ingredients' ? 'V78' : 'V80';
   const activeWorkflowLabel =
     mode === 'ingredients'
       ? isZh
-        ? `${engineLabelMap[engine]} · ${workflowCode}（参考图生视频）`
-        : `${engineLabelMap[engine]} · ${workflowCode} (Reference)`
+        ? `${engineLabelMap[engine]} · 参考图模式`
+        : `${engineLabelMap[engine]} · Reference`
       : isZh
-        ? `${engineLabelMap[engine]} · ${workflowCode}（首尾帧生视频）`
-        : `${engineLabelMap[engine]} · ${workflowCode} (Start/End Frames)`;
+        ? `${engineLabelMap[engine]} · 首尾帧模式`
+        : `${engineLabelMap[engine]} · Frames`;
   const activeChapterCode = activeShot ? chapterCodeById.get(activeShot.chapterId) ?? null : null;
 
   const selectShot = (shot: ShotRecord): void => {
@@ -258,7 +240,7 @@ export function ShootView(): React.JSX.Element {
     activeProject?.projectId ?? null
   );
 
-  const needsLocalWorkstation = engine === 'comfyui' || engine === 'tela' || engine === 'auto';
+  const needsLocalWorkstation = true;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -439,7 +421,7 @@ export function ShootView(): React.JSX.Element {
                 </button>
               </div>
               <span className="mono rounded-full border border-blue-500/35 bg-blue-500/12 px-2.5 py-0.5 text-[10px] font-medium text-blue-300">
-                {engineLabelMap[engine]} · {workflowCode} · {durationSec}s
+                {engineLabelMap[engine]} · {mode === 'ingredients' ? (isZh ? '参考图模式' : 'Reference') : (isZh ? '首尾帧模式' : 'Frames')} · {durationSec}s
               </span>
             </div>
           </div>
@@ -500,35 +482,31 @@ export function ShootView(): React.JSX.Element {
             className="space-y-3 rounded-xl border p-3.5"
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
+            {/* Mode & Duration Badges + Edit in Storyboard */}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-200">
-                {isZh ? '分镜拍摄要素（已锁定）' : 'Storyboard Setup'}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                <span className="rounded-md border border-blue-500/35 bg-blue-500/15 px-2 py-0.5 font-medium text-blue-300">
+                  {mode === 'ingredients'
+                    ? isZh
+                      ? '参考图模式'
+                      : 'Reference'
+                    : isZh
+                      ? '首尾帧模式'
+                      : 'Frames'}
+                </span>
+                <span className="mono rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-slate-200">
+                  {isZh ? `时长 ${durationSec}s` : `${durationSec}s`}
+                </span>
+              </div>
               <button
                 type="button"
                 disabled={!activeShot}
                 onClick={handleEditInStoryboard}
-                className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px] font-medium text-blue-300 transition hover:bg-[#242a38] disabled:opacity-40"
+                className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px] font-medium text-blue-300 transition hover:bg-[#242a38] disabled:opacity-40"
               >
                 <Pencil className="h-2.5 w-2.5" />
                 <span>{isZh ? '去分镜修改' : 'Edit in Storyboard'}</span>
               </button>
-            </div>
-
-            {/* Mode & Duration Badges */}
-            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-              <span className="rounded-md border border-blue-500/35 bg-blue-500/15 px-2 py-0.5 font-medium text-blue-300">
-                {mode === 'ingredients'
-                  ? isZh
-                    ? '参考图模式 · V78'
-                    : 'Reference · V78'
-                  : isZh
-                    ? '首尾帧模式 · V80'
-                    : 'Frames · V80'}
-              </span>
-              <span className="mono rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-slate-200">
-                {isZh ? `时长 ${durationSec}s` : `${durationSec}s`}
-              </span>
             </div>
 
             {/* Read-only Reference Assets or Start/End Frames */}
@@ -644,7 +622,7 @@ export function ShootView(): React.JSX.Element {
             {/* Read-only Prompt */}
             <div className="space-y-1">
               <div className="text-[10px] text-slate-400">{isZh ? '镜头提示词' : 'Shot Prompt'}</div>
-              <div className="max-h-28 overflow-y-auto rounded-lg border border-white/8 bg-[#0e121a] px-2.5 py-2 text-[11px] leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
+              <div className="min-h-[132px] max-h-64 overflow-y-auto rounded-lg border border-white/8 bg-[#0e121a] px-3 py-2.5 text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
                 {prompt || (
                   <span className="text-slate-500">
                     {isZh ? '尚未在分镜中填写提示词' : 'No prompt configured in Storyboard'}
@@ -745,7 +723,7 @@ export function ShootView(): React.JSX.Element {
               className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-45"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>{isZh ? '开始拍摄（提交生成）' : 'Shoot / Generate'}</span>
+              <span>{isZh ? '开始拍摄' : 'Shoot'}</span>
             </button>
           </div>
         </aside>

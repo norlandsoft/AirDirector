@@ -2,19 +2,29 @@ import {
   Captions,
   Film,
   PanelRightClose,
+  RotateCcw,
   Sliders,
   Volume2,
 } from 'lucide-react';
+import type { TimelineVideoClip, VideoTransitionType } from '@airdirector/shared';
 import {
   formatTimecode,
+  MIN_CLIP_DURATION_MS,
+  type RenderedVideoClip,
   type RightDockTab,
   type SubtitleCue,
-  type TimelineClip,
   type TrackId,
   type TracksStateMap,
 } from './types';
 
 const DB_MARKS = ['0', '-5', '-10', '-15', '-20', '-30', '-45', '-60'];
+const SPEED_PRESETS = [0.5, 1, 1.5, 2] as const;
+const TRANSITION_OPTIONS: Array<{ value: VideoTransitionType; zh: string; en: string }> = [
+  { value: 'none', zh: '无转场', en: 'None' },
+  { value: 'cross-dissolve', zh: '交叉叠化', en: 'Cross Dissolve' },
+  { value: 'dip-black', zh: '黑场过渡', en: 'Dip to Black' },
+  { value: 'smooth-cut', zh: '平滑硬切', en: 'Smooth Cut' },
+];
 
 interface InspectorMixerPanelProps {
   isZh: boolean;
@@ -23,7 +33,7 @@ interface InspectorMixerPanelProps {
   activeTab: RightDockTab;
   onTabChange: (tab: RightDockTab) => void;
   onCollapse: () => void;
-  activeClip: TimelineClip | null;
+  activeClip: RenderedVideoClip | null;
   activeSubtitle: SubtitleCue | null;
   playing: boolean;
   playheadSec: number;
@@ -31,6 +41,8 @@ interface InspectorMixerPanelProps {
   onMasterVolumeChange: (val: number) => void;
   tracksState: TracksStateMap;
   onToggleTrackMute: (track: TrackId) => void;
+  onUpdateClip: (clipId: string, patch: Partial<TimelineVideoClip>) => void;
+  onResetClip: (clipId: string) => void;
 }
 
 export function InspectorMixerPanel({
@@ -48,6 +60,8 @@ export function InspectorMixerPanel({
   onMasterVolumeChange,
   tracksState,
   onToggleTrackMute,
+  onUpdateClip,
+  onResetClip,
 }: InspectorMixerPanelProps): React.JSX.Element {
   const compact = widthPx < 255;
 
@@ -58,10 +72,10 @@ export function InspectorMixerPanel({
     { id: 'mixer', icon: Sliders, zh: '混音', en: 'Mixer' },
   ];
 
-  // Deterministic preview meter animation while playing
   const levelFor = (seed: number, muted: boolean): number => {
     if (!playing || muted) return 0;
-    const raw = 38 + Math.sin(playheadSec * (6 + seed * 1.7) + seed) * 28 + Math.cos(playheadSec * 4.3) * 10;
+    const raw =
+      38 + Math.sin(playheadSec * (6 + seed * 1.7) + seed) * 28 + Math.cos(playheadSec * 4.3) * 10;
     return Math.min(94, Math.max(12, raw * masterVolume));
   };
 
@@ -119,78 +133,218 @@ export function InspectorMixerPanel({
                 <div className="rounded-lg border border-white/8 bg-[#11141b] p-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="mono text-[10px] font-semibold text-blue-300">
-                      {activeClip.chapterCode}-S{String(activeClip.shot.shotNo).padStart(2, '0')}
+                      {activeClip.chapterCode}
+                      {activeClip.shot
+                        ? `-S${String(activeClip.shot.shotNo).padStart(2, '0')}`
+                        : ` #${activeClip.index + 1}`}
                     </span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[9px] font-medium ${
-                        activeClip.shot.status === 'approved'
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-300'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() => onResetClip(activeClip.clip.id)}
+                      title={isZh ? '重置片段裁剪与变换参数' : 'Reset Clip Trim & Transform'}
+                      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] text-slate-400 transition hover:bg-white/8 hover:text-slate-200"
                     >
-                      {activeClip.shot.status === 'approved'
-                        ? isZh
-                          ? '已锁定'
-                          : 'Locked'
-                        : isZh
-                          ? '待锁定'
-                          : 'Pending'}
-                    </span>
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      <span>{isZh ? '重置' : 'Reset'}</span>
+                    </button>
                   </div>
                   <div className="mt-1 truncate text-xs font-medium text-slate-200">
-                    {activeClip.shot.title ?? `Shot ${activeClip.shot.shotNo}`}
+                    {activeClip.clip.title}
                   </div>
                 </div>
 
-                {/* Timing / In-Out */}
-                <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    {isZh ? '时间与裁剪 (In / Out)' : 'Timing & Trim'}
+                {/* Timing & Source Trim */}
+                <div className="space-y-2.5 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      {isZh ? '裁剪与变速 (Trim & Speed)' : 'Trim & Speed'}
+                    </span>
+                    <span className="mono text-[10px] text-blue-300">
+                      {activeClip.durationSec.toFixed(2)}s
+                    </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-[10px]">
-                    <div className="rounded bg-white/5 px-2 py-1.5">
-                      <div className="text-[9px] text-slate-500">{isZh ? '入点 (In)' : 'In Point'}</div>
-                      <div className="mono mt-0.5 text-slate-200">
-                        {formatTimecode(activeClip.startSec, fps)}
-                      </div>
+
+                  {/* Trim In */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">{isZh ? '入点裁剪 (In)' : 'Trim In'}</span>
+                      <span className="mono text-slate-200">
+                        {formatTimecode(activeClip.clip.trimInMs / 1000, fps)}
+                      </span>
                     </div>
-                    <div className="rounded bg-white/5 px-2 py-1.5">
-                      <div className="text-[9px] text-slate-500">{isZh ? '出点 (Out)' : 'Out Point'}</div>
-                      <div className="mono mt-0.5 text-slate-200">
-                        {formatTimecode(activeClip.endSec, fps)}
-                      </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0, activeClip.clip.trimOutMs - MIN_CLIP_DURATION_MS)}
+                      step={50}
+                      value={activeClip.clip.trimInMs}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.clip.id, { trimInMs: Number(e.target.value) })
+                      }
+                      className="h-1 w-full accent-blue-500"
+                    />
+                  </div>
+
+                  {/* Trim Out */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">{isZh ? '出点裁剪 (Out)' : 'Trim Out'}</span>
+                      <span className="mono text-slate-200">
+                        {formatTimecode(activeClip.clip.trimOutMs / 1000, fps)}
+                      </span>
                     </div>
+                    <input
+                      type="range"
+                      min={activeClip.clip.trimInMs + MIN_CLIP_DURATION_MS}
+                      max={activeClip.clip.sourceDurationMs}
+                      step={50}
+                      value={activeClip.clip.trimOutMs}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.clip.id, { trimOutMs: Number(e.target.value) })
+                      }
+                      className="h-1 w-full accent-blue-500"
+                    />
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
-                    <span>{isZh ? '片段时长' : 'Duration'}</span>
-                    <span className="mono text-slate-200">{activeClip.durationSec.toFixed(2)}s</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span>{isZh ? '播放变速' : 'Speed'}</span>
-                    <span className="mono text-slate-200">100%</span>
+
+                  {/* Speed */}
+                  <div className="space-y-1 pt-0.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">{isZh ? '播放变速' : 'Speed'}</span>
+                      <span className="mono text-slate-200">
+                        {Math.round(activeClip.clip.speed * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.25}
+                      max={4}
+                      step={0.05}
+                      value={activeClip.clip.speed}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.clip.id, { speed: Number(e.target.value) })
+                      }
+                      className="h-1 w-full accent-blue-500"
+                    />
+                    <div className="grid grid-cols-4 gap-1 pt-0.5">
+                      {SPEED_PRESETS.map((sp) => (
+                        <button
+                          key={sp}
+                          type="button"
+                          onClick={() => onUpdateClip(activeClip.clip.id, { speed: sp })}
+                          className={`rounded py-0.5 mono text-[9px] transition ${
+                            Math.abs(activeClip.clip.speed - sp) < 0.01
+                              ? 'bg-blue-500/25 text-blue-300 border border-blue-500/40'
+                              : 'bg-white/5 text-slate-400 border border-transparent hover:text-slate-200'
+                          }`}
+                        >
+                          {sp}x
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
-                {/* Transform summary */}
-                <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+                {/* Transform */}
+                <div className="space-y-2.5 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                     {isZh ? '画面变换 (Transform)' : 'Transform'}
                   </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">{isZh ? '缩放 (Zoom)' : 'Zoom'}</span>
+                      <span className="mono text-slate-200">
+                        {Math.round(activeClip.clip.zoom * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.5}
+                      step={0.05}
+                      value={activeClip.clip.zoom}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.clip.id, { zoom: Number(e.target.value) })
+                      }
+                      className="h-1 w-full accent-blue-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">{isZh ? '不透明度' : 'Opacity'}</span>
+                      <span className="mono text-slate-200">
+                        {Math.round(activeClip.clip.opacity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={activeClip.clip.opacity}
+                      onChange={(e) =>
+                        onUpdateClip(activeClip.clip.id, { opacity: Number(e.target.value) })
+                      }
+                      className="h-1 w-full accent-blue-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Transitions */}
+                <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    {isZh ? '片头 / 片尾转场' : 'Clip Transitions'}
+                  </div>
                   <div className="grid grid-cols-2 gap-2 text-[10px]">
-                    <div className="flex items-center justify-between rounded bg-white/5 px-2 py-1">
-                      <span className="text-slate-500">{isZh ? '缩放' : 'Zoom'}</span>
-                      <span className="mono text-slate-200">1.00</span>
-                    </div>
-                    <div className="flex items-center justify-between rounded bg-white/5 px-2 py-1">
-                      <span className="text-slate-500">{isZh ? '不透明度' : 'Opacity'}</span>
-                      <span className="mono text-slate-200">100%</span>
-                    </div>
+                    <label className="space-y-1">
+                      <span className="text-[9px] text-slate-500">{isZh ? '入场转场' : 'In'}</span>
+                      <select
+                        value={activeClip.clip.transitionIn.type}
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.clip.id, {
+                            transitionIn: {
+                              type: e.target.value as VideoTransitionType,
+                              durationMs: activeClip.clip.transitionIn.durationMs || 500,
+                            },
+                          })
+                        }
+                        className="w-full rounded border border-white/10 bg-[#151820] px-1.5 py-1 text-[10px] text-slate-200 outline-none focus:border-blue-500"
+                      >
+                        {TRANSITION_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {isZh ? opt.zh : opt.en}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[9px] text-slate-500">{isZh ? '出场转场' : 'Out'}</span>
+                      <select
+                        value={activeClip.clip.transitionOut.type}
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.clip.id, {
+                            transitionOut: {
+                              type: e.target.value as VideoTransitionType,
+                              durationMs: activeClip.clip.transitionOut.durationMs || 500,
+                            },
+                          })
+                        }
+                        className="w-full rounded border border-white/10 bg-[#151820] px-1.5 py-1 text-[10px] text-slate-200 outline-none focus:border-blue-500"
+                      >
+                        {TRANSITION_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {isZh ? opt.zh : opt.en}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 </div>
               </>
             ) : (
               <div className="rounded-lg border border-dashed border-white/10 p-5 text-center text-[11px] text-slate-500">
-                {isZh ? '在时间线中选中片段以查看视频参数' : 'Select a clip on the timeline to inspect'}
+                {isZh ? '在时间线中选中片段以调整剪辑参数' : 'Select a clip on the timeline to inspect'}
               </div>
             )}
           </div>
@@ -249,10 +403,14 @@ export function InspectorMixerPanel({
                 <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="font-semibold text-amber-300">
-                      {activeSubtitle.chapterCode}-S{String(activeSubtitle.shotNo).padStart(2, '0')}
+                      {activeSubtitle.chapterCode}
+                      {activeSubtitle.shotNo !== null
+                        ? `-S${String(activeSubtitle.shotNo).padStart(2, '0')}`
+                        : ''}
                     </span>
                     <span className="mono text-slate-500">
-                      {formatTimecode(activeSubtitle.startSec, fps).slice(3)} – {formatTimecode(activeSubtitle.endSec, fps).slice(3)}
+                      {formatTimecode(activeSubtitle.startSec, fps).slice(3)} –{' '}
+                      {formatTimecode(activeSubtitle.endSec, fps).slice(3)}
                     </span>
                   </div>
                   <div className="rounded border border-white/10 bg-black/25 p-2 text-[11px] leading-relaxed text-slate-200">
@@ -328,7 +486,6 @@ export function InspectorMixerPanel({
                 );
               })}
 
-              {/* Master L/R */}
               <div className="flex flex-col items-center justify-between gap-1.5 border-l border-white/8 pl-1.5">
                 <span className="mono text-[9px] font-semibold text-blue-300">M1</span>
                 <div className="flex flex-1 w-full items-end justify-center gap-1 py-1">

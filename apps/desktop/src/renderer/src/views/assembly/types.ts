@@ -1,4 +1,8 @@
-import type { ShotRecord } from '@airdirector/shared';
+import type {
+  ShotRecord,
+  TimelineVideoClip,
+  VideoTransitionType,
+} from '@airdirector/shared';
 
 export type EditTool = 'select' | 'trim' | 'razor';
 export type LeftDockTab = 'media' | 'audio' | 'subtitles' | 'effects';
@@ -17,8 +21,10 @@ export interface TrackToggleState {
 
 export type TracksStateMap = Record<TrackId, TrackToggleState>;
 
-export interface TimelineClip {
-  shot: ShotRecord;
+export interface RenderedVideoClip {
+  clip: TimelineVideoClip;
+  shot: ShotRecord | null;
+  index: number;
   startSec: number;
   durationSec: number;
   endSec: number;
@@ -27,12 +33,12 @@ export interface TimelineClip {
 
 export interface SubtitleCue {
   id: string;
-  shotId: string;
+  shotId: string | null;
   startSec: number;
   endSec: number;
   text: string;
   chapterCode: string;
-  shotNo: number;
+  shotNo: number | null;
 }
 
 export interface EditLayoutPrefs {
@@ -41,6 +47,8 @@ export interface EditLayoutPrefs {
   timelineRatio: number;
   rightOpen: boolean;
 }
+
+export const MIN_CLIP_DURATION_MS = 200;
 
 export const DEFAULT_LAYOUT_PREFS: EditLayoutPrefs = {
   leftWidth: 272,
@@ -90,7 +98,8 @@ export function loadEditLayoutPrefs(): EditLayoutPrefs {
         LAYOUT_LIMITS.minTimelineRatio,
         LAYOUT_LIMITS.maxTimelineRatio
       ),
-      rightOpen: typeof parsed.rightOpen === 'boolean' ? parsed.rightOpen : DEFAULT_LAYOUT_PREFS.rightOpen,
+      rightOpen:
+        typeof parsed.rightOpen === 'boolean' ? parsed.rightOpen : DEFAULT_LAYOUT_PREFS.rightOpen,
     };
   } catch {
     return DEFAULT_LAYOUT_PREFS;
@@ -136,6 +145,170 @@ export function buildProjectMediaUrl(
 ): string | null {
   if (!projectId || !relPath) return null;
   return `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`;
+}
+
+export function getClipDurationSec(clip: TimelineVideoClip): number {
+  const sourceSpanMs = Math.max(MIN_CLIP_DURATION_MS, clip.trimOutMs - clip.trimInMs);
+  const safeSpeed = clamp(clip.speed || 1, 0.25, 4);
+  return Math.max(MIN_CLIP_DURATION_MS / 1000, sourceSpanMs / safeSpeed / 1000);
+}
+
+export function createVideoClipFromShot(shot: ShotRecord, suffix?: string): TimelineVideoClip {
+  const sourceDurationMs = Math.max(
+    MIN_CLIP_DURATION_MS,
+    Math.round((shot.brief?.durationSec ?? 5) * 1000)
+  );
+  const trimInMs = clamp(shot.inMs ?? 0, 0, sourceDurationMs - MIN_CLIP_DURATION_MS);
+  const trimOutMs =
+    shot.outMs && shot.outMs > trimInMs && shot.outMs <= sourceDurationMs
+      ? shot.outMs
+      : sourceDurationMs;
+
+  return {
+    id: suffix ? `vclip-${shot.id}-${suffix}` : `vclip-${shot.id}`,
+    shotId: shot.id,
+    chapterId: shot.chapterId,
+    title: shot.title?.trim() || `Shot ${shot.shotNo}`,
+    mediaRelPath: null,
+    sourceDurationMs,
+    trimInMs,
+    trimOutMs,
+    speed: 1,
+    zoom: 1,
+    opacity: 1,
+    volume: 1,
+    transitionIn: { type: 'none', durationMs: 500 },
+    transitionOut: { type: 'none', durationMs: 500 },
+  };
+}
+
+export function buildRenderedVideoClips(
+  videoClips: TimelineVideoClip[],
+  shotById: Map<string, ShotRecord>,
+  chapterCodeById: Map<string, string>,
+  fallbackUnit: string
+): RenderedVideoClip[] {
+  let cursor = 0;
+  return videoClips.map((clip, index) => {
+    const shot = clip.shotId ? (shotById.get(clip.shotId) ?? null) : null;
+    const durationSec = getClipDurationSec(clip);
+    const chId = clip.chapterId ?? shot?.chapterId ?? '';
+    const chapterCode = chapterCodeById.get(chId) ?? fallbackUnit;
+    const rendered: RenderedVideoClip = {
+      clip,
+      shot,
+      index,
+      startSec: cursor,
+      durationSec,
+      endSec: cursor + durationSec,
+      chapterCode,
+    };
+    cursor += durationSec;
+    return rendered;
+  });
+}
+
+export function splitVideoClipAtSec(
+  clips: TimelineVideoClip[],
+  clipId: string,
+  timelineSec: number
+): { nextClips: TimelineVideoClip[]; rightClipId: string } | null {
+  let cursorSec = 0;
+  const idx = clips.findIndex((c) => {
+    const dur = getClipDurationSec(c);
+    const hit = c.id === clipId;
+    if (!hit) cursorSec += dur;
+    return hit;
+  });
+  if (idx === -1) return null;
+
+  const target = clips[idx];
+  const durSec = getClipDurationSec(target);
+  const offsetSec = timelineSec - cursorSec;
+  const minSec = MIN_CLIP_DURATION_MS / 1000;
+  if (offsetSec < minSec || durSec - offsetSec < minSec) return null;
+
+  const safeSpeed = clamp(target.speed || 1, 0.25, 4);
+  const splitSourceMs = Math.round(target.trimInMs + offsetSec * 1000 * safeSpeed);
+  if (
+    splitSourceMs - target.trimInMs < MIN_CLIP_DURATION_MS ||
+    target.trimOutMs - splitSourceMs < MIN_CLIP_DURATION_MS
+  ) {
+    return null;
+  }
+
+  const rightClipId = `${target.id}-cut-${Date.now().toString(36)}`;
+  const leftClip: TimelineVideoClip = {
+    ...target,
+    trimOutMs: splitSourceMs,
+    transitionOut: { type: 'none', durationMs: 500 },
+  };
+  const rightClip: TimelineVideoClip = {
+    ...target,
+    id: rightClipId,
+    trimInMs: splitSourceMs,
+    transitionIn: { type: 'none', durationMs: 500 },
+  };
+
+  const nextClips = [...clips];
+  nextClips.splice(idx, 1, leftClip, rightClip);
+  return { nextClips, rightClipId };
+}
+
+export function trimVideoClipEdge(
+  clips: TimelineVideoClip[],
+  clipId: string,
+  edge: 'in' | 'out',
+  deltaSourceMs: number
+): TimelineVideoClip[] {
+  return clips.map((clip) => {
+    if (clip.id !== clipId) return clip;
+    if (edge === 'in') {
+      const nextIn = clamp(
+        Math.round(clip.trimInMs + deltaSourceMs),
+        0,
+        clip.trimOutMs - MIN_CLIP_DURATION_MS
+      );
+      return { ...clip, trimInMs: nextIn };
+    }
+    const nextOut = clamp(
+      Math.round(clip.trimOutMs + deltaSourceMs),
+      clip.trimInMs + MIN_CLIP_DURATION_MS,
+      clip.sourceDurationMs
+    );
+    return { ...clip, trimOutMs: nextOut };
+  });
+}
+
+export function reorderVideoClips(
+  clips: TimelineVideoClip[],
+  clipId: string,
+  targetIndex: number
+): TimelineVideoClip[] {
+  const fromIdx = clips.findIndex((c) => c.id === clipId);
+  if (fromIdx === -1) return clips;
+  const clamped = clamp(targetIndex, 0, clips.length - 1);
+  if (fromIdx === clamped) return clips;
+  const next = [...clips];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(clamped, 0, moved);
+  return next;
+}
+
+export function updateVideoClipTransition(
+  clips: TimelineVideoClip[],
+  clipId: string,
+  edge: 'in' | 'out',
+  type: VideoTransitionType,
+  durationMs = 500
+): TimelineVideoClip[] {
+  return clips.map((clip) => {
+    if (clip.id !== clipId) return clip;
+    if (edge === 'in') {
+      return { ...clip, transitionIn: { type, durationMs } };
+    }
+    return { ...clip, transitionOut: { type, durationMs } };
+  });
 }
 
 export const INITIAL_TRACKS_STATE: TracksStateMap = {

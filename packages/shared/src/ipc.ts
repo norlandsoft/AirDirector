@@ -38,6 +38,10 @@ import type {
   UpdateScriptUnitMetaInput,
 } from './script.js';
 import type {
+  EditTimelineDoc,
+  EditTimelineDocInput,
+} from './timeline.js';
+import type {
   ChapterRecord,
   ProjectScriptDoc,
   ProjectScriptDocInput,
@@ -105,6 +109,8 @@ export const IPC_CHANNELS = {
   SHOOT_GENERATE_SHOT: 'shoot:generateShot',
   SHOOT_CANCEL_GENERATION: 'shoot:cancelGeneration',
   SHOOT_GENERATION_PROGRESS: 'shoot:generationProgress',
+  EDIT_TIMELINE_GET: 'edit:getTimeline',
+  EDIT_TIMELINE_SAVE: 'edit:saveTimeline',
   SCRIPT_GET: 'script:get',
   SCRIPT_SAVE: 'script:save',
   SCRIPT_GET_INDEX: 'script:getIndex',
@@ -217,6 +223,8 @@ export interface AirDirectorBridgeApi {
   generateShotVideo(input: ShootShotInput): Promise<ShootShotResult>;
   cancelShotGeneration(jobId: string): Promise<boolean>;
   onShootGenerationProgress(cb: (progress: ShootGenerationProgress) => void): () => void;
+  getEditTimeline(): Promise<EditTimelineDoc | null>;
+  saveEditTimeline(doc: EditTimelineDocInput): Promise<EditTimelineDoc>;
   getProjectScript(): Promise<ProjectScriptDoc | null>;
   saveProjectScript(doc: ProjectScriptDocInput): Promise<ProjectScriptDoc>;
   getScriptIndex(): Promise<ProjectScriptIndexV2 | null>;

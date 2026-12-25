@@ -18,8 +18,8 @@ import {
 } from 'lucide-react';
 import {
   formatTimecode,
+  type RenderedVideoClip,
   type SubtitleCue,
-  type TimelineClip,
   type ViewerZoom,
 } from './types';
 
@@ -29,7 +29,7 @@ interface ProgramMonitorProps {
   aspectRatio: number;
   resolutionLabel: string;
   projectTitle: string;
-  activeClip: TimelineClip | null;
+  activeClip: RenderedVideoClip | null;
   activeVideoUrl: string | null;
   activeSubtitle: SubtitleCue | null;
   subtitlesMuted: boolean;
@@ -40,6 +40,10 @@ interface ProgramMonitorProps {
   loop: boolean;
   volume: number;
   rightOpen: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   onToggleRight: () => void;
   onTogglePlay: () => void;
   onToggleLoop: () => void;
@@ -64,6 +68,10 @@ export function ProgramMonitor({
   loop,
   volume,
   rightOpen,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onToggleRight,
   onTogglePlay,
   onToggleLoop,
@@ -77,7 +85,6 @@ export function ProgramMonitor({
   const [showSubtitleOverlay, setShowSubtitleOverlay] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Measure the available monitor stage so the aspect-ratio box always fits cleanly without clipping
   useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -91,15 +98,18 @@ export function ProgramMonitor({
     return () => ro.disconnect();
   }, []);
 
-  // Keep <video> synced with playhead & play state when a real take file exists
+  // Sync <video> to clip trimInMs + speed + playhead
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !activeClip || !activeVideoUrl) return;
-    video.volume = volume;
-    const clipOffsetSec = Math.max(0, playheadSec - activeClip.startSec);
-    if (Math.abs(video.currentTime - clipOffsetSec) > 0.25) {
+    video.volume = Math.min(1, Math.max(0, volume * activeClip.clip.volume));
+    video.playbackRate = Math.min(4, Math.max(0.25, activeClip.clip.speed || 1));
+    const timelineOffsetSec = Math.max(0, playheadSec - activeClip.startSec);
+    const targetSourceSec =
+      activeClip.clip.trimInMs / 1000 + timelineOffsetSec * (activeClip.clip.speed || 1);
+    if (Math.abs(video.currentTime - targetSourceSec) > 0.25) {
       try {
-        video.currentTime = clipOffsetSec;
+        video.currentTime = targetSourceSec;
       } catch {
         // Ignore seek before metadata loaded
       }
@@ -129,7 +139,6 @@ export function ProgramMonitor({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Compute pixel-exact fitted frame dimensions
   const pad = 20;
   const availW = Math.max(160, stageSize.width - pad);
   const availH = Math.max(90, stageSize.height - pad);
@@ -144,6 +153,8 @@ export function ProgramMonitor({
 
   const compactBar = stageSize.width > 0 && stageSize.width < 520;
   const effectiveMuted = volume <= 0.001;
+  const clipZoom = activeClip?.clip.zoom ?? 1;
+  const clipOpacity = activeClip?.clip.opacity ?? 1;
 
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#0d1016]">
@@ -155,7 +166,11 @@ export function ProgramMonitor({
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium text-slate-200">
             {activeClip
-              ? `${activeClip.chapterCode} · S${String(activeClip.shot.shotNo).padStart(2, '0')} ${activeClip.shot.title ?? ''}`
+              ? `${activeClip.chapterCode} · ${
+                  activeClip.shot
+                    ? `S${String(activeClip.shot.shotNo).padStart(2, '0')} `
+                    : `#${activeClip.index + 1} `
+                }${activeClip.clip.title}`
               : projectTitle}
           </span>
           {!compactBar && (
@@ -166,7 +181,6 @@ export function ProgramMonitor({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {/* Zoom Fit selector */}
           <div className="hidden items-center rounded border border-white/10 bg-[#151820] p-0.5 text-[9px] sm:flex">
             {(['fit', '50', '100'] as ViewerZoom[]).map((z) => (
               <button
@@ -230,12 +244,22 @@ export function ProgramMonitor({
               src={activeVideoUrl}
               playsInline
               muted={effectiveMuted}
-              className={`h-full w-full ${viewerZoom === '100' ? 'object-cover' : 'object-contain'} bg-black`}
+              style={{
+                transform: `scale(${clipZoom})`,
+                opacity: clipOpacity,
+              }}
+              className={`h-full w-full transition-opacity duration-100 ${
+                viewerZoom === '100' ? 'object-cover' : 'object-contain'
+              } bg-black`}
             />
           ) : (
             <button
               type="button"
               onClick={onTogglePlay}
+              style={{
+                transform: `scale(${clipZoom})`,
+                opacity: clipOpacity,
+              }}
               className="group flex flex-col items-center justify-center px-4 text-center focus:outline-none"
             >
               <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300 transition group-hover:border-blue-400/50 group-hover:bg-blue-500/15 group-hover:text-blue-200">
@@ -247,14 +271,15 @@ export function ProgramMonitor({
               </div>
               <div className="mt-2 max-w-full truncate text-xs font-medium text-slate-300">
                 {activeClip
-                  ? activeClip.shot.title ?? `Shot ${activeClip.shot.shotNo}`
+                  ? activeClip.clip.title
                   : isZh
                     ? '未选中片段'
                     : 'No clip selected'}
               </div>
               <div className="mono mt-0.5 text-[10px] text-slate-500">
                 {resolutionLabel}
-                {activeClip?.shot.brief?.framing ? ` · ${activeClip.shot.brief.framing}` : ''}
+                {activeClip?.shot?.brief?.framing ? ` · ${activeClip.shot.brief.framing}` : ''}
+                {activeClip && activeClip.clip.speed !== 1 ? ` · ${activeClip.clip.speed}x` : ''}
               </div>
             </button>
           )}
@@ -279,15 +304,19 @@ export function ProgramMonitor({
         <div className="flex items-center gap-0.5">
           <button
             type="button"
+            disabled={!canUndo}
+            onClick={onUndo}
             title={isZh ? '撤销 (⌘Z)' : 'Undo (⌘Z)'}
-            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200 disabled:opacity-35 disabled:hover:bg-transparent"
           >
             <Undo2 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
+            disabled={!canRedo}
+            onClick={onRedo}
             title={isZh ? '重做 (⇧⌘Z)' : 'Redo (⇧⌘Z)'}
-            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200 disabled:opacity-35 disabled:hover:bg-transparent"
           >
             <Redo2 className="h-3.5 w-3.5" />
           </button>
@@ -372,7 +401,11 @@ export function ProgramMonitor({
             title={effectiveMuted ? (isZh ? '取消静音' : 'Unmute') : isZh ? '静音' : 'Mute'}
             className="rounded p-1 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
           >
-            {effectiveMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            {effectiveMuted ? (
+              <VolumeX className="h-3.5 w-3.5" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5" />
+            )}
           </button>
 
           {!compactBar && (

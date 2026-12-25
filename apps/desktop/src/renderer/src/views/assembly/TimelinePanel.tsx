@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Scissors,
   SlidersHorizontal,
+  SplitSquareHorizontal,
   Trash2,
   ZoomIn,
   ZoomOut,
@@ -20,8 +21,8 @@ import type { ChapterRecord } from '@airdirector/shared';
 import {
   formatTimecode,
   type EditTool,
+  type RenderedVideoClip,
   type SubtitleCue,
-  type TimelineClip,
   type TrackId,
   type TracksStateMap,
 } from './types';
@@ -31,10 +32,10 @@ interface TimelinePanelProps {
   fps: number;
   heightPx: number;
   chapters: ChapterRecord[];
-  clips: TimelineClip[];
+  clips: RenderedVideoClip[];
   subtitleCues: SubtitleCue[];
   chapterCodeById: Map<string, string>;
-  activeClip: TimelineClip | null;
+  activeClip: RenderedVideoClip | null;
   playheadSec: number;
   totalDurationSec: number;
   tool: EditTool;
@@ -47,7 +48,13 @@ interface TimelinePanelProps {
   onToggleLinked: () => void;
   onZoomChange: (zoom: number) => void;
   onSeek: (sec: number) => void;
-  onSelectClip: (shotId: string, startSec: number) => void;
+  onSelectClip: (clipId: string, startSec: number) => void;
+  onSplitClipAtSec: (clipId: string, timelineSec: number) => void;
+  onSplitAtPlayhead: () => void;
+  onTrimClipEdgeLive: (clipId: string, edge: 'in' | 'out', deltaSourceMs: number) => void;
+  onTrimClipCommit: () => void;
+  onReorderClip: (clipId: string, targetIndex: number) => void;
+  onDeleteSelectedClip: () => void;
   onToggleTrackFlag: (track: TrackId, flag: 'muted' | 'solo' | 'locked') => void;
   onQuickOpenLeftTab: (tab: 'audio' | 'subtitles') => void;
 }
@@ -89,6 +96,12 @@ export function TimelinePanel({
   onZoomChange,
   onSeek,
   onSelectClip,
+  onSplitClipAtSec,
+  onSplitAtPlayhead,
+  onTrimClipEdgeLive,
+  onTrimClipCommit,
+  onReorderClip,
+  onDeleteSelectedClip,
   onToggleTrackFlag,
   onQuickOpenLeftTab,
 }: TimelinePanelProps): React.JSX.Element {
@@ -97,7 +110,11 @@ export function TimelinePanel({
   const headersScrollRef = useRef<HTMLDivElement | null>(null);
   const [viewportWidth, setViewportWidth] = useState(760);
 
-  // Adaptively measure the timeline lane viewport so track width fills ultrawide monitors & supports Fit-to-View
+  // Interactive V1 states (Blade hover preview + Drag reorder indicator)
+  const [razorHoverSec, setRazorHoverSec] = useState<number | null>(null);
+  const [draggingClipId, setDraggingClipId] = useState<string | null>(null);
+  const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
+
   useLayoutEffect(() => {
     const el = tracksScrollRef.current;
     if (!el) return;
@@ -111,6 +128,7 @@ export function TimelinePanel({
   const pxPerSec = 36 * zoom;
   const trackWidthPx = Math.max(viewportWidth, Math.round(totalDurationSec * pxPerSec) + 96);
   const playheadLeftPx = Math.min(trackWidthPx, Math.round(playheadSec * pxPerSec));
+  const v1Locked = tracksState.v1.locked;
 
   const tickStepSec = zoom >= 1.6 ? 2 : zoom <= 0.65 ? 10 : 5;
   const rulerTicks = useMemo(() => {
@@ -135,7 +153,6 @@ export function TimelinePanel({
     onZoomChange(nextZoom);
   };
 
-  // Keep left track headers vertically aligned with scrollable track lanes
   const handleTracksScroll = (): void => {
     if (tracksScrollRef.current && headersScrollRef.current) {
       headersScrollRef.current.scrollTop = tracksScrollRef.current.scrollTop;
@@ -146,6 +163,44 @@ export function TimelinePanel({
     if (tracksScrollRef.current && headersScrollRef.current) {
       tracksScrollRef.current.scrollTop = headersScrollRef.current.scrollTop;
     }
+  };
+
+  const startEdgeTrim = (
+    e: React.MouseEvent,
+    clip: RenderedVideoClip,
+    edge: 'in' | 'out'
+  ): void => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (v1Locked) return;
+    let lastX = e.clientX;
+    const speed = clip.clip.speed || 1;
+    const onMove = (ev: MouseEvent): void => {
+      const dx = ev.clientX - lastX;
+      if (Math.abs(dx) < 1) return;
+      lastX = ev.clientX;
+      const deltaTimelineSec = dx / pxPerSec;
+      const deltaSourceMs = deltaTimelineSec * 1000 * speed;
+      onTrimClipEdgeLive(clip.clip.id, edge, deltaSourceMs);
+    };
+    const onUp = (): void => {
+      onTrimClipCommit();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const resolveRazorSec = (clientX: number, clip: RenderedVideoClip): number => {
+    const el = rulerRef.current;
+    if (!el) return clip.startSec + clip.durationSec / 2;
+    const rect = el.getBoundingClientRect();
+    let sec = Math.max(0, (clientX - rect.left) / pxPerSec);
+    if (snap && Math.abs((sec - playheadSec) * pxPerSec) <= 10) {
+      sec = playheadSec;
+    }
+    return sec;
   };
 
   return (
@@ -166,7 +221,7 @@ export function TimelinePanel({
           <button
             type="button"
             onClick={() => onToolChange('select')}
-            title={isZh ? '选择工具 (A)' : 'Selection Mode (A)'}
+            title={isZh ? '选择 / 拖拽排序工具 (A)' : 'Selection / Reorder Mode (A)'}
             className={`rounded p-1.5 transition ${
               tool === 'select' ? 'bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:bg-white/5'
             }`}
@@ -176,7 +231,7 @@ export function TimelinePanel({
           <button
             type="button"
             onClick={() => onToolChange('trim')}
-            title={isZh ? '修剪工具 (T)' : 'Trim Edit Mode (T)'}
+            title={isZh ? '边缘裁剪工具 (T)' : 'Trim Edit Mode (T)'}
             className={`rounded p-1.5 transition ${
               tool === 'trim' ? 'bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:bg-white/5'
             }`}
@@ -186,12 +241,21 @@ export function TimelinePanel({
           <button
             type="button"
             onClick={() => onToolChange('razor')}
-            title={isZh ? '刀片切分 (B)' : 'Blade Edit Mode (B)'}
+            title={isZh ? '刀片切分工具 (B)' : 'Blade Edit Mode (B)'}
             className={`rounded p-1.5 transition ${
-              tool === 'razor' ? 'bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:bg-white/5'
+              tool === 'razor' ? 'bg-red-500/20 text-red-300' : 'text-slate-400 hover:bg-white/5'
             }`}
           >
             <Scissors className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={v1Locked || !activeClip}
+            onClick={onSplitAtPlayhead}
+            title={isZh ? '在播放头处切分当前片段 (⌘B)' : 'Split at Playhead (⌘B)'}
+            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200 disabled:opacity-35"
+          >
+            <SplitSquareHorizontal className="h-3.5 w-3.5" />
           </button>
 
           <span className="mx-1 h-4 w-px bg-white/10" />
@@ -218,15 +282,16 @@ export function TimelinePanel({
           </button>
           <button
             type="button"
-            title={isZh ? '移除选中片段' : 'Delete Clip'}
-            className="rounded p-1.5 text-slate-400 transition hover:bg-red-500/15 hover:text-red-400"
+            disabled={v1Locked || !activeClip}
+            onClick={onDeleteSelectedClip}
+            title={isZh ? '波纹删除选中片段 (Delete)' : 'Ripple Delete Clip (Delete)'}
+            className="rounded p-1.5 text-slate-400 transition hover:bg-red-500/15 hover:text-red-400 disabled:opacity-35"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
 
           <span className="mx-1 hidden h-4 w-px bg-white/10 md:inline-block" />
 
-          {/* Quick Jump to Voiceover / BGM / Subtitles */}
           <div className="hidden items-center gap-1 md:flex">
             <button
               type="button"
@@ -260,7 +325,7 @@ export function TimelinePanel({
           <button
             type="button"
             onClick={handleFitToView}
-            title={isZh ? '缩放至全片适配窗口 (Shift+Z)' : 'Fit Timeline to View (Shift+Z)'}
+            title={isZh ? '缩放至全片适配窗口' : 'Fit Timeline to View'}
             className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
           >
             <Maximize className="h-3.5 w-3.5" />
@@ -300,14 +365,13 @@ export function TimelinePanel({
         </div>
       </div>
 
-      {/* Multi-Track Grid: Sticky Ruler/Cache + Synchronized Vertically Scrollable Tracks */}
+      {/* Multi-Track Grid */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Column: Track Headers */}
         <div
           className="flex w-36 shrink-0 flex-col border-r select-none"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
-          {/* Sticky Header Top: Timecode & Cache label */}
           <div
             className="flex h-6 shrink-0 items-center border-b px-2.5 mono text-[9px] text-slate-400"
             style={{ borderColor: 'var(--border-subtle)' }}
@@ -321,7 +385,6 @@ export function TimelinePanel({
             {isZh ? '章节缓存' : 'CACHE'}
           </div>
 
-          {/* Scrollable Track Headers */}
           <div
             ref={headersScrollRef}
             onScroll={handleHeadersScroll}
@@ -389,7 +452,7 @@ export function TimelinePanel({
           </div>
         </div>
 
-        {/* Right Column: Scrollable Timeline Lanes (horizontal + vertical) */}
+        {/* Right Column: Scrollable Timeline Lanes */}
         <div
           ref={tracksScrollRef}
           onScroll={handleTracksScroll}
@@ -431,7 +494,7 @@ export function TimelinePanel({
                   </div>
                 ) : (
                   chapters.map((ch) => {
-                    const chClips = clips.filter((c) => c.shot.chapterId === ch.id);
+                    const chClips = clips.filter((c) => c.clip.chapterId === ch.id);
                     const chDur = chClips.reduce((sum, c) => sum + c.durationSec, 0) || 5;
                     const cached = ch.cacheStatus === 'cached';
                     return (
@@ -459,54 +522,150 @@ export function TimelinePanel({
               </div>
             </div>
 
-            {/* V1 Video Track */}
+            {/* V1 Video Track (Interactive: Select/Reorder, Trim Handles, Blade Split, Transitions) */}
             <div
-              className={`relative h-14 border-b border-white/8 p-1 ${tracksState.v1.muted ? 'opacity-40' : ''}`}
+              onMouseLeave={() => setRazorHoverSec(null)}
+              className={`relative h-14 border-b border-white/8 p-1 ${
+                tracksState.v1.muted ? 'opacity-40' : ''
+              } ${tool === 'razor' && !v1Locked ? 'cursor-crosshair' : ''}`}
             >
               {clips.length === 0 ? (
                 <div className="flex h-full items-center px-3 text-[11px] text-slate-600">
                   {isZh
-                    ? '导入分镜并拍摄后，片段将自动排布至 V1 轨道'
-                    : 'Shots auto-populate V1 once imported'}
+                    ? '导入分镜或从左侧媒体池点击 + 追加片段至 V1 轨道'
+                    : 'Import storyboard or click + in Media Pool to add clips to V1'}
                 </div>
               ) : (
-                clips.map((clip) => {
-                  const selected = activeClip?.shot.id === clip.shot.id;
+                clips.map((item) => {
+                  const selected = activeClip?.clip.id === item.clip.id;
+                  const showTrimHandles = !v1Locked && (selected || tool === 'trim');
+                  const isApproved = item.shot?.status === 'approved';
+                  const hasTransIn = item.clip.transitionIn.type !== 'none';
+                  const hasTransOut = item.clip.transitionOut.type !== 'none';
+                  const isDropTarget = dropTargetIdx === item.index && draggingClipId !== item.clip.id;
+
                   return (
-                    <button
-                      key={clip.shot.id}
-                      type="button"
-                      onClick={() => onSelectClip(clip.shot.id, clip.startSec)}
-                      style={{
-                        left: `${clip.startSec * pxPerSec + 2}px`,
-                        width: `${Math.max(48, clip.durationSec * pxPerSec - 4)}px`,
+                    <div
+                      key={item.clip.id}
+                      draggable={!v1Locked && tool === 'select'}
+                      onDragStart={(e) => {
+                        if (v1Locked || tool !== 'select') return;
+                        setDraggingClipId(item.clip.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', item.clip.id);
                       }}
-                      className={`absolute top-1.5 bottom-1.5 flex flex-col justify-between overflow-hidden rounded-md border px-2 py-1 text-left transition ${
+                      onDragOver={(e) => {
+                        if (!draggingClipId || v1Locked) return;
+                        e.preventDefault();
+                        setDropTargetIdx(item.index);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggingClipId && !v1Locked) {
+                          onReorderClip(draggingClipId, item.index);
+                        }
+                        setDraggingClipId(null);
+                        setDropTargetIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingClipId(null);
+                        setDropTargetIdx(null);
+                      }}
+                      onMouseMove={(e) => {
+                        if (tool === 'razor' && !v1Locked) {
+                          setRazorHoverSec(resolveRazorSec(e.clientX, item));
+                        }
+                      }}
+                      onClick={(e) => {
+                        if (tool === 'razor' && !v1Locked) {
+                          e.stopPropagation();
+                          onSplitClipAtSec(item.clip.id, resolveRazorSec(e.clientX, item));
+                          return;
+                        }
+                        onSelectClip(item.clip.id, item.startSec);
+                      }}
+                      style={{
+                        left: `${item.startSec * pxPerSec + 2}px`,
+                        width: `${Math.max(44, item.durationSec * pxPerSec - 4)}px`,
+                      }}
+                      className={`group absolute top-1.5 bottom-1.5 flex flex-col justify-between overflow-hidden rounded-md border px-2 py-1 text-left transition ${
+                        draggingClipId === item.clip.id ? 'opacity-50' : ''
+                      } ${
+                        isDropTarget ? 'ring-2 ring-sky-400' : ''
+                      } ${
                         selected
                           ? 'border-blue-400 bg-blue-600/30 ring-1 ring-blue-400/50'
-                          : clip.shot.status === 'approved'
+                          : isApproved
                             ? 'border-emerald-500/40 bg-emerald-900/30 hover:border-emerald-400'
                             : 'border-white/15 bg-[#1e2636] hover:border-blue-400/60'
                       }`}
                     >
+                      {/* Transition In visual marker */}
+                      {hasTransIn && (
+                        <div
+                          title={`${isZh ? '入场转场' : 'In'}: ${item.clip.transitionIn.type}`}
+                          className="pointer-events-none absolute left-0 top-0 bottom-0 w-2.5 bg-gradient-to-r from-indigo-400/55 to-transparent"
+                        />
+                      )}
+                      {/* Transition Out visual marker */}
+                      {hasTransOut && (
+                        <div
+                          title={`${isZh ? '出场转场' : 'Out'}: ${item.clip.transitionOut.type}`}
+                          className="pointer-events-none absolute right-0 top-0 bottom-0 w-2.5 bg-gradient-to-l from-indigo-400/55 to-transparent"
+                        />
+                      )}
+
+                      {/* Left Trim Handle */}
+                      {showTrimHandles && (
+                        <div
+                          onMouseDown={(e) => startEdgeTrim(e, item, 'in')}
+                          title={isZh ? '拖拽裁剪入点 (Trim In)' : 'Drag to Trim In'}
+                          className="absolute left-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize bg-blue-400/0 hover:bg-blue-400/70"
+                        />
+                      )}
+
                       <div className="flex items-center justify-between gap-1">
                         <span className="mono truncate text-[9px] font-semibold text-white/90">
-                          {clip.chapterCode}-S{String(clip.shot.shotNo).padStart(2, '0')}
+                          {item.chapterCode}
+                          {item.shot
+                            ? `-S${String(item.shot.shotNo).padStart(2, '0')}`
+                            : ` #${item.index + 1}`}
                         </span>
-                        <span className="mono text-[9px] text-white/60">{clip.durationSec}s</span>
+                        <span className="mono shrink-0 text-[9px] text-white/65">
+                          {item.durationSec.toFixed(1)}s
+                          {item.clip.speed !== 1 ? `·${item.clip.speed}x` : ''}
+                        </span>
                       </div>
-                      <span className="truncate text-[10px] text-white/85">
-                        {clip.shot.title ?? `Shot ${clip.shot.shotNo}`}
-                      </span>
-                    </button>
+                      <span className="truncate text-[10px] text-white/85">{item.clip.title}</span>
+
+                      {/* Right Trim Handle */}
+                      {showTrimHandles && (
+                        <div
+                          onMouseDown={(e) => startEdgeTrim(e, item, 'out')}
+                          title={isZh ? '拖拽裁剪出点 (Trim Out)' : 'Drag to Trim Out'}
+                          className="absolute right-0 top-0 bottom-0 z-10 w-2 cursor-ew-resize bg-blue-400/0 hover:bg-blue-400/70"
+                        />
+                      )}
+                    </div>
                   );
                 })
+              )}
+
+              {/* Razor Hover Cut Guide */}
+              {tool === 'razor' && !v1Locked && razorHoverSec !== null && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-0 bottom-0 z-20 w-[1.5px] bg-red-400/90"
+                  style={{ left: `${Math.round(razorHoverSec * pxPerSec)}px` }}
+                />
               )}
             </div>
 
             {/* A1 Voiceover Track */}
             <div
-              className={`relative h-11 border-b border-white/8 p-1 ${tracksState.a1.muted ? 'opacity-40' : ''}`}
+              className={`relative h-11 border-b border-white/8 p-1 ${
+                tracksState.a1.muted ? 'opacity-40' : ''
+              }`}
             >
               <div
                 style={{ width: `${Math.max(180, totalDurationSec * pxPerSec - 4)}px` }}
@@ -514,43 +673,51 @@ export function TimelinePanel({
               >
                 <span className="mono shrink-0">A1</span>
                 <span className="truncate">
-                  {isZh ? '主旁白 / 角色配音轨（可导入或 AI 配音）' : 'Master Voiceover & Dialogue'}
+                  {isZh ? '主旁白 / 角色配音轨（Phase 3 接入）' : 'Master Voiceover & Dialogue'}
                 </span>
               </div>
             </div>
 
             {/* A2 BGM Track */}
             <div
-              className={`relative h-10 border-b border-white/8 p-1 ${tracksState.a2.muted ? 'opacity-40' : ''}`}
+              className={`relative h-10 border-b border-white/8 p-1 ${
+                tracksState.a2.muted ? 'opacity-40' : ''
+              }`}
             >
               <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
-                {isZh ? 'A2 · 拖入或从左侧音频库添加背景配乐 (BGM)' : 'A2 · Add background music from Audio bin'}
+                {isZh ? 'A2 · 背景配乐 (BGM)' : 'A2 · Background Music'}
               </div>
             </div>
 
             {/* A3 SFX Track */}
             <div
-              className={`relative h-10 border-b border-white/8 p-1 ${tracksState.a3.muted ? 'opacity-40' : ''}`}
+              className={`relative h-10 border-b border-white/8 p-1 ${
+                tracksState.a3.muted ? 'opacity-40' : ''
+              }`}
             >
               <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
-                {isZh ? 'A3 · 环境音与转场音效 (SFX)' : 'A3 · Ambience & sound effects'}
+                {isZh ? 'A3 · 环境音与转场音效 (SFX)' : 'A3 · Ambience & SFX'}
               </div>
             </div>
 
             {/* S1 Subtitles Track */}
             <div
-              className={`relative h-10 border-b border-white/8 p-1 ${tracksState.s1.muted ? 'opacity-40' : ''}`}
+              className={`relative h-10 border-b border-white/8 p-1 ${
+                tracksState.s1.muted ? 'opacity-40' : ''
+              }`}
             >
               {subtitleCues.length === 0 ? (
                 <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
-                  {isZh ? 'S1 · 字幕轨（支持分镜台词同步、ASR 识别与 SRT 导入）' : 'S1 · Subtitle track (sync dialogue / ASR / SRT)'}
+                  {isZh
+                    ? 'S1 · 字幕轨（支持分镜台词同步、ASR 识别与 SRT 导入）'
+                    : 'S1 · Subtitle track (dialogue / ASR / SRT)'}
                 </div>
               ) : (
                 subtitleCues.map((cue) => (
                   <button
                     key={cue.id}
                     type="button"
-                    onClick={() => onSelectClip(cue.shotId, cue.startSec)}
+                    onClick={() => onSeek(cue.startSec)}
                     style={{
                       left: `${cue.startSec * pxPerSec + 2}px`,
                       width: `${Math.max(48, (cue.endSec - cue.startSec) * pxPerSec - 4)}px`,

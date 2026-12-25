@@ -105,10 +105,12 @@ import {
   queryGlobalAssets,
   queryProjectAssets,
   readBootstrapWorkspaceDir,
+  readEditTimeline,
   readProjectJson,
   relinkGlobalOffline,
   relinkProjectAssetsOffline,
   resolveWorkspaceLayout,
+  saveEditTimeline,
   saveGeneratedGlobalAsset,
   saveGeneratedProjectAsset,
   scanProjects,
@@ -925,6 +927,22 @@ function registerIpcHandlers(): void {
       return true;
     }
   );
+
+  ipcMain.handle(IPC_CHANNELS.EDIT_TIMELINE_GET, () => {
+    if (!activeProjectRoot) return null;
+    try {
+      return readEditTimeline(activeProjectRoot);
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EDIT_TIMELINE_SAVE, (_e, doc: unknown) => {
+    if (!activeProjectRoot) {
+      throw new Error('No active project open');
+    }
+    return saveEditTimeline(activeProjectRoot, doc as Parameters<typeof saveEditTimeline>[1]);
+  });
 
   ipcMain.handle(IPC_CHANNELS.SCRIPT_GET, () => {
     if (!activeProjectRoot) return null;

@@ -6,6 +6,7 @@ export * from './settings-db.js';
 export * from './platform-workspace.js';
 export * from './workspace.js';
 export * from './script-service.js';
+export * from './timeline-service.js';
 export * from './guardrails.js';
 export * from './chapter-cache.js';
 export * from './archive.js';

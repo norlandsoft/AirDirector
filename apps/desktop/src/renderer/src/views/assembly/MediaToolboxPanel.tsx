@@ -13,15 +13,15 @@ import {
   Volume2,
   Wand2,
 } from 'lucide-react';
-import type { ShotRecord } from '@airdirector/shared';
+import type { ShotRecord, VideoTransitionType } from '@airdirector/shared';
 import { SidebarCollapseButton } from '../../components/SidebarToggle';
 import {
   formatTimecode,
   type LeftDockTab,
   type PoolFilter,
   type PoolView,
+  type RenderedVideoClip,
   type SubtitleCue,
-  type TimelineClip,
 } from './types';
 
 interface MediaToolboxPanelProps {
@@ -32,22 +32,28 @@ interface MediaToolboxPanelProps {
   onTabChange: (tab: LeftDockTab) => void;
   onCollapse: () => void;
   shots: ShotRecord[];
-  clips: TimelineClip[];
+  clips: RenderedVideoClip[];
   subtitleCues: SubtitleCue[];
-  activeClip: TimelineClip | null;
+  activeClip: RenderedVideoClip | null;
   chapterCodeById: Map<string, string>;
   onSelectShot: (shotId: string, jumpToStartSec?: number) => void;
+  onAppendShotToTimeline: (shot: ShotRecord) => void;
+  onApplyTransition: (edge: 'in' | 'out', type: VideoTransitionType, durationMs: number) => void;
   onGoToShoot: () => void;
   onJumpToTime: (sec: number) => void;
 }
 
-const EFFECTS_PRESETS = [
-  { id: 'cross-dissolve', zh: '交叉叠化', en: 'Cross Dissolve', category: 'video', duration: '0.5s' },
-  { id: 'dip-black', zh: '黑场过渡', en: 'Dip to Black', category: 'video', duration: '0.8s' },
-  { id: 'smooth-cut', zh: '平滑硬切', en: 'Smooth Cut', category: 'video', duration: '0.2s' },
-  { id: 'const-power', zh: '音频等功率淡入淡出', en: 'Constant Power', category: 'audio', duration: '0.5s' },
-  { id: 'exp-fade', zh: '音频指数衰减', en: 'Exponential Fade', category: 'audio', duration: '1.0s' },
-] as const;
+const VIDEO_TRANSITIONS: Array<{
+  id: VideoTransitionType;
+  zh: string;
+  en: string;
+  durationMs: number;
+}> = [
+  { id: 'cross-dissolve', zh: '交叉叠化', en: 'Cross Dissolve', durationMs: 500 },
+  { id: 'dip-black', zh: '黑场过渡', en: 'Dip to Black', durationMs: 800 },
+  { id: 'smooth-cut', zh: '平滑硬切', en: 'Smooth Cut', durationMs: 250 },
+  { id: 'none', zh: '清除转场', en: 'Remove Transition', durationMs: 0 },
+];
 
 export function MediaToolboxPanel({
   isZh,
@@ -62,12 +68,15 @@ export function MediaToolboxPanel({
   activeClip,
   chapterCodeById,
   onSelectShot,
+  onAppendShotToTimeline,
+  onApplyTransition,
   onGoToShoot,
   onJumpToTime,
 }: MediaToolboxPanelProps): React.JSX.Element {
   const [poolQuery, setPoolQuery] = useState('');
   const [poolView, setPoolView] = useState<PoolView>('list');
   const [poolFilter, setPoolFilter] = useState<PoolFilter>('all');
+  const [transitionEdge, setTransitionEdge] = useState<'in' | 'out'>('in');
 
   const compact = widthPx < 245;
 
@@ -102,7 +111,7 @@ export function MediaToolboxPanel({
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Top Tab Strip (DaVinci Media Pool / Audio / Subtitles / Effects) */}
+      {/* Top Tab Strip */}
       <div
         className="flex h-9 shrink-0 items-center justify-between gap-1 border-b px-2"
         style={{ borderColor: 'var(--border-subtle)' }}
@@ -201,76 +210,97 @@ export function MediaToolboxPanel({
             ) : poolView === 'list' ? (
               <div className="space-y-1">
                 {poolShots.map((shot) => {
-                  const active = activeClip?.shot.id === shot.id;
+                  const active = activeClip?.clip.shotId === shot.id;
                   const dur = shot.brief?.durationSec ?? 5;
                   return (
-                    <button
+                    <div
                       key={shot.id}
-                      type="button"
-                      onClick={() => {
-                        const match = clips.find((c) => c.shot.id === shot.id);
-                        onSelectShot(shot.id, match?.startSec);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left transition ${
+                      className={`group flex w-full items-center justify-between gap-1.5 rounded-md border px-2 py-1.5 transition ${
                         active
                           ? 'border-blue-500/45 bg-blue-500/15 text-blue-200'
                           : 'border-transparent text-slate-300 hover:bg-white/5'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                              shot.status === 'approved' ? 'bg-emerald-400' : 'bg-amber-400'
-                            }`}
-                          />
-                          <span className="mono shrink-0 text-[10px] opacity-70">
-                            {chapterCodeById.get(shot.chapterId)
-                              ? `${chapterCodeById.get(shot.chapterId)}-`
-                              : ''}
-                            S{String(shot.shotNo).padStart(2, '0')}
-                          </span>
-                          <span className="truncate text-[11px] font-medium">
-                            {shot.title ?? `Shot ${shot.shotNo}`}
-                          </span>
-                        </div>
-                      </div>
-                      <span className="mono shrink-0 text-[10px] text-slate-500">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const match = clips.find((c) => c.clip.shotId === shot.id);
+                          onSelectShot(shot.id, match?.startSec);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            shot.status === 'approved' ? 'bg-emerald-400' : 'bg-amber-400'
+                          }`}
+                        />
+                        <span className="mono shrink-0 text-[10px] opacity-70">
+                          {chapterCodeById.get(shot.chapterId)
+                            ? `${chapterCodeById.get(shot.chapterId)}-`
+                            : ''}
+                          S{String(shot.shotNo).padStart(2, '0')}
+                        </span>
+                        <span className="truncate text-[11px] font-medium">
+                          {shot.title ?? `Shot ${shot.shotNo}`}
+                        </span>
+                      </button>
+
+                      <span className="mono shrink-0 text-[10px] text-slate-500 group-hover:hidden">
                         {formatTimecode(dur, fps).slice(3)}
                       </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => onAppendShotToTimeline(shot)}
+                        title={isZh ? '追加到 V1 时间线末尾' : 'Append to V1 Timeline'}
+                        className="hidden shrink-0 items-center justify-center rounded bg-blue-500/20 p-0.5 text-blue-300 hover:bg-blue-500/35 group-hover:flex"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
                   );
                 })}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-1.5">
                 {poolShots.map((shot) => {
-                  const active = activeClip?.shot.id === shot.id;
+                  const active = activeClip?.clip.shotId === shot.id;
                   const dur = shot.brief?.durationSec ?? 5;
                   return (
-                    <button
+                    <div
                       key={shot.id}
-                      type="button"
-                      onClick={() => {
-                        const match = clips.find((c) => c.shot.id === shot.id);
-                        onSelectShot(shot.id, match?.startSec);
-                      }}
-                      className={`flex flex-col overflow-hidden rounded-lg border text-left transition ${
+                      className={`group relative flex flex-col overflow-hidden rounded-lg border transition ${
                         active
                           ? 'border-blue-500 bg-blue-500/15'
                           : 'border-white/10 bg-[#11141b] hover:border-white/25'
                       }`}
                     >
-                      <div className="flex h-11 items-center justify-center bg-black/30 mono text-[10px] text-slate-500">
-                        S{String(shot.shotNo).padStart(2, '0')}
-                      </div>
-                      <div className="p-1.5">
-                        <div className="truncate text-[10px] font-medium text-slate-200">
-                          {shot.title ?? `Shot ${shot.shotNo}`}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const match = clips.find((c) => c.clip.shotId === shot.id);
+                          onSelectShot(shot.id, match?.startSec);
+                        }}
+                        className="text-left"
+                      >
+                        <div className="flex h-11 items-center justify-center bg-black/30 mono text-[10px] text-slate-500">
+                          S{String(shot.shotNo).padStart(2, '0')}
                         </div>
-                        <div className="mono mt-0.5 text-[9px] text-slate-500">{dur}s</div>
-                      </div>
-                    </button>
+                        <div className="p-1.5">
+                          <div className="truncate text-[10px] font-medium text-slate-200">
+                            {shot.title ?? `Shot ${shot.shotNo}`}
+                          </div>
+                          <div className="mono mt-0.5 text-[9px] text-slate-500">{dur}s</div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAppendShotToTimeline(shot)}
+                        title={isZh ? '追加到 V1 时间线' : 'Append to V1'}
+                        className="absolute right-1 top-1 hidden h-5 w-5 items-center justify-center rounded bg-blue-600/90 text-white shadow hover:bg-blue-500 group-hover:flex"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -331,7 +361,7 @@ export function MediaToolboxPanel({
 
           <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[10px] text-slate-500">
             <Volume2 className="mx-auto mb-1.5 h-4 w-4 opacity-60" />
-            {isZh ? '音频资产挂载与波形渲染将在配音配乐阶段接入' : 'Audio linking & waveforms coming in Audio phase'}
+            {isZh ? '音频挂载与混音预览将在 Phase 3 接入' : 'Audio linking & mixing coming in Phase 3'}
           </div>
         </div>
       )}
@@ -357,13 +387,13 @@ export function MediaToolboxPanel({
               </div>
             ) : (
               subtitleCues.map((cue) => {
-                const isActive = activeClip?.shot.id === cue.shotId;
+                const isActive = cue.shotId !== null && activeClip?.clip.shotId === cue.shotId;
                 return (
                   <button
                     key={cue.id}
                     type="button"
                     onClick={() => {
-                      onSelectShot(cue.shotId, cue.startSec);
+                      if (cue.shotId) onSelectShot(cue.shotId, cue.startSec);
                       onJumpToTime(cue.startSec);
                     }}
                     className={`w-full rounded-md border p-2 text-left transition ${
@@ -374,7 +404,8 @@ export function MediaToolboxPanel({
                   >
                     <div className="flex items-center justify-between gap-2 mono text-[9px] text-amber-300/90">
                       <span>
-                        {cue.chapterCode}-S{String(cue.shotNo).padStart(2, '0')}
+                        {cue.chapterCode}
+                        {cue.shotNo !== null ? `-S${String(cue.shotNo).padStart(2, '0')}` : ''}
                       </span>
                       <span className="text-slate-500">
                         {formatTimecode(cue.startSec, fps).slice(3)} → {formatTimecode(cue.endSec, fps).slice(3)}
@@ -391,29 +422,82 @@ export function MediaToolboxPanel({
         </div>
       )}
 
-      {/* Tab 4: Transitions & Effects */}
+      {/* Tab 4: Transitions & Effects (Interactive for selected V1 clip) */}
       {activeTab === 'effects' && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            <Sparkles className="h-3 w-3 text-blue-400" />
-            <span>{isZh ? '常用转场与淡入淡出' : 'Transitions & Fades'}</span>
-          </div>
-          {EFFECTS_PRESETS.map((fx) => (
-            <div
-              key={fx.id}
-              className="flex items-center justify-between gap-2 rounded-md border border-white/8 bg-[#11141b] px-2.5 py-2 text-[11px] text-slate-200 hover:border-blue-500/35 transition"
-            >
-              <div className="min-w-0">
-                <div className="truncate font-medium">{isZh ? fx.zh : fx.en}</div>
-                <div className="text-[9px] text-slate-500">
-                  {fx.category === 'video' ? (isZh ? '视频转场' : 'Video Transition') : isZh ? '音频过渡' : 'Audio Crossfade'}
-                </div>
-              </div>
-              <span className="mono shrink-0 rounded bg-white/6 px-1.5 py-0.5 text-[9px] text-slate-400">
-                {fx.duration}
-              </span>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-1 px-0.5">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <Sparkles className="h-3 w-3 text-blue-400" />
+              <span>{isZh ? '视频转场' : 'Video Transitions'}</span>
             </div>
-          ))}
+            <div className="flex rounded border border-white/10 bg-[#11141b] p-0.5 text-[9px]">
+              <button
+                type="button"
+                onClick={() => setTransitionEdge('in')}
+                className={`rounded px-1.5 py-0.5 transition ${
+                  transitionEdge === 'in'
+                    ? 'bg-blue-500/25 text-blue-300'
+                    : 'text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                {isZh ? '入场' : 'In'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTransitionEdge('out')}
+                className={`rounded px-1.5 py-0.5 transition ${
+                  transitionEdge === 'out'
+                    ? 'bg-blue-500/25 text-blue-300'
+                    : 'text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                {isZh ? '出场' : 'Out'}
+              </button>
+            </div>
+          </div>
+
+          {!activeClip && (
+            <div className="rounded-md border border-dashed border-white/10 p-2.5 text-[10px] text-slate-500">
+              {isZh ? '请先在 V1 时间线中选中一个片段' : 'Select a V1 clip first to apply'}
+            </div>
+          )}
+
+          {VIDEO_TRANSITIONS.map((fx) => {
+            const currentType =
+              transitionEdge === 'in'
+                ? activeClip?.clip.transitionIn.type
+                : activeClip?.clip.transitionOut.type;
+            const applied = currentType === fx.id;
+            return (
+              <button
+                key={fx.id}
+                type="button"
+                disabled={!activeClip}
+                onClick={() => onApplyTransition(transitionEdge, fx.id, fx.durationMs)}
+                className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-[11px] transition disabled:opacity-45 ${
+                  applied
+                    ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
+                    : 'border-white/8 bg-[#11141b] text-slate-200 hover:border-blue-500/35'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{isZh ? fx.zh : fx.en}</div>
+                  <div className="text-[9px] text-slate-500">
+                    {transitionEdge === 'in'
+                      ? isZh
+                        ? '应用于片段入点'
+                        : 'Apply to Clip In'
+                      : isZh
+                        ? '应用于片段出点'
+                        : 'Apply to Clip Out'}
+                  </div>
+                </div>
+                <span className="mono shrink-0 rounded bg-white/6 px-1.5 py-0.5 text-[9px] text-slate-400">
+                  {fx.durationMs > 0 ? `${(fx.durationMs / 1000).toFixed(2)}s` : '—'}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
     </aside>

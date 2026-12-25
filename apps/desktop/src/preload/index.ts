@@ -45,6 +45,8 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.on(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, listener);
   },
+  getEditTimeline: () => ipcRenderer.invoke(IPC_CHANNELS.EDIT_TIMELINE_GET),
+  saveEditTimeline: (doc) => ipcRenderer.invoke(IPC_CHANNELS.EDIT_TIMELINE_SAVE, doc),
   getProjectScript: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET),
   saveProjectScript: (doc) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_SAVE, doc),
   getScriptIndex: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET_INDEX),

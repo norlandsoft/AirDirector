@@ -101,6 +101,7 @@ export const IPC_CHANNELS = {
   SHOT_REORDER: 'shot:reorder',
   TAKE_LIST_BY_SHOT: 'take:listByShot',
   TAKE_APPROVE: 'take:approve',
+  TAKE_DELETE: 'take:delete',
   SHOOT_GENERATE_SHOT: 'shoot:generateShot',
   SHOOT_CANCEL_GENERATION: 'shoot:cancelGeneration',
   SHOOT_GENERATION_PROGRESS: 'shoot:generationProgress',
@@ -212,6 +213,7 @@ export interface AirDirectorBridgeApi {
   reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]>;
   listTakesByShot(shotId: string): Promise<TakeRecord[]>;
   approveTake(shotId: string, takeId: string): Promise<boolean>;
+  deleteTake(shotId: string, takeId: string): Promise<boolean>;
   generateShotVideo(input: ShootShotInput): Promise<ShootShotResult>;
   cancelShotGeneration(jobId: string): Promise<boolean>;
   onShootGenerationProgress(cb: (progress: ShootGenerationProgress) => void): () => void;

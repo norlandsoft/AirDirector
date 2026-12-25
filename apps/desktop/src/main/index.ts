@@ -887,6 +887,45 @@ function registerIpcHandlers(): void {
     }
   );
 
+  ipcMain.handle(
+    IPC_CHANNELS.TAKE_DELETE,
+    async (_event, shotId: unknown, takeId: unknown) => {
+      if (
+        !activeProjectDb ||
+        !activeProjectRoot ||
+        !activeProjectId ||
+        typeof shotId !== 'string' ||
+        typeof takeId !== 'string'
+      ) {
+        return false;
+      }
+      const res = await activeProjectDb.deleteTake(shotId, takeId);
+      if (!res.deleted) return false;
+
+      if (res.fileRelPath && !res.fileStillReferenced) {
+        const absFile = RelativePathGuard.assertDeletable(activeProjectRoot, res.fileRelPath);
+        if (fs.existsSync(absFile)) {
+          fs.unlinkSync(absFile);
+        }
+      }
+      if (res.proxyRelPath) {
+        try {
+          const absProxy = RelativePathGuard.assertDeletable(activeProjectRoot, res.proxyRelPath);
+          if (fs.existsSync(absProxy)) {
+            fs.unlinkSync(absProxy);
+          }
+        } catch {
+          // Ignore proxy path outside allowlist or already missing
+        }
+      }
+      if (res.remainingCount === 0) {
+        await activeProjectDb.setShotStatus(shotId, 'gap');
+      }
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      return true;
+    }
+  );
+
   ipcMain.handle(IPC_CHANNELS.SCRIPT_GET, () => {
     if (!activeProjectRoot) return null;
     const scriptPath = RelativePathGuard.resolveInsideProject(
@@ -1711,7 +1750,11 @@ function registerIpcHandlers(): void {
             });
 
             const existingTakes = activeProjectDb!.listTakesByShot(shot.id);
-            const nextVerNum = existingTakes.length + 1;
+            const maxVerNum = existingTakes.reduce((max, t) => {
+              const m = /^v(\d+)$/i.exec(t.version.trim());
+              return m ? Math.max(max, Number(m[1])) : max;
+            }, 0);
+            const nextVerNum = Math.max(existingTakes.length, maxVerNum) + 1;
             const version = `v${String(nextVerNum).padStart(2, '0')}`;
             const extMatch = /\.([a-z0-9]+)$/i.exec(videoFile.filename);
             const ext = extMatch ? extMatch[1].toLowerCase() : 'mp4';

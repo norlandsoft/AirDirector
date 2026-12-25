@@ -468,6 +468,50 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
     expect(importedChapter?.sourceUnitId).toBe('u01');
     expect(importedChapter?.sourceUnitTitle).toBe('01 低温书房与循环遗言');
 
+    // Verify ProjectDB.deleteTake protects approved takes and deletes unapproved ones
+    const importedShots = reopenedAgain.listShotsByChapter(importedChapter!.id);
+    const targetShotId = importedShots[0]!.id;
+    await reopenedAgain.addTake({
+      id: 'take-v01',
+      shotId: targetShotId,
+      version: 'v01',
+      engine: 'comfyui',
+      tier: 'draft',
+      recipeHash: 'a'.repeat(64),
+      fileSha256: '1'.repeat(64),
+      fileRelPath: '02_takes/SC99/shot_001_v01.mp4',
+    });
+    await reopenedAgain.addTake({
+      id: 'take-v02',
+      shotId: targetShotId,
+      version: 'v02',
+      engine: 'comfyui',
+      tier: 'draft',
+      recipeHash: 'b'.repeat(64),
+      fileSha256: '2'.repeat(64),
+      fileRelPath: '02_takes/SC99/shot_001_v02.mp4',
+    });
+    await reopenedAgain.approveTake(targetShotId, 'take-v02');
+
+    // Locked/approved take cannot be deleted
+    await expect(reopenedAgain.deleteTake(targetShotId, 'take-v02')).rejects.toThrow(
+      /已锁定的素材不可删除/
+    );
+
+    // Unapproved take can be deleted cleanly
+    const deleteRes = await reopenedAgain.deleteTake(targetShotId, 'take-v01');
+    expect(deleteRes).toMatchObject({
+      deleted: true,
+      fileRelPath: '02_takes/SC99/shot_001_v01.mp4',
+      remainingCount: 1,
+      fileStillReferenced: false,
+    });
+    expect(reopenedAgain.listTakesByShot(targetShotId).map((t) => t.id)).toEqual(['take-v02']);
+
+    // Deleting non-existent take returns deleted: false
+    const missingRes = await reopenedAgain.deleteTake(targetShotId, 'take-missing');
+    expect(missingRes.deleted).toBe(false);
+
     await reopenedAgain.closeSafely();
   });
 });

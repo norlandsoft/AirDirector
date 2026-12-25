@@ -1004,6 +1004,61 @@ export class ProjectDB {
     });
   }
 
+  async deleteTake(
+    shotId: string,
+    takeId: string
+  ): Promise<{
+    deleted: boolean;
+    fileRelPath?: string;
+    proxyRelPath?: string | null;
+    remainingCount: number;
+    fileStillReferenced: boolean;
+  }> {
+    return this.writeQueue.enqueue(() => {
+      const shot = this.db
+        .prepare(`SELECT approved_take_id FROM shots WHERE id = ?`)
+        .get(shotId) as { approved_take_id: string | null } | undefined;
+      if (!shot) {
+        return { deleted: false, remainingCount: 0, fileStillReferenced: false };
+      }
+      if (shot.approved_take_id === takeId) {
+        throw new Error('已锁定的素材不可删除，请先锁定其他版本后再删除。');
+      }
+
+      const row = this.db
+        .prepare(
+          `SELECT id, file_rel_path, proxy_rel_path
+           FROM takes WHERE id = ? AND shot_id = ? AND is_pruned = 0`
+        )
+        .get(takeId, shotId) as
+        | { id: string; file_rel_path: string; proxy_rel_path: string | null }
+        | undefined;
+      if (!row) {
+        const countRow = this.db
+          .prepare(`SELECT COUNT(*) AS cnt FROM takes WHERE shot_id = ? AND is_pruned = 0`)
+          .get(shotId) as { cnt: number };
+        return { deleted: false, remainingCount: countRow.cnt, fileStillReferenced: false };
+      }
+
+      this.db.prepare(`DELETE FROM takes WHERE id = ? AND shot_id = ?`).run(takeId, shotId);
+
+      const refRow = this.db
+        .prepare(`SELECT COUNT(*) AS cnt FROM takes WHERE file_rel_path = ? AND is_pruned = 0`)
+        .get(row.file_rel_path) as { cnt: number };
+      const remRow = this.db
+        .prepare(`SELECT COUNT(*) AS cnt FROM takes WHERE shot_id = ? AND is_pruned = 0`)
+        .get(shotId) as { cnt: number };
+
+      return {
+        deleted: true,
+        fileRelPath: row.file_rel_path,
+        proxyRelPath: row.proxy_rel_path,
+        remainingCount: remRow.cnt,
+        fileStillReferenced: refRow.cnt > 0,
+      };
+    });
+  }
+
   async addLink(input: {
     id: string;
     shotId?: string | null;

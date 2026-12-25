@@ -19,6 +19,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -33,6 +34,7 @@ import {
   HeroActionButton,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
+import { ModalDialog } from '../../components/ModalDialog';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
@@ -110,6 +112,8 @@ export function ShootView(): React.JSX.Element {
   // Shot video generation & takes state (active progress lives in global useAppStore.tasks)
   const [takes, setTakes] = useState<TakeRecord[]>([]);
   const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
+  const [pendingDeleteTake, setPendingDeleteTake] = useState<TakeRecord | null>(null);
+  const [deletingTakeId, setDeletingTakeId] = useState<string | null>(null);
   const [submittingShotIds, setSubmittingShotIds] = useState<string[]>([]);
   const [shootErrorByShotId, setShootErrorByShotId] = useState<Record<string, string>>({});
 
@@ -270,6 +274,26 @@ export function ShootView(): React.JSX.Element {
     if (!bridge || !activeShot) return;
     await bridge.approveTake(activeShot.id, takeId);
     setSelectedTakeId(takeId);
+  };
+
+  const handleConfirmDeleteTake = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !activeShot || !pendingDeleteTake) return;
+    const target = pendingDeleteTake;
+    const shotId = activeShot.id;
+    setDeletingTakeId(target.id);
+    try {
+      await bridge.deleteTake(shotId, target.id);
+      setPendingDeleteTake(null);
+      await loadTakes(shotId, activeShot.approvedTakeId ?? null);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const clean = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
+      setShootErrorByShotId((prev) => ({ ...prev, [shotId]: clean || raw }));
+      setPendingDeleteTake(null);
+    } finally {
+      setDeletingTakeId(null);
+    }
   };
 
   const activeTake = useMemo(
@@ -683,21 +707,45 @@ export function ShootView(): React.JSX.Element {
                           })}
                         </span>
                         {approved ? (
-                          <span className="flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" />
-                            <span>{isZh ? '已锁定' : 'Approved'}</span>
-                          </span>
+                          <div className="flex items-center gap-1">
+                            <span className="flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>{isZh ? '已锁定' : 'Approved'}</span>
+                            </span>
+                            <button
+                              type="button"
+                              disabled
+                              title={isZh ? '已锁定的素材不可删除' : 'Approved take cannot be deleted'}
+                              className="flex h-5 w-5 cursor-not-allowed items-center justify-center rounded border border-white/10 bg-white/5 text-slate-600 opacity-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleApproveTake(t.id);
-                            }}
-                            className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-200 transition hover:bg-emerald-600 hover:border-emerald-500 hover:text-white"
-                          >
-                            {isZh ? '锁定采用' : 'Approve'}
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleApproveTake(t.id);
+                              }}
+                              className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-200 transition hover:bg-emerald-600 hover:border-emerald-500 hover:text-white"
+                            >
+                              {isZh ? '锁定采用' : 'Approve'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingTakeId === t.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPendingDeleteTake(t);
+                              }}
+                              title={isZh ? '删除该版本素材' : 'Delete Take'}
+                              className="flex h-5 w-5 items-center justify-center rounded border border-white/15 bg-white/5 text-slate-400 transition hover:border-rose-500/50 hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1022,6 +1070,54 @@ export function ShootView(): React.JSX.Element {
           </div>
         </aside>
       </div>
+
+      <ModalDialog
+        open={Boolean(pendingDeleteTake)}
+        onClose={() => {
+          if (!deletingTakeId) setPendingDeleteTake(null);
+        }}
+        closeDisabled={Boolean(deletingTakeId)}
+        closeLabel={isZh ? '关闭' : 'Close'}
+        panelClassName="max-w-md"
+        title={isZh ? '删除已拍素材' : 'Delete Take'}
+      >
+        {pendingDeleteTake && (
+          <div className="space-y-4 p-5">
+            <p className="text-xs leading-relaxed text-slate-300">
+              {isZh
+                ? `确认永久删除版本 ${pendingDeleteTake.version} 吗？磁盘中的对应视频文件也将一并移除，此操作不可撤销。`
+                : `Permanently delete ${pendingDeleteTake.version}? The video file on disk will also be removed.`}
+            </p>
+            <div className="mono rounded-lg border border-white/10 bg-[#0d1016] px-3 py-2 text-[11px] text-slate-400 break-all">
+              {pendingDeleteTake.fileRelPath}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(deletingTakeId)}
+                onClick={() => setPendingDeleteTake(null)}
+                className="rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs text-slate-200 hover:bg-[#242a38] disabled:opacity-45"
+              >
+                {isZh ? '取消' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingTakeId)}
+                onClick={() => void handleConfirmDeleteTake()}
+                className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-rose-500 disabled:opacity-45"
+              >
+                {deletingTakeId
+                  ? isZh
+                    ? '删除中…'
+                    : 'Deleting…'
+                  : isZh
+                    ? '确认删除'
+                    : 'Delete'}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
 }

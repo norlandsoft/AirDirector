@@ -2689,9 +2689,44 @@ end tell`;
       }
     );
 
+    let effectivePrompt = req.prompt;
+    if (req.referenceFiles && req.referenceFiles.length > 0) {
+      const resolvedLines: string[] = [];
+      const layout = getWorkspaceLayout();
+      for (const ref of req.referenceFiles) {
+        let resolvedAbs: string | null = null;
+        try {
+          if (ref.scope === 'project' && ref.relPath && activeProjectRoot) {
+            resolvedAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot, ref.relPath);
+          } else if (ref.scope === 'global' && ref.relPath) {
+            resolvedAbs = RelativePathGuard.resolveInsideProject(layout.libraryDir, ref.relPath);
+          } else if (ref.scope === 'local_file' && ref.absPath) {
+            const candidate = path.resolve(ref.absPath);
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+              resolvedAbs = candidate;
+            }
+          }
+        } catch {
+          resolvedAbs = null;
+        }
+        if (resolvedAbs && fs.existsSync(resolvedAbs)) {
+          resolvedLines.push(`- ${ref.label}: ${resolvedAbs}`);
+        }
+      }
+      if (resolvedLines.length > 0) {
+        effectivePrompt = [
+          req.prompt,
+          '',
+          '[ATTACHED_REFERENCE_IMAGE_FILES]',
+          '请优先读取以下本地参考图文件以获取真实视觉内容（若当前工具支持读取图片）：',
+          ...resolvedLines,
+        ].join('\n');
+      }
+    }
+
     const runRes = await agentCliRunner.run(profile, {
       runId: runTaskId,
-      prompt: req.prompt,
+      prompt: effectivePrompt,
       cwd,
       timeoutSec: req.timeoutSec,
       extraEnv,

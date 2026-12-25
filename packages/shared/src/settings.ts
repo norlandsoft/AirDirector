@@ -482,12 +482,22 @@ export const SetAgentCliSecretInputSchema = z.object({
 
 export type SetAgentCliSecretInput = z.input<typeof SetAgentCliSecretInputSchema>;
 
+export const AgentCliReferenceFileSchema = z.object({
+  label: z.string().trim().min(1).max(64),
+  scope: z.enum(['project', 'global', 'local_file']),
+  relPath: z.string().trim().min(1).max(1024).optional(),
+  absPath: z.string().trim().min(1).max(1024).optional(),
+});
+
+export type AgentCliReferenceFile = z.infer<typeof AgentCliReferenceFileSchema>;
+
 export const AgentCliRunRequestSchema = z.object({
   runId: z.string().trim().min(1).max(128).optional(),
   agentId: AgentCliProviderSchema.optional(),
   prompt: z.string().trim().min(1, '任务指令不能为空').max(64000),
   cwd: z.string().trim().min(1).max(1024).optional(),
   timeoutSec: z.number().int().min(5).max(1800).optional(),
+  referenceFiles: z.array(AgentCliReferenceFileSchema).max(6).optional(),
 });
 
 export type AgentCliRunRequest = z.input<typeof AgentCliRunRequestSchema>;

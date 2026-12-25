@@ -16,7 +16,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { SubtitleStyle, TimelineSubtitleCue } from '@airdirector/shared';
+import type {
+  SubtitleStyle,
+  TimelineSubtitleCue,
+  VideoTransitionType,
+} from '@airdirector/shared';
 import {
   formatTimecode,
   type RenderedVideoClip,
@@ -61,7 +65,117 @@ interface ProgramMonitorProps {
   onVolumeChange: (val: number) => void;
 }
 
+interface TransitionFrameStyle {
+  activeOpacityFactor: number;
+  activeScaleFactor: number;
+  activeBlurPx: number;
+  showStandbyUnderneath: boolean;
+  standbyBlurPx: number;
+  standbyScaleFactor: number;
+  isIncomingBlend: boolean;
+  activeTransitionType: VideoTransitionType;
+}
+
 const EMPTY_SLOT: DeckSlot = { clipId: null, url: null, trimInSec: 0 };
+
+function computeTransitionStyle(
+  activeClip: RenderedVideoClip | null,
+  playheadSec: number,
+  hasStandbyVideo: boolean
+): TransitionFrameStyle {
+  const neutral: TransitionFrameStyle = {
+    activeOpacityFactor: 1,
+    activeScaleFactor: 1,
+    activeBlurPx: 0,
+    showStandbyUnderneath: false,
+    standbyBlurPx: 0,
+    standbyScaleFactor: 1,
+    isIncomingBlend: false,
+    activeTransitionType: 'none',
+  };
+  if (!activeClip) return neutral;
+
+  const elapsedSec = Math.max(0, playheadSec - activeClip.startSec);
+  const remainingSec = Math.max(0, activeClip.endSec - playheadSec);
+  const maxHalfDur = activeClip.durationSec * 0.5;
+
+  const transIn = activeClip.clip.transitionIn;
+  const transOut = activeClip.clip.transitionOut;
+
+  // 1. Incoming transition (start of clip)
+  if (transIn.type !== 'none' && transIn.durationMs > 0) {
+    const durSec = Math.min(maxHalfDur, transIn.durationMs / 1000);
+    if (durSec > 0.02 && elapsedSec < durSec) {
+      const p = Math.min(1, Math.max(0, elapsedSec / durSec));
+      if (transIn.type === 'dip-black') {
+        return {
+          ...neutral,
+          activeOpacityFactor: p,
+          activeTransitionType: 'dip-black',
+        };
+      }
+      if (transIn.type === 'cross-dissolve') {
+        return {
+          ...neutral,
+          activeOpacityFactor: p,
+          showStandbyUnderneath: hasStandbyVideo,
+          isIncomingBlend: true,
+          activeTransitionType: 'cross-dissolve',
+        };
+      }
+      if (transIn.type === 'smooth-cut') {
+        return {
+          ...neutral,
+          activeOpacityFactor: 0.15 + 0.85 * p,
+          activeScaleFactor: 1 + (1 - p) * 0.04,
+          activeBlurPx: (1 - p) * 3.5,
+          showStandbyUnderneath: hasStandbyVideo,
+          standbyBlurPx: p * 2.5,
+          standbyScaleFactor: 1 + p * 0.02,
+          isIncomingBlend: true,
+          activeTransitionType: 'smooth-cut',
+        };
+      }
+    }
+  }
+
+  // 2. Outgoing transition (end of clip)
+  if (transOut.type !== 'none' && transOut.durationMs > 0) {
+    const durSec = Math.min(maxHalfDur, transOut.durationMs / 1000);
+    if (durSec > 0.02 && remainingSec < durSec) {
+      const p = Math.min(1, Math.max(0, 1 - remainingSec / durSec));
+      if (transOut.type === 'dip-black') {
+        return {
+          ...neutral,
+          activeOpacityFactor: 1 - p,
+          activeTransitionType: 'dip-black',
+        };
+      }
+      if (transOut.type === 'cross-dissolve') {
+        return {
+          ...neutral,
+          activeOpacityFactor: 1 - p,
+          showStandbyUnderneath: hasStandbyVideo,
+          activeTransitionType: 'cross-dissolve',
+        };
+      }
+      if (transOut.type === 'smooth-cut') {
+        return {
+          ...neutral,
+          activeOpacityFactor: 1 - p,
+          activeScaleFactor: 1 + p * 0.04,
+          activeBlurPx: p * 3.5,
+          showStandbyUnderneath: hasStandbyVideo,
+          standbyBlurPx: (1 - p) * 3.0,
+          standbyScaleFactor: 1 + (1 - p) * 0.03,
+          activeTransitionType: 'smooth-cut',
+        };
+      }
+    }
+  }
+
+  return neutral;
+}
 
 export function ProgramMonitor({
   isZh,
@@ -104,7 +218,7 @@ export function ProgramMonitor({
   const [showSubtitleOverlay, setShowSubtitleOverlay] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Dual-Deck Ping-Pong state: activeSlot plays current clip, standbySlot pre-buffers next clip's first frame
+  // Dual-Deck Ping-Pong state: activeSlot plays current clip, standbySlot pre-buffers next clip (or holds outgoing frame during incoming dissolve)
   const [deckState, setDeckState] = useState<{
     activeSlot: 0 | 1;
     slots: [DeckSlot, DeckSlot];
@@ -126,12 +240,22 @@ export function ProgramMonitor({
     return () => ro.disconnect();
   }, []);
 
-  // Reconcile Dual-Deck slots whenever activeClip or nextClip changes (instant swap if preloaded!)
   const activeClipId = activeClip?.clip.id ?? null;
   const activeTrimInSec = (activeClip?.clip.trimInMs ?? 0) / 1000;
   const nextClipId = nextClip?.clip.id ?? null;
   const nextTrimInSec = (nextClip?.clip.trimInMs ?? 0) / 1000;
 
+  // Check if we are currently in an incoming blend window (so we keep the previous clip's tail frame in standbySlot until the dissolve finishes!)
+  const inIncomingBlendWindow = Boolean(
+    activeClip &&
+      (activeClip.clip.transitionIn.type === 'cross-dissolve' ||
+        activeClip.clip.transitionIn.type === 'smooth-cut') &&
+      activeClip.clip.transitionIn.durationMs > 0 &&
+      playheadSec - activeClip.startSec <
+        Math.min(activeClip.durationSec * 0.5, activeClip.clip.transitionIn.durationMs / 1000)
+  );
+
+  // Reconcile Dual-Deck slots whenever activeClip or nextClip changes
   useLayoutEffect(() => {
     setDeckState((prev) => {
       const curSlot = prev.activeSlot;
@@ -139,7 +263,7 @@ export function ProgramMonitor({
       let nextActiveSlot: 0 | 1 = curSlot;
       const nextSlots: [DeckSlot, DeckSlot] = [prev.slots[0], prev.slots[1]];
 
-      // 1. Ensure active clip is in activeSlot (swap to standbySlot if already pre-buffered!)
+      // 1. Ensure active clip is in activeSlot (instant swap if already pre-buffered in standbySlot!)
       const activeAlreadyInCur =
         nextSlots[curSlot].clipId === activeClipId && nextSlots[curSlot].url === activeVideoUrl;
       const activePreloadedInStandby =
@@ -157,19 +281,27 @@ export function ProgramMonitor({
         };
       }
 
-      // 2. Pre-buffer the next clip into the standby slot
+      // 2. Pre-buffer the next clip into standbySlot — UNLESS standbySlot is currently holding the outgoing clip's tail for an incoming dissolve!
       const newStandbySlot: 0 | 1 = nextActiveSlot === 0 ? 1 : 0;
-      const standbyMatchesNext =
-        nextSlots[newStandbySlot].clipId === nextClipId &&
-        nextSlots[newStandbySlot].url === nextVideoUrl &&
-        Math.abs(nextSlots[newStandbySlot].trimInSec - nextTrimInSec) < 0.01;
+      const holdStandbyForIncomingDissolve =
+        inIncomingBlendWindow &&
+        Boolean(nextSlots[newStandbySlot].url) &&
+        nextSlots[newStandbySlot].clipId !== activeClipId &&
+        nextSlots[newStandbySlot].clipId !== nextClipId;
 
-      if (!standbyMatchesNext && nextVideoUrl) {
-        nextSlots[newStandbySlot] = {
-          clipId: nextClipId,
-          url: nextVideoUrl,
-          trimInSec: nextTrimInSec,
-        };
+      if (!holdStandbyForIncomingDissolve) {
+        const standbyMatchesNext =
+          nextSlots[newStandbySlot].clipId === nextClipId &&
+          nextSlots[newStandbySlot].url === nextVideoUrl &&
+          Math.abs(nextSlots[newStandbySlot].trimInSec - nextTrimInSec) < 0.01;
+
+        if (!standbyMatchesNext && nextVideoUrl) {
+          nextSlots[newStandbySlot] = {
+            clipId: nextClipId,
+            url: nextVideoUrl,
+            trimInSec: nextTrimInSec,
+          };
+        }
       }
 
       if (
@@ -181,9 +313,17 @@ export function ProgramMonitor({
       }
       return { activeSlot: nextActiveSlot, slots: nextSlots };
     });
-  }, [activeClipId, activeVideoUrl, activeTrimInSec, nextClipId, nextVideoUrl, nextTrimInSec]);
+  }, [
+    activeClipId,
+    activeVideoUrl,
+    activeTrimInSec,
+    nextClipId,
+    nextVideoUrl,
+    nextTrimInSec,
+    inIncomingBlendWindow,
+  ]);
 
-  // Immediately start playback on the newly active deck & pause the standby deck on slot swap
+  // Synchronize playback & pre-seek
   useLayoutEffect(() => {
     const activeVideo = deckRefs[deckState.activeSlot].current;
     const standbyVideo = deckRefs[deckState.activeSlot === 0 ? 1 : 0].current;
@@ -205,8 +345,6 @@ export function ProgramMonitor({
     const targetSourceSec =
       activeClip.clip.trimInMs / 1000 + timelineOffsetSec * (activeClip.clip.speed || 1);
 
-    // When playing, tolerate small decoder drift (0.35s) to avoid micro-stutter on cuts;
-    // when paused/scrubbing, seek tightly (0.04s) for exact frame preview.
     const driftThreshold = playing ? 0.35 : 0.04;
     if (
       activeVideo.readyState >= 1 &&
@@ -226,21 +364,16 @@ export function ProgramMonitor({
     } else if (!activeVideo.paused) {
       activeVideo.pause();
     }
-  }, [
-    deckState.activeSlot,
-    activeClip,
-    activeVideoUrl,
-    playheadSec,
-    playing,
-    volume,
-  ]);
+  }, [deckState.activeSlot, activeClip, activeVideoUrl, playheadSec, playing, volume]);
 
-  // Pre-seek standby deck to its trimInSec whenever its metadata is already ready
+  // Pre-seek standby deck to its trimInSec (only when standby holds the NEXT clip, not when holding previous clip's tail for an incoming dissolve)
   const standbySlotIndex: 0 | 1 = deckState.activeSlot === 0 ? 1 : 0;
   const standbySlotData = deckState.slots[standbySlotIndex];
+  const standbyIsNextClip = standbySlotData.clipId === nextClipId && Boolean(nextClipId);
+
   useEffect(() => {
     const standbyVideo = deckRefs[standbySlotIndex].current;
-    if (!standbyVideo || !standbySlotData.url) return;
+    if (!standbyVideo || !standbySlotData.url || !standbyIsNextClip) return;
     standbyVideo.muted = true;
     if (!standbyVideo.paused) standbyVideo.pause();
     if (
@@ -253,7 +386,13 @@ export function ProgramMonitor({
         // Ignore until metadata loads
       }
     }
-  }, [standbySlotIndex, standbySlotData.clipId, standbySlotData.url, standbySlotData.trimInSec]);
+  }, [
+    standbySlotIndex,
+    standbySlotData.clipId,
+    standbySlotData.url,
+    standbySlotData.trimInSec,
+    standbyIsNextClip,
+  ]);
 
   const handleDeckLoadedMetadata = (slotIdx: 0 | 1): void => {
     const video = deckRefs[slotIdx].current;
@@ -262,7 +401,6 @@ export function ProgramMonitor({
     const isActive = slotIdx === deckState.activeSlot;
 
     if (!isActive) {
-      // Pre-decode the standby clip's exact first frame at trimInSec!
       video.muted = true;
       video.pause();
       try {
@@ -323,6 +461,10 @@ export function ProgramMonitor({
   const clipZoom = activeClip?.clip.zoom ?? 1;
   const clipOpacity = activeClip?.clip.opacity ?? 1;
 
+  // Compute live GPU-composited transition visual state for the current frame
+  const hasStandbyVideo = Boolean(standbySlotData.url) && standbySlotData.clipId !== activeClipId;
+  const transitionStyle = computeTransitionStyle(activeClip, playheadSec, hasStandbyVideo);
+
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#0d1016]">
       {/* Viewer Header Bar */}
@@ -340,10 +482,26 @@ export function ProgramMonitor({
                 }${activeClip.clip.title}`
               : projectTitle}
           </span>
-          {!compactBar && (
-            <span className="shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[9px] text-slate-400">
-              720p Proxy
+          {transitionStyle.activeTransitionType !== 'none' ? (
+            <span className="shrink-0 rounded border border-indigo-400/40 bg-indigo-500/20 px-1.5 py-0.5 mono text-[9px] text-indigo-200">
+              {transitionStyle.activeTransitionType === 'cross-dissolve'
+                ? isZh
+                  ? '交叉叠化'
+                  : 'Dissolve'
+                : transitionStyle.activeTransitionType === 'dip-black'
+                  ? isZh
+                    ? '黑场过渡'
+                    : 'Dip Black'
+                  : isZh
+                    ? '平滑硬切'
+                    : 'Smooth Cut'}
             </span>
+          ) : (
+            !compactBar && (
+              <span className="shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[9px] text-slate-400">
+                720p Proxy
+              </span>
+            )
           )}
         </div>
 
@@ -401,13 +559,37 @@ export function ProgramMonitor({
           }
           className="relative flex aspect-video max-h-full max-w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-black shadow-2xl"
         >
-          {/* Persistent Dual-Deck Video Layer (active deck on top, standby deck pre-buffering next clip underneath) */}
+          {/* Persistent Dual-Deck Video Layer with Live Transition Compositing */}
           {!videoMuted && (
             <>
               {([0, 1] as const).map((slotIdx) => {
                 const slot = deckState.slots[slotIdx];
                 const isActive = slotIdx === deckState.activeSlot;
-                const visible = isActive && Boolean(activeVideoUrl) && Boolean(slot.url);
+                const activeVisible = isActive && Boolean(activeVideoUrl) && Boolean(slot.url);
+                const standbyVisible =
+                  !isActive &&
+                  transitionStyle.showStandbyUnderneath &&
+                  Boolean(slot.url) &&
+                  Boolean(activeVideoUrl);
+
+                const computedOpacity = activeVisible
+                  ? clipOpacity * transitionStyle.activeOpacityFactor
+                  : standbyVisible
+                    ? 1
+                    : 0;
+
+                const computedScale = activeVisible
+                  ? clipZoom * transitionStyle.activeScaleFactor
+                  : standbyVisible
+                    ? transitionStyle.standbyScaleFactor
+                    : 1;
+
+                const computedBlur = activeVisible
+                  ? transitionStyle.activeBlurPx
+                  : standbyVisible
+                    ? transitionStyle.standbyBlurPx
+                    : 0;
+
                 return (
                   <video
                     key={slotIdx}
@@ -421,9 +603,10 @@ export function ProgramMonitor({
                       if (isActive) onActiveClipMediaEnded();
                     }}
                     style={{
-                      transform: isActive ? `scale(${clipZoom})` : undefined,
-                      opacity: visible ? clipOpacity : 0,
-                      zIndex: visible ? 10 : 0,
+                      transform: `scale(${computedScale})`,
+                      opacity: computedOpacity,
+                      filter: computedBlur > 0.05 ? `blur(${computedBlur.toFixed(1)}px)` : undefined,
+                      zIndex: activeVisible ? 10 : standbyVisible ? 5 : 0,
                     }}
                     className={`pointer-events-none absolute inset-0 h-full w-full ${
                       viewerZoom === '100' ? 'object-cover' : 'object-contain'
@@ -434,7 +617,7 @@ export function ProgramMonitor({
             </>
           )}
 
-          {/* Fallback Slate (only when V1 is muted or the current clip has no video take yet) */}
+          {/* Fallback Slate (also respects transition opacity/scale/blur so transitions preview even before video renders!) */}
           {videoMuted ? (
             <div className="relative z-20 flex flex-col items-center justify-center gap-1 text-slate-500">
               <span className="mono text-[11px] uppercase tracking-wider">V1 Track Disabled</span>
@@ -444,8 +627,12 @@ export function ProgramMonitor({
               type="button"
               onClick={onTogglePlay}
               style={{
-                transform: `scale(${clipZoom})`,
-                opacity: clipOpacity,
+                transform: `scale(${clipZoom * transitionStyle.activeScaleFactor})`,
+                opacity: clipOpacity * transitionStyle.activeOpacityFactor,
+                filter:
+                  transitionStyle.activeBlurPx > 0.05
+                    ? `blur(${transitionStyle.activeBlurPx.toFixed(1)}px)`
+                    : undefined,
               }}
               className="group relative z-20 flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#141822] via-[#0e1118] to-[#111722] px-4 text-center focus:outline-none"
             >

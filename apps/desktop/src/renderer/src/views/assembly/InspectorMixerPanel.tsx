@@ -382,6 +382,58 @@ export function InspectorMixerPanel({
                       </select>
                     </label>
                   </div>
+                  {activeClip.clip.transitionIn.type !== 'none' && (
+                    <div className="space-y-0.5 pt-1">
+                      <div className="flex items-center justify-between text-[9px]">
+                        <span className="text-slate-400">{isZh ? '入场转场时长' : 'In Duration'}</span>
+                        <span className="mono text-indigo-300">
+                          {(activeClip.clip.transitionIn.durationMs / 1000).toFixed(2)}s
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={150}
+                        max={2000}
+                        step={50}
+                        value={activeClip.clip.transitionIn.durationMs}
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.clip.id, {
+                            transitionIn: {
+                              ...activeClip.clip.transitionIn,
+                              durationMs: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="h-1 w-full accent-indigo-500"
+                      />
+                    </div>
+                  )}
+                  {activeClip.clip.transitionOut.type !== 'none' && (
+                    <div className="space-y-0.5 pt-1">
+                      <div className="flex items-center justify-between text-[9px]">
+                        <span className="text-slate-400">{isZh ? '出场转场时长' : 'Out Duration'}</span>
+                        <span className="mono text-indigo-300">
+                          {(activeClip.clip.transitionOut.durationMs / 1000).toFixed(2)}s
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={150}
+                        max={2000}
+                        step={50}
+                        value={activeClip.clip.transitionOut.durationMs}
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.clip.id, {
+                            transitionOut: {
+                              ...activeClip.clip.transitionOut,
+                              durationMs: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="h-1 w-full accent-indigo-500"
+                      />
+                    </div>
+                  )}
                 </div>
               </>
             ) : (

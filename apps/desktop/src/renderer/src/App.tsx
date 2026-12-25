@@ -37,6 +37,8 @@ export function App(): React.JSX.Element {
   const setShots = useAppStore((s) => s.setShots);
   const activeAiTask = useAppStore((s) => s.activeAiTask);
   const setActiveAiTask = useAppStore((s) => s.setActiveAiTask);
+  const setTasks = useAppStore((s) => s.setTasks);
+  const upsertTask = useAppStore((s) => s.upsertTask);
   const globalToast = useAppStore((s) => s.globalToast);
   const setGlobalToast = useAppStore((s) => s.setGlobalToast);
   const hydrateDisplaySettings = useAppStore((s) => s.hydrateDisplaySettings);
@@ -88,6 +90,38 @@ export function App(): React.JSX.Element {
     });
     return unsub;
   }, [setProjects, setActiveProject, setChapters, setShots, hydrateDisplaySettings]);
+
+  // Global background task hydration & real-time subscription (persists across all routes)
+  useEffect(() => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+
+    void bridge
+      .listTasks()
+      .then((list) => setTasks(list))
+      .catch(() => undefined);
+
+    const unsub = bridge.onTaskProgress((task) => {
+      const prev = useAppStore.getState().tasks.find((t) => t.taskId === task.taskId);
+      const wasActive = !prev || prev.status === 'queued' || prev.status === 'running';
+      upsertTask(task);
+
+      if (
+        wasActive &&
+        (task.kind === 'shoot_video' || task.kind === 'asset_image') &&
+        (task.status === 'completed' || task.status === 'failed')
+      ) {
+        setGlobalToast({
+          tone: task.status === 'completed' ? 'ok' : 'err',
+          text:
+            task.status === 'completed'
+              ? `${task.label} · ${task.resultSummary || '已完成'}`
+              : `${task.label} 失败：${task.error || task.message || '未知错误'}`,
+        });
+      }
+    });
+    return unsub;
+  }, [setTasks, upsertTask, setGlobalToast]);
 
   return (
     <div

@@ -32,15 +32,34 @@ export interface EngineHealthStatus {
 
 export type TaskPriority = 'interactive' | 'export' | 'mediaPrep' | 'maintenance';
 
+export type TaskKind =
+  | 'shoot_video'
+  | 'asset_image'
+  | 'agent_cli'
+  | 'workstation_sync'
+  | 'other';
+
+export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
 export interface TaskProgress {
   taskId: string;
+  kind: TaskKind;
   projectId: string | null;
+  shotId?: string;
+  scope?: 'global' | 'project';
+  workstationId?: string;
   priority: TaskPriority;
   label: string;
   percent: number;
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  step?: number;
+  maxSteps?: number;
+  status: TaskStatus;
   message?: string;
+  error?: string;
+  resultSummary?: string;
+  createdAt: string;
   updatedAt: string;
+  finishedAt?: string;
 }
 
 export interface GenerationRequest {

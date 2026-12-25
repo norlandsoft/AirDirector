@@ -125,8 +125,10 @@ export const IPC_CHANNELS = {
   STORYBOARD_IMPORT: 'storyboard:import',
   BUDGET_GET_SUMMARY: 'budget:getSummary',
   ENGINE_HEALTH_STREAM: 'engine:healthStream',
+  TASKS_LIST: 'tasks:list',
   TASKS_SUBSCRIBE: 'tasks:subscribe',
   TASKS_CANCEL: 'tasks:cancel',
+  TASKS_CLEAR_FINISHED: 'tasks:clearFinished',
   PROJECT_MUTATED: 'project:mutated',
   DB_WAL_CHECKPOINT: 'db:walCheckpoint',
   DIALOG_SELECT_DIRECTORY: 'dialog:selectDirectory',
@@ -248,7 +250,9 @@ export interface AirDirectorBridgeApi {
   exportShootingScriptJson(): Promise<ExportShootingScriptResult>;
   importStoryboard(payload: StoryboardImportPayload): Promise<StoryboardImportResult>;
   getBudgetSummary(): Promise<BudgetSummary | null>;
+  listTasks(): Promise<TaskProgress[]>;
   cancelTask(taskId: string): Promise<boolean>;
+  clearFinishedTasks(): Promise<TaskProgress[]>;
   walCheckpoint(): Promise<void>;
   selectDirectory(): Promise<string | null>;
   selectFiles(): Promise<string[]>;

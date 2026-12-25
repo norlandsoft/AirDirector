@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { UI_MESSAGES } from '../i18n';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
+import { TaskCenterPopover } from './TaskCenterPopover';
 import { PRESET_COVERS } from './PresetCard';
 
 interface TopBarProps {
@@ -79,6 +80,7 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
         }`}
       >
         <div className="titlebar-no-drag flex items-center gap-2">
+          <TaskCenterPopover pillStyle={globalPillStyle} pillRounded />
           <button
             type="button"
             onClick={() => setActiveRoute(activeLibrary ? 'script' : 'asset-pool')}
@@ -188,8 +190,9 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
         </nav>
       </div>
 
-      {/* Right: Global Modules (Library + Settings) */}
+      {/* Right: Global Modules (Task Center + Library + Settings) */}
       <div className="titlebar-no-drag flex items-center gap-2">
+        <TaskCenterPopover />
 
         <button
           type="button"

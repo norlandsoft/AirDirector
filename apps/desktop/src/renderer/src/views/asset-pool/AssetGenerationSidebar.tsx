@@ -25,6 +25,7 @@ import {
   type WorkstationRecord,
 } from '@airdirector/shared';
 import { SelectMenu } from '../../components/SelectMenu';
+import { useAppStore } from '../../stores/useAppStore';
 import type { CategoryOption } from './AssetLibraryBrowser';
 
 export interface SidebarReferenceItem {
@@ -157,12 +158,31 @@ export function AssetGenerationSidebar({
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
 
-  // Execution state
-  const [generating, setGenerating] = useState(false);
+  const globalTasks = useAppStore((s) => s.tasks);
+  const activeGlobalAssetTask =
+    globalTasks.find(
+      (t) =>
+        t.kind === 'asset_image' &&
+        t.scope === scope &&
+        (t.status === 'queued' || t.status === 'running')
+    ) ?? null;
+
+  // Execution state (synchronized with global task registry across route switches)
+  const [submittingLocal, setSubmittingLocal] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<AssetGenerationProgress | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [history, setHistory] = useState<GenerateAssetImg2ImgResult[]>([]);
+
+  const generating = submittingLocal || Boolean(activeGlobalAssetTask);
+  const displayProgress = activeGlobalAssetTask
+    ? {
+        message: activeGlobalAssetTask.message || (isZh ? '生成中…' : 'Generating…'),
+        percent: activeGlobalAssetTask.percent,
+      }
+    : progress
+      ? { message: progress.message, percent: progress.percent }
+      : null;
 
   // AI prompt polish state
   const [polishing, setPolishing] = useState(false);
@@ -422,7 +442,7 @@ export function AssetGenerationSidebar({
 
     const jobId = `${activeWorkflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     setActiveJobId(jobId);
-    setGenerating(true);
+    setSubmittingLocal(true);
     setErrorText(null);
     setProgress({
       jobId,
@@ -455,14 +475,15 @@ export function AssetGenerationSidebar({
       );
       setErrorText(cleanMsg || rawMsg);
     } finally {
-      setGenerating(false);
+      setSubmittingLocal(false);
     }
   };
 
   const handleCancel = async (): Promise<void> => {
     const bridge = window.airDirector;
-    if (!bridge || !activeJobId) return;
-    await bridge.cancelAssetGeneration(activeJobId);
+    const targetTaskId = activeGlobalAssetTask?.taskId ?? activeJobId;
+    if (!bridge || !targetTaskId) return;
+    await bridge.cancelTask(targetTaskId);
   };
 
   return (
@@ -914,19 +935,21 @@ export function AssetGenerationSidebar({
           </div>
         )}
 
-        {generating && progress && (
+        {generating && displayProgress && (
           <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-2.5">
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="flex min-w-0 items-center gap-1.5 font-medium text-blue-200">
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />
-                <span className="truncate">{progress.message}</span>
+                <span className="truncate">{displayProgress.message}</span>
               </span>
-              <span className="mono shrink-0 text-[10px] text-blue-300">{progress.percent}%</span>
+              <span className="mono shrink-0 text-[10px] text-blue-300">
+                {displayProgress.percent}%
+              </span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/40">
               <div
                 className="h-full rounded-full bg-blue-500 transition-all duration-300"
-                style={{ width: `${Math.max(4, Math.min(100, progress.percent))}%` }}
+                style={{ width: `${Math.max(4, Math.min(100, displayProgress.percent))}%` }}
               />
             </div>
           </div>

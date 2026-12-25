@@ -113,15 +113,18 @@ export class TaskScheduler {
     percent: number,
     message?: string
   ): void {
+    const now = new Date().toISOString();
     const payload: TaskProgress = {
       taskId: task.id,
+      kind: 'other',
       projectId: task.projectId,
       priority: task.priority,
       label: task.label,
       percent: Math.max(0, Math.min(100, percent)),
       status,
       message,
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
     for (const listener of this.listeners) {
       listener(payload);

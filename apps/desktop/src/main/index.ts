@@ -71,6 +71,7 @@ import {
   AgentCliRunner,
   AgentClient,
   ComfyClient,
+  GlobalTaskRegistry,
   GpuJobScheduler,
   TelaEngineAdapter,
   buildA02Upscale4kWorkflow,
@@ -1121,7 +1122,14 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle(IPC_CHANNELS.TASKS_CANCEL, () => false);
+  ipcMain.handle(IPC_CHANNELS.TASKS_LIST, () => globalTaskRegistry.list());
+
+  ipcMain.handle(IPC_CHANNELS.TASKS_CANCEL, async (_event, taskId: unknown) => {
+    if (typeof taskId !== 'string' || !taskId.trim()) return false;
+    return globalTaskRegistry.cancel(taskId.trim());
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TASKS_CLEAR_FINISHED, () => globalTaskRegistry.clearFinished());
 
   ipcMain.handle(IPC_CHANNELS.DB_WAL_CHECKPOINT, async () => {
     if (activeProjectDb) {
@@ -1330,16 +1338,57 @@ function registerIpcHandlers(): void {
     return true;
   });
 
+  const globalTaskRegistry = new GlobalTaskRegistry();
+  globalTaskRegistry.subscribe((task) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.TASKS_SUBSCRIBE, task);
+    }
+  });
+
   const gpuJobScheduler = new GpuJobScheduler();
   const activeAssetGenJobs = new Map<string, AbortController>();
   const activeShootJobs = new Map<string, AbortController>();
 
+  const mapStageToTaskStatus = (
+    stage: AssetGenerationProgress['stage'] | ShootGenerationProgress['stage']
+  ): 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' => {
+    if (stage === 'queued') return 'queued';
+    if (stage === 'completed') return 'completed';
+    if (stage === 'failed') return 'failed';
+    if (stage === 'cancelled') return 'cancelled';
+    return 'running';
+  };
+
   const emitAssetGenProgress = (progress: AssetGenerationProgress): void => {
-    mainWindow?.webContents.send(IPC_CHANNELS.ASSETS_GENERATION_PROGRESS, progress);
+    const status = mapStageToTaskStatus(progress.stage);
+    globalTaskRegistry.update(progress.jobId, {
+      status,
+      percent: progress.percent,
+      step: progress.step,
+      maxSteps: progress.maxSteps,
+      message: progress.message,
+      ...(status === 'failed' ? { error: progress.message } : {}),
+      ...(status === 'completed' ? { resultSummary: progress.message } : {}),
+    });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.ASSETS_GENERATION_PROGRESS, progress);
+    }
   };
 
   const emitShootProgress = (progress: ShootGenerationProgress): void => {
-    mainWindow?.webContents.send(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, progress);
+    const status = mapStageToTaskStatus(progress.stage);
+    globalTaskRegistry.update(progress.jobId, {
+      status,
+      percent: progress.percent,
+      step: progress.step,
+      maxSteps: progress.maxSteps,
+      message: progress.message,
+      ...(status === 'failed' ? { error: progress.message } : {}),
+      ...(status === 'completed' ? { resultSummary: progress.message } : {}),
+    });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, progress);
+    }
   };
 
   ipcMain.handle(IPC_CHANNELS.SHOOT_CANCEL_GENERATION, (_event, jobId: string) => {
@@ -1468,6 +1517,25 @@ function registerIpcHandlers(): void {
 
       const controller = new AbortController();
       activeShootJobs.set(jobId, controller);
+
+      const shotLabel = `${chapter?.code ? `${chapter.code}-` : ''}S${String(shot.shotNo).padStart(2, '0')}${shot.title ? ` · ${shot.title}` : ''}`;
+      globalTaskRegistry.register(
+        {
+          taskId: jobId,
+          kind: 'shoot_video',
+          projectId: activeProjectId,
+          shotId: shot.id,
+          workstationId: targetWs.id,
+          priority: 'interactive',
+          label: `拍摄 ${shotLabel}`,
+          percent: 4,
+          status: 'queued',
+          message: `等待算力节点「${targetWs.name}」空闲…`,
+        },
+        () => {
+          controller.abort();
+        }
+      );
 
       emitShootProgress({
         jobId,
@@ -1831,6 +1899,25 @@ function registerIpcHandlers(): void {
 
       const controller = new AbortController();
       activeAssetGenJobs.set(jobId, controller);
+
+      const promptPreview = input.prompt.trim().slice(0, 20);
+      globalTaskRegistry.register(
+        {
+          taskId: jobId,
+          kind: 'asset_image',
+          projectId: input.scope === 'project' ? activeProjectId : null,
+          scope: input.scope,
+          workstationId: targetWs.id,
+          priority: 'interactive',
+          label: `${input.references.length > 0 ? '参考图生图' : '文生图'} · ${promptPreview}${input.prompt.trim().length > 20 ? '…' : ''}`,
+          percent: 5,
+          status: 'queued',
+          message: `等待算力节点「${targetWs.name}」空闲…`,
+        },
+        () => {
+          controller.abort();
+        }
+      );
 
       emitAssetGenProgress({
         jobId,
@@ -2302,7 +2389,19 @@ function registerIpcHandlers(): void {
       const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
       const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
       const sender = event.sender;
-      return syncWorkstationResources({
+      const syncTaskId = `sync-${ws.id}-${Date.now().toString(36)}`;
+      globalTaskRegistry.register({
+        taskId: syncTaskId,
+        kind: 'workstation_sync',
+        projectId: null,
+        workstationId: ws.id,
+        priority: 'maintenance',
+        label: `算力节点同步 · ${ws.name}`,
+        percent: 5,
+        status: 'running',
+        message: '正在对齐远端资源…',
+      });
+      const syncRes = await syncWorkstationResources({
         workstationId: ws.id,
         agentClient,
         comfyClient,
@@ -2311,11 +2410,29 @@ function registerIpcHandlers(): void {
         modelMirror: parsed.modelMirror,
         bundleDir,
         onProgress: (progress: WorkstationProvisionProgress) => {
+          const pct =
+            progress.stage === 'done'
+              ? 100
+              : progress.total && progress.current
+                ? Math.min(95, Math.round((progress.current / progress.total) * 90))
+                : 45;
+          globalTaskRegistry.update(syncTaskId, {
+            status: progress.stage === 'error' ? 'failed' : progress.stage === 'done' ? 'completed' : 'running',
+            percent: pct,
+            message: progress.message,
+          });
           if (!sender.isDestroyed()) {
             sender.send(IPC_CHANNELS.WORKSTATION_PROVISION_PROGRESS, progress);
           }
         },
       });
+      globalTaskRegistry.update(syncTaskId, {
+        status: syncRes.ok ? 'completed' : 'failed',
+        percent: syncRes.ok ? 100 : 0,
+        message: syncRes.message,
+        ...(syncRes.ok ? { resultSummary: syncRes.message } : { error: syncRes.message }),
+      });
+      return syncRes;
     }
   );
 
@@ -2494,14 +2611,42 @@ end tell`;
       extraLeadingArgs.push('--patch', patchPath);
     }
 
-    return agentCliRunner.run(profile, {
-      runId: req.runId,
+    const runTaskId = req.runId?.trim() || `agent-${crypto.randomUUID().slice(0, 10)}`;
+    globalTaskRegistry.register(
+      {
+        taskId: runTaskId,
+        kind: 'agent_cli',
+        projectId: activeProjectId,
+        priority: 'interactive',
+        label: `智能体任务 · ${profile.name}`,
+        percent: 15,
+        status: 'running',
+        message: '智能体正在思考与生成…',
+      },
+      () => {
+        agentCliRunner.cancel(runTaskId);
+      }
+    );
+
+    const runRes = await agentCliRunner.run(profile, {
+      runId: runTaskId,
       prompt: req.prompt,
       cwd,
       timeoutSec: req.timeoutSec,
       extraEnv,
       extraLeadingArgs,
     });
+    globalTaskRegistry.update(runTaskId, {
+      status: runRes.cancelled ? 'cancelled' : runRes.ok ? 'completed' : 'failed',
+      percent: runRes.ok ? 100 : 0,
+      message: runRes.cancelled
+        ? '已取消智能体任务'
+        : runRes.ok
+          ? `完成 (${(runRes.durationMs / 1000).toFixed(1)}s)`
+          : runRes.error || '智能体执行失败',
+      ...(!runRes.ok && !runRes.cancelled ? { error: runRes.error || runRes.stderr } : {}),
+    });
+    return runRes;
   });
 
   ipcMain.handle(IPC_CHANNELS.AGENTS_CANCEL_RUN, (_event, runId: string) => {

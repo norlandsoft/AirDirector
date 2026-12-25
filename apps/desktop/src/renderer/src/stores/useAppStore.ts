@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import type { ChapterRecord, ProjectSummary, ShotRecord } from '@airdirector/shared';
+import type {
+  ChapterRecord,
+  ProjectSummary,
+  ShotRecord,
+  TaskProgress,
+} from '@airdirector/shared';
 import type { AppLanguage } from '../i18n';
 
 export type WorkbenchRoute =
@@ -83,6 +88,7 @@ interface AppState {
   shots: ShotRecord[];
   selectedShotId: string | null;
   activeAiTask: { runId: string; label: string; scope: 'global' | 'copilot' } | null;
+  tasks: TaskProgress[];
   globalToast: { tone: 'ok' | 'err'; text: string } | null;
   hydrateDisplaySettings: (settings: {
     themeMode: AppThemeMode;
@@ -105,6 +111,8 @@ interface AppState {
   setShots: (shots: ShotRecord[]) => void;
   setSelectedShotId: (shotId: string | null) => void;
   setActiveAiTask: (task: { runId: string; label: string; scope: 'global' | 'copilot' } | null) => void;
+  setTasks: (tasks: TaskProgress[]) => void;
+  upsertTask: (task: TaskProgress) => void;
   setGlobalToast: (toast: { tone: 'ok' | 'err'; text: string } | null) => void;
   resetProjectState: () => void;
 }
@@ -123,6 +131,7 @@ export const useAppStore = create<AppState>((set) => ({
   shots: [],
   selectedShotId: null,
   activeAiTask: null,
+  tasks: [],
   globalToast: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
   toggleSidebar: () =>
@@ -207,6 +216,22 @@ export const useAppStore = create<AppState>((set) => ({
     })),
   setSelectedShotId: (selectedShotId) => set({ selectedShotId }),
   setActiveAiTask: (activeAiTask) => set({ activeAiTask }),
+  setTasks: (tasks) => set({ tasks }),
+  upsertTask: (task) =>
+    set((state) => {
+      const rest = state.tasks.filter((t) => t.taskId !== task.taskId);
+      const merged = [task, ...rest];
+      const active = merged
+        .filter((t) => t.status === 'queued' || t.status === 'running')
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const finished = merged
+        .filter((t) => t.status !== 'queued' && t.status !== 'running')
+        .sort((a, b) =>
+          (b.finishedAt ?? b.updatedAt).localeCompare(a.finishedAt ?? a.updatedAt)
+        )
+        .slice(0, 30);
+      return { tasks: [...active, ...finished] };
+    }),
   setGlobalToast: (globalToast) => set({ globalToast }),
   resetProjectState: () =>
     set({

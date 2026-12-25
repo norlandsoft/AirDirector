@@ -23,10 +23,10 @@ import {
 } from 'lucide-react';
 import {
   resolveShotShootMode,
-  type ShootGenerationProgress,
   type ShootMode,
   type ShotRecord,
   type TakeRecord,
+  type TaskProgress,
   type WorkstationRecord,
 } from '@airdirector/shared';
 import {
@@ -94,6 +94,7 @@ export function ShootView(): React.JSX.Element {
   const shots = useAppStore((s) => s.shots);
   const selectedShotId = useAppStore((s) => s.selectedShotId);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
+  const tasks = useAppStore((s) => s.tasks);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
@@ -106,12 +107,10 @@ export function ShootView(): React.JSX.Element {
   const [loadingWorkstations, setLoadingWorkstations] = useState(false);
   const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
 
-  // Shot video generation & takes state
+  // Shot video generation & takes state (active progress lives in global useAppStore.tasks)
   const [takes, setTakes] = useState<TakeRecord[]>([]);
   const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
-  const [shooting, setShooting] = useState(false);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [shootProgress, setShootProgress] = useState<ShootGenerationProgress | null>(null);
+  const [submittingLocal, setSubmittingLocal] = useState(false);
   const [shootError, setShootError] = useState<string | null>(null);
 
   const loadWorkstations = useCallback(async () => {
@@ -189,19 +188,39 @@ export function ShootView(): React.JSX.Element {
     []
   );
 
+  const runningShotTaskByShotId = useMemo(() => {
+    const map = new Map<string, TaskProgress>();
+    for (const t of tasks) {
+      if (
+        t.kind === 'shoot_video' &&
+        t.shotId &&
+        (t.status === 'queued' || t.status === 'running') &&
+        !map.has(t.shotId)
+      ) {
+        map.set(t.shotId, t);
+      }
+    }
+    return map;
+  }, [tasks]);
+
+  const activeShotTask: TaskProgress | null = activeShot
+    ? runningShotTaskByShotId.get(activeShot.id) ?? null
+    : null;
+
+  const latestCompletedShotTaskId = useMemo(() => {
+    if (!activeShot) return null;
+    const done = tasks.find(
+      (t) => t.kind === 'shoot_video' && t.shotId === activeShot.id && t.status === 'completed'
+    );
+    return done?.taskId ?? null;
+  }, [tasks, activeShot?.id]);
+
+  const shooting = Boolean(activeShotTask) || submittingLocal;
+
   useEffect(() => {
     setShootError(null);
     void loadTakes(activeShot?.id, activeShot?.approvedTakeId ?? null);
-  }, [activeShot?.id, activeShot?.approvedTakeId, loadTakes]);
-
-  useEffect(() => {
-    const bridge = window.airDirector;
-    if (!bridge) return;
-    return bridge.onShootGenerationProgress((ev) => {
-      if (activeJobId && ev.jobId !== activeJobId) return;
-      setShootProgress(ev);
-    });
-  }, [activeJobId]);
+  }, [activeShot?.id, activeShot?.approvedTakeId, latestCompletedShotTaskId, loadTakes]);
 
   const handleShoot = async (): Promise<void> => {
     const bridge = window.airDirector;
@@ -209,17 +228,8 @@ export function ShootView(): React.JSX.Element {
 
     const workflowId: 'V78' | 'V80' = mode === 'frames' ? 'V80' : 'V78';
     const jobId = `${workflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    setActiveJobId(jobId);
-    setShooting(true);
+    setSubmittingLocal(true);
     setShootError(null);
-    setShootProgress({
-      jobId,
-      shotId: activeShot.id,
-      workflowId,
-      stage: 'queued',
-      percent: 4,
-      message: isZh ? '正在准备视频生成任务…' : 'Preparing video generation…',
-    });
 
     try {
       const res = await bridge.generateShotVideo({
@@ -234,14 +244,14 @@ export function ShootView(): React.JSX.Element {
       const clean = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
       setShootError(clean || raw);
     } finally {
-      setShooting(false);
+      setSubmittingLocal(false);
     }
   };
 
   const handleCancelShoot = async (): Promise<void> => {
     const bridge = window.airDirector;
-    if (!bridge || !activeJobId) return;
-    await bridge.cancelShotGeneration(activeJobId);
+    if (!bridge || !activeShotTask) return;
+    await bridge.cancelTask(activeShotTask.taskId);
   };
 
   const handleApproveTake = async (takeId: string): Promise<void> => {
@@ -451,6 +461,7 @@ export function ShootView(): React.JSX.Element {
                     const sMode = resolveShotShootMode(shot.brief);
                     const sDur = shot.brief?.durationSec ? `${Math.round(shot.brief.durationSec)}s` : null;
                     const refCount = shot.brief?.referenceAssets?.length ?? 0;
+                    const shotRunningTask = runningShotTaskByShotId.get(shot.id);
                     return (
                       <button
                         key={shot.id}
@@ -464,15 +475,25 @@ export function ShootView(): React.JSX.Element {
                       >
                         <div className="flex w-full items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 whitespace-nowrap">
-                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                            {shotRunningTask ? (
+                              <Loader2 className="h-3 w-3 shrink-0 animate-spin text-blue-400" />
+                            ) : (
+                              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                            )}
                             <span className="mono text-[10px] font-medium opacity-80">
                               {chCode ? `${chCode}-` : ''}S{String(shot.shotNo).padStart(2, '0')}
                             </span>
                           </span>
                           <span className="mono shrink-0 text-[9px] text-slate-500">
-                            {sMode === 'frames' ? (isZh ? '首尾帧' : 'Frames') : (isZh ? '参考图' : 'Refs')}
-                            {sDur ? ` · ${sDur}` : ''}
-                            {sMode === 'ingredients' && refCount > 0 ? ` · ${refCount}图` : ''}
+                            {shotRunningTask ? (
+                              <span className="text-blue-300">{shotRunningTask.percent}%</span>
+                            ) : (
+                              <>
+                                {sMode === 'frames' ? (isZh ? '首尾帧' : 'Frames') : (isZh ? '参考图' : 'Refs')}
+                                {sDur ? ` · ${sDur}` : ''}
+                                {sMode === 'ingredients' && refCount > 0 ? ` · ${refCount}图` : ''}
+                              </>
+                            )}
                           </span>
                         </div>
                         <div className="pl-3 text-xs font-medium leading-snug break-words">
@@ -935,21 +956,26 @@ export function ShootView(): React.JSX.Element {
               </div>
             )}
 
-            {shooting && shootProgress && (
+            {shooting && (
               <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-2.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="flex min-w-0 items-center gap-1.5 font-medium text-blue-200">
                     <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />
-                    <span className="truncate">{shootProgress.message}</span>
+                    <span className="truncate">
+                      {activeShotTask?.message ||
+                        (isZh ? '正在准备视频生成任务…' : 'Preparing video generation…')}
+                    </span>
                   </span>
                   <span className="mono shrink-0 text-[10px] text-blue-300">
-                    {shootProgress.percent}%
+                    {activeShotTask?.percent ?? 4}%
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/40">
                   <div
                     className="h-full rounded-full bg-blue-500 transition-all duration-300"
-                    style={{ width: `${Math.max(4, Math.min(100, shootProgress.percent))}%` }}
+                    style={{
+                      width: `${Math.max(4, Math.min(100, activeShotTask?.percent ?? 4))}%`,
+                    }}
                   />
                 </div>
               </div>

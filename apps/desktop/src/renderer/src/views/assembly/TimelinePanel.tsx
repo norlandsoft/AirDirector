@@ -1,0 +1,579 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Captions,
+  CheckCircle2,
+  Link2,
+  Lock,
+  Magnet,
+  Maximize,
+  Mic,
+  MousePointer2,
+  Music,
+  RefreshCw,
+  Scissors,
+  SlidersHorizontal,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type { ChapterRecord } from '@airdirector/shared';
+import {
+  formatTimecode,
+  type EditTool,
+  type SubtitleCue,
+  type TimelineClip,
+  type TrackId,
+  type TracksStateMap,
+} from './types';
+
+interface TimelinePanelProps {
+  isZh: boolean;
+  fps: number;
+  heightPx: number;
+  chapters: ChapterRecord[];
+  clips: TimelineClip[];
+  subtitleCues: SubtitleCue[];
+  chapterCodeById: Map<string, string>;
+  activeClip: TimelineClip | null;
+  playheadSec: number;
+  totalDurationSec: number;
+  tool: EditTool;
+  snap: boolean;
+  linked: boolean;
+  zoom: number;
+  tracksState: TracksStateMap;
+  onToolChange: (tool: EditTool) => void;
+  onToggleSnap: () => void;
+  onToggleLinked: () => void;
+  onZoomChange: (zoom: number) => void;
+  onSeek: (sec: number) => void;
+  onSelectClip: (shotId: string, startSec: number) => void;
+  onToggleTrackFlag: (track: TrackId, flag: 'muted' | 'solo' | 'locked') => void;
+  onQuickOpenLeftTab: (tab: 'audio' | 'subtitles') => void;
+}
+
+const TRACK_META: Array<{
+  id: TrackId;
+  badge: string;
+  zh: string;
+  en: string;
+  colorClass: string;
+  heightClass: string;
+}> = [
+  { id: 'v1', badge: 'V1', zh: '视频轨', en: 'Video', colorClass: 'text-blue-300', heightClass: 'h-14' },
+  { id: 'a1', badge: 'A1', zh: '旁白配音', en: 'Voiceover', colorClass: 'text-emerald-300', heightClass: 'h-11' },
+  { id: 'a2', badge: 'A2', zh: '背景配乐', en: 'BGM', colorClass: 'text-teal-300', heightClass: 'h-10' },
+  { id: 'a3', badge: 'A3', zh: '环境音效', en: 'SFX', colorClass: 'text-sky-300', heightClass: 'h-10' },
+  { id: 's1', badge: 'S1', zh: '字幕轨', en: 'Subtitles', colorClass: 'text-amber-300', heightClass: 'h-10' },
+];
+
+export function TimelinePanel({
+  isZh,
+  fps,
+  heightPx,
+  chapters,
+  clips,
+  subtitleCues,
+  chapterCodeById,
+  activeClip,
+  playheadSec,
+  totalDurationSec,
+  tool,
+  snap,
+  linked,
+  zoom,
+  tracksState,
+  onToolChange,
+  onToggleSnap,
+  onToggleLinked,
+  onZoomChange,
+  onSeek,
+  onSelectClip,
+  onToggleTrackFlag,
+  onQuickOpenLeftTab,
+}: TimelinePanelProps): React.JSX.Element {
+  const rulerRef = useRef<HTMLDivElement | null>(null);
+  const tracksScrollRef = useRef<HTMLDivElement | null>(null);
+  const headersScrollRef = useRef<HTMLDivElement | null>(null);
+  const [viewportWidth, setViewportWidth] = useState(760);
+
+  // Adaptively measure the timeline lane viewport so track width fills ultrawide monitors & supports Fit-to-View
+  useLayoutEffect(() => {
+    const el = tracksScrollRef.current;
+    if (!el) return;
+    const update = (): void => setViewportWidth(Math.max(320, Math.floor(el.clientWidth)));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const pxPerSec = 36 * zoom;
+  const trackWidthPx = Math.max(viewportWidth, Math.round(totalDurationSec * pxPerSec) + 96);
+  const playheadLeftPx = Math.min(trackWidthPx, Math.round(playheadSec * pxPerSec));
+
+  const tickStepSec = zoom >= 1.6 ? 2 : zoom <= 0.65 ? 10 : 5;
+  const rulerTicks = useMemo(() => {
+    const maxSec = Math.max(totalDurationSec, Math.ceil(trackWidthPx / pxPerSec));
+    const ticks: number[] = [];
+    for (let s = 0; s <= maxSec; s += tickStepSec) ticks.push(s);
+    return ticks;
+  }, [totalDurationSec, trackWidthPx, pxPerSec, tickStepSec]);
+
+  const handleRulerSeek = (clientX: number): void => {
+    const el = rulerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = Math.max(0, Math.min(trackWidthPx, clientX - rect.left));
+    onSeek(Math.min(totalDurationSec, x / pxPerSec));
+  };
+
+  const handleFitToView = (): void => {
+    const usable = Math.max(240, viewportWidth - 48);
+    const idealPxPerSec = usable / Math.max(5, totalDurationSec);
+    const nextZoom = Math.min(2.5, Math.max(0.35, Number((idealPxPerSec / 36).toFixed(2))));
+    onZoomChange(nextZoom);
+  };
+
+  // Keep left track headers vertically aligned with scrollable track lanes
+  const handleTracksScroll = (): void => {
+    if (tracksScrollRef.current && headersScrollRef.current) {
+      headersScrollRef.current.scrollTop = tracksScrollRef.current.scrollTop;
+    }
+  };
+
+  const handleHeadersScroll = (): void => {
+    if (tracksScrollRef.current && headersScrollRef.current) {
+      tracksScrollRef.current.scrollTop = headersScrollRef.current.scrollTop;
+    }
+  };
+
+  return (
+    <div
+      className="flex shrink-0 flex-col min-h-0"
+      style={{
+        height: `${heightPx}px`,
+        background: 'var(--bg-surface)',
+      }}
+    >
+      {/* Timeline Action Toolbar */}
+      <div
+        className="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        {/* Left: DaVinci Edit Tools */}
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onToolChange('select')}
+            title={isZh ? '选择工具 (A)' : 'Selection Mode (A)'}
+            className={`rounded p-1.5 transition ${
+              tool === 'select' ? 'bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:bg-white/5'
+            }`}
+          >
+            <MousePointer2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onToolChange('trim')}
+            title={isZh ? '修剪工具 (T)' : 'Trim Edit Mode (T)'}
+            className={`rounded p-1.5 transition ${
+              tool === 'trim' ? 'bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:bg-white/5'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onToolChange('razor')}
+            title={isZh ? '刀片切分 (B)' : 'Blade Edit Mode (B)'}
+            className={`rounded p-1.5 transition ${
+              tool === 'razor' ? 'bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:bg-white/5'
+            }`}
+          >
+            <Scissors className="h-3.5 w-3.5" />
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-white/10" />
+
+          <button
+            type="button"
+            onClick={onToggleSnap}
+            title={isZh ? '磁吸对齐 (N)' : 'Snapping (N)'}
+            className={`rounded p-1.5 transition ${
+              snap ? 'bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:bg-white/5'
+            }`}
+          >
+            <Magnet className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleLinked}
+            title={isZh ? '音画联动' : 'Linked Selection'}
+            className={`rounded p-1.5 transition ${
+              linked ? 'bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:bg-white/5'
+            }`}
+          >
+            <Link2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={isZh ? '移除选中片段' : 'Delete Clip'}
+            className="rounded p-1.5 text-slate-400 transition hover:bg-red-500/15 hover:text-red-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+
+          <span className="mx-1 hidden h-4 w-px bg-white/10 md:inline-block" />
+
+          {/* Quick Jump to Voiceover / BGM / Subtitles */}
+          <div className="hidden items-center gap-1 md:flex">
+            <button
+              type="button"
+              onClick={() => onQuickOpenLeftTab('audio')}
+              className="flex items-center gap-1 rounded border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+            >
+              <Mic className="h-3 w-3" />
+              <span>{isZh ? '配音' : 'VO'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onQuickOpenLeftTab('audio')}
+              className="flex items-center gap-1 rounded border border-teal-500/25 bg-teal-500/10 px-2 py-0.5 text-[10px] font-medium text-teal-300 transition hover:bg-teal-500/20"
+            >
+              <Music className="h-3 w-3" />
+              <span>{isZh ? '配乐' : 'BGM'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onQuickOpenLeftTab('subtitles')}
+              className="flex items-center gap-1 rounded border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300 transition hover:bg-amber-500/20"
+            >
+              <Captions className="h-3 w-3" />
+              <span>{isZh ? '字幕' : 'Sub'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Right: Zoom Controls + Fit to View + Engine Badge */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleFitToView}
+            title={isZh ? '缩放至全片适配窗口 (Shift+Z)' : 'Fit Timeline to View (Shift+Z)'}
+            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+          >
+            <Maximize className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onZoomChange(Math.max(0.35, Number((zoom - 0.25).toFixed(2))))}
+            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+            title={isZh ? '缩小时间轴' : 'Zoom Out'}
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <input
+            type="range"
+            min={0.35}
+            max={2.5}
+            step={0.05}
+            value={zoom}
+            onChange={(e) => onZoomChange(Number(e.target.value))}
+            className="hidden h-1 w-20 accent-blue-500 sm:block"
+          />
+          <span className="mono w-9 text-center text-[10px] text-slate-400">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => onZoomChange(Math.min(2.5, Number((zoom + 0.25).toFixed(2))))}
+            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+            title={isZh ? '放大时间轴' : 'Zoom In'}
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+
+          <span className="mono ml-1 hidden rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] text-emerald-300 lg:inline">
+            FFmpeg concat -c copy
+          </span>
+        </div>
+      </div>
+
+      {/* Multi-Track Grid: Sticky Ruler/Cache + Synchronized Vertically Scrollable Tracks */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Column: Track Headers */}
+        <div
+          className="flex w-36 shrink-0 flex-col border-r select-none"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          {/* Sticky Header Top: Timecode & Cache label */}
+          <div
+            className="flex h-6 shrink-0 items-center border-b px-2.5 mono text-[9px] text-slate-400"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            {formatTimecode(playheadSec, fps).slice(0, 8)}
+          </div>
+          <div
+            className="flex h-7 shrink-0 items-center border-b px-2.5 text-[9px] font-semibold tracking-wider text-slate-500"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            {isZh ? '章节缓存' : 'CACHE'}
+          </div>
+
+          {/* Scrollable Track Headers */}
+          <div
+            ref={headersScrollRef}
+            onScroll={handleHeadersScroll}
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {TRACK_META.map((t) => {
+              const st = tracksState[t.id];
+              return (
+                <div
+                  key={t.id}
+                  className={`${t.heightClass} flex items-center justify-between gap-1 border-b px-2 transition ${
+                    st.muted ? 'opacity-50' : ''
+                  }`}
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="min-w-0">
+                    <div className={`mono text-[10px] font-semibold leading-tight ${t.colorClass}`}>
+                      {t.badge}
+                    </div>
+                    <div className="truncate text-[9px] text-slate-500">
+                      {isZh ? t.zh : t.en}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onToggleTrackFlag(t.id, 'muted')}
+                      title={isZh ? '静音 / 隐藏轨道' : 'Mute / Disable Track'}
+                      className={`h-4 w-4 rounded mono text-[8px] font-semibold transition ${
+                        st.muted
+                          ? 'bg-red-500/25 text-red-300'
+                          : 'bg-white/5 text-slate-500 hover:text-slate-200'
+                      }`}
+                    >
+                      M
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleTrackFlag(t.id, 'solo')}
+                      title={isZh ? '独奏轨道' : 'Solo Track'}
+                      className={`h-4 w-4 rounded mono text-[8px] font-semibold transition ${
+                        st.solo
+                          ? 'bg-amber-500/25 text-amber-300'
+                          : 'bg-white/5 text-slate-500 hover:text-slate-200'
+                      }`}
+                    >
+                      S
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleTrackFlag(t.id, 'locked')}
+                      title={isZh ? '锁定轨道' : 'Lock Track'}
+                      className={`flex h-4 w-4 items-center justify-center rounded transition ${
+                        st.locked
+                          ? 'bg-blue-500/25 text-blue-300'
+                          : 'bg-white/5 text-slate-500 hover:text-slate-200'
+                      }`}
+                    >
+                      <Lock className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right Column: Scrollable Timeline Lanes (horizontal + vertical) */}
+        <div
+          ref={tracksScrollRef}
+          onScroll={handleTracksScroll}
+          className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-[#11141b]"
+        >
+          <div className="relative flex flex-col" style={{ width: `${trackWidthPx}px` }}>
+            {/* Sticky Top: Timecode Ruler + Chapter Cache Bar */}
+            <div className="sticky top-0 z-10 bg-[#151820]">
+              <div
+                ref={rulerRef}
+                onMouseDown={(e) => {
+                  handleRulerSeek(e.clientX);
+                  const onMove = (ev: MouseEvent) => handleRulerSeek(ev.clientX);
+                  const onUp = () => {
+                    window.removeEventListener('mousemove', onMove);
+                    window.removeEventListener('mouseup', onUp);
+                  };
+                  window.addEventListener('mousemove', onMove);
+                  window.addEventListener('mouseup', onUp);
+                }}
+                className="relative h-6 cursor-ew-resize border-b border-white/10 select-none"
+              >
+                {rulerTicks.map((t) => (
+                  <div
+                    key={t}
+                    className="absolute top-0 bottom-0 border-l border-white/15 pl-1 pt-0.5 mono text-[9px] text-slate-500"
+                    style={{ left: `${t * pxPerSec}px` }}
+                  >
+                    {formatTimecode(t, fps).slice(0, 8)}
+                  </div>
+                ))}
+              </div>
+
+              {/* Chapter Cache Bar */}
+              <div className="relative flex h-7 items-center border-b border-white/8 bg-[#12151c] px-0.5">
+                {chapters.length === 0 ? (
+                  <div className="px-2 text-[10px] text-slate-600">
+                    {isZh ? '暂无章节' : 'No chapters'}
+                  </div>
+                ) : (
+                  chapters.map((ch) => {
+                    const chClips = clips.filter((c) => c.shot.chapterId === ch.id);
+                    const chDur = chClips.reduce((sum, c) => sum + c.durationSec, 0) || 5;
+                    const cached = ch.cacheStatus === 'cached';
+                    return (
+                      <div
+                        key={ch.id}
+                        style={{ width: `${Math.max(88, chDur * pxPerSec - 2)}px` }}
+                        className={`mr-0.5 flex h-5 shrink-0 items-center justify-between gap-1 rounded border px-2 text-[10px] font-medium ${
+                          cached
+                            ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                            : 'border-amber-500/35 bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        <span className="truncate">
+                          {chapterCodeById.get(ch.id) ?? ch.code}: {ch.title}
+                        </span>
+                        {cached ? (
+                          <CheckCircle2 className="h-3 w-3 shrink-0" />
+                        ) : (
+                          <RefreshCw className="h-3 w-3 shrink-0" />
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* V1 Video Track */}
+            <div
+              className={`relative h-14 border-b border-white/8 p-1 ${tracksState.v1.muted ? 'opacity-40' : ''}`}
+            >
+              {clips.length === 0 ? (
+                <div className="flex h-full items-center px-3 text-[11px] text-slate-600">
+                  {isZh
+                    ? '导入分镜并拍摄后，片段将自动排布至 V1 轨道'
+                    : 'Shots auto-populate V1 once imported'}
+                </div>
+              ) : (
+                clips.map((clip) => {
+                  const selected = activeClip?.shot.id === clip.shot.id;
+                  return (
+                    <button
+                      key={clip.shot.id}
+                      type="button"
+                      onClick={() => onSelectClip(clip.shot.id, clip.startSec)}
+                      style={{
+                        left: `${clip.startSec * pxPerSec + 2}px`,
+                        width: `${Math.max(48, clip.durationSec * pxPerSec - 4)}px`,
+                      }}
+                      className={`absolute top-1.5 bottom-1.5 flex flex-col justify-between overflow-hidden rounded-md border px-2 py-1 text-left transition ${
+                        selected
+                          ? 'border-blue-400 bg-blue-600/30 ring-1 ring-blue-400/50'
+                          : clip.shot.status === 'approved'
+                            ? 'border-emerald-500/40 bg-emerald-900/30 hover:border-emerald-400'
+                            : 'border-white/15 bg-[#1e2636] hover:border-blue-400/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="mono truncate text-[9px] font-semibold text-white/90">
+                          {clip.chapterCode}-S{String(clip.shot.shotNo).padStart(2, '0')}
+                        </span>
+                        <span className="mono text-[9px] text-white/60">{clip.durationSec}s</span>
+                      </div>
+                      <span className="truncate text-[10px] text-white/85">
+                        {clip.shot.title ?? `Shot ${clip.shot.shotNo}`}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {/* A1 Voiceover Track */}
+            <div
+              className={`relative h-11 border-b border-white/8 p-1 ${tracksState.a1.muted ? 'opacity-40' : ''}`}
+            >
+              <div
+                style={{ width: `${Math.max(180, totalDurationSec * pxPerSec - 4)}px` }}
+                className="flex h-full items-center gap-2 rounded-md border border-emerald-500/25 bg-emerald-950/35 px-2.5 text-[10px] text-emerald-300/85"
+              >
+                <span className="mono shrink-0">A1</span>
+                <span className="truncate">
+                  {isZh ? '主旁白 / 角色配音轨（可导入或 AI 配音）' : 'Master Voiceover & Dialogue'}
+                </span>
+              </div>
+            </div>
+
+            {/* A2 BGM Track */}
+            <div
+              className={`relative h-10 border-b border-white/8 p-1 ${tracksState.a2.muted ? 'opacity-40' : ''}`}
+            >
+              <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
+                {isZh ? 'A2 · 拖入或从左侧音频库添加背景配乐 (BGM)' : 'A2 · Add background music from Audio bin'}
+              </div>
+            </div>
+
+            {/* A3 SFX Track */}
+            <div
+              className={`relative h-10 border-b border-white/8 p-1 ${tracksState.a3.muted ? 'opacity-40' : ''}`}
+            >
+              <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
+                {isZh ? 'A3 · 环境音与转场音效 (SFX)' : 'A3 · Ambience & sound effects'}
+              </div>
+            </div>
+
+            {/* S1 Subtitles Track */}
+            <div
+              className={`relative h-10 border-b border-white/8 p-1 ${tracksState.s1.muted ? 'opacity-40' : ''}`}
+            >
+              {subtitleCues.length === 0 ? (
+                <div className="flex h-full items-center px-2.5 text-[10px] text-slate-600">
+                  {isZh ? 'S1 · 字幕轨（支持分镜台词同步、ASR 识别与 SRT 导入）' : 'S1 · Subtitle track (sync dialogue / ASR / SRT)'}
+                </div>
+              ) : (
+                subtitleCues.map((cue) => (
+                  <button
+                    key={cue.id}
+                    type="button"
+                    onClick={() => onSelectClip(cue.shotId, cue.startSec)}
+                    style={{
+                      left: `${cue.startSec * pxPerSec + 2}px`,
+                      width: `${Math.max(48, (cue.endSec - cue.startSec) * pxPerSec - 4)}px`,
+                    }}
+                    className="absolute top-1 bottom-1 flex items-center overflow-hidden rounded border border-amber-500/35 bg-amber-950/35 px-2 text-left text-[10px] text-amber-200 transition hover:border-amber-400"
+                  >
+                    <span className="truncate">{cue.text}</span>
+                  </button>
+                ))
+              )}
+            </div>
+
+            {/* Red DaVinci-style Playhead Line */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 bottom-0 z-20 w-[2px] bg-red-500"
+              style={{ left: `${playheadLeftPx}px` }}
+            >
+              <div className="sticky top-0 -ml-[5px] h-2.5 w-3 rounded-b-sm bg-red-500" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

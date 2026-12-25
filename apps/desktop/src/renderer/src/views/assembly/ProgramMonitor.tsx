@@ -1,0 +1,406 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Captions,
+  Maximize2,
+  Minimize2,
+  PanelRightOpen,
+  Pause,
+  Play,
+  Redo2,
+  Repeat,
+  SkipBack,
+  SkipForward,
+  StepBack,
+  StepForward,
+  Undo2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import {
+  formatTimecode,
+  type SubtitleCue,
+  type TimelineClip,
+  type ViewerZoom,
+} from './types';
+
+interface ProgramMonitorProps {
+  isZh: boolean;
+  fps: number;
+  aspectRatio: number;
+  resolutionLabel: string;
+  projectTitle: string;
+  activeClip: TimelineClip | null;
+  activeVideoUrl: string | null;
+  activeSubtitle: SubtitleCue | null;
+  subtitlesMuted: boolean;
+  videoMuted: boolean;
+  playheadSec: number;
+  totalDurationSec: number;
+  playing: boolean;
+  loop: boolean;
+  volume: number;
+  rightOpen: boolean;
+  onToggleRight: () => void;
+  onTogglePlay: () => void;
+  onToggleLoop: () => void;
+  onSeek: (sec: number) => void;
+  onVolumeChange: (val: number) => void;
+}
+
+export function ProgramMonitor({
+  isZh,
+  fps,
+  aspectRatio,
+  resolutionLabel,
+  projectTitle,
+  activeClip,
+  activeVideoUrl,
+  activeSubtitle,
+  subtitlesMuted,
+  videoMuted,
+  playheadSec,
+  totalDurationSec,
+  playing,
+  loop,
+  volume,
+  rightOpen,
+  onToggleRight,
+  onTogglePlay,
+  onToggleLoop,
+  onSeek,
+  onVolumeChange,
+}: ProgramMonitorProps): React.JSX.Element {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const [viewerZoom, setViewerZoom] = useState<ViewerZoom>('fit');
+  const [showSubtitleOverlay, setShowSubtitleOverlay] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Measure the available monitor stage so the aspect-ratio box always fits cleanly without clipping
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = (): void => {
+      const rect = el.getBoundingClientRect();
+      setStageSize({ width: rect.width, height: rect.height });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Keep <video> synced with playhead & play state when a real take file exists
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !activeClip || !activeVideoUrl) return;
+    video.volume = volume;
+    const clipOffsetSec = Math.max(0, playheadSec - activeClip.startSec);
+    if (Math.abs(video.currentTime - clipOffsetSec) > 0.25) {
+      try {
+        video.currentTime = clipOffsetSec;
+      } catch {
+        // Ignore seek before metadata loaded
+      }
+    }
+    if (playing) {
+      void video.play().catch(() => undefined);
+    } else {
+      video.pause();
+    }
+  }, [activeClip, activeVideoUrl, playheadSec, playing, volume]);
+
+  const handleToggleFullscreen = (): void => {
+    const el = stageRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+      setIsFullscreen(false);
+    } else {
+      void el.requestFullscreen?.().catch(() => undefined);
+      setIsFullscreen(true);
+    }
+  };
+
+  useEffect(() => {
+    const onFsChange = (): void => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Compute pixel-exact fitted frame dimensions
+  const pad = 20;
+  const availW = Math.max(160, stageSize.width - pad);
+  const availH = Math.max(90, stageSize.height - pad);
+  const safeAspect = aspectRatio > 0.2 ? aspectRatio : 16 / 9;
+
+  let frameW = Math.min(availW, availH * safeAspect);
+  let frameH = frameW / safeAspect;
+  if (viewerZoom === '50') {
+    frameW *= 0.65;
+    frameH *= 0.65;
+  }
+
+  const compactBar = stageSize.width > 0 && stageSize.width < 520;
+  const effectiveMuted = volume <= 0.001;
+
+  return (
+    <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#0d1016]">
+      {/* Viewer Header Bar */}
+      <div
+        className="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 text-[11px]"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium text-slate-200">
+            {activeClip
+              ? `${activeClip.chapterCode} · S${String(activeClip.shot.shotNo).padStart(2, '0')} ${activeClip.shot.title ?? ''}`
+              : projectTitle}
+          </span>
+          {!compactBar && (
+            <span className="shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[9px] text-slate-400">
+              720p Proxy
+            </span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Zoom Fit selector */}
+          <div className="hidden items-center rounded border border-white/10 bg-[#151820] p-0.5 text-[9px] sm:flex">
+            {(['fit', '50', '100'] as ViewerZoom[]).map((z) => (
+              <button
+                key={z}
+                type="button"
+                onClick={() => setViewerZoom(z)}
+                className={`rounded px-1.5 py-0.5 mono transition ${
+                  viewerZoom === z
+                    ? 'bg-blue-500/25 text-blue-300'
+                    : 'text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                {z === 'fit' ? (isZh ? '适配' : 'Fit') : `${z}%`}
+              </button>
+            ))}
+          </div>
+
+          <span className="mono text-[11px] text-slate-200">
+            {formatTimecode(playheadSec, fps)}
+            {!compactBar && (
+              <span className="text-slate-500"> / {formatTimecode(totalDurationSec, fps)}</span>
+            )}
+          </span>
+
+          {!rightOpen && (
+            <button
+              type="button"
+              onClick={onToggleRight}
+              title={isZh ? '展开检查器 / 混音器' : 'Open Inspector / Mixer'}
+              className="flex h-6 w-6 items-center justify-center rounded border border-white/10 bg-[#1d222e] text-slate-300 transition hover:border-blue-500/40 hover:text-blue-300"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Adaptive Aspect-Ratio Viewer Stage */}
+      <div
+        ref={stageRef}
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2.5"
+      >
+        <div
+          style={
+            stageSize.width > 0 && stageSize.height > 0
+              ? {
+                  width: `${Math.round(frameW)}px`,
+                  height: `${Math.round(frameH)}px`,
+                }
+              : undefined
+          }
+          className="relative flex aspect-video max-h-full max-w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-[#141822] via-[#0e1118] to-[#111722] shadow-2xl"
+        >
+          {videoMuted ? (
+            <div className="flex flex-col items-center justify-center gap-1 text-slate-500">
+              <span className="mono text-[11px] uppercase tracking-wider">V1 Track Disabled</span>
+            </div>
+          ) : activeVideoUrl ? (
+            <video
+              ref={videoRef}
+              src={activeVideoUrl}
+              playsInline
+              muted={effectiveMuted}
+              className={`h-full w-full ${viewerZoom === '100' ? 'object-cover' : 'object-contain'} bg-black`}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              className="group flex flex-col items-center justify-center px-4 text-center focus:outline-none"
+            >
+              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300 transition group-hover:border-blue-400/50 group-hover:bg-blue-500/15 group-hover:text-blue-200">
+                {playing ? (
+                  <Pause className="h-5 w-5" />
+                ) : (
+                  <Play className="h-5 w-5 translate-x-0.5" />
+                )}
+              </div>
+              <div className="mt-2 max-w-full truncate text-xs font-medium text-slate-300">
+                {activeClip
+                  ? activeClip.shot.title ?? `Shot ${activeClip.shot.shotNo}`
+                  : isZh
+                    ? '未选中片段'
+                    : 'No clip selected'}
+              </div>
+              <div className="mono mt-0.5 text-[10px] text-slate-500">
+                {resolutionLabel}
+                {activeClip?.shot.brief?.framing ? ` · ${activeClip.shot.brief.framing}` : ''}
+              </div>
+            </button>
+          )}
+
+          {/* Live Subtitle Overlay Preview */}
+          {showSubtitleOverlay && !subtitlesMuted && activeSubtitle && (
+            <div className="pointer-events-none absolute inset-x-4 bottom-3 flex justify-center">
+              <div className="max-w-[88%] rounded-md bg-black/72 px-3 py-1 text-center text-xs leading-snug text-white shadow backdrop-blur-sm">
+                {activeSubtitle.text}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* DaVinci Transport Controls */}
+      <div
+        className="flex h-10 shrink-0 items-center justify-between gap-2 border-t px-3"
+        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+      >
+        {/* Left: Undo / Redo */}
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            title={isZh ? '撤销 (⌘Z)' : 'Undo (⌘Z)'}
+            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={isZh ? '重做 (⇧⌘Z)' : 'Redo (⇧⌘Z)'}
+            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+          >
+            <Redo2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* Center: Transport */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onSeek(0)}
+            className="rounded p-1.5 text-slate-300 transition hover:bg-white/5"
+            title={isZh ? '跳至开头 (Home)' : 'Start (Home)'}
+          >
+            <SkipBack className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onSeek(Math.max(0, playheadSec - 1 / fps))}
+            className="rounded p-1.5 text-slate-300 transition hover:bg-white/5"
+            title={isZh ? '上一帧 (←)' : 'Prev Frame (←)'}
+          >
+            <StepBack className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-white shadow transition hover:bg-blue-500"
+            title={isZh ? '播放 / 暂停 (Space)' : 'Play / Pause (Space)'}
+          >
+            {playing ? (
+              <Pause className="h-3.5 w-3.5" />
+            ) : (
+              <Play className="h-3.5 w-3.5 translate-x-[1px]" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onSeek(Math.min(totalDurationSec, playheadSec + 1 / fps))}
+            className="rounded p-1.5 text-slate-300 transition hover:bg-white/5"
+            title={isZh ? '下一帧 (→)' : 'Next Frame (→)'}
+          >
+            <StepForward className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onSeek(totalDurationSec)}
+            className="rounded p-1.5 text-slate-300 transition hover:bg-white/5"
+            title={isZh ? '跳至末尾 (End)' : 'End (End)'}
+          >
+            <SkipForward className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleLoop}
+            className={`rounded p-1.5 transition ${
+              loop ? 'bg-blue-500/15 text-blue-400' : 'text-slate-400 hover:bg-white/5'
+            }`}
+            title={isZh ? '循环播放' : 'Loop'}
+          >
+            <Repeat className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* Right: Subtitle Overlay Toggle, Volume, Fullscreen */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowSubtitleOverlay((v) => !v)}
+            title={isZh ? '显示/隐藏字幕叠加' : 'Toggle Subtitle Overlay'}
+            className={`rounded p-1.5 transition ${
+              showSubtitleOverlay && !subtitlesMuted
+                ? 'bg-amber-500/15 text-amber-300'
+                : 'text-slate-400 hover:bg-white/5'
+            }`}
+          >
+            <Captions className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onVolumeChange(effectiveMuted ? 0.8 : 0)}
+            title={effectiveMuted ? (isZh ? '取消静音' : 'Unmute') : isZh ? '静音' : 'Mute'}
+            className="rounded p-1 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+          >
+            {effectiveMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
+
+          {!compactBar && (
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={volume}
+              onChange={(e) => onVolumeChange(Number(e.target.value))}
+              className="h-1 w-14 accent-blue-500"
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title={isZh ? '全屏预览' : 'Fullscreen Preview'}
+            className="rounded p-1 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, X } from 'lucide-react';
 
-export type FloatingToastTone = 'ok' | 'warn' | 'err';
+export type FloatingToastTone = 'ok' | 'warn' | 'err' | 'info';
 
 export interface FloatingToastMessage {
   tone: FloatingToastTone;
@@ -11,7 +12,7 @@ export interface FloatingToastMessage {
 interface FloatingToastProps {
   message: FloatingToastMessage | null;
   onDismiss: () => void;
-  /** Auto-dismiss delay in milliseconds. Defaults to 3200ms (5000ms for errors). */
+  /** Auto-dismiss delay in milliseconds. Defaults to 3200ms (5000ms for errors, 0 = manual for info). */
   durationMs?: number;
 }
 
@@ -23,46 +24,53 @@ export function FloatingToast({
   const [paused, setPaused] = useState(false);
 
   const effectiveDuration =
-    durationMs ?? (message?.tone === 'err' ? 5000 : 3200);
+    durationMs ??
+    (message?.tone === 'info' ? 0 : message?.tone === 'err' ? 5000 : 3200);
 
   useEffect(() => {
-    if (!message || paused) return;
+    if (!message || paused || effectiveDuration <= 0) return;
     const timer = window.setTimeout(() => {
       onDismiss();
     }, effectiveDuration);
     return () => window.clearTimeout(timer);
   }, [message, paused, effectiveDuration, onDismiss]);
 
-  if (!message) return null;
+  if (!message || typeof document === 'undefined') return null;
 
   const toneBorder =
     message.tone === 'ok'
       ? 'border-emerald-500/40'
       : message.tone === 'warn'
         ? 'border-amber-500/40'
-        : 'border-rose-500/45';
+        : message.tone === 'info'
+          ? 'border-blue-500/40'
+          : 'border-rose-500/45';
 
   const Icon =
     message.tone === 'ok'
       ? CheckCircle2
       : message.tone === 'warn'
         ? AlertTriangle
-        : AlertCircle;
+        : message.tone === 'info'
+          ? Loader2
+          : AlertCircle;
 
   const iconColor =
     message.tone === 'ok'
       ? 'text-emerald-500'
       : message.tone === 'warn'
         ? 'text-amber-500'
-        : 'text-rose-500';
+        : message.tone === 'info'
+          ? 'text-blue-500 animate-spin'
+          : 'text-rose-500';
 
-  return (
+  return createPortal(
     <div
       role="status"
       aria-live="polite"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="pointer-events-none fixed bottom-6 left-1/2 z-50 flex max-w-[min(560px,calc(100vw-32px))] -translate-x-1/2 justify-center"
+      className="pointer-events-none fixed bottom-6 left-1/2 z-[9999] flex max-w-[min(560px,calc(100vw-32px))] -translate-x-1/2 justify-center"
     >
       <div
         className={`toast-enter pointer-events-auto flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium backdrop-blur-xl ${toneBorder}`}
@@ -83,6 +91,7 @@ export function FloatingToast({
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

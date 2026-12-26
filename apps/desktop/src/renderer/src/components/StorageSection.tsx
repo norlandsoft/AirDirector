@@ -18,6 +18,7 @@ import {
 } from '@airdirector/shared';
 import { UI_MESSAGES } from '../i18n';
 import { useAppStore } from '../stores/useAppStore';
+import { FloatingToast } from './FloatingToast';
 
 const SUBDIR_ICONS: Record<PlatformWorkspaceSubdir, typeof Folder> = {
   config: Database,
@@ -257,17 +258,17 @@ export function StorageSection(): React.JSX.Element {
               </div>
             </div>
 
-            {notice && (
-              <div
-                className={`rounded-lg border px-3 py-2 text-xs ${
-                  notice.kind === 'success'
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                    : 'border-red-500/40 bg-red-500/10 text-red-300'
-                }`}
-              >
-                {notice.text}
-              </div>
-            )}
+            <FloatingToast
+              message={
+                notice
+                  ? {
+                      tone: notice.kind === 'success' ? 'ok' : 'err',
+                      text: notice.text,
+                    }
+                  : null
+              }
+              onDismiss={() => setNotice(null)}
+            />
           </div>
         </div>
       </div>

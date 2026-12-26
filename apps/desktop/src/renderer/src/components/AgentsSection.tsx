@@ -34,6 +34,7 @@ import {
   type AgentCliSettings,
 } from '@airdirector/shared';
 import { useAppStore } from '../stores/useAppStore';
+import { FloatingToast } from './FloatingToast';
 import { SelectMenu } from './SelectMenu';
 
 interface ProfileDraft {
@@ -503,24 +504,10 @@ export function AgentsSection(): React.JSX.Element {
 
   return (
     <div className="space-y-5">
-      {feedback && (
-        <div
-          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
-            feedback.type === 'ok'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-          }`}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="text-[11px] opacity-70 hover:opacity-100"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <FloatingToast
+        message={feedback ? { tone: feedback.type, text: feedback.text } : null}
+        onDismiss={() => setFeedback(null)}
+      />
 
       {/* CLI Agents List */}
       <div>

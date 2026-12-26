@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   AudioWaveform,
   CheckCircle2,
   ChevronDown,
@@ -20,7 +19,6 @@ import {
   Sparkles,
   Square,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   resolveShotShootMode,
@@ -34,6 +32,7 @@ import {
   HeroActionButton,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
+import { FloatingToast } from '../../components/FloatingToast';
 import { ModalDialog } from '../../components/ModalDialog';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
@@ -1027,26 +1026,17 @@ export function ShootView(): React.JSX.Element {
           </div>
 
           <div className="mt-auto space-y-2 pt-1">
-            {shootError && (
-              <div className="flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 p-2.5 text-[11px] leading-relaxed text-rose-200">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                <span className="min-w-0 flex-1 break-words">{shootError}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!activeShotId) return;
-                    setShootErrorByShotId((prev) => {
-                      const next = { ...prev };
-                      delete next[activeShotId];
-                      return next;
-                    });
-                  }}
-                  className="shrink-0 rounded p-0.5 text-rose-300/80 hover:bg-rose-500/20 hover:text-rose-100"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
+            <FloatingToast
+              message={shootError ? { tone: 'err', text: shootError } : null}
+              onDismiss={() => {
+                if (!activeShotId) return;
+                setShootErrorByShotId((prev) => {
+                  const next = { ...prev };
+                  delete next[activeShotId];
+                  return next;
+                });
+              }}
+            />
 
             {shooting && (
               <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-2.5">

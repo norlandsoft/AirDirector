@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
   Check,
-  CheckCircle2,
   Copy,
   FileText,
   MemoryStick,
@@ -16,7 +15,6 @@ import {
   Trash2,
   Undo2,
   Wrench,
-  XCircle,
 } from 'lucide-react';
 import type {
   RemoteServiceAction,
@@ -24,6 +22,7 @@ import type {
   WorkstationProvider,
   WorkstationRecord,
 } from '@airdirector/shared';
+import { FloatingToast } from './FloatingToast';
 import { ModalDialog } from './ModalDialog';
 import { WorkstationProvisionModal } from './WorkstationProvisionModal';
 import { useAppStore } from '../stores/useAppStore';
@@ -254,22 +253,10 @@ export function WorkstationsSection(): React.JSX.Element {
         </div>
       )}
 
-      {feedback && (
-        <div
-          className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-            feedback.type === 'ok'
-              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-              : 'border-red-500/35 bg-red-500/10 text-red-300'
-          }`}
-        >
-          {feedback.type === 'ok' ? (
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <XCircle className="h-3.5 w-3.5 shrink-0" />
-          )}
-          <span>{feedback.text}</span>
-        </div>
-      )}
+      <FloatingToast
+        message={feedback ? { tone: feedback.type, text: feedback.text } : null}
+        onDismiss={() => setFeedback(null)}
+      />
 
       {editing && (
         <form

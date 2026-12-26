@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
   AudioWaveform,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
@@ -18,7 +16,6 @@ import {
   Square,
   Undo2,
   Wand2,
-  X,
 } from 'lucide-react';
 import {
   resolveShotShootMode,
@@ -28,6 +25,7 @@ import {
   type ShotReferenceAsset,
   type ShotReferenceRole,
 } from '@airdirector/shared';
+import { FloatingToast } from '../../components/FloatingToast';
 import { ModalDialog } from '../../components/ModalDialog';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
@@ -695,31 +693,17 @@ export function ShotEditorView(): React.JSX.Element {
               </>
             }
             promptFooterBanner={
-              optimizeFeedback ? (
-                <div
-                  className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${
-                    optimizeFeedback.tone === 'ok'
-                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
-                      : optimizeFeedback.tone === 'warn'
-                        ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
-                        : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
-                  }`}
-                >
-                  {optimizeFeedback.tone === 'ok' ? (
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  ) : (
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="min-w-0 flex-1 break-words">{optimizeFeedback.text}</span>
-                  <button
-                    type="button"
-                    onClick={() => setOptimizeFeedback(null)}
-                    className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              ) : null
+              <FloatingToast
+                message={
+                  optimizeFeedback
+                    ? {
+                        tone: optimizeFeedback.tone === 'error' ? 'err' : optimizeFeedback.tone,
+                        text: optimizeFeedback.text,
+                      }
+                    : null
+                }
+                onDismiss={() => setOptimizeFeedback(null)}
+              />
             }
             framesContent={
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

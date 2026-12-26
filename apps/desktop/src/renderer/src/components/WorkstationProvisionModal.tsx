@@ -20,6 +20,7 @@ import type {
   WorkstationRecord,
   WorkstationResourceInspection,
 } from '@airdirector/shared';
+import { FloatingToast } from './FloatingToast';
 import { ModalDialog } from './ModalDialog';
 import { SelectMenu } from './SelectMenu';
 
@@ -443,26 +444,17 @@ export function WorkstationProvisionModal({
         </div>
       )}
 
-      {statusBanner && (
-        <div
-          className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] ${
-            statusBanner.type === 'ok'
-              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-              : statusBanner.type === 'err'
-                ? 'border-red-500/35 bg-red-500/10 text-red-300'
-                : 'border-blue-500/35 bg-blue-500/10 text-blue-200'
-          }`}
-        >
-          {statusBanner.type === 'ok' ? (
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          ) : statusBanner.type === 'err' ? (
-            <XCircle className="h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-          )}
-          <span className="truncate">{liveStage && syncing ? liveStage : statusBanner.text}</span>
-        </div>
-      )}
+      <FloatingToast
+        message={
+          statusBanner
+            ? {
+                tone: statusBanner.type,
+                text: liveStage && syncing ? liveStage : statusBanner.text,
+              }
+            : null
+        }
+        onDismiss={() => setStatusBanner(null)}
+      />
 
       {/* Main detail list */}
       <div className="flex-1 min-h-0 overflow-y-auto rounded-lg border border-white/10 bg-[#0d1016] p-2.5">

@@ -173,7 +173,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
       open={open}
       onClose={onClose}
       hideHeader
-      panelClassName="flex h-[min(640px,88vh)] max-w-4xl"
+      panelClassName="flex h-[min(780px,90vh)] max-w-6xl"
     >
         {/* Left Navigation Sidebar */}
         <aside

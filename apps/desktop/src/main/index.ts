@@ -1283,6 +1283,26 @@ function registerIpcHandlers(): void {
     return res.canceled ? [] : res.filePaths;
   });
 
+  ipcMain.handle(IPC_CHANNELS.DIALOG_READ_IMAGE_PREVIEW, (_event, absPath: string) => {
+    try {
+      const clean = String(absPath ?? '').trim();
+      if (!clean || !path.isAbsolute(clean)) return null;
+      const resolved = path.resolve(clean);
+      if (!/\.(png|jpe?g|webp|bmp|gif|tiff?)$/i.test(resolved)) return null;
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) return null;
+      const img = nativeImage.createFromPath(resolved);
+      if (img.isEmpty()) return null;
+      const size = img.getSize();
+      const resized =
+        size.width > 320 || size.height > 320
+          ? img.resize(size.width >= size.height ? { width: 320 } : { height: 320 })
+          : img;
+      return `data:image/jpeg;base64,${resized.toJPEG(82).toString('base64')}`;
+    } catch {
+      return null;
+    }
+  });
+
   ipcMain.handle(IPC_CHANNELS.LIBRARY_QUERY, (_event, rawQuery?: unknown) => {
     const query = rawQuery ? AssetQueryInputSchema.parse(rawQuery) : undefined;
     return queryGlobalAssets(getLibraryDb(), query);

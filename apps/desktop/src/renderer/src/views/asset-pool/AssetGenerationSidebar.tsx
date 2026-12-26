@@ -213,9 +213,16 @@ export function AssetGenerationSidebar({
     }
 
     setErrorText(null);
+    const previews = await Promise.all(
+      imageFiles.slice(0, 6).map(async (absPath) => ({
+        absPath,
+        thumbUrl: await bridge.readLocalImagePreview(absPath).catch(() => null),
+      }))
+    );
+
     onChangeReferences((prev) => {
       const next = [...prev];
-      for (const absPath of imageFiles) {
+      for (const { absPath, thumbUrl } of previews) {
         if (next.length >= 6) break;
         if (next.some((r) => r.kind === 'local_file' && r.absPath === absPath)) continue;
         const fileName = absPath.split(/[\\/]/).pop() ?? absPath;
@@ -225,7 +232,7 @@ export function AssetGenerationSidebar({
           absPath,
           title: fileName.replace(/\.[^.]+$/, ''),
           fileName,
-          thumbUrl: null,
+          thumbUrl,
         });
       }
       return next;
@@ -671,18 +678,18 @@ export function AssetGenerationSidebar({
                       </div>
                     )}
                   </div>
-                  <span className="absolute top-0.5 left-0.5 rounded bg-black/75 px-1 py-0.25 text-[9px] font-semibold text-blue-300 backdrop-blur">
+                  <span className="absolute top-0.5 left-0.5 rounded bg-blue-600/90 px-1 py-0.25 text-[9px] font-semibold text-white shadow-sm backdrop-blur">
                     {isZh ? `图${idx + 1}` : `#${idx + 1}`}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleRemoveReference(ref.id)}
                     title={isZh ? '移除参考图' : 'Remove reference'}
-                    className="absolute top-0.5 right-0.5 rounded-full bg-black/70 p-0.5 text-slate-300 opacity-85 transition hover:bg-rose-600 hover:text-white"
+                    className="absolute top-0.5 right-0.5 rounded-full bg-black/65 p-0.5 text-white opacity-90 transition hover:bg-rose-600"
                   >
                     <X className="h-2.5 w-2.5" />
                   </button>
-                  <div className="truncate bg-black/65 px-1 py-0.5 text-[9px] text-slate-300">
+                  <div className="truncate bg-black/70 px-1 py-0.5 text-[9px] text-white">
                     {ref.title}
                   </div>
                 </div>

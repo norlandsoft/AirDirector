@@ -78,6 +78,8 @@ const api: AirDirectorBridgeApi = {
   walCheckpoint: () => ipcRenderer.invoke(IPC_CHANNELS.DB_WAL_CHECKPOINT),
   selectDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SELECT_DIRECTORY),
   selectFiles: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SELECT_FILES),
+  readLocalImagePreview: (absPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DIALOG_READ_IMAGE_PREVIEW, absPath),
   queryGlobalAssets: (query) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_QUERY, query),
   importGlobalAssets: (input) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_IMPORT, input),
   updateGlobalAsset: (input) => ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_UPDATE, input),

@@ -144,6 +144,7 @@ export const IPC_CHANNELS = {
   DB_WAL_CHECKPOINT: 'db:walCheckpoint',
   DIALOG_SELECT_DIRECTORY: 'dialog:selectDirectory',
   DIALOG_SELECT_FILES: 'dialog:selectFiles',
+  DIALOG_READ_IMAGE_PREVIEW: 'dialog:readImagePreview',
   LIBRARY_QUERY: 'library:queryAssets',
   LIBRARY_IMPORT: 'library:importFiles',
   LIBRARY_UPDATE: 'library:updateAsset',
@@ -274,6 +275,7 @@ export interface AirDirectorBridgeApi {
   walCheckpoint(): Promise<void>;
   selectDirectory(): Promise<string | null>;
   selectFiles(): Promise<string[]>;
+  readLocalImagePreview(absPath: string): Promise<string | null>;
   queryGlobalAssets(query?: AssetQueryInput): Promise<GlobalAssetListResponse>;
   importGlobalAssets(input: ImportGlobalAssetsInput): Promise<ImportAssetsResult>;
   updateGlobalAsset(input: UpdateGlobalAssetInput): Promise<GlobalAssetRecord | null>;

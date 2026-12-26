@@ -21,6 +21,7 @@ import {
   HeroActionButton,
   PageHeroHeader,
 } from '../../components/PageHeroHeader';
+import { PanelSplitter } from '../../components/PanelSplitter';
 import { useAppStore } from '../../stores/useAppStore';
 import { CompactMasterVuStrip, InspectorMixerPanel } from './InspectorMixerPanel';
 import { MediaToolboxPanel, type AudioBinItem } from './MediaToolboxPanel';
@@ -1179,7 +1180,7 @@ export function AssemblyView(): React.JSX.Element {
       finalLeftW = Math.max(LAYOUT_LIMITS.minLeftWidth, maxSideTotal - finalRightW);
     }
 
-    const splitterH = 5;
+    const splitterH = 1;
     const maxTimelineH = Math.max(
       LAYOUT_LIMITS.minTimelineHeight,
       H - LAYOUT_LIMITS.minTopHeight - splitterH
@@ -1472,19 +1473,15 @@ export function AssemblyView(): React.JSX.Element {
                   setActiveRoute('shoot');
                 }}
               />
-              <div
-                role="separator"
-                aria-orientation="vertical"
-                aria-label={isZh ? '调整左侧面板宽度' : 'Resize Left Panel'}
+              <PanelSplitter
+                orientation="vertical"
+                active={draggingHandle === 'left'}
+                ariaLabel={isZh ? '调整左侧面板宽度' : 'Resize Left Panel'}
+                title={isZh ? '拖拽调整宽度（双击重置）' : 'Drag to resize (double-click to reset)'}
                 onMouseDown={startDragLeft}
                 onDoubleClick={() =>
                   setLayoutPrefs((prev) => ({ ...prev, leftWidth: DEFAULT_LAYOUT_PREFS.leftWidth }))
                 }
-                className={`group relative z-10 w-[5px] shrink-0 cursor-col-resize transition-colors ${
-                  draggingHandle === 'left'
-                    ? 'bg-blue-500/60'
-                    : 'bg-transparent hover:bg-blue-500/35'
-                }`}
               />
             </>
           )}
@@ -1528,10 +1525,11 @@ export function AssemblyView(): React.JSX.Element {
           {/* 3. Right Dock */}
           {effectiveRightOpen ? (
             <>
-              <div
-                role="separator"
-                aria-orientation="vertical"
-                aria-label={isZh ? '调整右侧检查器宽度' : 'Resize Right Inspector'}
+              <PanelSplitter
+                orientation="vertical"
+                active={draggingHandle === 'right'}
+                ariaLabel={isZh ? '调整右侧检查器宽度' : 'Resize Right Inspector'}
+                title={isZh ? '拖拽调整宽度（双击重置）' : 'Drag to resize (double-click to reset)'}
                 onMouseDown={startDragRight}
                 onDoubleClick={() =>
                   setLayoutPrefs((prev) => ({
@@ -1539,11 +1537,6 @@ export function AssemblyView(): React.JSX.Element {
                     rightWidth: DEFAULT_LAYOUT_PREFS.rightWidth,
                   }))
                 }
-                className={`group relative z-10 w-[5px] shrink-0 cursor-col-resize transition-colors ${
-                  draggingHandle === 'right'
-                    ? 'bg-blue-500/60'
-                    : 'bg-transparent hover:bg-blue-500/35'
-                }`}
               />
               <InspectorMixerPanel
                 isZh={isZh}
@@ -1590,10 +1583,11 @@ export function AssemblyView(): React.JSX.Element {
         </div>
 
         {/* Horizontal Resizer */}
-        <div
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label={isZh ? '调整时间线高度' : 'Resize Timeline Height'}
+        <PanelSplitter
+          orientation="horizontal"
+          active={draggingHandle === 'timeline'}
+          ariaLabel={isZh ? '调整时间线高度' : 'Resize Timeline Height'}
+          title={isZh ? '拖拽调整高度（双击重置）' : 'Drag to resize (double-click to reset)'}
           onMouseDown={startDragTimeline}
           onDoubleClick={() =>
             setLayoutPrefs((prev) => ({
@@ -1601,14 +1595,7 @@ export function AssemblyView(): React.JSX.Element {
               timelineRatio: DEFAULT_LAYOUT_PREFS.timelineRatio,
             }))
           }
-          className={`relative z-10 flex h-[5px] shrink-0 cursor-row-resize items-center justify-center border-y transition-colors ${
-            draggingHandle === 'timeline'
-              ? 'border-blue-500/70 bg-blue-500/45'
-              : 'border-white/8 bg-[#12151c] hover:bg-blue-500/30'
-          }`}
-        >
-          <div className="h-[2px] w-10 rounded-full bg-white/15" />
-        </div>
+        />
 
         {/* Lower Workspace: Multi-Track Adaptive Timeline */}
         <TimelinePanel

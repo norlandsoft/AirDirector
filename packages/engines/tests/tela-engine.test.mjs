@@ -262,12 +262,17 @@ describe('Cross-engine GPU scheduler handoff & Tela provisioning', () => {
     assert.ok(installCmd.includes('/tmp/ad-install-tela.sh'));
 
     const originalFetch = globalThis.fetch;
+    let stopTelaCalled = 0;
     let execCalled = 0;
     let startTelaCalled = 0;
 
     globalThis.fetch = async (url, init) => {
       const s = String(url);
       const method = init?.method ?? 'GET';
+      if (s.endsWith('/api/tela/stop') && method === 'POST') {
+        stopTelaCalled += 1;
+        return new Response(JSON.stringify({ stopped: true }), { status: 200 });
+      }
       if (s.endsWith('/api/exec') && method === 'POST') {
         execCalled += 1;
         return new Response(
@@ -346,6 +351,7 @@ describe('Cross-engine GPU scheduler handoff & Tela provisioning', () => {
       assert.equal(syncRes.ok, true);
       assert.equal(syncRes.telaInstalled, true);
       assert.equal(syncRes.telaStarted, true);
+      assert.equal(stopTelaCalled, 1);
       assert.equal(execCalled, 1);
       assert.equal(startTelaCalled, 1);
       assert.equal(syncRes.inspection?.tela?.healthy, true);

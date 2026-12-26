@@ -751,9 +751,10 @@ export async function syncWorkstationResources(
 
     if (scopes.includes('tela')) {
       const agentDir = options.agentDir ?? resolveAgentAssetsDir();
-      pushLog('tela', '正在安装并校验 Tela 裸金属推理引擎 (install_tela.sh)...', {
+      pushLog('tela', '正在停止旧版 Tela 进程（如有）并安装稳定版 Tela (v0.5.26)...', {
         scope: 'tela',
       });
+      await options.agentClient.stopTela().catch(() => false);
       const installCmd = buildInstallTelaCommand(agentDir);
       const execRes = await options.agentClient.execStream(installCmd, {
         timeoutSec: 900,

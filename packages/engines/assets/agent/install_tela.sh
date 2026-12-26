@@ -5,7 +5,10 @@
 set -euo pipefail
 
 REPO="sfumato-ai/tela"
-VERSION="${TELA_VERSION:-latest}"
+# Pin to v0.5.26 by default: v0.6.0/v0.6.1 introduced an upstream regression in `tela serve`
+# where `ref_grant.back(load_render_refs)` -> `gpu::require_host_memory()` attempts to upgrade
+# a shared admission ledger gate to exclusive on the same thread ("cannot upgrade shared ledger gate").
+VERSION="${TELA_VERSION:-v0.5.26}"
 INSTALL_DIR="${TELA_INSTALL_DIR:-/opt/tela}"
 INSTALL_DIR="${INSTALL_DIR%/}"
 MODELS_DIR="${TELA_MODELS_DIR:-}"
@@ -36,14 +39,18 @@ fi
 
 TELA_BIN="$INSTALL_DIR/bin/tela"
 if [ "$FORCE_REINSTALL" != "1" ] && [ -x "$TELA_BIN" ]; then
-  echo "[skip] tela already installed at $TELA_BIN"
-  "$TELA_BIN" --version 2>/dev/null || true
-  if [ -d "$MODELS_DIR" ]; then
-    "$TELA_BIN" doctor --json --models "$MODELS_DIR" || true
-  else
-    "$TELA_BIN" doctor --json || true
+  INSTALLED_VER="$("$TELA_BIN" --version 2>/dev/null | head -n 1 || true)"
+  WANT_VER="${VERSION#v}"
+  if [ "$VERSION" = "latest" ] || printf '%s' "$INSTALLED_VER" | grep -qF "$WANT_VER"; then
+    echo "[skip] tela already matches target ($VERSION): $INSTALLED_VER"
+    if [ -d "$MODELS_DIR" ]; then
+      "$TELA_BIN" doctor --json --models "$MODELS_DIR" || true
+    else
+      "$TELA_BIN" doctor --json || true
+    fi
+    exit 0
   fi
-  exit 0
+  echo "[replace] installed tela ($INSTALLED_VER) != target ($VERSION), replacing binary..."
 fi
 
 detect_driver_cuda() {

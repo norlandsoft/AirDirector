@@ -36,11 +36,14 @@ export interface TelaVideoRequestPayload {
   seed?: number;
   steps?: number;
   cfg?: number;
+  crf?: number;
   audio?: 'generate' | 'forced' | 'none';
   sampler?: string;
   shift?: string;
   knots?: string;
   spark?: 'on' | 'off';
+  'spark-warmup'?: number;
+  'latent-upscaler'?: string;
   spectral?: 'off' | 'on' | 'speed';
   upscaler?: string;
   refs?: TelaRefItem[];
@@ -81,23 +84,40 @@ export interface BuildTelaShotVideoRequestOptions {
   endFrame?: TelaMediaBuffer | null;
   /** Available checkpoints from `GET /v1/models` for smart selection. */
   availableModels?: string[];
+  /** Installed LoRA filenames from `models/loras/` (via Agent `/api/models`). */
+  availableLoras?: string[];
+  /** Installed latent upscaler filenames from `models/latent_upscale_models/`. */
+  availableLatentUpscalers?: string[];
   /** Optional explicit checkpoint override. */
   model?: string;
-  /** Optional explicit size (defaults to 1280x736, multiples of 32). */
+  /** Optional explicit size (defaults to 960x544 with 2x latent upscaler -> 1920x1088, or 1280x736 single-pass). */
   size?: string;
-  /** Optional turbo/style LoRAs (`file[:strength[:fold|branch]]`). */
+  /** Optional explicit turbo/style LoRAs (`file[:strength[:fold|branch]]`). When omitted, auto-picks installed H3 turbo LoRA. */
   loras?: string[];
   /** Enable Spark sparse attention (default `'on'`). */
   spark?: 'on' | 'off';
-  /** Optional Spectral Tracing acceleration (`'off' | 'on' | 'speed'`). */
+  /** Dense-attention warmup fraction before Spark kicks in (default `0.2`, matching V78/V80). */
+  sparkWarmup?: number;
+  /** Optional Spectral Tracing acceleration (`'off' | 'on' | 'speed'`; disabled when split latent-upscaler is active). */
   spectral?: 'off' | 'on' | 'speed';
-  /** Optional chained native upscaler (`'relayvsr'`, `'seedvr2'`, etc.). */
+  /** Optional explicit latent-upscaler override (`'off'` disables auto 2-stage 1080p upscale). */
+  latentUpscaler?: string;
+  /** Optional chained native pixel upscaler (`'relayvsr'`, `'seedvr2'`, etc.). */
   upscaler?: string;
+  /** H.264 CRF quality (default `12`, matching V78/V80). */
+  crf?: number;
 }
 
 export interface BuiltTelaShotVideoRequest {
   workflowId: 'V78' | 'V80';
   model: string;
+  loras: string[];
+  sampler: string;
+  steps: number;
+  shift: string;
+  cfg: number;
+  size: string;
+  latentUpscaler: string | null;
   normalizedPrompt: string;
   durationSec: number;
   frames: number;
@@ -119,15 +139,199 @@ const DEFAULT_FL2VA_MODELS = [
   'minimax-h3-fl2va-nvfp4.safetensors',
 ] as const;
 
+interface TelaTurboLoraRecipe {
+  readonly file: string;
+  readonly strength: number;
+  readonly sampler: string;
+  readonly steps: number;
+  readonly shift: string;
+  readonly cfg: number;
+  readonly knots?: string;
+}
+
+const REF2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
+  {
+    file: 'minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 8,
+    shift: '6/3',
+    cfg: 1.0,
+  },
+  {
+    file: 'pika_h3_flex_ref2va_v1_bf16.safetensors',
+    strength: 1.0,
+    sampler: 'lcm',
+    steps: 6,
+    shift: '12/3',
+    cfg: 1.0,
+    knots: '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0',
+  },
+  {
+    file: 'anyflow2_h3_ref2va_33b_4step_bf16.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 4,
+    shift: '12/3',
+    cfg: 1.0,
+  },
+  {
+    file: 'minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 4,
+    shift: '6/3',
+    cfg: 1.0,
+  },
+];
+
+const FL2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
+  {
+    file: 'dmad_minimax_h3_8step_full_critic_comfyui.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 8,
+    shift: '6/3',
+    cfg: 1.0,
+  },
+  {
+    file: 'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 8,
+    shift: '6/3',
+    cfg: 1.0,
+  },
+  {
+    file: 'anyflow2_h3_t2va_33b_4step_bf16.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 4,
+    shift: '12/3',
+    cfg: 1.0,
+  },
+];
+
+const DEFAULT_LATENT_UPSCALERS = [
+  'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors',
+  'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors',
+] as const;
+
+const DEFAULT_BASE_NEG_PROMPT =
+  'blurry, deformed, low quality, jitter, ghosting, motion blur artifacts, watermark, text, subtitles';
+
 /**
- * Snaps a duration in seconds (3..15s at 24fps) onto MiniMax-H3's `17k + 5`
- * video latent frame grid (e.g. 3s -> 73f, 5s -> 124f, 10s -> 243f, 15s -> 362f).
+ * Snaps a duration in seconds (3..15s at 24fps) UP onto MiniMax-H3's `17k + 5`
+ * video latent frame grid — matching ComfyUI V78/V80 node 237 and Tela's round-up contract
+ * so requested duration is never truncated short (e.g. 3s -> 73f, 5s -> 124f, 6s -> 158f, 10s -> 243f).
  */
 export function snapH3Frames(durationSec: number): number {
   const clampedSec = Math.min(15, Math.max(3, Math.round(durationSec || 5)));
-  const target = clampedSec * 24;
-  const k = Math.max(1, Math.round((target - 5) / 17));
-  return 17 * k + 5;
+  const raw = Math.max(5, Math.round(clampedSec * 24));
+  const rem = (((5 - (raw % 17)) % 17) + 17) % 17;
+  return raw + rem;
+}
+
+function isFourBitCheckpoint(modelName: string): boolean {
+  const low = modelName.toLowerCase();
+  return low.includes('int4') || low.includes('nvfp4') || low.includes('w4a8');
+}
+
+function pickInstalledFile(
+  installed: readonly string[],
+  candidates: readonly string[]
+): string | null {
+  if (installed.length === 0) return null;
+  const lowerMap = new Map<string, string>();
+  for (const name of installed) {
+    const base = name.split('/').pop() ?? name;
+    lowerMap.set(base.toLowerCase(), base);
+  }
+  for (const cand of candidates) {
+    const hit = lowerMap.get(cand.toLowerCase());
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * Resolves the best distilled LoRA + matching sampling schedule (V78/V80 parity),
+ * falling back to full 25-step CFG base sampling when no turbo LoRA is installed
+ * so Tela never runs under-denoised 6-step cfg=1.0 on an undistilled checkpoint.
+ */
+export function resolveTelaSamplingRecipe(
+  mode: ShootMode,
+  model: string,
+  availableLoras: readonly string[] = [],
+  explicitLoras?: readonly string[]
+): {
+  loras: string[];
+  sampler: string;
+  steps: number;
+  shift: string;
+  cfg: number;
+  knots?: string;
+  promptNeg?: string;
+} {
+  const applyMode = isFourBitCheckpoint(model) ? 'branch' : 'fold';
+
+  if (explicitLoras && explicitLoras.length > 0) {
+    const clean = explicitLoras.map((l) => l.trim()).filter(Boolean);
+    const firstLow = (clean[0] ?? '').toLowerCase();
+    if (firstLow.includes('pika')) {
+      return {
+        loras: clean,
+        sampler: 'lcm',
+        steps: 6,
+        shift: '12/3',
+        cfg: 1.0,
+        knots: '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0',
+      };
+    }
+    if (firstLow.includes('anyflow') || firstLow.includes('4step')) {
+      return {
+        loras: clean,
+        sampler: 'euler',
+        steps: 4,
+        shift: firstLow.includes('anyflow') ? '12/3' : '6/3',
+        cfg: 1.0,
+      };
+    }
+    return {
+      loras: clean,
+      sampler: 'euler',
+      steps: 8,
+      shift: '6/3',
+      cfg: 1.0,
+    };
+  }
+
+  const recipes = mode === 'frames' ? FL2VA_LORA_RECIPES : REF2VA_LORA_RECIPES;
+  const hitFile = pickInstalledFile(
+    availableLoras,
+    recipes.map((r) => r.file)
+  );
+  if (hitFile) {
+    const matched = recipes.find((r) => r.file.toLowerCase() === hitFile.toLowerCase())!;
+    return {
+      loras: [`${hitFile}:${matched.strength}:${applyMode}`],
+      sampler: matched.sampler,
+      steps: matched.steps,
+      shift: matched.shift,
+      cfg: matched.cfg,
+      knots: matched.knots,
+    };
+  }
+
+  // Safe undistilled base fallback: 25-step Euler with CFG 4.5 + negative prompt
+  return {
+    loras: [],
+    sampler: 'euler',
+    steps: 25,
+    shift: '6/3',
+    cfg: 4.5,
+    promptNeg: DEFAULT_BASE_NEG_PROMPT,
+  };
 }
 
 /**
@@ -182,9 +386,12 @@ function bufferToDataUri(buf: Buffer, mimeType: string): string {
 }
 
 /**
- * Builds a `POST /v1/videos` payload for `tela serve` from a shot's shooting parameters:
- * - `ingredients` mode -> MiniMax-H3 Ref2VA (`refs[]`, normalized `<Picture 1..N>`)
+ * Builds a `POST /v1/videos` payload for `tela serve` aligned with ComfyUI V78/V80 quality recipes:
+ * - `ingredients` mode -> MiniMax-H3 Ref2VA (`refs[]` with `:max` for <=6 refs, `<Picture 1..N>`)
  * - `frames` mode -> MiniMax-H3 FL2VA (`first-frame` / `last-frame` / T2V)
+ * - Auto-pairs installed turbo LoRA (`ref2v_turbo_8step` / `dmad_8step` / `pika`) + matching
+ *   `euler`/`steps`/`shift`/`cfg`, or safely falls back to 25-step CFG 4.5 base sampling.
+ * - Auto-enables 2-stage 3D latent upscaling (`960x544 -> 1920x1088` split) when installed.
  */
 export function buildTelaShotVideoRequest(
   options: BuildTelaShotVideoRequestOptions
@@ -204,20 +411,72 @@ export function buildTelaShotVideoRequest(
   }
 
   const model = pickTelaCheckpoint(options.mode, options.availableModels, options.model);
-  const loras = (options.loras ?? []).map((l) => l.trim()).filter(Boolean);
+  const recipe = resolveTelaSamplingRecipe(
+    options.mode,
+    model,
+    options.availableLoras,
+    options.loras
+  );
   const spark = options.spark ?? 'on';
+  const sparkWarmup = options.sparkWarmup ?? 0.2;
+  const crf = options.crf ?? 12;
+
+  // Resolve 2-stage 3D latent upscaler (V78/V80 1080p parity: 960x544 -> 1920x1088)
+  let latentUpscaler: string | null = null;
+  if (options.latentUpscaler !== undefined) {
+    const rawUp = options.latentUpscaler.trim();
+    if (rawUp && rawUp.toLowerCase() !== 'off' && rawUp.toLowerCase() !== 'none') {
+      latentUpscaler = rawUp;
+    }
+  } else if (
+    recipe.steps >= 6 &&
+    !options.upscaler?.trim() &&
+    (!options.spectral || options.spectral === 'off')
+  ) {
+    const upFile = pickInstalledFile(
+      options.availableLatentUpscalers ?? [],
+      DEFAULT_LATENT_UPSCALERS
+    );
+    if (upFile) {
+      const s1 = Math.ceil(recipe.steps / 2);
+      const s2 = recipe.steps - s1;
+      latentUpscaler = `${upFile}:${s1}+${s2}:size=1920x1088`;
+    }
+  }
+
+  const size = options.size ?? (latentUpscaler ? '960x544' : '1280x736');
 
   const payload: TelaVideoRequestPayload = {
     model,
     prompt: normalizedPrompt,
-    size: options.size ?? '1280x736',
+    size,
     frames,
     seed: options.seed,
+    sampler: recipe.sampler,
+    shift: recipe.shift,
+    cfg: recipe.cfg,
+    crf,
     audio: 'generate',
     spark,
   };
 
-  if (options.spectral && options.spectral !== 'off') {
+  if (recipe.knots) {
+    payload.knots = recipe.knots;
+  } else {
+    payload.steps = recipe.steps;
+  }
+
+  if (recipe.promptNeg) {
+    payload['prompt-neg'] = recipe.promptNeg;
+  }
+
+  if (spark === 'on' && sparkWarmup > 0) {
+    payload['spark-warmup'] = sparkWarmup;
+  }
+
+  if (latentUpscaler) {
+    payload['latent-upscaler'] = latentUpscaler;
+  } else if (options.spectral && options.spectral !== 'off') {
     payload.spectral = options.spectral;
   }
 
@@ -225,17 +484,16 @@ export function buildTelaShotVideoRequest(
     payload.upscaler = options.upscaler.trim();
   }
 
-  if (loras.length > 0) {
-    payload.options = loras.map((l) => `lora=${l}`);
+  if (recipe.loras.length > 0) {
+    payload.options = recipe.loras.map((l) => `lora=${l}`);
   }
 
   if (workflowId === 'V78') {
-    const refSizeModifier = refImages.length > 6 ? 'match' : undefined;
-    payload.refs = refImages.map((img) => {
-      const item: TelaRefItem = { data: bufferToDataUri(img.data, img.mimeType) };
-      if (refSizeModifier) item.size = refSizeModifier;
-      return item;
-    });
+    const refSizeModifier = refImages.length > 6 ? 'match' : 'max';
+    payload.refs = refImages.map((img) => ({
+      data: bufferToDataUri(img.data, img.mimeType),
+      size: refSizeModifier,
+    }));
   } else {
     if (options.startFrame) {
       payload['first-frame'] = bufferToDataUri(
@@ -251,11 +509,18 @@ export function buildTelaShotVideoRequest(
     }
   }
 
-  const workflowShape = computeTelaWorkflowShape(model, loras);
+  const workflowShape = computeTelaWorkflowShape(model, recipe.loras);
 
   return {
     workflowId,
     model,
+    loras: recipe.loras,
+    sampler: recipe.sampler,
+    steps: recipe.steps,
+    shift: recipe.shift,
+    cfg: recipe.cfg,
+    size,
+    latentUpscaler,
     normalizedPrompt,
     durationSec,
     frames,

@@ -17,9 +17,11 @@ import {
 } from '../dist/index.js';
 
 describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
-  it('snaps durations onto MiniMax-H3 17k+5 frame grid', () => {
+  it('snaps durations UP onto MiniMax-H3 17k+5 frame grid (V78/V80 parity)', () => {
     assert.equal(snapH3Frames(3), 73);
     assert.equal(snapH3Frames(5), 124);
+    assert.equal(snapH3Frames(6), 158);
+    assert.equal(snapH3Frames(8), 192);
     assert.equal(snapH3Frames(10), 243);
     assert.equal(snapH3Frames(15), 362);
     // Clamped bounds
@@ -51,32 +53,49 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.ok(shape1.startsWith('tela:'));
   });
 
-  it('builds Ref2VA (ingredients) and FL2VA (frames) payloads with normalized <Picture N> tags', () => {
+  it('auto-selects V78/V80 turbo LoRA, 2-stage 3D latent upscaler, ref size=max, and safe base fallback', () => {
     const imgBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    const refReq = buildTelaShotVideoRequest({
+
+    // V78 parity: auto-picks ref2v_turbo_8step + 4+4 latent upscaler -> 1920x1088 + ref max + crf 12
+    const v78Req = buildTelaShotVideoRequest({
       mode: 'ingredients',
       prompt: '让@{{sha_1|角色图}}和图2在雨夜街头对话',
-      durationSec: 5,
+      durationSec: 6,
       seed: 1489,
       refImages: [
         { fileName: 'hero.png', mimeType: 'image/png', data: imgBuf, sha256: 'sha_1' },
         { fileName: 'scene.png', mimeType: 'image/png', data: imgBuf, sha256: 'sha_2' },
       ],
-      loras: ['pika_h3_flex_ref2va_v1_bf16.safetensors:1.0:fold'],
-      spectral: 'on',
+      availableLoras: [
+        'minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
+        'dmad_minimax_h3_8step_full_critic_comfyui.safetensors',
+      ],
+      availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
     });
 
-    assert.equal(refReq.workflowId, 'V78');
-    assert.equal(refReq.frames, 124);
-    assert.equal(refReq.normalizedPrompt, '让<Picture 1>和<Picture 2>在雨夜街头对话');
-    assert.equal(refReq.payload.refs?.length, 2);
-    assert.ok(refReq.payload.refs?.[0].data.startsWith('data:image/png;base64,'));
-    assert.equal(refReq.payload.spark, 'on');
-    assert.equal(refReq.payload.spectral, 'on');
-    assert.deepEqual(refReq.payload.options, ['lora=pika_h3_flex_ref2va_v1_bf16.safetensors:1.0:fold']);
-    assert.ok(refReq.workflowShape.startsWith('tela:'));
+    assert.equal(v78Req.workflowId, 'V78');
+    assert.equal(v78Req.frames, 158);
+    assert.equal(v78Req.normalizedPrompt, '让<Picture 1>和<Picture 2>在雨夜街头对话');
+    assert.equal(v78Req.sampler, 'euler');
+    assert.equal(v78Req.steps, 8);
+    assert.equal(v78Req.shift, '6/3');
+    assert.equal(v78Req.cfg, 1.0);
+    assert.equal(v78Req.size, '960x544');
+    assert.equal(
+      v78Req.latentUpscaler,
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:4+4:size=1920x1088'
+    );
+    assert.equal(v78Req.payload.crf, 12);
+    assert.equal(v78Req.payload['spark-warmup'], 0.2);
+    assert.deepEqual(v78Req.payload.options, [
+      'lora=minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors:1:fold',
+    ]);
+    assert.equal(v78Req.payload.refs?.length, 2);
+    assert.equal(v78Req.payload.refs?.[0].size, 'max');
+    assert.ok(v78Req.payload.refs?.[0].data.startsWith('data:image/png;base64,'));
+    assert.ok(v78Req.workflowShape.startsWith('tela:'));
 
-    // >6 reference images should automatically attach size='match' to prevent OOM
+    // >6 reference images should automatically drop ref size from 'max' to 'match' to prevent OOM
     const sevenRefs = Array.from({ length: 7 }, (_, i) => ({
       fileName: `r${i + 1}.png`,
       mimeType: 'image/png',
@@ -91,8 +110,12 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
       refImages: sevenRefs,
     });
     assert.equal(heavyRefReq.payload.refs?.every((r) => r.size === 'match'), true);
+    // Without installed turbo LoRA, falls back safely to 25-step base CFG 4.5 + prompt-neg
+    assert.equal(heavyRefReq.steps, 25);
+    assert.equal(heavyRefReq.cfg, 4.5);
+    assert.ok(heavyRefReq.payload['prompt-neg']);
 
-    // FL2VA frames mode
+    // V80 FL2VA frames mode auto-picks DMAD 8-step LoRA
     const flReq = buildTelaShotVideoRequest({
       mode: 'frames',
       prompt: '镜头从首帧平滑推进到尾帧',
@@ -100,8 +123,14 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
       seed: 99,
       startFrame: { fileName: 'start.png', mimeType: 'image/png', data: imgBuf },
       endFrame: { fileName: 'end.png', mimeType: 'image/png', data: imgBuf },
+      availableLoras: ['dmad_minimax_h3_8step_full_critic_comfyui.safetensors'],
     });
     assert.equal(flReq.workflowId, 'V80');
+    assert.equal(flReq.steps, 8);
+    assert.equal(flReq.sampler, 'euler');
+    assert.deepEqual(flReq.payload.options, [
+      'lora=dmad_minimax_h3_8step_full_critic_comfyui.safetensors:1:fold',
+    ]);
     assert.ok(flReq.payload['first-frame']?.startsWith('data:image/png;base64,'));
     assert.ok(flReq.payload['last-frame']?.startsWith('data:image/png;base64,'));
 

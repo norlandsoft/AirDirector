@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Captions,
   CheckCircle2,
@@ -44,6 +44,7 @@ interface TimelinePanelProps {
   selectedSubtitleId: string | null;
   selectedTransitionClipId: string | null;
   selectedVideoClipId: string | null;
+  scrollToClipSeq: number;
   chapterCodeById: Map<string, string>;
   activeClip: RenderedVideoClip | null;
   playheadSec: number;
@@ -114,6 +115,7 @@ export function TimelinePanel({
   selectedSubtitleId,
   selectedTransitionClipId,
   selectedVideoClipId,
+  scrollToClipSeq,
   chapterCodeById,
   activeClip,
   playheadSec,
@@ -176,6 +178,20 @@ export function TimelinePanel({
   const trackWidthPx = Math.max(viewportWidth, Math.round(totalDurationSec * pxPerSec) + 96);
   const playheadLeftPx = Math.min(trackWidthPx, Math.round(playheadSec * pxPerSec));
   const v1Locked = tracksState.v1.locked;
+
+  // Scroll V1 track horizontally when a clip is jumped to from the Media Pool
+  useEffect(() => {
+    if (scrollToClipSeq === 0 || !selectedVideoClipId) return;
+    const el = tracksScrollRef.current;
+    if (!el) return;
+    const target = clips.find((c) => c.clip.id === selectedVideoClipId);
+    if (!target) return;
+    const clipStartPx = target.startSec * pxPerSec;
+    const clipEndPx = target.endSec * pxPerSec;
+    const clipCenterPx = (clipStartPx + clipEndPx) / 2;
+    const targetScrollLeft = Math.max(0, Math.round(clipCenterPx - el.clientWidth / 2));
+    el.scrollTo({ left: targetScrollLeft, behavior: 'smooth' });
+  }, [scrollToClipSeq, selectedVideoClipId, clips, pxPerSec]);
 
   const tickStepSec = zoom >= 1.6 ? 2 : zoom <= 0.65 ? 10 : 5;
   const rulerTicks = useMemo(() => {

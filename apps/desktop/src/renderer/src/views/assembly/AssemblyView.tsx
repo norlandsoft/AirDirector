@@ -74,6 +74,7 @@ export function AssemblyView(): React.JSX.Element {
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
   const shots = useAppStore((s) => s.shots);
+  const selectedShotId = useAppStore((s) => s.selectedShotId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
@@ -108,6 +109,8 @@ export function AssemblyView(): React.JSX.Element {
   const [selectedTransitionClipId, setSelectedTransitionClipId] = useState<string | null>(null);
   const [selectedAudioClipId, setSelectedAudioClipId] = useState<string | null>(null);
   const [selectedSubtitleId, setSelectedSubtitleId] = useState<string | null>(null);
+  const [scrollToClipSeq, setScrollToClipSeq] = useState(0);
+  const [scrollToShotSeq, setScrollToShotSeq] = useState(0);
   const [historyPast, setHistoryPast] = useState<TimelineHistorySnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<TimelineHistorySnapshot[]>([]);
   const [timelineHydrated, setTimelineHydrated] = useState(false);
@@ -1424,19 +1427,29 @@ export function AssemblyView(): React.JSX.Element {
                 onCollapse={toggleSidebar}
                 shots={shots}
                 clips={renderedClips}
+                selectedShotId={selectedShotId}
+                scrollToShotSeq={scrollToShotSeq}
                 subtitleCues={subtitles}
                 selectedSubtitleId={selectedSubtitleId}
                 selectedTransitionClipId={selectedTransitionClipId}
                 activeClip={activeClip}
                 chapterCodeById={chapterCodeById}
-                onSelectShot={(shotId) => {
+                onSelectShot={(shotId, jumpToStartSec) => {
                   setSelectedShotId(shotId);
                   setSelectedTransitionClipId(null);
                   setSelectedAudioClipId(null);
                   setSelectedSubtitleId(null);
                   setRightTab('video');
                   const match = renderedClips.find((c) => c.clip.shotId === shotId);
-                  if (match) setSelectedClipId(match.clip.id);
+                  if (match) {
+                    setSelectedClipId(match.clip.id);
+                    setPlayheadSec(
+                      typeof jumpToStartSec === 'number' ? jumpToStartSec : match.startSec
+                    );
+                    setScrollToClipSeq((s) => s + 1);
+                  } else {
+                    setSelectedClipId(null);
+                  }
                 }}
                 onAppendShotToTimeline={handleAppendShotToTimeline}
                 onAddAudioAssetToTimeline={handleAddAudioAssetToTimeline}
@@ -1610,6 +1623,7 @@ export function AssemblyView(): React.JSX.Element {
           selectedSubtitleId={selectedSubtitleId}
           selectedTransitionClipId={selectedTransitionClipId}
           selectedVideoClipId={selectedTransitionClipId ? null : selectedClipId}
+          scrollToClipSeq={scrollToClipSeq}
           chapterCodeById={chapterCodeById}
           activeClip={activeClip}
           playheadSec={playheadSec}
@@ -1637,7 +1651,10 @@ export function AssemblyView(): React.JSX.Element {
             setSelectedSubtitleId(null);
             setRightTab('video');
             const found = renderedClips.find((c) => c.clip.id === clipId);
-            if (found?.clip.shotId) setSelectedShotId(found.clip.shotId);
+            if (found?.clip.shotId) {
+              setSelectedShotId(found.clip.shotId);
+              setScrollToShotSeq((s) => s + 1);
+            }
           }}
           onSelectTransitionSeam={(leftClipId) => {
             setSelectedTransitionClipId(leftClipId);

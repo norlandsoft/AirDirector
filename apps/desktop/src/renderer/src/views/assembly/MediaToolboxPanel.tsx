@@ -54,6 +54,8 @@ interface MediaToolboxPanelProps {
   onCollapse: () => void;
   shots: ShotRecord[];
   clips: RenderedVideoClip[];
+  selectedShotId: string | null;
+  scrollToShotSeq: number;
   subtitleCues: TimelineSubtitleCue[];
   selectedSubtitleId: string | null;
   selectedTransitionClipId: string | null;
@@ -127,6 +129,8 @@ export function MediaToolboxPanel({
   onCollapse,
   shots,
   clips,
+  selectedShotId,
+  scrollToShotSeq,
   subtitleCues,
   selectedSubtitleId,
   selectedTransitionClipId,
@@ -148,6 +152,7 @@ export function MediaToolboxPanel({
   const [poolView, setPoolView] = useState<PoolView>('list');
   const [poolFilter, setPoolFilter] = useState<PoolFilter>('all');
   const srtInputRef = useRef<HTMLInputElement | null>(null);
+  const shotItemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   // Audio Bin state
   const [audioSourceTab, setAudioSourceTab] = useState<'project' | 'library'>('project');
@@ -267,6 +272,22 @@ export function MediaToolboxPanel({
     });
   }, [shots, poolQuery, poolFilter, chapterCodeById]);
 
+  // When a clip is selected on V1, scroll the corresponding shot into view in the Media Pool
+  useEffect(() => {
+    if (scrollToShotSeq === 0 || !selectedShotId || activeTab !== 'media') return;
+    const isVisible = poolShots.some((s) => s.id === selectedShotId);
+    if (!isVisible) {
+      if (poolFilter !== 'all') setPoolFilter('all');
+      if (poolQuery !== '') setPoolQuery('');
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      const el = shotItemRefs.current.get(selectedShotId);
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [scrollToShotSeq, selectedShotId, activeTab, poolShots, poolFilter, poolQuery]);
+
   const tabs: Array<{ id: LeftDockTab; icon: typeof Film; zh: string; en: string }> = [
     { id: 'media', icon: Film, zh: '媒体', en: 'Media' },
     { id: 'audio', icon: Music, zh: '音频', en: 'Audio' },
@@ -382,11 +403,15 @@ export function MediaToolboxPanel({
             ) : poolView === 'list' ? (
               <div className="space-y-1">
                 {poolShots.map((shot) => {
-                  const active = activeClip?.clip.shotId === shot.id;
+                  const active = selectedShotId === shot.id;
                   const dur = shot.brief?.durationSec ?? 5;
                   return (
                     <div
                       key={shot.id}
+                      ref={(el) => {
+                        if (el) shotItemRefs.current.set(shot.id, el);
+                        else shotItemRefs.current.delete(shot.id);
+                      }}
                       className={`group flex w-full items-center justify-between gap-1.5 rounded-md border px-2 py-1.5 transition ${
                         active
                           ? 'border-blue-500/45 bg-blue-500/15 text-blue-200'
@@ -451,11 +476,15 @@ export function MediaToolboxPanel({
             ) : (
               <div className="grid grid-cols-2 gap-1.5">
                 {poolShots.map((shot) => {
-                  const active = activeClip?.clip.shotId === shot.id;
+                  const active = selectedShotId === shot.id;
                   const dur = shot.brief?.durationSec ?? 5;
                   return (
                     <div
                       key={shot.id}
+                      ref={(el) => {
+                        if (el) shotItemRefs.current.set(shot.id, el);
+                        else shotItemRefs.current.delete(shot.id);
+                      }}
                       className={`group relative flex flex-col overflow-hidden rounded-lg border transition ${
                         active
                           ? 'border-blue-500 bg-blue-500/15'

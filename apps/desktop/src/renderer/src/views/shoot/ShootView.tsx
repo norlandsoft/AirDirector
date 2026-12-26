@@ -50,17 +50,17 @@ const ENGINE_OPTIONS: Array<{
 }> = [
   {
     id: 'comfyui',
-    zh: 'ComfyUI（高精母版）',
-    en: 'ComfyUI (Master)',
-    descZh: 'INT8 convrot 高保真视频生成',
-    descEn: 'INT8 convrot high-fidelity video generation',
+    zh: 'ComfyUI',
+    en: 'ComfyUI',
+    descZh: '节点工作流引擎 · 兼容全链路生态',
+    descEn: 'Node-based workflow engine · Full ecosystem',
   },
   {
     id: 'tela',
-    zh: 'Tela（极速预览）',
-    en: 'Tela (Fast Draft)',
-    descZh: 'Blackwell + Spark 稀疏注意力极速出片',
-    descEn: 'Blackwell + Spark sparse-attention fast draft',
+    zh: 'Tela',
+    en: 'Tela',
+    descZh: 'C++ 原生推理引擎 · 更快速度、更低显存',
+    descEn: 'Native C++ inference engine · Faster & lower VRAM',
   },
 ];
 

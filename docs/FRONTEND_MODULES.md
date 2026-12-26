@@ -101,3 +101,6 @@ flowchart TB
 2. **数据对齐规范**：所有时间码（`00:00:04:12`）、SHA-256 哈希、Seed、相对路径（`02_takes/ch02/shot_014_v02.mp4`）、成本金额（`¥14.20`）必须启用 `font-variant-numeric: tabular-nums` 等宽字体。
 3. **跨视图状态一致性**：任何改变镜头状态（如 M2.3 点击 `Approve Shot`）、修改入出点/字幕、或变更三视图/色卡/连线引用的操作，均通过 Utility Process 持久化至 `project.db` 后广播 `project:mutated` 事件，触发 M1 分镜卡状态、M4 「按影响补齐」提示条与章节缓存条（`Cached` → `Re-encode`）同步刷新。
 4. **品牌与路径统一**：统一展示 **`AirDirector — DIRECTOR WORKBENCH`**，默认根目录展示 **`/opt/AirDirector`**，所有内部路径列与 FCPXML/EDL 交接清单均仅使用 POSIX 相对路径。
+5. **模块耦合边界**：
+   - **剧本与分镜松耦合**：分镜（M1）可从剧本导入，也支持独立对场景（Chapter）与镜头（Shot）进行增删改，不与剧本强绑定。
+   - **分镜至拍摄/剪辑强关联**：拍摄（Shoot / M2）完全来源于分镜设计，不允许脱离分镜凭空新建拍摄项（必须先在分镜创建场景与镜头）；剪辑（M4）媒体池与 V1 轨道严格按 `shotId` 与分镜/拍摄双向联动。

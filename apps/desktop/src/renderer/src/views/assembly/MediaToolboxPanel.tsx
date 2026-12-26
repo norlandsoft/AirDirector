@@ -438,7 +438,7 @@ export function MediaToolboxPanel({
                             e.stopPropagation();
                             onAppendShotToTimeline(shot);
                           }}
-                          title={isZh ? '追加到 V1 时间线末尾' : 'Append to V1 Timeline'}
+                          title={isZh ? '追加到当前选中片段之后' : 'Insert after selected clip'}
                           className="flex items-center justify-center rounded bg-blue-500/20 p-0.5 text-blue-300 hover:bg-blue-500/35"
                         >
                           <Plus className="h-3 w-3" />
@@ -498,7 +498,7 @@ export function MediaToolboxPanel({
                             e.stopPropagation();
                             onAppendShotToTimeline(shot);
                           }}
-                          title={isZh ? '追加到 V1 时间线' : 'Append to V1'}
+                          title={isZh ? '追加到当前选中片段之后' : 'Insert after selected clip'}
                           className="flex h-5 w-5 items-center justify-center rounded bg-blue-600/90 text-white shadow hover:bg-blue-500"
                         >
                           <Plus className="h-3 w-3" />

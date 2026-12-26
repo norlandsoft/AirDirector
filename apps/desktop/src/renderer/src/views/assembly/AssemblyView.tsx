@@ -823,10 +823,20 @@ export function AssemblyView(): React.JSX.Element {
     (shot: ShotRecord) => {
       if (tracksState.v1.locked) return;
       const newClip = createVideoClipFromShot(shot, Date.now().toString(36));
-      commitClipsChange((prev) => [...prev, newClip]);
+      commitClipsChange((prev) => {
+        if (!selectedClipId) return [...prev, newClip];
+        const idx = prev.findIndex((c) => c.id === selectedClipId);
+        if (idx === -1) return [...prev, newClip];
+        const next = [...prev];
+        next.splice(idx + 1, 0, newClip);
+        return next;
+      });
       setSelectedClipId(newClip.id);
+      setSelectedTransitionClipId(null);
+      setSelectedAudioClipId(null);
+      setSelectedSubtitleId(null);
     },
-    [tracksState.v1.locked, commitClipsChange]
+    [tracksState.v1.locked, selectedClipId, commitClipsChange]
   );
 
   const handleSyncMissingShots = useCallback(() => {

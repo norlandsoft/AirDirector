@@ -77,11 +77,13 @@ import {
   buildA02Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
   buildShotVideoWorkflow,
+  buildTelaShotVideoRequest,
   computeWorkflowShape,
   inspectWorkstationResources,
   packAgentBundle,
   pickComfyImageOutputs,
   pickComfyVideoOutputs,
+  resolveAgentAssetsDir,
   resolveCliExecutable,
   resolveComfyBundleDir,
   syncWorkstationResources,
@@ -467,8 +469,47 @@ async function performWorkstationAction(
 
   if (action === 'free_vram') {
     const comfy = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
-    const ok = await comfy.freeVram();
-    return { ok, action, message: ok ? 'VRAM unloaded (/free).' : 'Failed to call /free.' };
+    const tela =
+      ws.agentUrl || ws.telaUrl
+        ? new TelaEngineAdapter({
+            mode: ws.telaMode,
+            comfyUrl: ws.baseUrl,
+            telaUrl: ws.telaUrl || undefined,
+            agentUrl: ws.agentUrl || undefined,
+            authToken: ws.authToken || undefined,
+          })
+        : null;
+    const [comfyOk, telaOk] = await Promise.all([
+      comfy.freeVram(),
+      tela ? tela.freeVram() : Promise.resolve(false),
+    ]);
+    const ok = comfyOk || telaOk;
+    const parts: string[] = [];
+    if (comfyOk) parts.push('ComfyUI');
+    if (telaOk) parts.push('Tela');
+    return {
+      ok,
+      action,
+      message: ok
+        ? `VRAM unloaded (/free: ${parts.join(' + ')}).`
+        : 'Failed to call /free on ComfyUI / Tela.',
+    };
+  }
+
+  if (action === 'tela_free_vram') {
+    const tela = new TelaEngineAdapter({
+      mode: ws.telaMode,
+      comfyUrl: ws.baseUrl,
+      telaUrl: ws.telaUrl || undefined,
+      agentUrl: ws.agentUrl || undefined,
+      authToken: ws.authToken || undefined,
+    });
+    const ok = await tela.freeVram();
+    return {
+      ok,
+      action,
+      message: ok ? 'Tela VRAM unloaded (/free).' : 'Failed to call Tela /free.',
+    };
   }
 
   if (!ws.agentUrl) {
@@ -476,6 +517,20 @@ async function performWorkstationAction(
   }
 
   const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+
+  if (action === 'tela_start' || action === 'tela_stop' || action === 'tela_restart') {
+    if (action === 'tela_start') {
+      const res = await agent.startTela();
+      return { ok: res.ok, action, message: res.message };
+    }
+    if (action === 'tela_stop') {
+      const ok = await agent.stopTela();
+      return { ok, action, message: ok ? 'Tela serve stopped.' : 'Failed to stop Tela serve.' };
+    }
+    const ok = await agent.restartTela();
+    return { ok, action, message: ok ? 'Tela serve restarted.' : 'Failed to restart Tela serve.' };
+  }
+
   const ok =
     action === 'start'
       ? await agent.startService()
@@ -1558,19 +1613,69 @@ function registerIpcHandlers(): void {
       const jobId = input.jobId ?? `${workflowId.toLowerCase()}-${crypto.randomUUID().slice(0, 10)}`;
       const startedAt = Date.now();
 
-      // Build placeholder workflow once to compute model fingerprint for GPU affinity
-      const placeholder = buildShotVideoWorkflow({
-        mode: shootMode,
-        prompt,
-        durationSec,
-        seed,
-        uploadedRefNames: refFiles.map((_, idx) => `ref_${idx + 1}.png`),
-        refSha256Order: refFiles.map((r) => r.sha256),
-        uploadedStartFrame: startFrameFile ? 'start.png' : null,
-        uploadedEndFrame: endFrameFile ? 'end.png' : null,
-        bundleDir,
-      });
-      const workflowShape = computeWorkflowShape(placeholder.workflow);
+      const telaAdapter =
+        targetWs.agentUrl || targetWs.telaUrl
+          ? new TelaEngineAdapter({
+              mode: targetWs.telaMode,
+              comfyUrl: targetWs.baseUrl,
+              telaUrl: targetWs.telaUrl || undefined,
+              agentUrl: targetWs.agentUrl || undefined,
+              authToken: targetWs.authToken || undefined,
+            })
+          : null;
+
+      let workflowShape: string;
+      let builtTela: ReturnType<typeof buildTelaShotVideoRequest> | null = null;
+
+      if (engine === 'tela') {
+        if (!telaAdapter) {
+          throw new Error(
+            '当前算力工作站未配置 Agent (:6008) 或 Tela 地址，无法调用 Tela 推理引擎。'
+          );
+        }
+        let probe = await telaAdapter.probeStandalone();
+        if (!probe.reachable && targetWs.agentUrl) {
+          const agent = new AgentClient({
+            agentUrl: targetWs.agentUrl,
+            authToken: targetWs.authToken || undefined,
+          });
+          const startRes = await agent.startTela().catch(() => null);
+          if (startRes?.ok) {
+            probe = await telaAdapter.probeStandalone();
+          }
+        }
+        if (!probe.reachable) {
+          throw new Error(
+            `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中点击「部署并启动 Tela」。`
+          );
+        }
+        const installedCards = await telaAdapter.listModels().catch(() => []);
+        builtTela = buildTelaShotVideoRequest({
+          mode: shootMode,
+          prompt,
+          durationSec,
+          seed,
+          refImages: refFiles,
+          startFrame: startFrameFile,
+          endFrame: endFrameFile,
+          availableModels: installedCards.map((c) => c.id),
+        });
+        workflowShape = builtTela.workflowShape;
+      } else {
+        // Build placeholder workflow once to compute model fingerprint for GPU affinity
+        const placeholder = buildShotVideoWorkflow({
+          mode: shootMode,
+          prompt,
+          durationSec,
+          seed,
+          uploadedRefNames: refFiles.map((_, idx) => `ref_${idx + 1}.png`),
+          refSha256Order: refFiles.map((r) => r.sha256),
+          uploadedStartFrame: startFrameFile ? 'start.png' : null,
+          uploadedEndFrame: endFrameFile ? 'end.png' : null,
+          bundleDir,
+        });
+        workflowShape = `comfyui:${computeWorkflowShape(placeholder.workflow)}`;
+      }
 
       const controller = new AbortController();
       activeShootJobs.set(jobId, controller);
@@ -1584,7 +1689,7 @@ function registerIpcHandlers(): void {
           shotId: shot.id,
           workstationId: targetWs.id,
           priority: 'interactive',
-          label: `拍摄 ${shotLabel}`,
+          label: `拍摄 ${shotLabel}${engine === 'tela' ? ' (Tela)' : ''}`,
           percent: 4,
           status: 'queued',
           message: `等待算力节点「${targetWs.name}」空闲…`,
@@ -1609,153 +1714,263 @@ function registerIpcHandlers(): void {
           jobId,
           serverId: targetWs.id,
           workflowShape,
-          run: async ({ needsModelFree }) => {
+          run: async ({ needsModelFree, previousShape }) => {
             if (controller.signal.aborted) {
               throw new Error('已取消拍摄任务');
             }
 
-            const client = new ComfyClient({
+            const comfyClient = new ComfyClient({
               comfyUrl: targetWs.baseUrl,
               authToken: targetWs.authToken || undefined,
             });
 
-            if (needsModelFree) {
+            let videoBuffer: Buffer;
+            let ext = 'mp4';
+            let normalizedPrompt: string;
+            let paramsMeta: Record<string, unknown>;
+
+            if (engine === 'tela' && telaAdapter && builtTela) {
+              // Single-GPU VRAM mutual exclusion: release ComfyUI VRAM before dispatching to Tela
+              if (previousShape === null || !previousShape.startsWith('tela:')) {
+                try {
+                  await comfyClient.freeVram();
+                } catch {
+                  // Non-fatal if ComfyUI is stopped or already free
+                }
+              }
+
+              emitShootProgress({
+                jobId,
+                shotId: shot.id,
+                workflowId,
+                stage: 'submitting',
+                percent: 18,
+                message: `正在提交 Tela 裸金属推理任务 (${builtTela.model})…`,
+              });
+
+              const submitted = await telaAdapter.submitVideo(
+                builtTela.payload,
+                controller.signal
+              );
+
+              emitShootProgress({
+                jobId,
+                shotId: shot.id,
+                workflowId,
+                stage: 'running',
+                percent: 24,
+                message: `Tela 正在生成 ${durationSec}s (${builtTela.frames}f) 视频…`,
+              });
+
               try {
-                await client.freeVram();
-              } catch {
-                // Non-fatal VRAM clear before model switch
-              }
-            }
+                await telaAdapter.waitForVideo(submitted.id, {
+                  pollIntervalMs: 1000,
+                  timeoutMs: 900_000,
+                  signal: controller.signal,
+                  onProgress: (prog, status, elapsedSec) => {
+                    const pct = Math.round(24 + (prog / 100) * 62);
+                    emitShootProgress({
+                      jobId,
+                      shotId: shot.id,
+                      workflowId,
+                      stage: 'running',
+                      percent: pct,
+                      step: prog,
+                      maxSteps: 100,
+                      message:
+                        status === 'queued'
+                          ? 'Tela 队列等待中…'
+                          : `Tela 推理中 ${prog}%${typeof elapsedSec === 'number' ? ` (${elapsedSec.toFixed(1)}s)` : ''}…`,
+                    });
+                  },
+                });
 
-            const uploadedRefNames: string[] = [];
-            let uploadedStartFrame: string | null = null;
-            let uploadedEndFrame: string | null = null;
-
-            if (workflowId === 'V78') {
-              for (let i = 0; i < refFiles.length; i++) {
-                const rf = refFiles[i];
                 emitShootProgress({
                   jobId,
                   shotId: shot.id,
                   workflowId,
-                  stage: 'uploading',
-                  percent: Math.round(8 + ((i + 1) / refFiles.length) * 12),
-                  message: `正在上传参考图 ${i + 1}/${refFiles.length}…`,
+                  stage: 'downloading',
+                  percent: 88,
+                  message: '正在从 Tela 回传生成的视频文件…',
                 });
-                const remoteName = await client.uploadImage(
-                  `ad_${jobId}_ref${i + 1}_${rf.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
-                  rf.data,
-                  rf.mimeType,
-                  controller.signal
-                );
-                uploadedRefNames.push(remoteName);
+
+                videoBuffer = await telaAdapter.downloadVideo(submitted.id, controller.signal);
+              } finally {
+                await telaAdapter.deleteVideo(submitted.id);
               }
+
+              normalizedPrompt = builtTela.normalizedPrompt;
+              paramsMeta = {
+                workflowId,
+                shootMode,
+                durationSec,
+                frames: builtTela.frames,
+                seed,
+                model: builtTela.model,
+                spark: builtTela.payload.spark ?? 'on',
+                workstationId: targetWs.id,
+                workstationName: targetWs.name,
+                telaJobId: submitted.id,
+              };
             } else {
-              if (startFrameFile) {
-                emitShootProgress({
-                  jobId,
-                  shotId: shot.id,
-                  workflowId,
-                  stage: 'uploading',
-                  percent: 12,
-                  message: '正在上传首帧参考图…',
-                });
-                uploadedStartFrame = await client.uploadImage(
-                  `ad_${jobId}_start_${startFrameFile.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
-                  startFrameFile.data,
-                  startFrameFile.mimeType,
-                  controller.signal
-                );
+              // Single-GPU VRAM mutual exclusion: release Tela VRAM when switching back to ComfyUI
+              if (previousShape?.startsWith('tela:') && telaAdapter) {
+                try {
+                  await telaAdapter.freeVram();
+                } catch {
+                  // Non-fatal VRAM clear before switching back to ComfyUI
+                }
+              } else if (needsModelFree) {
+                try {
+                  await comfyClient.freeVram();
+                } catch {
+                  // Non-fatal VRAM clear before model switch
+                }
               }
-              if (endFrameFile) {
-                emitShootProgress({
-                  jobId,
-                  shotId: shot.id,
-                  workflowId,
-                  stage: 'uploading',
-                  percent: 18,
-                  message: '正在上传尾帧参考图…',
-                });
-                uploadedEndFrame = await client.uploadImage(
-                  `ad_${jobId}_end_${endFrameFile.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
-                  endFrameFile.data,
-                  endFrameFile.mimeType,
-                  controller.signal
-                );
+
+              const uploadedRefNames: string[] = [];
+              let uploadedStartFrame: string | null = null;
+              let uploadedEndFrame: string | null = null;
+
+              if (workflowId === 'V78') {
+                for (let i = 0; i < refFiles.length; i++) {
+                  const rf = refFiles[i];
+                  emitShootProgress({
+                    jobId,
+                    shotId: shot.id,
+                    workflowId,
+                    stage: 'uploading',
+                    percent: Math.round(8 + ((i + 1) / refFiles.length) * 12),
+                    message: `正在上传参考图 ${i + 1}/${refFiles.length}…`,
+                  });
+                  const remoteName = await comfyClient.uploadImage(
+                    `ad_${jobId}_ref${i + 1}_${rf.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
+                    rf.data,
+                    rf.mimeType,
+                    controller.signal
+                  );
+                  uploadedRefNames.push(remoteName);
+                }
+              } else {
+                if (startFrameFile) {
+                  emitShootProgress({
+                    jobId,
+                    shotId: shot.id,
+                    workflowId,
+                    stage: 'uploading',
+                    percent: 12,
+                    message: '正在上传首帧参考图…',
+                  });
+                  uploadedStartFrame = await comfyClient.uploadImage(
+                    `ad_${jobId}_start_${startFrameFile.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
+                    startFrameFile.data,
+                    startFrameFile.mimeType,
+                    controller.signal
+                  );
+                }
+                if (endFrameFile) {
+                  emitShootProgress({
+                    jobId,
+                    shotId: shot.id,
+                    workflowId,
+                    stage: 'uploading',
+                    percent: 18,
+                    message: '正在上传尾帧参考图…',
+                  });
+                  uploadedEndFrame = await comfyClient.uploadImage(
+                    `ad_${jobId}_end_${endFrameFile.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`,
+                    endFrameFile.data,
+                    endFrameFile.mimeType,
+                    controller.signal
+                  );
+                }
               }
+
+              emitShootProgress({
+                jobId,
+                shotId: shot.id,
+                workflowId,
+                stage: 'submitting',
+                percent: 22,
+                message:
+                  workflowId === 'V78'
+                    ? '正在提交参考图生视频任务…'
+                    : '正在提交首尾帧生视频任务…',
+              });
+
+              const built = buildShotVideoWorkflow({
+                mode: shootMode,
+                prompt,
+                durationSec,
+                seed,
+                uploadedRefNames,
+                refSha256Order: refFiles.map((r) => r.sha256),
+                uploadedStartFrame,
+                uploadedEndFrame,
+                filenamePrefix: `ad_${workflowId.toLowerCase()}_s${String(shot.shotNo).padStart(3, '0')}_${jobId.slice(-6)}`,
+                bundleDir,
+              });
+
+              const clientId = `ad-shoot-${jobId}`;
+              const promptId = await comfyClient.submitPrompt(built.workflow, clientId);
+
+              emitShootProgress({
+                jobId,
+                shotId: shot.id,
+                workflowId,
+                stage: 'running',
+                percent: 26,
+                message: `正在生成 ${durationSec}s 视频…`,
+              });
+
+              const outputs = await comfyClient.waitForPrompt(promptId, {
+                clientId,
+                timeoutMs: 900_000,
+                signal: controller.signal,
+                onProgress: (step, maxSteps) => {
+                  const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
+                  emitShootProgress({
+                    jobId,
+                    shotId: shot.id,
+                    workflowId,
+                    stage: 'running',
+                    percent: Math.round(26 + ratio * 60),
+                    step,
+                    maxSteps,
+                    message: `视频采样中 ${step}/${maxSteps}…`,
+                  });
+                },
+              });
+
+              const videoFile = pickComfyVideoOutputs(outputs)[0];
+              if (!videoFile) {
+                throw new Error('视频生成已完成，但未检测到输出视频文件。');
+              }
+
+              emitShootProgress({
+                jobId,
+                shotId: shot.id,
+                workflowId,
+                stage: 'downloading',
+                percent: 88,
+                message: '正在回传生成的视频文件…',
+              });
+
+              videoBuffer = await comfyClient.downloadOutput(videoFile, controller.signal);
+              const extMatch = /\.([a-z0-9]+)$/i.exec(videoFile.filename);
+              ext = extMatch ? extMatch[1].toLowerCase() : 'mp4';
+              normalizedPrompt = built.normalizedPrompt;
+              paramsMeta = {
+                workflowId,
+                shootMode,
+                durationSec,
+                seed,
+                workstationId: targetWs.id,
+                workstationName: targetWs.name,
+                branch: built.branch ?? null,
+              };
             }
 
-            emitShootProgress({
-              jobId,
-              shotId: shot.id,
-              workflowId,
-              stage: 'submitting',
-              percent: 22,
-              message:
-                workflowId === 'V78'
-                  ? '正在提交参考图生视频任务…'
-                  : '正在提交首尾帧生视频任务…',
-            });
-
-            const built = buildShotVideoWorkflow({
-              mode: shootMode,
-              prompt,
-              durationSec,
-              seed,
-              uploadedRefNames,
-              refSha256Order: refFiles.map((r) => r.sha256),
-              uploadedStartFrame,
-              uploadedEndFrame,
-              filenamePrefix: `ad_${workflowId.toLowerCase()}_s${String(shot.shotNo).padStart(3, '0')}_${jobId.slice(-6)}`,
-              bundleDir,
-            });
-
-            const clientId = `ad-shoot-${jobId}`;
-            const promptId = await client.submitPrompt(built.workflow, clientId);
-
-            emitShootProgress({
-              jobId,
-              shotId: shot.id,
-              workflowId,
-              stage: 'running',
-              percent: 26,
-              message: `正在生成 ${durationSec}s 视频…`,
-            });
-
-            const outputs = await client.waitForPrompt(promptId, {
-              clientId,
-              timeoutMs: 900_000,
-              signal: controller.signal,
-              onProgress: (step, maxSteps) => {
-                const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
-                emitShootProgress({
-                  jobId,
-                  shotId: shot.id,
-                  workflowId,
-                  stage: 'running',
-                  percent: Math.round(26 + ratio * 60),
-                  step,
-                  maxSteps,
-                  message: `视频采样中 ${step}/${maxSteps}…`,
-                });
-              },
-            });
-
-            const videoFile = pickComfyVideoOutputs(outputs)[0];
-            if (!videoFile) {
-              throw new Error('视频生成已完成，但未检测到输出视频文件。');
-            }
-
-            emitShootProgress({
-              jobId,
-              shotId: shot.id,
-              workflowId,
-              stage: 'downloading',
-              percent: 88,
-              message: '正在回传生成的视频文件…',
-            });
-
-            const videoBuffer = await client.downloadOutput(videoFile, controller.signal);
             const fileSha256 = crypto.createHash('sha256').update(videoBuffer).digest('hex');
 
             emitShootProgress({
@@ -1774,8 +1989,6 @@ function registerIpcHandlers(): void {
             }, 0);
             const nextVerNum = Math.max(existingTakes.length, maxVerNum) + 1;
             const version = `v${String(nextVerNum).padStart(2, '0')}`;
-            const extMatch = /\.([a-z0-9]+)$/i.exec(videoFile.filename);
-            const ext = extMatch ? extMatch[1].toLowerCase() : 'mp4';
             const shotCode = `shot_${String(shot.shotNo).padStart(3, '0')}`;
             const fileRelPath = `02_takes/${chSlug}/${shotCode}_${version}.${ext}`;
             const absOut = RelativePathGuard.resolveInsideProject(activeProjectRoot!, fileRelPath);
@@ -1788,7 +2001,7 @@ function registerIpcHandlers(): void {
                 JSON.stringify({
                   workflowId,
                   engine,
-                  prompt: built.normalizedPrompt,
+                  prompt: normalizedPrompt,
                   durationSec,
                   seed,
                   refs: refFiles.map((r) => r.sha256),
@@ -1809,16 +2022,8 @@ function registerIpcHandlers(): void {
               version,
               engine,
               tier: engine === 'tela' ? 'draft' : 'master',
-              prompt: built.normalizedPrompt,
-              paramsJson: JSON.stringify({
-                workflowId,
-                shootMode,
-                durationSec,
-                seed,
-                workstationId: targetWs.id,
-                workstationName: targetWs.name,
-                branch: built.branch ?? null,
-              }),
+              prompt: normalizedPrompt,
+              paramsJson: JSON.stringify(paramsMeta),
               recipeHash,
               fileRelPath,
               fileSha256,
@@ -1992,8 +2197,8 @@ function registerIpcHandlers(): void {
         await gpuJobScheduler.enqueue({
           jobId,
           serverId: targetWs.id,
-          workflowShape,
-          run: async ({ needsModelFree }) => {
+          workflowShape: `comfyui:${workflowShape}`,
+          run: async ({ needsModelFree, previousShape }) => {
             if (controller.signal.aborted) {
               throw new Error('已取消生成任务');
             }
@@ -2003,7 +2208,16 @@ function registerIpcHandlers(): void {
               authToken: targetWs.authToken || undefined,
             });
 
-            if (needsModelFree) {
+            if (previousShape?.startsWith('tela:') && (targetWs.agentUrl || targetWs.telaUrl)) {
+              const tela = new TelaEngineAdapter({
+                mode: targetWs.telaMode,
+                comfyUrl: targetWs.baseUrl,
+                telaUrl: targetWs.telaUrl || undefined,
+                agentUrl: targetWs.agentUrl || undefined,
+                authToken: targetWs.authToken || undefined,
+              });
+              await tela.freeVram().catch(() => false);
+            } else if (needsModelFree) {
               try {
                 await client.freeVram();
               } catch {
@@ -2424,10 +2638,18 @@ function registerIpcHandlers(): void {
     ]);
     const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
     const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+    const telaAdapter = new TelaEngineAdapter({
+      mode: ws.telaMode,
+      comfyUrl: ws.baseUrl,
+      telaUrl: ws.telaUrl || undefined,
+      agentUrl: ws.agentUrl || undefined,
+      authToken: ws.authToken || undefined,
+    });
     return inspectWorkstationResources({
       workstationId: ws.id,
       agentClient,
       comfyClient,
+      telaAdapter,
       bundleDir,
     });
   });
@@ -2447,8 +2669,19 @@ function registerIpcHandlers(): void {
         path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'comfyui-bundle'),
         path.resolve(app.getAppPath(), '../../packages/engines/assets/comfyui-bundle'),
       ]);
+      const agentDir = resolveAgentAssetsDir([
+        path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'agent'),
+        path.resolve(app.getAppPath(), '../../packages/engines/assets/agent'),
+      ]);
       const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
       const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+      const telaAdapter = new TelaEngineAdapter({
+        mode: ws.telaMode,
+        comfyUrl: ws.baseUrl,
+        telaUrl: ws.telaUrl || undefined,
+        agentUrl: ws.agentUrl || undefined,
+        authToken: ws.authToken || undefined,
+      });
       const sender = event.sender;
       const syncTaskId = `sync-${ws.id}-${Date.now().toString(36)}`;
       globalTaskRegistry.register({
@@ -2466,10 +2699,12 @@ function registerIpcHandlers(): void {
         workstationId: ws.id,
         agentClient,
         comfyClient,
+        telaAdapter,
         scopes: parsed.scopes,
         restartOnNodes: parsed.restartOnNodes,
         modelMirror: parsed.modelMirror,
         bundleDir,
+        agentDir,
         onProgress: (progress: WorkstationProvisionProgress) => {
           const pct =
             progress.stage === 'done'

@@ -1,0 +1,367 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  AgentClient,
+  ComfyClient,
+  GpuJobScheduler,
+  TelaEngineAdapter,
+  buildInstallTelaCommand,
+  buildTelaShotVideoRequest,
+  computeTelaWorkflowShape,
+  inspectWorkstationResources,
+  pickTelaCheckpoint,
+  resolveAgentAssetsDir,
+  resolveComfyBundleDir,
+  snapH3Frames,
+  syncWorkstationResources,
+} from '../dist/index.js';
+
+describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
+  it('snaps durations onto MiniMax-H3 17k+5 frame grid', () => {
+    assert.equal(snapH3Frames(3), 73);
+    assert.equal(snapH3Frames(5), 124);
+    assert.equal(snapH3Frames(10), 243);
+    assert.equal(snapH3Frames(15), 362);
+    // Clamped bounds
+    assert.equal(snapH3Frames(1), 73);
+    assert.equal(snapH3Frames(99), 362);
+  });
+
+  it('selects best Ref2VA or FL2VA checkpoint and builds deterministic tela: workflowShape', () => {
+    const installed = [
+      'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
+      'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+    ];
+    assert.equal(
+      pickTelaCheckpoint('ingredients', installed),
+      'minimax_h3_ref2va_pruned_int8_convrot.safetensors'
+    );
+    assert.equal(
+      pickTelaCheckpoint('frames', installed),
+      'minimax_h3_fl2va_pruned_int8_convrot.safetensors'
+    );
+    assert.equal(
+      pickTelaCheckpoint('ingredients', ['custom_my_ref2va_v3.safetensors']),
+      'custom_my_ref2va_v3.safetensors'
+    );
+
+    const shape1 = computeTelaWorkflowShape('h3.safetensors', ['b.safetensors:1.0', 'a.safetensors:0.8']);
+    const shape2 = computeTelaWorkflowShape('h3.safetensors', ['a.safetensors:0.8', 'b.safetensors:1.0']);
+    assert.equal(shape1, shape2);
+    assert.ok(shape1.startsWith('tela:'));
+  });
+
+  it('builds Ref2VA (ingredients) and FL2VA (frames) payloads with normalized <Picture N> tags', () => {
+    const imgBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const refReq = buildTelaShotVideoRequest({
+      mode: 'ingredients',
+      prompt: '让@{{sha_1|角色图}}和图2在雨夜街头对话',
+      durationSec: 5,
+      seed: 1489,
+      refImages: [
+        { fileName: 'hero.png', mimeType: 'image/png', data: imgBuf, sha256: 'sha_1' },
+        { fileName: 'scene.png', mimeType: 'image/png', data: imgBuf, sha256: 'sha_2' },
+      ],
+      loras: ['pika_h3_flex_ref2va_v1_bf16.safetensors:1.0:fold'],
+      spectral: 'on',
+    });
+
+    assert.equal(refReq.workflowId, 'V78');
+    assert.equal(refReq.frames, 124);
+    assert.equal(refReq.normalizedPrompt, '让<Picture 1>和<Picture 2>在雨夜街头对话');
+    assert.equal(refReq.payload.refs?.length, 2);
+    assert.ok(refReq.payload.refs?.[0].data.startsWith('data:image/png;base64,'));
+    assert.equal(refReq.payload.spark, 'on');
+    assert.equal(refReq.payload.spectral, 'on');
+    assert.deepEqual(refReq.payload.options, ['lora=pika_h3_flex_ref2va_v1_bf16.safetensors:1.0:fold']);
+    assert.ok(refReq.workflowShape.startsWith('tela:'));
+
+    // >6 reference images should automatically attach size='match' to prevent OOM
+    const sevenRefs = Array.from({ length: 7 }, (_, i) => ({
+      fileName: `r${i + 1}.png`,
+      mimeType: 'image/png',
+      data: imgBuf,
+      sha256: `s${i + 1}`,
+    }));
+    const heavyRefReq = buildTelaShotVideoRequest({
+      mode: 'ingredients',
+      prompt: '群像镜头',
+      durationSec: 3,
+      seed: 42,
+      refImages: sevenRefs,
+    });
+    assert.equal(heavyRefReq.payload.refs?.every((r) => r.size === 'match'), true);
+
+    // FL2VA frames mode
+    const flReq = buildTelaShotVideoRequest({
+      mode: 'frames',
+      prompt: '镜头从首帧平滑推进到尾帧',
+      durationSec: 3,
+      seed: 99,
+      startFrame: { fileName: 'start.png', mimeType: 'image/png', data: imgBuf },
+      endFrame: { fileName: 'end.png', mimeType: 'image/png', data: imgBuf },
+    });
+    assert.equal(flReq.workflowId, 'V80');
+    assert.ok(flReq.payload['first-frame']?.startsWith('data:image/png;base64,'));
+    assert.ok(flReq.payload['last-frame']?.startsWith('data:image/png;base64,'));
+
+    // Missing refs in ingredients mode must fail fast
+    assert.throws(() =>
+      buildTelaShotVideoRequest({
+        mode: 'ingredients',
+        prompt: '无参考图',
+        durationSec: 5,
+        seed: 1,
+        refImages: [],
+      })
+    );
+  });
+});
+
+describe('TelaEngineAdapter HTTP execution lifecycle & gateway resilience', () => {
+  it('submits, polls through transient 502 blips, downloads MP4, frees VRAM, and cleans up via Agent relay', async () => {
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    let pollCount = 0;
+    const fakeMp4 = Buffer.from('00000018667479706d703432', 'hex');
+
+    globalThis.fetch = async (url, init) => {
+      const s = String(url);
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${s}`);
+
+      if (s.endsWith('/api/proxy/tela/v1/models')) {
+        return new Response(
+          JSON.stringify({
+            data: [{ id: 'minimax_h3_ref2va_pruned_int8_convrot.safetensors', family: 'h3' }],
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.endsWith('/api/proxy/tela/v1/videos') && method === 'POST') {
+        return new Response(JSON.stringify({ id: 'vid_001', status: 'queued', progress: 0 }), {
+          status: 202,
+        });
+      }
+      if (s.endsWith('/api/proxy/tela/v1/videos/vid_001') && method === 'GET') {
+        pollCount += 1;
+        if (pollCount === 1) {
+          return new Response('Bad Gateway', { status: 502 });
+        }
+        if (pollCount === 2) {
+          return new Response(
+            JSON.stringify({ id: 'vid_001', status: 'in_progress', progress: 55, elapsed_s: 8.2 }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({ id: 'vid_001', status: 'completed', progress: 100, elapsed_s: 16.4 }),
+          { status: 200 }
+        );
+      }
+      if (s.endsWith('/api/proxy/tela/v1/videos/vid_001/content') && method === 'GET') {
+        return new Response(fakeMp4, { status: 200, headers: { 'Content-Type': 'video/mp4' } });
+      }
+      if (s.endsWith('/api/proxy/tela/v1/videos/vid_001') && method === 'DELETE') {
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      }
+      if (s.endsWith('/api/proxy/tela/free') && method === 'POST') {
+        return new Response(JSON.stringify({ freed: true }), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    try {
+      const adapter = new TelaEngineAdapter({
+        mode: 'standalone',
+        comfyUrl: 'https://demo.seetacloud.com:6006',
+        agentUrl: 'https://demo.seetacloud.com:6008',
+      });
+
+      const models = await adapter.listModels();
+      assert.equal(models.length, 1);
+      assert.equal(models[0].id, 'minimax_h3_ref2va_pruned_int8_convrot.safetensors');
+
+      const job = await adapter.submitVideo({ prompt: 'test', frames: 73 });
+      assert.equal(job.id, 'vid_001');
+
+      const progressSeen = [];
+      const done = await adapter.waitForVideo(job.id, {
+        pollIntervalMs: 10,
+        onProgress: (p) => progressSeen.push(p),
+      });
+      assert.equal(done.status, 'completed');
+      assert.deepEqual(progressSeen, [55, 100]);
+
+      const buf = await adapter.downloadVideo(job.id);
+      assert.deepEqual(buf, fakeMp4);
+
+      await adapter.deleteVideo(job.id);
+      const freed = await adapter.freeVram();
+      assert.equal(freed, true);
+
+      assert.ok(calls.includes('DELETE https://demo.seetacloud.com:6008/api/proxy/tela/v1/videos/vid_001'));
+      assert.ok(calls.includes('POST https://demo.seetacloud.com:6008/api/proxy/tela/free'));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe('Cross-engine GPU scheduler handoff & Tela provisioning', () => {
+  it('propagates previousShape across ComfyUI <-> Tela switches for bidirectional /free', async () => {
+    const scheduler = new GpuJobScheduler();
+    const transitions = [];
+
+    await scheduler.enqueue({
+      jobId: 'c1',
+      serverId: '5090',
+      workflowShape: 'comfyui:v78',
+      run: async ({ needsModelFree, previousShape }) => {
+        transitions.push({ job: 'c1', needsModelFree, previousShape });
+      },
+    });
+    await scheduler.enqueue({
+      jobId: 't1',
+      serverId: '5090',
+      workflowShape: 'tela:ref2va',
+      run: async ({ needsModelFree, previousShape }) => {
+        transitions.push({ job: 't1', needsModelFree, previousShape });
+      },
+    });
+    await scheduler.enqueue({
+      jobId: 't2',
+      serverId: '5090',
+      workflowShape: 'tela:ref2va',
+      run: async ({ needsModelFree, previousShape }) => {
+        transitions.push({ job: 't2', needsModelFree, previousShape });
+      },
+    });
+    await scheduler.enqueue({
+      jobId: 'c2',
+      serverId: '5090',
+      workflowShape: 'comfyui:g02',
+      run: async ({ needsModelFree, previousShape }) => {
+        transitions.push({ job: 'c2', needsModelFree, previousShape });
+      },
+    });
+
+    assert.deepEqual(transitions, [
+      { job: 'c1', needsModelFree: false, previousShape: null },
+      { job: 't1', needsModelFree: true, previousShape: 'comfyui:v78' },
+      { job: 't2', needsModelFree: false, previousShape: 'tela:ref2va' },
+      { job: 'c2', needsModelFree: true, previousShape: 'tela:ref2va' },
+    ]);
+  });
+
+  it('builds install_tela.sh command and deploys + inspects Tela via ProvisionService', async () => {
+    const agentDir = resolveAgentAssetsDir();
+    const bundleDir = resolveComfyBundleDir();
+    const installCmd = buildInstallTelaCommand(agentDir);
+    assert.ok(installCmd.includes('base64 -d'));
+    assert.ok(installCmd.includes('/tmp/ad-install-tela.sh'));
+
+    const originalFetch = globalThis.fetch;
+    let execCalled = 0;
+    let startTelaCalled = 0;
+
+    globalThis.fetch = async (url, init) => {
+      const s = String(url);
+      const method = init?.method ?? 'GET';
+      if (s.endsWith('/api/exec') && method === 'POST') {
+        execCalled += 1;
+        return new Response(
+          '[cuda] detected driver CUDA 13.0 -> cu134\n[done] installed tela to /opt/tela/bin/tela\n__AF_EXEC_DONE__{"code":0,"durationMs":800}\n',
+          { status: 200 }
+        );
+      }
+      if (s.endsWith('/api/tela/start') && method === 'POST') {
+        startTelaCalled += 1;
+        return new Response(JSON.stringify({ started: true, online: true, port: 6009 }), {
+          status: 200,
+        });
+      }
+      if (s.endsWith('/api/tela/status')) {
+        return new Response(
+          JSON.stringify({
+            installed: true,
+            binaryPath: '/opt/tela/bin/tela',
+            version: 'tela 0.5.26',
+            running: true,
+            healthy: true,
+            port: 6009,
+            modelsDir: '/root/autodl-fs/models',
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.endsWith('/api/proxy/tela/v1/models')) {
+        return new Response(
+          JSON.stringify({
+            data: [{ id: 'minimax_h3_ref2va_pruned_int8_convrot.safetensors' }],
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.endsWith('/api/workflows')) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      if (s.endsWith('/api/nodes')) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      if (s.endsWith('/object_info')) {
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+      if (s.endsWith('/api/models')) {
+        return new Response(
+          JSON.stringify({ realDir: '/root/autodl-fs/models', storage: { autodlFsAvailable: true } }),
+          { status: 200 }
+        );
+      }
+      if (s.includes('/api/files/stat')) {
+        return new Response(JSON.stringify({ exists: false }), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    try {
+      const agentClient = new AgentClient({ agentUrl: 'https://agent.local:6008' });
+      const comfyClient = new ComfyClient({ comfyUrl: 'https://comfy.local:6006' });
+      const telaAdapter = new TelaEngineAdapter({
+        mode: 'standalone',
+        comfyUrl: 'https://comfy.local:6006',
+        agentUrl: 'https://agent.local:6008',
+      });
+
+      const syncRes = await syncWorkstationResources({
+        workstationId: 'ws-5090',
+        agentClient,
+        comfyClient,
+        telaAdapter,
+        scopes: ['tela'],
+        bundleDir,
+        agentDir,
+      });
+
+      assert.equal(syncRes.ok, true);
+      assert.equal(syncRes.telaInstalled, true);
+      assert.equal(syncRes.telaStarted, true);
+      assert.equal(execCalled, 1);
+      assert.equal(startTelaCalled, 1);
+      assert.equal(syncRes.inspection?.tela?.healthy, true);
+      assert.equal(syncRes.inspection?.tela?.availableModels.length, 1);
+
+      const inspected = await inspectWorkstationResources({
+        workstationId: 'ws-5090',
+        agentClient,
+        comfyClient,
+        telaAdapter,
+        bundleDir,
+      });
+      assert.equal(inspected.summary.tela?.healthy, true);
+      assert.equal(inspected.summary.tela?.modelCount, 1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

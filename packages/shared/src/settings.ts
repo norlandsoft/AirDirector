@@ -140,7 +140,15 @@ export interface WorkstationTestResult {
   detectedProvider?: WorkstationProvider;
 }
 
-export type RemoteServiceAction = 'start' | 'stop' | 'restart' | 'free_vram';
+export type RemoteServiceAction =
+  | 'start'
+  | 'stop'
+  | 'restart'
+  | 'free_vram'
+  | 'tela_start'
+  | 'tela_stop'
+  | 'tela_restart'
+  | 'tela_free_vram';
 
 export interface RemoteServiceActionResult {
   ok: boolean;
@@ -183,7 +191,7 @@ export interface AgentRollbackResult {
   message: string;
 }
 
-export const WorkstationProvisionScopeSchema = z.enum(['workflows', 'nodes', 'models']);
+export const WorkstationProvisionScopeSchema = z.enum(['workflows', 'nodes', 'models', 'tela']);
 export type WorkstationProvisionScope = z.infer<typeof WorkstationProvisionScopeSchema>;
 
 export const WorkstationModelMirrorSchema = z.enum(['hf-mirror', 'modelscope']);
@@ -232,6 +240,19 @@ export interface WorkstationInspectedModel {
   downloadable: boolean;
 }
 
+export interface WorkstationInspectedTela {
+  installed: boolean;
+  binaryPath: string | null;
+  version: string | null;
+  running: boolean;
+  healthy: boolean;
+  port: number;
+  modelsDir?: string;
+  availableModels: string[];
+  agentSupported: boolean;
+  error?: string;
+}
+
 export interface WorkstationResourceInspection {
   workstationId: string;
   checkedAt: string;
@@ -242,11 +263,13 @@ export interface WorkstationResourceInspection {
   customNodes: WorkstationInspectedNodePack[];
   coreNodes: WorkstationInspectedNodeType[];
   models: WorkstationInspectedModel[];
+  tela?: WorkstationInspectedTela;
   summary: {
     workflows: { present: number; total: number };
     customNodes: { present: number; total: number };
     coreNodes: { present: number; total: number };
     models: { present: number; total: number; downloadableMissing: number };
+    tela?: { installed: boolean; healthy: boolean; modelCount: number };
     inSync: boolean;
   };
   missing: string[];
@@ -254,7 +277,7 @@ export interface WorkstationResourceInspection {
 
 export interface WorkstationProvisionProgress {
   workstationId: string;
-  stage: 'inspect' | 'workflows' | 'nodes' | 'restart' | 'models' | 'done' | 'error';
+  stage: 'inspect' | 'workflows' | 'nodes' | 'restart' | 'models' | 'tela' | 'done' | 'error';
   message: string;
   scope?: WorkstationProvisionScope;
   current?: number;
@@ -271,6 +294,8 @@ export interface WorkstationProvisionSyncResult {
   restartedComfy: boolean;
   modelsDownloaded: string[];
   modelsSkipped: string[];
+  telaInstalled?: boolean;
+  telaStarted?: boolean;
   log: string;
   inspection: WorkstationResourceInspection | null;
   message: string;

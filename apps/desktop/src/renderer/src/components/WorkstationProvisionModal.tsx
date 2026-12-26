@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Wrench,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import type {
   WorkstationModelMirror,
@@ -22,7 +23,7 @@ import type {
 import { ModalDialog } from './ModalDialog';
 import { SelectMenu } from './SelectMenu';
 
-type DetailTab = 'workflows' | 'customNodes' | 'coreNodes' | 'models';
+type DetailTab = 'workflows' | 'customNodes' | 'coreNodes' | 'models' | 'tela';
 
 interface WorkstationProvisionModalProps {
   workstation: WorkstationRecord | null;
@@ -190,8 +191,8 @@ export function WorkstationProvisionModal({
         </div>
       }
     >
-      {/* Top 4-dimensional summary cards */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {/* Top 4+1 dimensional summary cards */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         <button
           type="button"
           onClick={() => setActiveTab('workflows')}
@@ -295,6 +296,46 @@ export function WorkstationProvisionModal({
             {summary ? `${summary.models.present} / ${summary.models.total}` : '--'}
           </div>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('tela')}
+          className={`rounded-lg border p-2.5 text-left transition ${
+            activeTab === 'tela'
+              ? 'border-emerald-500/60 bg-emerald-500/10'
+              : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.04]'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <span className="flex items-center gap-1">
+              <Zap className="h-3.5 w-3.5 text-emerald-400" />
+              {zh ? 'Tela 引擎' : 'Tela Engine'}
+            </span>
+            {inspection?.tela &&
+              (inspection.tela.healthy ? (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              ) : inspection.tela.installed ? (
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+              ) : (
+                <XCircle className="h-3.5 w-3.5 text-slate-500" />
+              ))}
+          </div>
+          <div className="mono mt-1 text-sm font-semibold text-slate-100">
+            {inspection?.tela
+              ? inspection.tela.healthy
+                ? zh
+                  ? '在线'
+                  : 'Online'
+                : inspection.tela.installed
+                  ? zh
+                    ? '未启动'
+                    : 'Stopped'
+                  : zh
+                    ? '未安装'
+                    : 'Not Installed'
+              : '--'}
+          </div>
+        </button>
       </div>
 
       {/* Action toolbar */}
@@ -336,6 +377,16 @@ export function WorkstationProvisionModal({
             className="rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-200 hover:bg-[#242a38] disabled:opacity-50"
           >
             {zh ? '仅更新节点并重启' : 'Nodes & Restart'}
+          </button>
+
+          <button
+            type="button"
+            disabled={busy || !workstation}
+            onClick={() => void handleSync(['tela'])}
+            className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            <Zap className="h-3 w-3" />
+            <span>{zh ? '部署并启动 Tela' : 'Deploy & Start Tela'}</span>
           </button>
         </div>
 
@@ -531,6 +582,89 @@ export function WorkstationProvisionModal({
                 </span>
               ))}
             </div>
+          </div>
+        ) : activeTab === 'tela' ? (
+          <div className="space-y-2.5">
+            {inspection.tela ? (
+              <>
+                <div className="rounded-md border border-white/10 bg-white/[0.02] p-3 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-slate-200">
+                      {zh ? 'Tela 裸金属推理服务 (127.0.0.1:' : 'Tela Bare-Metal Daemon (127.0.0.1:'}
+                      {inspection.tela.port})
+                    </span>
+                    <span
+                      className={`rounded border px-2 py-0.5 text-[10px] ${
+                        inspection.tela.healthy
+                          ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                          : inspection.tela.installed
+                            ? 'border-amber-500/35 bg-amber-500/15 text-amber-300'
+                            : 'border-slate-500/35 bg-slate-500/15 text-slate-300'
+                      }`}
+                    >
+                      {inspection.tela.healthy
+                        ? zh
+                          ? '运行中 · Agent 中转就绪'
+                          : 'Healthy · Agent Relay Ready'
+                        : inspection.tela.installed
+                          ? zh
+                            ? '已安装 · 待启动'
+                            : 'Installed · Stopped'
+                          : zh
+                            ? '未安装'
+                            : 'Not Installed'}
+                    </span>
+                  </div>
+                  <div className="mono text-[10px] text-slate-400 space-y-0.5">
+                    <div>
+                      {zh ? '二进制路径：' : 'Binary: '}
+                      {inspection.tela.binaryPath ?? (zh ? '未检测到' : 'Not detected')}
+                    </div>
+                    {inspection.tela.version && (
+                      <div>
+                        {zh ? '版本：' : 'Version: '}
+                        {inspection.tela.version}
+                      </div>
+                    )}
+                    {inspection.tela.modelsDir && (
+                      <div>
+                        {zh ? '共享模型盘：' : 'Shared models dir: '}
+                        {inspection.tela.modelsDir}
+                      </div>
+                    )}
+                  </div>
+                  {inspection.tela.error && (
+                    <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">
+                      {inspection.tela.error}
+                    </div>
+                  )}
+                </div>
+
+                {inspection.tela.availableModels.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-medium text-slate-400">
+                      {zh
+                        ? `Tela 已识别权重 (${inspection.tela.availableModels.length})`
+                        : `Detected Tela Checkpoints (${inspection.tela.availableModels.length})`}
+                    </div>
+                    {inspection.tela.availableModels.map((modelId) => (
+                      <div
+                        key={modelId}
+                        className="mono rounded border border-white/5 bg-white/[0.02] px-2.5 py-1 text-[11px] text-emerald-300"
+                      >
+                        ✓ {modelId}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="rounded-md border border-white/10 bg-white/[0.02] p-3 text-xs text-slate-400">
+                {zh
+                  ? '尚未获取到 Tela 状态。请先点击「在线升级 Agent」，再点击上方「部署并启动 Tela」。'
+                  : 'No Tela status yet. Upgrade Agent first, then click "Deploy & Start Tela".'}
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-1.5">

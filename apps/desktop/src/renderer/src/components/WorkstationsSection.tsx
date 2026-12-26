@@ -435,7 +435,7 @@ export function WorkstationsSection(): React.JSX.Element {
                     type="button"
                     disabled={busyId === ws.id}
                     onClick={() => void handleAction(ws.id, 'free_vram')}
-                    title={zh ? '释放显存 (/free)' : 'Free VRAM'}
+                    title={zh ? '释放显存 (ComfyUI + Tela /free)' : 'Free VRAM (ComfyUI + Tela)'}
                     className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38] disabled:opacity-50"
                   >
                     <MemoryStick className="h-3 w-3" />

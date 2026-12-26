@@ -229,6 +229,133 @@ export class AgentClient {
     return text;
   }
 
+  async getTelaStatus(): Promise<{
+    supported: boolean;
+    installed: boolean;
+    binaryPath: string | null;
+    version: string | null;
+    running: boolean;
+    healthy: boolean;
+    port: number;
+    modelsDir?: string;
+    modelsDirExists?: boolean;
+    lastExitCode?: number | null;
+    health?: Record<string, unknown> | null;
+  }> {
+    const res = await this.request('/api/tela/status', { method: 'GET' }, 8000);
+    if (res.status === 404) {
+      return {
+        supported: false,
+        installed: false,
+        binaryPath: null,
+        version: null,
+        running: false,
+        healthy: false,
+        port: 6009,
+      };
+    }
+    if (!res.ok) {
+      throw new Error(`Agent /api/tela/status failed (HTTP ${res.status})`);
+    }
+    const raw = (await res.json()) as Record<string, unknown>;
+    return {
+      supported: true,
+      installed: Boolean(raw.installed),
+      binaryPath: typeof raw.binaryPath === 'string' ? raw.binaryPath : null,
+      version: typeof raw.version === 'string' ? raw.version : null,
+      running: Boolean(raw.running),
+      healthy: Boolean(raw.healthy),
+      port: typeof raw.port === 'number' ? raw.port : 6009,
+      modelsDir: typeof raw.modelsDir === 'string' ? raw.modelsDir : undefined,
+      modelsDirExists: typeof raw.modelsDirExists === 'boolean' ? raw.modelsDirExists : undefined,
+      lastExitCode: typeof raw.lastExitCode === 'number' ? raw.lastExitCode : null,
+      health: raw.health && typeof raw.health === 'object' ? (raw.health as Record<string, unknown>) : null,
+    };
+  }
+
+  async getTelaDoctor(): Promise<{
+    supported: boolean;
+    installed: boolean;
+    ok: boolean;
+    version?: string | null;
+    binaryPath?: string | null;
+    modelsDir?: string;
+    doctor?: Record<string, unknown> | null;
+    error?: string | null;
+  }> {
+    const res = await this.request('/api/tela/doctor', { method: 'GET' }, 35000);
+    if (res.status === 404) {
+      return { supported: false, installed: false, ok: false, error: 'Agent does not support /api/tela/doctor yet' };
+    }
+    if (!res.ok) {
+      throw new Error(`Agent /api/tela/doctor failed (HTTP ${res.status})`);
+    }
+    const raw = (await res.json()) as Record<string, unknown>;
+    return {
+      supported: true,
+      installed: Boolean(raw.installed),
+      ok: Boolean(raw.ok),
+      version: typeof raw.version === 'string' ? raw.version : null,
+      binaryPath: typeof raw.binaryPath === 'string' ? raw.binaryPath : null,
+      modelsDir: typeof raw.modelsDir === 'string' ? raw.modelsDir : undefined,
+      doctor: raw.doctor && typeof raw.doctor === 'object' ? (raw.doctor as Record<string, unknown>) : null,
+      error: typeof raw.error === 'string' ? raw.error : null,
+    };
+  }
+
+  async startTela(): Promise<{ ok: boolean; online: boolean; message: string; supported: boolean }> {
+    const res = await this.request('/api/tela/start', { method: 'POST' }, 45000);
+    if (res.status === 404) {
+      const body = (await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
+      const code = body.error?.code;
+      if (code === 'tela_not_installed') {
+        return { ok: false, online: false, supported: true, message: body.error?.message ?? 'Tela 未安装' };
+      }
+      return { ok: false, online: false, supported: false, message: '远端 Agent 尚未升级至支持 Tela 托管的版本' };
+    }
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const online = Boolean(body.online);
+    const tail = Array.isArray(body.tail) ? body.tail.slice(-5).map(String).join(' | ') : '';
+    return {
+      ok: res.ok && online,
+      online,
+      supported: true,
+      message: res.ok && online
+        ? `Tela serve 已在线 (127.0.0.1:${typeof body.port === 'number' ? body.port : 6009})`
+        : tail || `Tela 启动失败 (HTTP ${res.status})`,
+    };
+  }
+
+  async stopTela(): Promise<boolean> {
+    const res = await this.request('/api/tela/stop', { method: 'POST' }, 25000);
+    return res.ok;
+  }
+
+  async restartTela(): Promise<boolean> {
+    const res = await this.request('/api/tela/restart', { method: 'POST' }, 45000);
+    if (!res.ok) return false;
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return Boolean(body.online);
+  }
+
+  async getTelaLogs(tail = 200): Promise<string> {
+    const safeTail = Math.max(10, Math.min(2000, Math.floor(tail)));
+    const res = await this.request(`/api/tela/logs?tail=${safeTail}`, { method: 'GET' });
+    if (!res.ok) {
+      throw new Error(`Agent Tela logs failed (HTTP ${res.status})`);
+    }
+    const text = await res.text();
+    try {
+      const parsed = JSON.parse(text) as { lines?: unknown };
+      if (Array.isArray(parsed.lines)) {
+        return parsed.lines.map(String).join('\n');
+      }
+    } catch {
+      // Plain-text log fallback
+    }
+    return text;
+  }
+
   async listModels(): Promise<{
     dir?: string;
     realDir?: string;

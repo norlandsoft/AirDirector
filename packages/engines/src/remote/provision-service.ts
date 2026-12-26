@@ -6,6 +6,7 @@ import type {
   WorkstationInspectedModel,
   WorkstationInspectedNodePack,
   WorkstationInspectedNodeType,
+  WorkstationInspectedTela,
   WorkstationInspectedWorkflow,
   WorkstationModelMirror,
   WorkstationProvisionProgress,
@@ -15,6 +16,7 @@ import type {
 } from '@airdirector/shared';
 import { AgentClient } from './agent-client.js';
 import { ComfyClient } from './comfy-client.js';
+import { TelaEngineAdapter } from './tela-adapter.js';
 
 export interface CustomNodePackSpec {
   readonly name: string;
@@ -139,6 +141,21 @@ export function resolveComfyBundleDir(extraCandidates: string[] = []): string {
   return found;
 }
 
+export function resolveAgentAssetsDir(extraCandidates: string[] = []): string {
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    ...extraCandidates,
+    path.resolve(moduleDir, '../../assets/agent'),
+    path.resolve(moduleDir, '../../../assets/agent'),
+    path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'agent'),
+  ];
+  const found = candidates.find((dir) => fs.existsSync(path.join(dir, 'comfy_agent.py')));
+  if (!found) {
+    throw new Error('Local Agent assets directory not found (packages/engines/assets/agent).');
+  }
+  return found;
+}
+
 export function loadBundleWorkflows(bundleDir: string): BundleWorkflowEntry[] {
   const apiDir = path.join(bundleDir, 'workflows', 'api');
   const uiDir = path.join(bundleDir, 'workflows', 'ui');
@@ -252,6 +269,23 @@ export function buildInstallCustomNodesCommand(bundleDir: string): string {
   ].join('\n');
 }
 
+export function buildInstallTelaCommand(agentDir: string): string {
+  const scriptPath = path.join(agentDir, 'install_tela.sh');
+  if (!fs.existsSync(scriptPath)) {
+    throw new Error('Agent assets missing install_tela.sh.');
+  }
+  const script = fs.readFileSync(scriptPath, 'utf8');
+  const b64 = Buffer.from(script, 'utf8').toString('base64');
+  return [
+    'set -euo pipefail',
+    'TMP_SCRIPT="/tmp/ad-install-tela.sh"',
+    `printf '%s' '${b64}' | base64 -d > "$TMP_SCRIPT"`,
+    'chmod +x "$TMP_SCRIPT"',
+    'bash "$TMP_SCRIPT"',
+    'rm -f "$TMP_SCRIPT"',
+  ].join('\n');
+}
+
 function encodeUrlPath(filePath: string): string {
   return filePath
     .split('/')
@@ -310,15 +344,17 @@ export interface InspectWorkstationResourcesOptions {
   workstationId: string;
   agentClient: AgentClient;
   comfyClient: ComfyClient;
+  telaAdapter?: TelaEngineAdapter;
   bundleDir?: string;
 }
 
 /**
- * 4-dimensional resource inspection against the live remote workstation:
+ * 4+1-dimensional resource inspection against the live remote workstation:
  * 1. Workflows (canonical JSON SHA-256 comparison against `user/default/workflows/<name>.json`)
  * 2. Custom node packs (`custom_nodes/` presence + ComfyUI `/object_info` registration)
  * 3. ComfyUI core H3 nodes (`/object_info` registration; never auto-updated)
  * 4. Models & storage health (`models.txt` stat + `/root/autodl-fs` availability)
+ * 5. Tela bare-metal inference engine (`tela serve` status, binary, and available `/v1/models`)
  */
 export async function inspectWorkstationResources(
   options: InspectWorkstationResourcesOptions
@@ -327,7 +363,7 @@ export async function inspectWorkstationResources(
   const localWorkflows = loadBundleWorkflows(bundleDir);
   const localModels = loadBundleModels(bundleDir);
 
-  const [remoteWorkflowRes, remoteNodesRes, objectInfoKeys, modelsMeta, modelStats] =
+  const [remoteWorkflowRes, remoteNodesRes, objectInfoKeys, modelsMeta, modelStats, telaStatus] =
     await Promise.all([
       options.agentClient.listWorkflows(),
       options.agentClient.listNodes(),
@@ -361,7 +397,54 @@ export async function inspectWorkstationResources(
           }
         })
       ),
+      options.agentClient.getTelaStatus().catch(() => null),
     ]);
+
+  let tela: WorkstationInspectedTela | undefined;
+  if (telaStatus && telaStatus.supported) {
+    let availableModels: string[] = [];
+    if (telaStatus.healthy && options.telaAdapter) {
+      try {
+        const cards = await options.telaAdapter.listModels();
+        availableModels = cards.map((c) => c.id);
+      } catch {
+        // Non-fatal: models list can still be queried once Tela finishes loading
+      }
+    }
+    tela = {
+      installed: telaStatus.installed,
+      binaryPath: telaStatus.binaryPath,
+      version: telaStatus.version,
+      running: telaStatus.running,
+      healthy: telaStatus.healthy,
+      port: telaStatus.port,
+      modelsDir: telaStatus.modelsDir,
+      availableModels,
+      agentSupported: true,
+    };
+  } else if (options.telaAdapter) {
+    const probe = await options.telaAdapter.probeStandalone().catch(() => null);
+    let availableModels: string[] = [];
+    if (probe?.reachable) {
+      try {
+        const cards = await options.telaAdapter.listModels();
+        availableModels = cards.map((c) => c.id);
+      } catch {
+        // ignore
+      }
+    }
+    tela = {
+      installed: Boolean(probe?.reachable),
+      binaryPath: null,
+      version: null,
+      running: Boolean(probe?.reachable),
+      healthy: Boolean(probe?.reachable),
+      port: 6009,
+      availableModels,
+      agentSupported: false,
+      error: probe?.reachable ? undefined : '远端 Agent 尚未升级至支持 Tela 托管的版本，可先点击「在线升级 Agent」',
+    };
+  }
 
   const remoteWorkflowItems = remoteWorkflowRes.items;
   const workflows: WorkstationInspectedWorkflow[] = await Promise.all(
@@ -455,6 +538,7 @@ export async function inspectWorkstationResources(
     customNodes,
     coreNodes,
     models: modelStats,
+    ...(tela ? { tela } : {}),
     summary: {
       workflows: { present: workflowsPresent, total: workflows.length },
       customNodes: { present: customNodesPresent, total: customNodes.length },
@@ -464,6 +548,15 @@ export async function inspectWorkstationResources(
         total: modelStats.length,
         downloadableMissing,
       },
+      ...(tela
+        ? {
+            tela: {
+              installed: tela.installed,
+              healthy: tela.healthy,
+              modelCount: tela.availableModels.length,
+            },
+          }
+        : {}),
       inSync: missing.length === 0,
     },
     missing,
@@ -474,10 +567,12 @@ export interface SyncWorkstationResourcesOptions {
   workstationId: string;
   agentClient: AgentClient;
   comfyClient: ComfyClient;
+  telaAdapter?: TelaEngineAdapter;
   scopes: WorkstationProvisionScope[];
   restartOnNodes?: boolean;
   modelMirror?: WorkstationModelMirror;
   bundleDir?: string;
+  agentDir?: string;
   onProgress?: (progress: WorkstationProvisionProgress) => void;
 }
 
@@ -517,6 +612,8 @@ export async function syncWorkstationResources(
   let restartedComfy = false;
   const modelsDownloaded: string[] = [];
   const modelsSkipped: string[] = [];
+  let telaInstalled = false;
+  let telaStarted = false;
 
   try {
     if (scopes.includes('workflows')) {
@@ -652,11 +749,52 @@ export async function syncWorkstationResources(
       }
     }
 
-    pushLog('inspect', '正在执行最终四维资源巡检...');
+    if (scopes.includes('tela')) {
+      const agentDir = options.agentDir ?? resolveAgentAssetsDir();
+      pushLog('tela', '正在安装并校验 Tela 裸金属推理引擎 (install_tela.sh)...', {
+        scope: 'tela',
+      });
+      const installCmd = buildInstallTelaCommand(agentDir);
+      const execRes = await options.agentClient.execStream(installCmd, {
+        timeoutSec: 900,
+        onLine: (line) => {
+          logLines.push(line);
+          options.onProgress?.({
+            workstationId: options.workstationId,
+            stage: 'tela',
+            scope: 'tela',
+            message: line.slice(0, 120),
+            logLine: line,
+          });
+        },
+      });
+      if (execRes.code !== 0) {
+        throw new Error(`Tela 安装脚本执行失败（退出码 ${execRes.code}）`);
+      }
+      telaInstalled = true;
+      pushLog('tela', 'Tela 二进制已就绪，正在拉起 tela serve (127.0.0.1:6009)...', {
+        scope: 'tela',
+      });
+
+      const startRes = await options.agentClient.startTela();
+      if (startRes.ok) {
+        telaStarted = true;
+        pushLog('tela', startRes.message, { scope: 'tela' });
+      } else if (!startRes.supported) {
+        throw new Error(
+          'Tela 二进制已安装完成，但远端 Agent 尚未升级至支持 Tela 托管的版本；请点击工作站「在线升级 Agent」后再点击启动 Tela。'
+        );
+      } else {
+        throw new Error(`Tela 服务启动失败：${startRes.message}`);
+      }
+    }
+
+    pushLog('inspect', '正在执行最终资源巡检...');
     const finalInspection = await inspectWorkstationResources({
       workstationId: options.workstationId,
       agentClient: options.agentClient,
       comfyClient: options.comfyClient,
+      telaAdapter: options.telaAdapter,
       bundleDir,
     });
 
@@ -665,6 +803,7 @@ export async function syncWorkstationResources(
     if (nodesUpdated) summaryParts.push(restartedComfy ? '自定义节点已更新并重启' : '自定义节点已更新');
     if (modelsDownloaded.length > 0) summaryParts.push(`下载模型 ${modelsDownloaded.length} 个`);
     if (modelsSkipped.length > 0) summaryParts.push(`跳过手动模型 ${modelsSkipped.length} 个`);
+    if (telaInstalled) summaryParts.push(telaStarted ? 'Tela 已部署并启动' : 'Tela 已部署');
 
     const message =
       summaryParts.length > 0 ? `对齐完成：${summaryParts.join(' · ')}` : '资源已对齐，无需变更';
@@ -680,6 +819,8 @@ export async function syncWorkstationResources(
       restartedComfy,
       modelsDownloaded,
       modelsSkipped,
+      telaInstalled,
+      telaStarted,
       log: logLines.join('\n'),
       inspection: finalInspection,
       message,
@@ -696,6 +837,8 @@ export async function syncWorkstationResources(
       restartedComfy,
       modelsDownloaded,
       modelsSkipped,
+      telaInstalled,
+      telaStarted,
       log: logLines.join('\n'),
       inspection: null,
       message: errMsg,

@@ -32,7 +32,7 @@ export interface GpuJobRequest {
   workflowShape: string;
   skipModelFree?: boolean;
   bypassQueue?: boolean;
-  run: (ctx: { needsModelFree: boolean }) => Promise<void>;
+  run: (ctx: { needsModelFree: boolean; previousShape: string | null }) => Promise<void>;
 }
 
 interface PendingGpuJob extends GpuJobRequest {
@@ -73,12 +73,13 @@ export class GpuJobScheduler {
 
     // Chained post-processing (e.g. V78 -> A11 RelayVSR) reuses the held GPU slot.
     if (req.bypassQueue) {
+      const previousShape = node.lastShape;
       const needsModelFree =
         !req.skipModelFree &&
-        node.lastShape !== null &&
+        previousShape !== null &&
         req.workflowShape !== '' &&
-        node.lastShape !== req.workflowShape;
-      return req.run({ needsModelFree }).finally(() => {
+        previousShape !== req.workflowShape;
+      return req.run({ needsModelFree, previousShape }).finally(() => {
         if (req.workflowShape) {
           node.lastShape = req.workflowShape;
         }
@@ -112,14 +113,15 @@ export class GpuJobScheduler {
     if (!job) return;
 
     node.running = true;
+    const previousShape = node.lastShape;
     const needsModelFree =
       !job.skipModelFree &&
-      node.lastShape !== null &&
+      previousShape !== null &&
       job.workflowShape !== '' &&
-      node.lastShape !== job.workflowShape;
+      previousShape !== job.workflowShape;
 
     void job
-      .run({ needsModelFree })
+      .run({ needsModelFree, previousShape })
       .then(() => {
         if (job.workflowShape) {
           node.lastShape = job.workflowShape;

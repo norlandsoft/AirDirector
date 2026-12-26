@@ -129,6 +129,12 @@ CONFIG_DEFAULTS = {
     # 本机服务中转映射（AutoDL 仅开放 2 个端口给 ComfyUI 与 Agent，其余本机服务经 Agent 中转）
     "proxy_services": {"tela": 6009},
     "proxy_timeout_sec": 300,
+    # Tela 裸金属推理引擎托管配置（监听 127.0.0.1:<tela_port>，经 /api/proxy/tela/* 中转）
+    "tela_bin": "",
+    "tela_port": 6009,
+    "tela_models_dir": "",
+    "tela_idle_unload_sec": 300,
+    "tela_extra_args": [],
 }
 
 
@@ -172,6 +178,15 @@ class Config:
         if not self.proxy_services:
             self.proxy_services = dict(CONFIG_DEFAULTS["proxy_services"])
         self.proxy_timeout_sec = int(data.get("proxy_timeout_sec", CONFIG_DEFAULTS["proxy_timeout_sec"]))
+        self.tela_bin = str(data.get("tela_bin", CONFIG_DEFAULTS["tela_bin"]) or "").strip()
+        self.tela_port = int(data.get("tela_port", CONFIG_DEFAULTS["tela_port"]))
+        self.tela_models_dir = str(data.get("tela_models_dir", CONFIG_DEFAULTS["tela_models_dir"]) or "").strip()
+        self.tela_idle_unload_sec = max(
+            0, int(data.get("tela_idle_unload_sec", CONFIG_DEFAULTS["tela_idle_unload_sec"]))
+        )
+        self.tela_extra_args = [
+            str(x) for x in data.get("tela_extra_args", []) if str(x).strip()
+        ]
         # 环境变量覆盖（平台/部署脚本注入场景）
 
         self.comfy_dir = os.path.abspath(os.path.expanduser(
@@ -186,10 +201,20 @@ class Config:
         self.exec_timeout_sec = env_int("AF_EXEC_TIMEOUT_SEC", self.exec_timeout_sec)
         self.python_path = os.environ.get("AF_PYTHON_PATH", self.python_path)
         self.workflows_dir = os.environ.get("AF_WORKFLOWS_DIR", self.workflows_dir)
+        self.tela_bin = os.environ.get("AF_TELA_BIN", self.tela_bin).strip()
+        self.tela_port = env_int("AF_TELA_PORT", self.tela_port)
+        self.tela_models_dir = os.environ.get("AF_TELA_MODELS_DIR", self.tela_models_dir).strip()
+        self.tela_idle_unload_sec = env_int("AF_TELA_IDLE_UNLOAD_SEC", self.tela_idle_unload_sec)
+        # 保证 proxy_services["tela"] 与 tela_port 一致
+        if 1024 <= self.tela_port <= 65535:
+            self.proxy_services["tela"] = self.tela_port
         # 额外启动参数：环境变量按 shell 规则切分，覆盖配置文件（不写回文件）
         env_extra = os.environ.get("AF_COMFY_EXTRA_ARGS", "").strip()
         if env_extra:
             self.comfy_extra_args = shlex.split(env_extra)
+        env_tela_extra = os.environ.get("AF_TELA_EXTRA_ARGS", "").strip()
+        if env_tela_extra:
+            self.tela_extra_args = shlex.split(env_tela_extra)
 
 
     @classmethod
@@ -228,6 +253,11 @@ class Config:
             "comfy_extra_args": self.comfy_extra_args,
             "proxy_services": self.proxy_services,
             "proxy_timeout_sec": self.proxy_timeout_sec,
+            "tela_bin": self.tela_bin,
+            "tela_port": self.tela_port,
+            "tela_models_dir": self.tela_models_dir,
+            "tela_idle_unload_sec": self.tela_idle_unload_sec,
+            "tela_extra_args": self.tela_extra_args,
         }
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -757,6 +787,375 @@ class ServiceManager:
         except HttpError:
             pass
         return base
+
+
+# ---------------------------------------------------------------------------
+# Tela 服务管理器：独立托管 `tela serve`（仅监听 127.0.0.1:<tela_port>，
+# 零显存待机 --start-free，零拷贝共享 ComfyUI 模型盘，经 Agent /api/proxy/tela/* 中转）
+# ---------------------------------------------------------------------------
+class TelaManager:
+    """管理本机 `tela serve` 进程生命周期、doctor 诊断与日志采集。"""
+
+    def __init__(self, cfg: Config, agent_dir: str):
+        self.cfg = cfg
+        self.agent_dir = agent_dir
+        self.lock = threading.Lock()
+
+    @property
+    def pid_file(self) -> str:
+        return os.path.join(self.agent_dir, ".af-tela.pid")
+
+    @property
+    def exit_file(self) -> str:
+        return os.path.join(self.agent_dir, ".af-tela.exit")
+
+    @property
+    def log_file(self) -> str:
+        return os.path.join(self.agent_dir, "tela.log")
+
+    def detect_binary(self):
+        candidates = []
+        if self.cfg.tela_bin:
+            candidates.append(os.path.expanduser(self.cfg.tela_bin))
+        candidates += [
+            "/opt/tela/bin/tela",
+            "/usr/local/bin/tela",
+            os.path.expanduser("~/.local/bin/tela"),
+            shutil.which("tela") or "",
+        ]
+        for cand in candidates:
+            if cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
+                return cand
+        return None
+
+    def resolve_models_dir(self) -> str:
+        if self.cfg.tela_models_dir:
+            return os.path.abspath(os.path.expanduser(self.cfg.tela_models_dir))
+        comfy_models = os.path.join(self.cfg.comfy_dir, "models")
+        if os.path.isdir(comfy_models):
+            return os.path.realpath(comfy_models)
+        if os.path.isdir("/root/autodl-fs/models"):
+            return "/root/autodl-fs/models"
+        return os.path.expanduser("~/.tela/models")
+
+    def read_pid(self):
+        try:
+            with open(self.pid_file, "r", encoding="utf-8") as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+
+    def read_exit_code(self):
+        try:
+            with open(self.exit_file, "r", encoding="utf-8") as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def pid_alive(pid: int) -> bool:
+        if not pid or pid <= 1:
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                return b"tela" in f.read()
+        except OSError:
+            return True
+
+    def find_by_port(self):
+        port = str(self.cfg.tela_port)
+        for cmd in (
+            ["fuser", "-n", "tcp", port],
+            ["lsof", "-ti", f"tcp:{port}"],
+        ):
+            try:
+                code, out, _ = run_cmd(cmd, timeout=8)
+                if code == 0:
+                    for tok in out.split():
+                        if tok.isdigit() and int(tok) != os.getpid():
+                            return int(tok)
+            except HttpError:
+                pass
+        return None
+
+    def probe_health(self, timeout: float = 2.5) -> dict:
+        conn = http.client.HTTPConnection("127.0.0.1", self.cfg.tela_port, timeout=timeout)
+        try:
+            conn.request("GET", "/health")
+            resp = conn.getresponse()
+            raw = resp.read()
+            if resp.status == 200:
+                try:
+                    data = json.loads(raw.decode("utf-8", errors="replace"))
+                except ValueError:
+                    data = {}
+                return {"online": True, "statusCode": 200, "health": data}
+            return {"online": False, "statusCode": resp.status, "health": None}
+        except (OSError, http.client.HTTPException):
+            return {"online": False, "statusCode": None, "health": None}
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _detect_version(self, binary: str):
+        try:
+            code, out, _ = run_cmd([binary, "--version"], timeout=10)
+            if code == 0 and out.strip():
+                return out.strip().splitlines()[0]
+        except HttpError:
+            pass
+        return None
+
+    def doctor(self) -> dict:
+        binary = self.detect_binary()
+        models_dir = self.resolve_models_dir()
+        if not binary:
+            return {
+                "installed": False,
+                "binaryPath": None,
+                "modelsDir": models_dir,
+                "ok": False,
+                "error": "tela 未安装（未在 /opt/tela/bin/tela 或 PATH 找到可执行文件）",
+            }
+        argv = [binary, "doctor", "--json"]
+        if os.path.isdir(models_dir):
+            argv += ["--models", models_dir]
+        try:
+            code, out, err = run_cmd(argv, timeout=30)
+            parsed = None
+            text = out.strip()
+            if text:
+                try:
+                    parsed = json.loads(text)
+                except ValueError:
+                    # doctor 输出前面可能有非 JSON 日志行，尝试截取首个 '{'
+                    idx = text.find("{")
+                    if idx >= 0:
+                        try:
+                            parsed = json.loads(text[idx:])
+                        except ValueError:
+                            parsed = None
+            return {
+                "installed": True,
+                "binaryPath": binary,
+                "version": self._detect_version(binary),
+                "modelsDir": models_dir,
+                "ok": code == 0,
+                "exitCode": code,
+                "doctor": parsed,
+                "rawOutput": text[:4000] if parsed is None else None,
+                "error": (err or "").strip()[:400] or None,
+            }
+        except HttpError as exc:
+            return {
+                "installed": True,
+                "binaryPath": binary,
+                "modelsDir": models_dir,
+                "ok": False,
+                "error": exc.message,
+            }
+
+    def status(self) -> dict:
+        binary = self.detect_binary()
+        models_dir = self.resolve_models_dir()
+        pid = self.read_pid()
+        alive = self.pid_alive(pid) if pid else False
+        if not alive:
+            port_pid = self.find_by_port()
+            if port_pid:
+                pid = port_pid
+                alive = True
+        probe = self.probe_health()
+        version = None
+        if isinstance(probe.get("health"), dict) and probe["health"].get("version"):
+            version = str(probe["health"]["version"])
+        elif binary:
+            version = self._detect_version(binary)
+        return {
+            "installed": bool(binary),
+            "binaryPath": binary,
+            "version": version,
+            "running": alive or probe["online"],
+            "healthy": probe["online"],
+            "pid": pid if (alive or probe["online"]) else None,
+            "port": self.cfg.tela_port,
+            "modelsDir": models_dir,
+            "modelsDirExists": os.path.isdir(models_dir),
+            "lastExitCode": self.read_exit_code(),
+            "health": probe.get("health"),
+        }
+
+    def build_launch(self, binary: str) -> dict:
+        env = os.environ.copy()
+        models_dir = self.resolve_models_dir()
+        tmp_base = "/root/autodl-tmp" if os.path.isdir("/root/autodl-tmp") else "/tmp"
+        work_dir = os.path.join(tmp_base, "tela-work")
+        spill_dir = os.path.join(tmp_base, "tela-spill")
+        cache_dir = os.path.join(tmp_base, "tela-cache")
+        for d in (work_dir, spill_dir, cache_dir):
+            os.makedirs(d, exist_ok=True)
+        env["TELA_OFFLINE"] = "1"
+        env["TELA_CACHE_DIR"] = cache_dir
+        env["TELA_MODELS"] = models_dir
+
+        argv = [
+            binary, "serve",
+            "--listen", f"127.0.0.1:{self.cfg.tela_port}",
+            "--models", models_dir,
+            "--work-dir", work_dir,
+            "--spill-dir", spill_dir,
+            "--start-free",
+            "--idle-unload-seconds", str(self.cfg.tela_idle_unload_sec),
+            "--job-ttl-s", "3600",
+            "--max-work-mb", "8192",
+            "--allow-local-paths",
+            "--log-format", "json",
+        ]
+
+        # 智能选择默认 checkpoint 与量化配置（兼容 RTX 5090 Blackwell 与 4090/3090）
+        diff_dir = os.path.join(models_dir, "diffusion_models")
+        te_dir = os.path.join(models_dir, "text_encoders")
+        default_ckpts = (
+            "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+            "Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors",
+            "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        )
+        chosen_ckpt = None
+        for name in default_ckpts:
+            if os.path.isfile(os.path.join(diff_dir, name)):
+                chosen_ckpt = name
+                break
+        if chosen_ckpt:
+            argv += ["--checkpoint", chosen_ckpt]
+
+        argv += ["--quant", "dit=int8", "--quant", "vae-video-dec=int8"]
+        if os.path.isfile(os.path.join(te_dir, "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors")):
+            argv += ["--quant", "text=nvfp4a8"]
+        elif os.path.isfile(os.path.join(te_dir, "qwen3vl_32b_minimax_h3_int4.safetensors")):
+            argv += ["--quant", "text=w4a8"]
+        else:
+            argv += ["--quant", "text=int8"]
+
+        argv += ["--spark", "on"]
+        argv += list(self.cfg.tela_extra_args)
+        return {"argv": argv, "env": env, "modelsDir": models_dir, "workDir": work_dir}
+
+    def _watch_exit(self, proc) -> None:
+        code = proc.wait()
+        try:
+            with open(self.exit_file, "w", encoding="utf-8") as f:
+                f.write(str(code))
+        except OSError:
+            pass
+        jlog("warn", "Tela 进程退出", pid=proc.pid, code=code)
+
+    def start(self) -> dict:
+        with self.lock:
+            probe = self.probe_health()
+            if probe["online"]:
+                return {
+                    "started": False,
+                    "reason": "already_running",
+                    "online": True,
+                    "pid": self.read_pid() or self.find_by_port(),
+                    "port": self.cfg.tela_port,
+                }
+            binary = self.detect_binary()
+            if not binary:
+                raise HttpError(
+                    404,
+                    "tela_not_installed",
+                    "未找到 tela 可执行文件，请先执行一键部署 Tela（install_tela.sh）。",
+                )
+            launch = self.build_launch(binary)
+            os.makedirs(self.agent_dir, exist_ok=True)
+            log_fp = open(self.log_file, "ab")
+            try:
+                proc = subprocess.Popen(
+                    launch["argv"],
+                    cwd=self.agent_dir,
+                    env=launch["env"],
+                    stdout=log_fp,
+                    stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL,
+                    start_new_session=True,
+                    close_fds=True,
+                )
+            finally:
+                log_fp.close()
+            pid = proc.pid
+            threading.Thread(target=self._watch_exit, args=(proc,), daemon=True).start()
+            with open(self.pid_file, "w", encoding="utf-8") as f:
+                f.write(str(pid))
+            jlog("info", "Tela serve 已拉起，等待探活", pid=pid, port=self.cfg.tela_port)
+            deadline = time.time() + 30
+            waited = 0
+            online = False
+            while time.time() < deadline:
+                time.sleep(0.5)
+                waited += 0.5
+                if self.probe_health(timeout=1.5)["online"]:
+                    online = True
+                    break
+                if proc.poll() is not None:
+                    break
+            result = {
+                "started": True,
+                "online": online,
+                "waitedSec": round(waited, 1),
+                "pid": pid,
+                "port": self.cfg.tela_port,
+            }
+            if not online:
+                result["exitCode"] = proc.poll()
+                result["tail"] = self.logs(40).get("lines", [])
+            return result
+
+    def stop(self) -> dict:
+        with self.lock:
+            pid = self.read_pid()
+            if not pid or not self.pid_alive(pid):
+                pid = self.find_by_port()
+            # 无论进程是否存活，主动停止都移除 PID 文件（防止守护循环自动复活）
+            try:
+                if os.path.exists(self.pid_file):
+                    os.remove(self.pid_file)
+            except OSError:
+                pass
+            if not pid:
+                return {"stopped": True, "reason": "not_running"}
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                return {"stopped": True, "reason": "already_gone"}
+            deadline = time.time() + max(5, self.cfg.stop_wait_sec)
+            while time.time() < deadline:
+                if not self.pid_alive(pid):
+                    return {"stopped": True, "pid": pid}
+                time.sleep(0.5)
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            return {"stopped": True, "pid": pid, "forced": True}
+
+    def logs(self, tail: int = 200) -> dict:
+        if not os.path.isfile(self.log_file):
+            return {"lines": [], "path": self.log_file}
+        try:
+            with open(self.log_file, "r", encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+            return {"lines": lines[-tail:], "path": self.log_file, "totalLines": len(lines)}
+        except OSError as exc:
+            return {"lines": [], "path": self.log_file, "error": str(exc)}
 
 
 # ---------------------------------------------------------------------------
@@ -2143,6 +2542,7 @@ class App:
         self.rt = RuntimeState(cfg)
         self.sm = ServiceManager(cfg, self.rt)
         self.ops = AgentOps(self)
+        self.tm = TelaManager(cfg, self.ops.dir)
         self.started_at = time.time()
 
 
@@ -2268,6 +2668,44 @@ def route_service_logs(app: App, handler: "AgentHandler", params: dict):
 
 def route_service_version(app: App, handler: "AgentHandler", params: dict):
     return app.sm.version()
+
+
+def route_tela_status(app: App, handler: "AgentHandler", params: dict):
+    return app.tm.status()
+
+
+def route_tela_doctor(app: App, handler: "AgentHandler", params: dict):
+    return app.tm.doctor()
+
+
+def route_tela_start(app: App, handler: "AgentHandler", params: dict):
+    return app.tm.start()
+
+
+def route_tela_stop(app: App, handler: "AgentHandler", params: dict):
+    return app.tm.stop()
+
+
+def route_tela_restart(app: App, handler: "AgentHandler", params: dict):
+    stop_res = app.tm.stop()
+    start_res = app.tm.start()
+    result = {
+        "stopped": stop_res.get("stopped", False),
+        "started": start_res.get("started", False),
+        "online": start_res.get("online", False),
+        "waitedSec": start_res.get("waitedSec", 0),
+        "port": start_res.get("port", app.cfg.tela_port),
+    }
+    if "exitCode" in start_res:
+        result["exitCode"] = start_res["exitCode"]
+    if "tail" in start_res:
+        result["tail"] = start_res["tail"]
+    return result
+
+
+def route_tela_logs(app: App, handler: "AgentHandler", params: dict):
+    tail = int_param(params, "tail", 200, 1, 2000)
+    return app.tm.logs(tail)
 
 
 def route_files_list(app: App, handler: "AgentHandler", params: dict):
@@ -2530,20 +2968,45 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
     if body is not None:
         req_headers["Content-Length"] = str(len(body))
 
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=app.cfg.proxy_timeout_sec)
+    timeout_sec = max(app.cfg.proxy_timeout_sec, 600) if "/content" in subpath else app.cfg.proxy_timeout_sec
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout_sec)
     try:
         conn.request(method, upstream_path, body=body, headers=req_headers)
         resp = conn.getresponse()
-        resp_body = resp.read() if method != "HEAD" else b""
         resp_headers = []
+        content_length = None
         for k, v in resp.getheaders():
-            if k.lower() in HOP_BY_HOP_HEADERS or k.lower() == "content-length":
+            lk = k.lower()
+            if lk in HOP_BY_HOP_HEADERS:
+                continue
+            if lk == "content-length":
+                content_length = v
                 continue
             resp_headers.append((k, v))
-        resp_headers.append(("Content-Length", str(len(resp_body))))
         resp_headers.append(("X-AirDirector-Proxy-Target", f"{name}:{port}"))
+
+        if method == "HEAD":
+            if content_length is not None:
+                resp_headers.append(("Content-Length", content_length))
+            handler.send_raw_headers(resp.status, resp_headers)
+            return resp.status
+
+        if content_length is not None:
+            # 流式转发已知长度的响应（如大体积 MP4 / PNG 下载），避免整文件占满内存
+            resp_headers.append(("Content-Length", content_length))
+            handler.send_raw_headers(resp.status, resp_headers)
+            while True:
+                chunk = resp.read(DOWNLOAD_CHUNK)
+                if not chunk:
+                    break
+                handler.wfile.write(chunk)
+            handler.wfile.flush()
+            return resp.status
+
+        resp_body = resp.read()
+        resp_headers.append(("Content-Length", str(len(resp_body))))
         handler.send_raw_headers(resp.status, resp_headers)
-        if resp_body and method != "HEAD":
+        if resp_body:
             handler.wfile.write(resp_body)
         return resp.status
     except (TimeoutError, socket.timeout):
@@ -2567,6 +3030,9 @@ GET_ROUTES = {
     "/api/service/status": route_service_status,
     "/api/service/logs": route_service_logs,
     "/api/service/version": route_service_version,
+    "/api/tela/status": route_tela_status,
+    "/api/tela/doctor": route_tela_doctor,
+    "/api/tela/logs": route_tela_logs,
     "/api/files/list": route_files_list,
     "/api/files/stat": route_files_stat,
     "/api/files/download": route_files_download,
@@ -2585,6 +3051,9 @@ POST_ROUTES = {
     "/api/service/start": route_service_start,
     "/api/service/stop": route_service_stop,
     "/api/service/restart": route_service_restart,
+    "/api/tela/start": route_tela_start,
+    "/api/tela/stop": route_tela_stop,
+    "/api/tela/restart": route_tela_restart,
     "/api/files/upload": route_files_upload,
     "/api/files/write": route_files_write,
     "/api/files/mkdir": route_files_mkdir,

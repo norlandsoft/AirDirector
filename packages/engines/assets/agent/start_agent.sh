@@ -233,9 +233,10 @@ do_unautostart() {
   echo "守护循环已停止"
 }
 
-# ComfyUI 崩溃自愈：PID 文件存在（说明服务应处于运行态）但进程已死 → 经 agent 拉起。
+# ComfyUI / Tela 崩溃自愈：PID 文件存在（说明服务应处于运行态）但进程已死 → 经 agent 拉起。
 # 用户主动 stop 会删 PID 文件，所以不会在这里被复活；连续失败按冷却退避，避免崩溃循环。
 COMFY_STATE="$DIR/.comfy-watchdog.state"
+TELA_STATE="$DIR/.tela-watchdog.state"
 
 # 从 agent_config.json 读字符串配置（读不到用默认值）
 conf_str() {
@@ -299,6 +300,47 @@ tick_comfy() {
   fi
 }
 
+# 单轮 Tela 守护检查：应运行（.af-tela.pid 存在）但进程不在时，经 agent 的 /api/tela/start 拉起
+tick_tela() {
+  local tela_port pid_file pid now last attempts code
+  tela_port="$(conf_num tela_port 6009)"
+  pid_file="$DIR/.af-tela.pid"
+  if [ ! -f "$pid_file" ]; then
+    return 0
+  fi
+  pid="$(cat "$pid_file" 2>/dev/null || true)"
+  if [ -n "$pid" ] && kill -0 "$pid" >/dev/null 2>&1; then
+    return 0
+  fi
+  if curl -sf -m 3 "http://127.0.0.1:${tela_port}/health" >/dev/null 2>&1; then
+    return 0
+  fi
+  now=$(date +%s)
+  last=0
+  attempts=0
+  if [ -f "$TELA_STATE" ]; then
+    read -r last attempts <"$TELA_STATE" 2>/dev/null || true
+  fi
+  last=${last:-0}
+  attempts=${attempts:-0}
+  if [ $((now - last)) -lt 30 ]; then
+    return 0
+  fi
+  if [ "$attempts" -ge 5 ] && [ $((now - last)) -lt 300 ]; then
+    return 0
+  fi
+  echo "[watchdog] Tela 进程不在（PID ${pid:-?}），经 agent 拉起... $(date)" >>"$LOG_FILE"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X POST \
+    "http://127.0.0.1:${AF_LISTEN_PORT:-6008}/api/tela/start" 2>/dev/null || echo 000)
+  if [ "$code" = "200" ]; then
+    echo "[watchdog] Tela 已拉起 $(date)" >>"$LOG_FILE"
+    echo "$now 0" >"$TELA_STATE"
+  else
+    echo "[watchdog] Tela 拉起失败（HTTP ${code}）$(date)" >>"$LOG_FILE"
+    echo "$now $((attempts + 1))" >"$TELA_STATE"
+  fi
+}
+
 case "${1:-start}" in
   start) do_start ;;
   stop) do_stop ;;
@@ -319,6 +361,7 @@ case "${1:-start}" in
       exit 0
     fi
     tick_comfy
+    tick_tela
     ;;
   autostart) do_autostart ;;
   unautostart) do_unautostart ;;

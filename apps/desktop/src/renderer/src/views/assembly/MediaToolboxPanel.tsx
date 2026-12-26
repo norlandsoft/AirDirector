@@ -15,6 +15,7 @@ import {
   Square,
   Trash2,
   Upload,
+  Video,
   Volume2,
   Wand2,
 } from 'lucide-react';
@@ -68,7 +69,7 @@ interface MediaToolboxPanelProps {
   onImportSrtText: (srtText: string) => void;
   onExportSrt: () => void;
   onApplyTransitionToSeam: (type: VideoTransitionType, durationMs: number) => void;
-  onGoToShoot: () => void;
+  onShootShot: (shot: ShotRecord) => void;
 }
 
 const AUDIO_EXT_REGEX = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
@@ -141,7 +142,7 @@ export function MediaToolboxPanel({
   onImportSrtText,
   onExportSrt,
   onApplyTransitionToSeam,
-  onGoToShoot,
+  onShootShot,
 }: MediaToolboxPanelProps): React.JSX.Element {
   const [poolQuery, setPoolQuery] = useState('');
   const [poolView, setPoolView] = useState<PoolView>('list');
@@ -419,14 +420,30 @@ export function MediaToolboxPanel({
                       <span className="mono shrink-0 text-[10px] text-slate-500 group-hover:hidden">
                         {formatTimecode(dur, fps).slice(3)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onAppendShotToTimeline(shot)}
-                        title={isZh ? '追加到 V1 时间线末尾' : 'Append to V1 Timeline'}
-                        className="hidden shrink-0 items-center justify-center rounded bg-blue-500/20 p-0.5 text-blue-300 hover:bg-blue-500/35 group-hover:flex"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
+                      <div className="hidden shrink-0 items-center gap-1 group-hover:flex">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onShootShot(shot);
+                          }}
+                          title={isZh ? '去拍摄该镜头' : 'Shoot this shot'}
+                          className="flex items-center justify-center rounded bg-amber-500/20 p-0.5 text-amber-300 hover:bg-amber-500/35"
+                        >
+                          <Video className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAppendShotToTimeline(shot);
+                          }}
+                          title={isZh ? '追加到 V1 时间线末尾' : 'Append to V1 Timeline'}
+                          className="flex items-center justify-center rounded bg-blue-500/20 p-0.5 text-blue-300 hover:bg-blue-500/35"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -463,30 +480,35 @@ export function MediaToolboxPanel({
                           <div className="mono mt-0.5 text-[9px] text-slate-500">{dur}s</div>
                         </div>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onAppendShotToTimeline(shot)}
-                        title={isZh ? '追加到 V1 时间线' : 'Append to V1'}
-                        className="absolute right-1 top-1 hidden h-5 w-5 items-center justify-center rounded bg-blue-600/90 text-white shadow hover:bg-blue-500 group-hover:flex"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
+                      <div className="absolute right-1 top-1 hidden items-center gap-1 group-hover:flex">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onShootShot(shot);
+                          }}
+                          title={isZh ? '去拍摄该镜头' : 'Shoot this shot'}
+                          className="flex h-5 w-5 items-center justify-center rounded bg-amber-600/90 text-white shadow hover:bg-amber-500"
+                        >
+                          <Video className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAppendShotToTimeline(shot);
+                          }}
+                          title={isZh ? '追加到 V1 时间线' : 'Append to V1'}
+                          className="flex h-5 w-5 items-center justify-center rounded bg-blue-600/90 text-white shadow hover:bg-blue-500"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
               </div>
             )}
-          </div>
-
-          <div className="shrink-0 border-t p-2" style={{ borderColor: 'var(--border-subtle)' }}>
-            <button
-              type="button"
-              onClick={onGoToShoot}
-              className="flex w-full items-center justify-center gap-1 rounded-md border border-white/10 bg-[#1d222e] py-1.5 text-[11px] text-slate-200 transition hover:bg-[#242a38]"
-            >
-              <Plus className="h-3 w-3 text-blue-400" />
-              <span className="truncate">{isZh ? '去拍摄补充镜头' : 'Shoot More Takes'}</span>
-            </button>
           </div>
         </>
       )}

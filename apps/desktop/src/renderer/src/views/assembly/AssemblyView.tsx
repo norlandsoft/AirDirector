@@ -74,6 +74,7 @@ export function AssemblyView(): React.JSX.Element {
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
   const shots = useAppStore((s) => s.shots);
+  const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const setGlobalToast = useAppStore((s) => s.setGlobalToast);
@@ -1427,7 +1428,11 @@ export function AssemblyView(): React.JSX.Element {
                 onImportSrtText={handleImportSrtText}
                 onExportSrt={handleExportSrt}
                 onApplyTransitionToSeam={handleApplyTransitionToSeam}
-                onGoToShoot={() => setActiveRoute('shoot')}
+                onShootShot={(shot) => {
+                  setSelectedChapterId(shot.chapterId);
+                  setSelectedShotId(shot.id);
+                  setActiveRoute('shoot');
+                }}
               />
               <div
                 role="separator"

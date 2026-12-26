@@ -11,7 +11,6 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
-  Layers,
   Loader2,
   Pencil,
   Play,
@@ -1025,13 +1024,6 @@ export function ShootView(): React.JSX.Element {
                 )}
               </div>
             )}
-          </div>
-
-          <div className="rounded-lg border border-white/10 bg-[#11141b] px-3 py-2 text-[10px] text-slate-500">
-            <div className="flex items-center gap-1.5 text-slate-300">
-              <Layers className="h-3 w-3 text-emerald-400" />
-              <span>{isZh ? '参数已与分镜同步 · Recipe Hash 去重' : 'Synced with Storyboard · Recipe Hash dedup'}</span>
-            </div>
           </div>
 
           <div className="mt-auto space-y-2 pt-1">

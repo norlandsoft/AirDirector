@@ -115,6 +115,7 @@ export function AssemblyView(): React.JSX.Element {
   const trimSnapshotRef = useRef<TimelineHistorySnapshot | null>(null);
   const audioPlayersRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialSeedDoneRef = useRef(false);
 
   // Transport & Timeline UI state
   const [playing, setPlaying] = useState(false);
@@ -154,6 +155,7 @@ export function AssemblyView(): React.JSX.Element {
   const projectId = activeProject?.projectId ?? null;
   useEffect(() => {
     let cancelled = false;
+    initialSeedDoneRef.current = false;
     setTimelineHydrated(false);
     setHistoryPast([]);
     setHistoryFuture([]);
@@ -163,10 +165,8 @@ export function AssemblyView(): React.JSX.Element {
       const saved = bridge?.getEditTimeline ? await bridge.getEditTimeline().catch(() => null) : null;
       if (cancelled) return;
 
-      if (
-        saved &&
-        (saved.videoClips.length > 0 || saved.audioClips.length > 0 || saved.subtitles.length > 0)
-      ) {
+      if (saved) {
+        initialSeedDoneRef.current = true;
         setVideoClips(saved.videoClips);
         setAudioClips(saved.audioClips);
         setSubtitles(saved.subtitles);
@@ -183,6 +183,9 @@ export function AssemblyView(): React.JSX.Element {
         });
       } else {
         const seeded = shots.map((s) => createVideoClipFromShot(s));
+        if (seeded.length > 0) {
+          initialSeedDoneRef.current = true;
+        }
         let cursorMs = 0;
         const seededSubs: TimelineSubtitleCue[] = [];
         for (const s of shots) {
@@ -218,9 +221,12 @@ export function AssemblyView(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  // If project had 0 clips at mount and shots arrive later (e.g. after storyboard import), seed once
+  // If project had no saved timeline at mount and shots arrive later (e.g. after storyboard import), seed once
   useEffect(() => {
-    if (!timelineHydrated || videoClips.length > 0 || shots.length === 0) return;
+    if (initialSeedDoneRef.current || !timelineHydrated || videoClips.length > 0 || shots.length === 0) {
+      return;
+    }
+    initialSeedDoneRef.current = true;
     const seeded = shots.map((s) => createVideoClipFromShot(s));
     setVideoClips(seeded);
     setSelectedClipId(seeded[0]?.id ?? null);
@@ -270,6 +276,7 @@ export function AssemblyView(): React.JSX.Element {
   // Commit a clip edit with unified Undo/Redo support
   const commitClipsChange = useCallback(
     (updater: (prev: TimelineVideoClip[]) => TimelineVideoClip[]) => {
+      initialSeedDoneRef.current = true;
       setVideoClips((prev) => {
         const next = updater(prev);
         if (next === prev) return prev;
@@ -771,6 +778,16 @@ export function AssemblyView(): React.JSX.Element {
     [tracksState.v1.locked, commitClipsChange]
   );
 
+  const handleDeleteVideoClip = useCallback(
+    (clipId: string) => {
+      if (tracksState.v1.locked) return;
+      commitClipsChange((prev) => prev.filter((c) => c.id !== clipId));
+      setSelectedTransitionClipId((curr) => (curr === clipId ? null : curr));
+      setSelectedClipId((curr) => (curr === clipId ? null : curr));
+    },
+    [tracksState.v1.locked, commitClipsChange]
+  );
+
   const handleDeleteSelectedClip = useCallback(() => {
     if (selectedTransitionClipId && !tracksState.v1.locked) {
       handleSetSeamTransition(selectedTransitionClipId, 'none', 0);
@@ -788,9 +805,7 @@ export function AssemblyView(): React.JSX.Element {
       }
     }
     if (tracksState.v1.locked || !inspectedVideoClip) return;
-    const targetId = inspectedVideoClip.clip.id;
-    commitClipsChange((prev) => prev.filter((c) => c.id !== targetId));
-    setSelectedClipId(null);
+    handleDeleteVideoClip(inspectedVideoClip.clip.id);
   }, [
     selectedTransitionClipId,
     handleSetSeamTransition,
@@ -801,7 +816,7 @@ export function AssemblyView(): React.JSX.Element {
     tracksState,
     handleDeleteAudioClip,
     inspectedVideoClip,
-    commitClipsChange,
+    handleDeleteVideoClip,
   ]);
 
   const handleAppendShotToTimeline = useCallback(
@@ -1530,6 +1545,7 @@ export function AssemblyView(): React.JSX.Element {
                 onTrackVolumeChange={handleTrackVolumeChange}
                 onUpdateClip={handleUpdateClip}
                 onResetClip={handleResetClip}
+                onDeleteVideoClip={handleDeleteVideoClip}
                 onSetSeamTransition={handleSetSeamTransition}
                 onUpdateAudioClip={handleUpdateAudioClip}
                 onDeleteAudioClip={handleDeleteAudioClip}
@@ -1649,6 +1665,7 @@ export function AssemblyView(): React.JSX.Element {
           onTrimClipEdgeLive={handleTrimClipEdgeLive}
           onTrimClipCommit={handleTrimClipCommit}
           onReorderClip={handleReorderClip}
+          onDeleteVideoClip={handleDeleteVideoClip}
           onDeleteSelectedClip={handleDeleteSelectedClip}
           onToggleTrackFlag={handleToggleTrackFlag}
           onQuickOpenLeftTab={(tab) => {

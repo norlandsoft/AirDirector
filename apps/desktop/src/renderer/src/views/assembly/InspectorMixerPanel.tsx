@@ -64,6 +64,7 @@ interface InspectorMixerPanelProps {
   onTrackVolumeChange: (track: TrackId, volume: number) => void;
   onUpdateClip: (clipId: string, patch: Partial<TimelineVideoClip>) => void;
   onResetClip: (clipId: string) => void;
+  onDeleteVideoClip: (clipId: string) => void;
   onSetSeamTransition: (
     leftClipId: string,
     type: VideoTransitionType,
@@ -99,6 +100,7 @@ export function InspectorMixerPanel({
   onTrackVolumeChange,
   onUpdateClip,
   onResetClip,
+  onDeleteVideoClip,
   onSetSeamTransition,
   onUpdateAudioClip,
   onDeleteAudioClip,
@@ -315,15 +317,27 @@ export function InspectorMixerPanel({
                         ? `-S${String(activeClip.shot.shotNo).padStart(2, '0')}`
                         : ` #${activeClip.index + 1}`}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onResetClip(activeClip.clip.id)}
-                      title={isZh ? '重置片段裁剪与变换参数' : 'Reset Clip Trim & Transform'}
-                      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] text-slate-400 transition hover:bg-white/8 hover:text-slate-200"
-                    >
-                      <RotateCcw className="h-2.5 w-2.5" />
-                      <span>{isZh ? '重置' : 'Reset'}</span>
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onResetClip(activeClip.clip.id)}
+                        title={isZh ? '重置片段裁剪与变换参数' : 'Reset Clip Trim & Transform'}
+                        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] text-slate-400 transition hover:bg-white/8 hover:text-slate-200"
+                      >
+                        <RotateCcw className="h-2.5 w-2.5" />
+                        <span>{isZh ? '重置' : 'Reset'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={tracksState.v1.locked}
+                        onClick={() => onDeleteVideoClip(activeClip.clip.id)}
+                        title={isZh ? '从视频轨道移除此片段' : 'Remove clip from video track'}
+                        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] text-red-400/90 transition hover:bg-red-500/15 hover:text-red-300 disabled:opacity-35"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />
+                        <span>{isZh ? '移除' : 'Remove'}</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-1 truncate text-xs font-medium text-slate-200">
                     {activeClip.clip.title}

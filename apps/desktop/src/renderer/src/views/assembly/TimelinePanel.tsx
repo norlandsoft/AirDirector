@@ -81,6 +81,7 @@ interface TimelinePanelProps {
   onTrimClipEdgeLive: (clipId: string, edge: 'in' | 'out', deltaSourceMs: number) => void;
   onTrimClipCommit: () => void;
   onReorderClip: (clipId: string, targetIndex: number) => void;
+  onDeleteVideoClip: (clipId: string) => void;
   onDeleteSelectedClip: () => void;
   onToggleTrackFlag: (track: TrackId, flag: 'muted' | 'solo' | 'locked') => void;
   onQuickOpenLeftTab: (tab: 'audio' | 'subtitles') => void;
@@ -146,6 +147,7 @@ export function TimelinePanel({
   onTrimClipEdgeLive,
   onTrimClipCommit,
   onReorderClip,
+  onDeleteVideoClip,
   onDeleteSelectedClip,
   onToggleTrackFlag,
   onQuickOpenLeftTab,
@@ -473,9 +475,15 @@ export function TimelinePanel({
           </button>
           <button
             type="button"
-            disabled={v1Locked || !activeClip}
+            disabled={
+              (!activeClip &&
+                !selectedAudioClipId &&
+                !selectedSubtitleId &&
+                !selectedTransitionClipId) ||
+              (v1Locked && !selectedAudioClipId && !selectedSubtitleId)
+            }
             onClick={onDeleteSelectedClip}
-            title={isZh ? '波纹删除选中片段 (Delete)' : 'Ripple Delete Clip (Delete)'}
+            title={isZh ? '从轨道移除选中片段 (Delete)' : 'Remove Selected Clip (Delete)'}
             className="rounded p-1.5 text-slate-400 transition hover:bg-red-500/15 hover:text-red-400 disabled:opacity-35"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -802,10 +810,28 @@ export function TimelinePanel({
                             ? `-S${String(item.shot.shotNo).padStart(2, '0')}`
                             : ` #${item.index + 1}`}
                         </span>
-                        <span className="mono shrink-0 text-[9px] text-white/65">
+                        <span
+                          className={`mono shrink-0 text-[9px] text-white/65 ${
+                            !v1Locked ? 'group-hover:hidden' : ''
+                          }`}
+                        >
                           {item.durationSec.toFixed(1)}s
                           {item.clip.speed !== 1 ? `·${item.clip.speed}x` : ''}
                         </span>
+                        {!v1Locked && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteVideoClip(item.clip.id);
+                            }}
+                            title={isZh ? '从视频轨道移除' : 'Remove from video track'}
+                            className="hidden shrink-0 items-center justify-center rounded bg-red-500/25 p-0.5 text-red-200 transition hover:bg-red-500/50 hover:text-white group-hover:flex"
+                          >
+                            <Trash2 className="h-2.5 w-2.5" />
+                          </button>
+                        )}
                       </div>
                       <span className="truncate text-[10px] text-white/85">{item.clip.title}</span>
 

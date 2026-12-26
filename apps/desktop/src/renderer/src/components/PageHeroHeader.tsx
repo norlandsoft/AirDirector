@@ -169,7 +169,8 @@ export function HeroActionButton({
       <button
         type="button"
         onClick={onClick}
-        className="flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-b from-blue-500 to-blue-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-[0_2px_10px_rgba(37,99,235,0.35),inset_0_1px_0_rgba(255,255,255,0.22)] transition duration-150 hover:-translate-y-[0.5px] hover:from-blue-400 hover:to-blue-600 hover:shadow-[0_4px_14px_rgba(37,99,235,0.45),inset_0_1px_0_rgba(255,255,255,0.28)] active:translate-y-0"
+        className="flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-b from-blue-500 to-blue-600 px-3.5 py-1.5 text-xs font-medium text-white transition duration-150 hover:-translate-y-[0.5px] hover:from-blue-400 hover:to-blue-600 active:translate-y-0"
+        style={{ boxShadow: 'var(--hero-primary-shadow)' }}
       >
         {children}
       </button>

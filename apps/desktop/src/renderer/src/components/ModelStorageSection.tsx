@@ -307,9 +307,14 @@ export function ModelStorageSection(): React.JSX.Element {
             </span>
           </div>
 
-          {data.disks && data.disks.length > 0 && (
+          {data.disks && data.disks.length > 0 && (() => {
+            const visibleDisks = data.disks.filter(
+              (d) => d.mount !== '/root/ComfyUI/models' && d.mount !== data.dir
+            );
+            if (visibleDisks.length === 0) return null;
+            return (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {data.disks.map((d) => {
+              {visibleDisks.map((d) => {
                 const usedGb = Math.max(0, Number((d.totalGb - d.freeGb).toFixed(1)));
                 const pct = d.totalGb > 0 ? Math.min(100, Math.round((usedGb / d.totalGb) * 100)) : 0;
                 const warn = pct >= 88;
@@ -339,7 +344,8 @@ export function ModelStorageSection(): React.JSX.Element {
                 );
               })}
             </div>
-          )}
+            );
+          })()}
 
           {data.storage.hint && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">

@@ -487,6 +487,7 @@ export function ProgramMonitor({
   }
 
   const compactBar = stageSize.width > 0 && stageSize.width < 520;
+  const wideBar = stageSize.width === 0 || stageSize.width >= 640;
   const effectiveMuted = volume <= 0.001;
   const clipZoom = activeClip?.clip.zoom ?? 1;
   const clipOpacity = activeClip?.clip.opacity ?? 1;
@@ -530,28 +531,8 @@ export function ProgramMonitor({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden items-center rounded border border-white/10 bg-[#151820] p-0.5 text-[9px] sm:flex">
-            {(['fit', '50', '100'] as ViewerZoom[]).map((z) => (
-              <button
-                key={z}
-                type="button"
-                onClick={() => setViewerZoom(z)}
-                className={`rounded px-1.5 py-0.5 mono transition ${
-                  viewerZoom === z
-                    ? 'bg-blue-500/25 text-blue-300'
-                    : 'text-slate-500 hover:text-slate-200'
-                }`}
-              >
-                {z === 'fit' ? (isZh ? '适配' : 'Fit') : `${z}%`}
-              </button>
-            ))}
-          </div>
-
-          <span className="mono text-[11px] text-slate-200">
-            {formatTimecode(playheadSec, fps)}
-            {!compactBar && (
-              <span className="text-slate-500"> / {formatTimecode(totalDurationSec, fps)}</span>
-            )}
+          <span className="mono hidden rounded border border-white/8 bg-[#151820] px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline-block">
+            {resolutionLabel}
           </span>
 
           {!rightOpen && (
@@ -710,31 +691,44 @@ export function ProgramMonitor({
 
       {/* DaVinci Transport Controls */}
       <div
-        className="flex h-10 shrink-0 items-center justify-between gap-2 border-t px-3"
+        className="grid h-10 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t px-3"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            disabled={!canUndo}
-            onClick={onUndo}
-            title={isZh ? '撤销 (⌘Z)' : 'Undo (⌘Z)'}
-            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200 disabled:opacity-35 disabled:hover:bg-transparent"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={!canRedo}
-            onClick={onRedo}
-            title={isZh ? '重做 (⇧⌘Z)' : 'Redo (⇧⌘Z)'}
-            className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200 disabled:opacity-35 disabled:hover:bg-transparent"
-          >
-            <Redo2 className="h-3.5 w-3.5" />
-          </button>
+        {/* Left: Undo/Redo + Live Timecode */}
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={onUndo}
+              title={isZh ? '撤销 (⌘Z)' : 'Undo (⌘Z)'}
+              className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200 disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={onRedo}
+              title={isZh ? '重做 (⇧⌘Z)' : 'Redo (⇧⌘Z)'}
+              className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200 disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <span className="h-3.5 w-px shrink-0 bg-white/10" />
+
+          <div className="mono flex min-w-0 items-center gap-1 truncate text-[11px] tabular-nums">
+            <span className="text-slate-200">{formatTimecode(playheadSec, fps)}</span>
+            {!compactBar && (
+              <span className="text-slate-500">/ {formatTimecode(totalDurationSec, fps)}</span>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1">
+        {/* Center: Transport Cluster (strictly centered) */}
+        <div className="flex items-center justify-center gap-1">
           <button
             type="button"
             onClick={() => onSeek(0)}
@@ -791,12 +785,35 @@ export function ProgramMonitor({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        {/* Right: Viewer Zoom + Subtitles + Volume + Fullscreen */}
+        <div className="flex min-w-0 items-center justify-end gap-1.5">
+          {wideBar && (
+            <>
+              <div className="flex shrink-0 items-center rounded border border-white/10 bg-[#151820] p-0.5 text-[9px]">
+                {(['fit', '50', '100'] as ViewerZoom[]).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setViewerZoom(z)}
+                    className={`rounded px-1.5 py-0.5 mono transition ${
+                      viewerZoom === z
+                        ? 'bg-blue-500/25 text-blue-300'
+                        : 'text-slate-500 hover:text-slate-200'
+                    }`}
+                  >
+                    {z === 'fit' ? (isZh ? '适配' : 'Fit') : `${z}%`}
+                  </button>
+                ))}
+              </div>
+              <span className="h-3.5 w-px shrink-0 bg-white/10" />
+            </>
+          )}
+
           <button
             type="button"
             onClick={() => setShowSubtitleOverlay((v) => !v)}
             title={isZh ? '显示/隐藏字幕叠加' : 'Toggle Subtitle Overlay'}
-            className={`rounded p-1.5 transition ${
+            className={`shrink-0 rounded p-1.5 transition ${
               showSubtitleOverlay && !subtitlesMuted
                 ? 'bg-amber-500/15 text-amber-300'
                 : 'text-slate-400 hover:bg-white/5'
@@ -809,7 +826,7 @@ export function ProgramMonitor({
             type="button"
             onClick={() => onVolumeChange(effectiveMuted ? 0.8 : 0)}
             title={effectiveMuted ? (isZh ? '取消静音' : 'Unmute') : isZh ? '静音' : 'Mute'}
-            className="rounded p-1 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+            className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
           >
             {effectiveMuted ? (
               <VolumeX className="h-3.5 w-3.5" />
@@ -819,22 +836,29 @@ export function ProgramMonitor({
           </button>
 
           {!compactBar && (
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={volume}
-              onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="h-1 w-14 accent-blue-500"
-            />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={volume}
+                onChange={(e) => onVolumeChange(Number(e.target.value))}
+                className="h-1 w-16 accent-blue-500"
+              />
+              {wideBar && (
+                <span className="mono w-7 text-right text-[10px] tabular-nums text-slate-400">
+                  {Math.round(volume * 100)}%
+                </span>
+              )}
+            </div>
           )}
 
           <button
             type="button"
             onClick={handleToggleFullscreen}
             title={isZh ? '全屏预览' : 'Fullscreen Preview'}
-            className="rounded p-1 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+            className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
           >
             {isFullscreen ? (
               <Minimize2 className="h-3.5 w-3.5" />

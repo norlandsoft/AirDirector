@@ -296,32 +296,22 @@ export function TaskCenterPopover({
             )}
           </div>
 
-          {/* Permanent Entry Footer to Full Background Task Center */}
+          {/* Compact Entry Footer to Full Background Task Center */}
           <div
-            className="border-t p-2.5"
-            style={{
-              background: 'var(--bg-strip)',
-              borderColor: 'var(--border-subtle)',
-            }}
+            className="border-t px-2 py-1.5"
+            style={{ borderColor: 'var(--border-subtle)' }}
           >
             <button
               type="button"
               onClick={handleOpenCenter}
-              className="flex w-full items-center justify-between rounded-lg border border-blue-500/35 bg-blue-500/15 px-3 py-2 text-xs font-medium text-blue-200 transition hover:bg-blue-500/25"
+              className="flex w-full items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium text-blue-300 transition hover:bg-white/5"
             >
-              <div className="flex flex-col items-start text-left">
-                <span className="leading-tight">
-                  {isZh
-                    ? `进入后台任务中心${tasks.length > 0 ? `（共 ${tasks.length} 条）` : ''}`
-                    : `Open Task Center${tasks.length > 0 ? ` (${tasks.length})` : ''}`}
-                </span>
-                <span className="mt-0.5 text-[10px] font-normal text-slate-400">
-                  {isZh
-                    ? '运行监控 · 历史记录 · 执行统计 · 服务器资源'
-                    : 'Live Monitor · History · Analytics · Server Resources'}
-                </span>
-              </div>
-              <ArrowUpRight className="h-4 w-4 shrink-0 text-blue-400" />
+              <span>
+                {isZh
+                  ? `打开后台任务中心${tasks.length > 0 ? ` (${tasks.length})` : ''}`
+                  : `Open Task Center${tasks.length > 0 ? ` (${tasks.length})` : ''}`}
+              </span>
+              <ArrowUpRight className="h-3 w-3 shrink-0" />
             </button>
           </div>
         </div>

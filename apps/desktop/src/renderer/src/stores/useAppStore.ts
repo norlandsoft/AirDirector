@@ -237,7 +237,7 @@ export const useAppStore = create<AppState>((set) => ({
       const finished = merged
         .filter((t) => t.status !== 'queued' && t.status !== 'running')
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .slice(-30);
+        .slice(-200);
       return { tasks: [...active, ...finished] };
     }),
   setGlobalToast: (globalToast) => set({ globalToast }),

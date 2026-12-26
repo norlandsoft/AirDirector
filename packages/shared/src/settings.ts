@@ -156,15 +156,79 @@ export interface RemoteServiceActionResult {
   message: string;
 }
 
+export interface RemoteGpuTelemetry {
+  index: number;
+  name: string;
+  vramUsedGb: number;
+  vramTotalGb: number;
+  utilPercent: number;
+  tempC: number;
+}
+
+export interface RemoteDiskTelemetry {
+  mount: string;
+  usedGb?: number;
+  freeGb: number;
+  totalGb: number;
+}
+
 export interface RemoteSystemTelemetry {
   gpuName?: string;
   vramUsedGb?: number;
   vramTotalGb?: number;
   gpuTempC?: number;
   gpuUtilPercent?: number;
-  disks?: Array<{ mount: string; freeGb: number; totalGb: number }>;
+  gpus?: RemoteGpuTelemetry[];
+  memoryUsedGb?: number;
+  memoryTotalGb?: number;
+  loadAvg?: [number, number, number];
+  uptimeSec?: number;
+  nvidiaSmiError?: string | null;
+  disks?: RemoteDiskTelemetry[];
   autodlFsAvailable?: boolean;
   raw?: unknown;
+}
+
+export interface LocalHostTelemetry {
+  hostname: string;
+  platform: string;
+  arch: string;
+  cpuModel: string;
+  cpuCores: number;
+  loadAvg: [number, number, number];
+  memoryUsedGb: number;
+  memoryTotalGb: number;
+  uptimeSec: number;
+  appRssMb: number;
+  checkedAt: string;
+}
+
+export interface WorkstationResourceSnapshot {
+  workstationId: string;
+  name: string;
+  provider: WorkstationProvider;
+  gpuModel: string;
+  enabled: boolean;
+  isDefault: boolean;
+  baseUrl: string;
+  agentUrl: string;
+  checkedAt: string;
+  latencyMs: number | null;
+  agentOnline: boolean;
+  comfyOnline: boolean;
+  telaOnline: boolean;
+  telaInstalled: boolean;
+  telaVersion: string | null;
+  comfyVersion: string | null;
+  comfyQueue: { running: number; pending: number } | null;
+  telemetry: RemoteSystemTelemetry | null;
+  error?: string;
+}
+
+export interface ServerResourcesSnapshot {
+  local: LocalHostTelemetry;
+  workstations: WorkstationResourceSnapshot[];
+  collectedAt: string;
 }
 
 export interface AgentStatusInfo {

@@ -12,6 +12,10 @@ import {
   type AgentCliSettings,
   type AgentCliSettingsPatch,
   type DisplaySettings,
+  type TaskKind,
+  type TaskPriority,
+  type TaskProgress,
+  type TaskStatus,
   type TelaMode,
   type WorkstationInput,
   type WorkstationProvider,
@@ -67,6 +71,32 @@ CREATE TABLE IF NOT EXISTS project_locations (
     root_path   TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS task_history (
+    task_id         TEXT PRIMARY KEY,
+    kind            TEXT NOT NULL,
+    project_id      TEXT,
+    shot_id         TEXT,
+    scope           TEXT,
+    workstation_id  TEXT,
+    priority        TEXT NOT NULL DEFAULT 'interactive',
+    label           TEXT NOT NULL,
+    percent         INTEGER NOT NULL DEFAULT 0,
+    step            INTEGER,
+    max_steps       INTEGER,
+    status          TEXT NOT NULL,
+    message         TEXT,
+    error           TEXT,
+    result_summary  TEXT,
+    created_at      TEXT NOT NULL,
+    started_at      TEXT,
+    updated_at      TEXT NOT NULL,
+    finished_at     TEXT,
+    duration_ms     INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_task_history_created ON task_history(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_task_history_status ON task_history(status);
 `;
 
 const WORKSTATION_V2_COLUMNS: Array<{ name: string; ddl: string }> = [
@@ -111,6 +141,9 @@ export class SettingsDB {
     this.db
       .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
       .run(2, now);
+    this.db
+      .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+      .run(3, now);
   }
 
   private migrateWorkstationsV2(): void {
@@ -486,6 +519,154 @@ export class SettingsDB {
       projectId: String(r.project_id),
       rootPath: String(r.root_path),
     }));
+  }
+
+  async upsertTaskHistory(task: TaskProgress, maxRows = 500): Promise<void> {
+    const safeMax = Math.max(20, Math.min(2000, Math.floor(maxRows)));
+    await this.writeQueue.enqueue(() => {
+      this.db
+        .prepare(
+          `INSERT INTO task_history (
+            task_id, kind, project_id, shot_id, scope, workstation_id, priority,
+            label, percent, step, max_steps, status, message, error, result_summary,
+            created_at, started_at, updated_at, finished_at, duration_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(task_id) DO UPDATE SET
+            kind = excluded.kind,
+            project_id = excluded.project_id,
+            shot_id = excluded.shot_id,
+            scope = excluded.scope,
+            workstation_id = excluded.workstation_id,
+            priority = excluded.priority,
+            label = excluded.label,
+            percent = excluded.percent,
+            step = excluded.step,
+            max_steps = excluded.max_steps,
+            status = excluded.status,
+            message = excluded.message,
+            error = excluded.error,
+            result_summary = excluded.result_summary,
+            started_at = COALESCE(excluded.started_at, task_history.started_at),
+            updated_at = excluded.updated_at,
+            finished_at = COALESCE(excluded.finished_at, task_history.finished_at),
+            duration_ms = COALESCE(excluded.duration_ms, task_history.duration_ms)`
+        )
+        .run(
+          task.taskId,
+          task.kind,
+          task.projectId ?? null,
+          task.shotId ?? null,
+          task.scope ?? null,
+          task.workstationId ?? null,
+          task.priority,
+          task.label,
+          Math.max(0, Math.min(100, Math.round(task.percent))),
+          task.step ?? null,
+          task.maxSteps ?? null,
+          task.status,
+          task.message ?? null,
+          task.error ?? null,
+          task.resultSummary ?? null,
+          task.createdAt,
+          task.startedAt ?? null,
+          task.updatedAt,
+          task.finishedAt ?? null,
+          task.durationMs ?? null
+        );
+
+      // Keep persisted finished history bounded
+      this.db
+        .prepare(
+          `DELETE FROM task_history
+           WHERE status IN ('completed', 'failed', 'cancelled')
+             AND task_id NOT IN (
+               SELECT task_id FROM task_history
+               WHERE status IN ('completed', 'failed', 'cancelled')
+               ORDER BY COALESCE(finished_at, updated_at, created_at) DESC
+               LIMIT ?
+             )`
+        )
+        .run(safeMax);
+    });
+  }
+
+  async markOrphanedTasksInterrupted(): Promise<number> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      const res = this.db
+        .prepare(
+          `UPDATE task_history
+           SET status = 'cancelled',
+               message = '应用重启前未完成，已自动中止',
+               updated_at = ?,
+               finished_at = COALESCE(finished_at, ?)
+           WHERE status IN ('queued', 'running')`
+        )
+        .run(now, now) as { changes?: number };
+      return Number(res?.changes ?? 0);
+    });
+  }
+
+  listTaskHistory(limit = 200): TaskProgress[] {
+    const safeLimit = Math.max(1, Math.min(2000, Math.floor(limit)));
+    const rows = this.db
+      .prepare(
+        `SELECT task_id, kind, project_id, shot_id, scope, workstation_id, priority,
+                label, percent, step, max_steps, status, message, error, result_summary,
+                created_at, started_at, updated_at, finished_at, duration_ms
+         FROM task_history
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .all(safeLimit) as Array<Record<string, unknown>>;
+
+    return rows.map((r) => ({
+      taskId: String(r.task_id),
+      kind: String(r.kind) as TaskKind,
+      projectId: r.project_id ? String(r.project_id) : null,
+      ...(r.shot_id ? { shotId: String(r.shot_id) } : {}),
+      ...(r.scope === 'global' || r.scope === 'project' ? { scope: r.scope } : {}),
+      ...(r.workstation_id ? { workstationId: String(r.workstation_id) } : {}),
+      priority: String(r.priority || 'interactive') as TaskPriority,
+      label: String(r.label),
+      percent: Number(r.percent ?? 0),
+      ...(r.step !== null && r.step !== undefined ? { step: Number(r.step) } : {}),
+      ...(r.max_steps !== null && r.max_steps !== undefined
+        ? { maxSteps: Number(r.max_steps) }
+        : {}),
+      status: String(r.status) as TaskStatus,
+      ...(r.message ? { message: String(r.message) } : {}),
+      ...(r.error ? { error: String(r.error) } : {}),
+      ...(r.result_summary ? { resultSummary: String(r.result_summary) } : {}),
+      createdAt: String(r.created_at),
+      ...(r.started_at ? { startedAt: String(r.started_at) } : {}),
+      updatedAt: String(r.updated_at),
+      ...(r.finished_at ? { finishedAt: String(r.finished_at) } : {}),
+      ...(r.duration_ms !== null && r.duration_ms !== undefined
+        ? { durationMs: Number(r.duration_ms) }
+        : {}),
+    }));
+  }
+
+  async deleteTaskHistory(taskId: string): Promise<boolean> {
+    return this.writeQueue.enqueue(() => {
+      const res = this.db
+        .prepare(
+          `DELETE FROM task_history
+           WHERE task_id = ? AND status IN ('completed', 'failed', 'cancelled')`
+        )
+        .run(taskId) as { changes?: number };
+      return Number(res?.changes ?? 0) > 0;
+    });
+  }
+
+  async clearFinishedTaskHistory(): Promise<number> {
+    return this.writeQueue.enqueue(() => {
+      const res = this.db
+        .prepare(`DELETE FROM task_history WHERE status IN ('completed', 'failed', 'cancelled')`)
+        .run() as { changes?: number };
+      return Number(res?.changes ?? 0);
+    });
   }
 
   async checkpointTruncate(): Promise<CheckpointResult> {

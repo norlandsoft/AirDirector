@@ -33,6 +33,14 @@ const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'cancelled',
 ]);
 
+function computeDurationMs(startIso?: string, endIso?: string): number | undefined {
+  if (!startIso || !endIso) return undefined;
+  const start = Date.parse(startIso);
+  const end = Date.parse(endIso);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
+  return Math.max(0, end - start);
+}
+
 /**
  * Process-wide authoritative registry for all asynchronous background tasks
  * (video shooting, asset image generation, agent CLI runs, workstation sync).
@@ -46,7 +54,7 @@ export class GlobalTaskRegistry {
   private readonly maxFinishedHistory: number;
 
   constructor(options?: { maxFinishedHistory?: number }) {
-    this.maxFinishedHistory = Math.max(5, options?.maxFinishedHistory ?? 30);
+    this.maxFinishedHistory = Math.max(5, options?.maxFinishedHistory ?? 200);
   }
 
   subscribe(listener: (task: TaskProgress) => void): () => void {
@@ -67,9 +75,30 @@ export class GlobalTaskRegistry {
     }
   }
 
+  /**
+   * Hydrates historical terminal tasks (e.g. loaded from SQLite on app startup)
+   * without overwriting any currently active tasks or emitting live toast events.
+   */
+  hydrateHistory(history: TaskProgress[]): void {
+    for (const item of history) {
+      if (!item?.taskId || this.tasks.has(item.taskId)) continue;
+      if (!TERMINAL_STATUSES.has(item.status)) continue;
+      const durationMs =
+        typeof item.durationMs === 'number'
+          ? item.durationMs
+          : computeDurationMs(item.startedAt ?? item.createdAt, item.finishedAt ?? item.updatedAt);
+      this.tasks.set(item.taskId, {
+        ...item,
+        ...(durationMs !== undefined ? { durationMs } : {}),
+      });
+    }
+    this.pruneFinished();
+  }
+
   register(input: RegisterTaskInput, onCancel?: TaskCancelHandler): TaskProgress {
     const now = new Date().toISOString();
     const status: TaskStatus = input.status ?? 'queued';
+    const isTerminal = TERMINAL_STATUSES.has(status);
     const record: TaskProgress = {
       taskId: input.taskId,
       kind: input.kind,
@@ -83,11 +112,12 @@ export class GlobalTaskRegistry {
       status,
       message: input.message,
       createdAt: now,
+      ...(status === 'running' || isTerminal ? { startedAt: now } : {}),
       updatedAt: now,
-      ...(TERMINAL_STATUSES.has(status) ? { finishedAt: now } : {}),
+      ...(isTerminal ? { finishedAt: now, durationMs: 0 } : {}),
     };
     this.tasks.set(record.taskId, record);
-    if (onCancel && !TERMINAL_STATUSES.has(status)) {
+    if (onCancel && !isTerminal) {
       this.cancelHandlers.set(record.taskId, onCancel);
     }
     this.emit(record);
@@ -101,6 +131,13 @@ export class GlobalTaskRegistry {
     const now = new Date().toISOString();
     const nextStatus = patch.status ?? existing.status;
     const isTerminal = TERMINAL_STATUSES.has(nextStatus);
+    const startedAt =
+      existing.startedAt ??
+      (nextStatus === 'running' || isTerminal ? now : undefined);
+    const finishedAt = isTerminal ? (existing.finishedAt ?? now) : existing.finishedAt;
+    const durationMs = isTerminal
+      ? (existing.durationMs ?? computeDurationMs(startedAt ?? existing.createdAt, finishedAt))
+      : existing.durationMs;
 
     const updated: TaskProgress = {
       ...existing,
@@ -114,8 +151,10 @@ export class GlobalTaskRegistry {
       ...(patch.message !== undefined ? { message: patch.message } : {}),
       ...(patch.error !== undefined ? { error: patch.error } : {}),
       ...(patch.resultSummary !== undefined ? { resultSummary: patch.resultSummary } : {}),
+      ...(startedAt ? { startedAt } : {}),
       updatedAt: now,
-      ...(isTerminal && !existing.finishedAt ? { finishedAt: now } : {}),
+      ...(finishedAt ? { finishedAt } : {}),
+      ...(durationMs !== undefined ? { durationMs } : {}),
     };
 
     this.tasks.set(taskId, updated);
@@ -170,6 +209,15 @@ export class GlobalTaskRegistry {
     active.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     finished.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return [...active, ...finished];
+  }
+
+  deleteFinished(taskId: string): TaskProgress[] {
+    const existing = this.tasks.get(taskId);
+    if (existing && TERMINAL_STATUSES.has(existing.status)) {
+      this.tasks.delete(taskId);
+      this.cancelHandlers.delete(taskId);
+    }
+    return this.list();
   }
 
   clearFinished(): TaskProgress[] {

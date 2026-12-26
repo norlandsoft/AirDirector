@@ -288,3 +288,65 @@ describe('G02 img2img workflow builder & output picker', () => {
     assert.equal(picked[0].filename, 'ad_img2img_00001_.png');
   });
 });
+
+describe('AgentClient.getSystemTelemetry enriched fields', () => {
+  it('parses multi-GPU, memory, load average, uptime, and disks from /api/system', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          gpu: [
+            {
+              index: 0,
+              name: 'NVIDIA GeForce RTX 5090',
+              memoryTotalMiB: 32768,
+              memoryUsedMiB: 16384,
+              utilizationPercent: 78,
+              temperatureC: 66,
+            },
+          ],
+          memory: {
+            totalBytes: 64 * 1024 ** 3,
+            availableBytes: 40 * 1024 ** 3,
+          },
+          load: [1.42, 1.18, 0.95],
+          uptimeSec: 90123,
+          disk: [
+            {
+              path: '/',
+              totalBytes: 100 * 1024 ** 3,
+              usedBytes: 45 * 1024 ** 3,
+              freeBytes: 55 * 1024 ** 3,
+            },
+            {
+              path: '/root/autodl-fs',
+              totalBytes: 500 * 1024 ** 3,
+              usedBytes: 200 * 1024 ** 3,
+              freeBytes: 300 * 1024 ** 3,
+            },
+          ],
+          nvidiaSmiError: null,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    try {
+      const client = new AgentClient({ agentUrl: 'http://127.0.0.1:6008' });
+      const tel = await client.getSystemTelemetry();
+      assert.equal(tel.gpuName, 'NVIDIA GeForce RTX 5090');
+      assert.equal(tel.vramTotalGb, 32);
+      assert.equal(tel.vramUsedGb, 16);
+      assert.equal(tel.gpuUtilPercent, 78);
+      assert.equal(tel.gpuTempC, 66);
+      assert.equal(tel.gpus?.length, 1);
+      assert.equal(tel.memoryTotalGb, 64);
+      assert.equal(tel.memoryUsedGb, 24);
+      assert.deepEqual(tel.loadAvg, [1.42, 1.18, 0.95]);
+      assert.equal(tel.uptimeSec, 90123);
+      assert.equal(tel.autodlFsAvailable, true);
+      assert.equal(tel.disks?.length, 2);
+      assert.equal(tel.disks?.[0].usedGb, 45);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

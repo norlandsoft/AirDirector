@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import {
@@ -54,10 +55,13 @@ import {
   type AssetGenerationProgress,
   type DisplaySettings,
   type GenerateAssetImg2ImgResult,
+  type LocalHostTelemetry,
   type PlatformWorkspaceSubdir,
   type ProjectSummary,
   type RemoteServiceAction,
   type RemoteServiceActionResult,
+  type RemoteSystemTelemetry,
+  type ServerResourcesSnapshot,
   type SetWorkspaceDirResult,
   type ShootGenerationProgress,
   type ShootShotResult,
@@ -65,6 +69,7 @@ import {
   type WorkspaceConfigInfo,
   type WorkstationInput,
   type WorkstationProvisionProgress,
+  type WorkstationResourceSnapshot,
   type WorkstationTestResult,
 } from '@airdirector/shared';
 import {
@@ -1234,14 +1239,29 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle(IPC_CHANNELS.TASKS_LIST, () => globalTaskRegistry.list());
+  ipcMain.handle(IPC_CHANNELS.TASKS_LIST, async () => {
+    await taskHistoryReady;
+    return globalTaskRegistry.list();
+  });
 
   ipcMain.handle(IPC_CHANNELS.TASKS_CANCEL, async (_event, taskId: unknown) => {
     if (typeof taskId !== 'string' || !taskId.trim()) return false;
     return globalTaskRegistry.cancel(taskId.trim());
   });
 
-  ipcMain.handle(IPC_CHANNELS.TASKS_CLEAR_FINISHED, () => globalTaskRegistry.clearFinished());
+  ipcMain.handle(IPC_CHANNELS.TASKS_DELETE, async (_event, taskId: unknown) => {
+    if (typeof taskId !== 'string' || !taskId.trim()) return globalTaskRegistry.list();
+    const id = taskId.trim();
+    const next = globalTaskRegistry.deleteFinished(id);
+    await getSettingsDb().deleteTaskHistory(id).catch(() => undefined);
+    return next;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TASKS_CLEAR_FINISHED, async () => {
+    const next = globalTaskRegistry.clearFinished();
+    await getSettingsDb().clearFinishedTaskHistory().catch(() => undefined);
+    return next;
+  });
 
   ipcMain.handle(IPC_CHANNELS.DB_WAL_CHECKPOINT, async () => {
     if (activeProjectDb) {
@@ -1450,8 +1470,23 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  const globalTaskRegistry = new GlobalTaskRegistry();
+  const globalTaskRegistry = new GlobalTaskRegistry({ maxFinishedHistory: 200 });
+  // Hydrate persisted historical tasks from settings.db (non-blocking; awaited by TASKS_LIST)
+  const taskHistoryReady: Promise<void> = (async () => {
+    try {
+      const db = getSettingsDb();
+      await db.markOrphanedTasksInterrupted();
+      const history = db.listTaskHistory(200);
+      globalTaskRegistry.hydrateHistory(history);
+    } catch {
+      // Non-fatal: continue with empty history if settings.db unavailable
+    }
+  })();
+
   globalTaskRegistry.subscribe((task) => {
+    void getSettingsDb()
+      .upsertTaskHistory(task, 500)
+      .catch(() => undefined);
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.TASKS_SUBSCRIBE, task);
     }
@@ -2591,6 +2626,156 @@ function registerIpcHandlers(): void {
     const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
     return agent.getSystemTelemetry();
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_GET_ALL_RESOURCES,
+    async (): Promise<ServerResourcesSnapshot> => {
+      const collectedAt = new Date().toISOString();
+      const cpus = os.cpus();
+      const totalMem = os.totalmem();
+      const freeMem = os.freemem();
+      const loadRaw = os.loadavg();
+      const local: LocalHostTelemetry = {
+        hostname: os.hostname(),
+        platform: os.platform(),
+        arch: os.arch(),
+        cpuModel: cpus[0]?.model?.trim() || 'Unknown CPU',
+        cpuCores: cpus.length || 1,
+        loadAvg: [
+          Number((loadRaw[0] ?? 0).toFixed(2)),
+          Number((loadRaw[1] ?? 0).toFixed(2)),
+          Number((loadRaw[2] ?? 0).toFixed(2)),
+        ],
+        memoryUsedGb: Number(((totalMem - freeMem) / 1024 ** 3).toFixed(1)),
+        memoryTotalGb: Number((totalMem / 1024 ** 3).toFixed(1)),
+        uptimeSec: Math.max(0, Math.floor(os.uptime())),
+        appRssMb: Math.round(process.memoryUsage().rss / 1024 ** 2),
+        checkedAt: collectedAt,
+      };
+
+      const workstations = getSettingsDb().listWorkstations();
+      const snapshots = await Promise.all(
+        workstations.map(async (ws): Promise<WorkstationResourceSnapshot> => {
+          const startedAt = Date.now();
+          const checkedAt = new Date().toISOString();
+          const comfyClient = new ComfyClient({
+            comfyUrl: ws.baseUrl,
+            authToken: ws.authToken || undefined,
+            timeoutMs: 5000,
+          });
+          const agentClient = ws.agentUrl
+            ? new AgentClient({
+                agentUrl: ws.agentUrl,
+                authToken: ws.authToken || undefined,
+                timeoutMs: 5000,
+              })
+            : null;
+
+          const [comfyProbe, comfyStats, comfyQueue, agentTelemetryRes, telaStatus] =
+            await Promise.all([
+              comfyClient.probe(4500).catch(() => null),
+              comfyClient.getSystemStats(4500).catch(() => null),
+              comfyClient.getQueueCount().catch(() => null),
+              agentClient
+                ? agentClient
+                    .getSystemTelemetry()
+                    .then((data) => ({ ok: true as const, data }))
+                    .catch((err) => ({
+                      ok: false as const,
+                      error: err instanceof Error ? err.message : String(err),
+                    }))
+                : Promise.resolve(null),
+              agentClient ? agentClient.getTelaStatus().catch(() => null) : Promise.resolve(null),
+            ]);
+
+          const agentOnline = Boolean(agentTelemetryRes && agentTelemetryRes.ok);
+          const comfyOnline = Boolean(comfyProbe?.reachable);
+          const telaOnline = Boolean(telaStatus?.healthy);
+          const telaInstalled = Boolean(telaStatus?.installed);
+          const latencyMs =
+            comfyProbe?.latencyMs ??
+            (agentOnline ? Date.now() - startedAt : ws.lastLatencyMs);
+
+          let telemetry: RemoteSystemTelemetry | null =
+            agentTelemetryRes && agentTelemetryRes.ok ? agentTelemetryRes.data : null;
+
+          // Filter out redundant /root/ComfyUI/models mount if other mounts exist
+          if (telemetry?.disks && telemetry.disks.length > 1) {
+            telemetry = {
+              ...telemetry,
+              disks: telemetry.disks.filter((d) => d.mount !== '/root/ComfyUI/models'),
+            };
+          }
+
+          // Fallback to ComfyUI /system_stats if Agent is not configured or unreachable
+          if (!telemetry && comfyStats && (comfyStats.gpuName || comfyStats.vramTotalGb)) {
+            const vramUsedGb =
+              typeof comfyStats.vramTotalGb === 'number' &&
+              typeof comfyStats.vramFreeGb === 'number'
+                ? Number(Math.max(0, comfyStats.vramTotalGb - comfyStats.vramFreeGb).toFixed(1))
+                : undefined;
+            telemetry = {
+              gpuName: comfyStats.gpuName,
+              vramUsedGb,
+              vramTotalGb: comfyStats.vramTotalGb,
+              gpus:
+                comfyStats.gpuName || comfyStats.vramTotalGb
+                  ? [
+                      {
+                        index: 0,
+                        name: comfyStats.gpuName ?? ws.gpuModel ?? 'GPU 0',
+                        vramUsedGb: vramUsedGb ?? 0,
+                        vramTotalGb: comfyStats.vramTotalGb ?? 0,
+                        utilPercent: 0,
+                        tempC: 0,
+                      },
+                    ]
+                  : undefined,
+            };
+          }
+
+          const error =
+            !agentOnline && !comfyOnline
+              ? (agentTelemetryRes && !agentTelemetryRes.ok
+                  ? agentTelemetryRes.error
+                  : comfyProbe?.message) || '节点离线或无法连接'
+              : undefined;
+
+          return {
+            workstationId: ws.id,
+            name: ws.name,
+            provider: ws.provider,
+            gpuModel:
+              telemetry?.gpuName ||
+              comfyStats?.gpuName ||
+              ws.gpuModel ||
+              '',
+            enabled: ws.enabled,
+            isDefault: ws.isDefault,
+            baseUrl: ws.baseUrl,
+            agentUrl: ws.agentUrl,
+            checkedAt,
+            latencyMs,
+            agentOnline,
+            comfyOnline,
+            telaOnline,
+            telaInstalled,
+            telaVersion: telaStatus?.version ?? null,
+            comfyVersion: comfyStats?.comfyuiVersion ?? null,
+            comfyQueue,
+            telemetry,
+            ...(error ? { error } : {}),
+          };
+        })
+      );
+
+      return {
+        local,
+        workstations: snapshots,
+        collectedAt,
+      };
+    }
+  );
 
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_GET_LOGS, async (_event, id: string, tail = 200) => {
     const ws = getSettingsDb().getWorkstation(id);

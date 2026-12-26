@@ -74,6 +74,7 @@ import type {
   RemoteServiceAction,
   RemoteServiceActionResult,
   RemoteSystemTelemetry,
+  ServerResourcesSnapshot,
   SetAgentCliSecretInput,
   SetWorkspaceDirInput,
   SetWorkspaceDirResult,
@@ -137,6 +138,7 @@ export const IPC_CHANNELS = {
   TASKS_LIST: 'tasks:list',
   TASKS_SUBSCRIBE: 'tasks:subscribe',
   TASKS_CANCEL: 'tasks:cancel',
+  TASKS_DELETE: 'tasks:delete',
   TASKS_CLEAR_FINISHED: 'tasks:clearFinished',
   PROJECT_MUTATED: 'project:mutated',
   DB_WAL_CHECKPOINT: 'db:walCheckpoint',
@@ -170,6 +172,7 @@ export const IPC_CHANNELS = {
   WORKSTATION_TEST: 'workstation:testConnection',
   WORKSTATION_SERVICE_ACTION: 'workstation:serviceAction',
   WORKSTATION_GET_TELEMETRY: 'workstation:getTelemetry',
+  WORKSTATION_GET_ALL_RESOURCES: 'workstation:getAllResources',
   WORKSTATION_GET_LOGS: 'workstation:getLogs',
   WORKSTATION_AGENT_STATUS: 'workstation:agentStatus',
   WORKSTATION_UPDATE_AGENT: 'workstation:updateAgent',
@@ -266,6 +269,7 @@ export interface AirDirectorBridgeApi {
   getBudgetSummary(): Promise<BudgetSummary | null>;
   listTasks(): Promise<TaskProgress[]>;
   cancelTask(taskId: string): Promise<boolean>;
+  deleteTask(taskId: string): Promise<TaskProgress[]>;
   clearFinishedTasks(): Promise<TaskProgress[]>;
   walCheckpoint(): Promise<void>;
   selectDirectory(): Promise<string | null>;
@@ -301,6 +305,7 @@ export interface AirDirectorBridgeApi {
     action: RemoteServiceAction
   ): Promise<RemoteServiceActionResult>;
   getWorkstationTelemetry(id: string): Promise<RemoteSystemTelemetry | null>;
+  getServerResources(): Promise<ServerResourcesSnapshot>;
   getWorkstationLogs(id: string, tail?: number): Promise<string>;
   getWorkstationAgentStatus(id: string): Promise<AgentStatusInfo | null>;
   updateWorkstationAgent(id: string): Promise<AgentUpdateResult>;

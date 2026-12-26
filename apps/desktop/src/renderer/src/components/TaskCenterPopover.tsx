@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowUpRight,
   Bot,
   CheckCircle2,
   Clapperboard,
@@ -38,6 +39,7 @@ export function TaskCenterPopover({
   const setTasks = useAppStore((s) => s.setTasks);
   const shots = useAppStore((s) => s.shots);
   const activeProject = useAppStore((s) => s.activeProject);
+  const activeRoute = useAppStore((s) => s.activeRoute);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
@@ -56,12 +58,26 @@ export function TaskCenterPopover({
     return () => window.removeEventListener('mousedown', onPointerDown);
   }, [open]);
 
-  const activeTasks = tasks.filter((t) => t.status === 'queued' || t.status === 'running');
-  const finishedTasks = tasks.filter((t) => t.status !== 'queued' && t.status !== 'running');
+  const { activeTasks, finishedTasks, failedCount, visibleTasks } = useMemo(() => {
+    const active = tasks.filter((t) => t.status === 'queued' || t.status === 'running');
+    const finished = tasks
+      .filter((t) => t.status !== 'queued' && t.status !== 'running')
+      .sort((a, b) =>
+        (b.finishedAt ?? b.updatedAt ?? b.createdAt).localeCompare(
+          a.finishedAt ?? a.updatedAt ?? a.createdAt
+        )
+      );
+    const failed = finished.filter((t) => t.status === 'failed').length;
+    return {
+      activeTasks: active,
+      finishedTasks: finished,
+      failedCount: failed,
+      visibleTasks: [...active, ...finished].slice(0, 5),
+    };
+  }, [tasks]);
+
   const primaryActive = activeTasks[0] ?? null;
-  const MAX_POPOVER_TASKS = 5;
-  const visibleTasks = tasks.slice(0, MAX_POPOVER_TASKS);
-  const hasMoreTasks = tasks.length > MAX_POPOVER_TASKS;
+  const isOnTasksPage = activeRoute === 'tasks';
 
   const handleJump = (task: TaskProgress): void => {
     if (task.kind === 'shoot_video' && task.shotId && activeProject) {
@@ -84,6 +100,11 @@ export function TaskCenterPopover({
     }
   };
 
+  const handleOpenCenter = (): void => {
+    setOpen(false);
+    setActiveRoute('tasks');
+  };
+
   const handleCancel = async (taskId: string): Promise<void> => {
     await window.airDirector?.cancelTask(taskId);
   };
@@ -101,13 +122,15 @@ export function TaskCenterPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         title={isZh ? '全局后台任务中心' : 'Background Task Center'}
-        style={activeTasks.length > 0 ? undefined : pillStyle}
+        style={activeTasks.length > 0 || isOnTasksPage ? undefined : pillStyle}
         className={`flex items-center gap-1.5 ${triggerRadius} border px-2.5 py-1 text-[11px] font-medium transition ${
           activeTasks.length > 0
             ? 'border-blue-500/45 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25'
-            : pillRounded
-              ? 'shadow-sm backdrop-blur-md hover:brightness-95'
-              : 'border-white/10 bg-[#1d222e] text-slate-300 hover:bg-[#242a38]'
+            : isOnTasksPage
+              ? 'border-blue-500/45 bg-blue-500/20 text-blue-300'
+              : pillRounded
+                ? 'shadow-sm backdrop-blur-md hover:brightness-95'
+                : 'border-white/10 bg-[#1d222e] text-slate-300 hover:bg-[#242a38]'
         }`}
       >
         {activeTasks.length > 0 ? (
@@ -123,7 +146,9 @@ export function TaskCenterPopover({
           </>
         ) : (
           <>
-            <Activity className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <Activity
+              className={`h-3.5 w-3.5 shrink-0 ${isOnTasksPage ? 'text-blue-400' : 'text-slate-400'}`}
+            />
             {finishedTasks.length > 0 && (
               <span className="mono text-[10px] text-slate-400">{finishedTasks.length}</span>
             )}
@@ -133,12 +158,13 @@ export function TaskCenterPopover({
 
       {open && (
         <div
-          className="titlebar-no-drag absolute right-0 top-full z-[90] mt-2 flex w-[360px] max-w-[90vw] flex-col overflow-hidden rounded-xl border shadow-2xl backdrop-blur-xl"
+          className="titlebar-no-drag absolute right-0 top-full z-[90] mt-2 flex w-[370px] max-w-[90vw] flex-col overflow-hidden rounded-xl border shadow-2xl backdrop-blur-xl"
           style={{
             background: 'var(--bg-surface)',
             borderColor: 'var(--border-strong)',
           }}
         >
+          {/* Popover Header */}
           <div
             className="flex items-center justify-between border-b px-3.5 py-2.5"
             style={{ borderColor: 'var(--border-subtle)' }}
@@ -151,6 +177,11 @@ export function TaskCenterPopover({
               {activeTasks.length > 0 && (
                 <span className="mono rounded-full bg-blue-500/20 px-1.5 py-0.5 text-[10px] text-blue-300">
                   {activeTasks.length}
+                </span>
+              )}
+              {failedCount > 0 && (
+                <span className="mono rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
+                  {failedCount} {isZh ? '失败' : 'err'}
                 </span>
               )}
             </div>
@@ -166,9 +197,10 @@ export function TaskCenterPopover({
             )}
           </div>
 
-          <div className="max-h-[420px] space-y-2 overflow-y-auto p-2.5">
+          {/* Recent Task Preview List */}
+          <div className="max-h-[380px] space-y-2 overflow-y-auto p-2.5">
             {tasks.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-500">
+              <div className="py-7 text-center text-xs text-slate-500">
                 {isZh ? '当前没有运行中或最近的后台任务' : 'No active or recent background tasks'}
               </div>
             ) : (
@@ -222,7 +254,9 @@ export function TaskCenterPopover({
                     {isRunning ? (
                       <>
                         <div className="flex items-center justify-between gap-2 text-[10px] text-slate-300">
-                          <span className="truncate">{task.message || (isZh ? '执行中…' : 'Running…')}</span>
+                          <span className="truncate">
+                            {task.message || (isZh ? '执行中…' : 'Running…')}
+                          </span>
                           <span className="mono shrink-0 text-blue-300">{task.percent}%</span>
                         </div>
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/40">
@@ -262,27 +296,34 @@ export function TaskCenterPopover({
             )}
           </div>
 
-          {hasMoreTasks && (
-            <div
-              className="border-t p-2"
-              style={{ borderColor: 'var(--border-subtle)' }}
+          {/* Permanent Entry Footer to Full Background Task Center */}
+          <div
+            className="border-t p-2.5"
+            style={{
+              background: 'var(--bg-strip)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={handleOpenCenter}
+              className="flex w-full items-center justify-between rounded-lg border border-blue-500/35 bg-blue-500/15 px-3 py-2 text-xs font-medium text-blue-200 transition hover:bg-blue-500/25"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  setActiveRoute('tasks');
-                }}
-                className="flex w-full items-center justify-center gap-1 rounded-lg bg-white/5 py-1.5 text-[11px] font-medium text-blue-300 transition hover:bg-blue-500/15"
-              >
-                <span>
+              <div className="flex flex-col items-start text-left">
+                <span className="leading-tight">
                   {isZh
-                    ? `查看全部任务（共 ${tasks.length} 条）`
-                    : `View All Tasks (${tasks.length})`}
+                    ? `进入后台任务中心${tasks.length > 0 ? `（共 ${tasks.length} 条）` : ''}`
+                    : `Open Task Center${tasks.length > 0 ? ` (${tasks.length})` : ''}`}
                 </span>
-              </button>
-            </div>
-          )}
+                <span className="mt-0.5 text-[10px] font-normal text-slate-400">
+                  {isZh
+                    ? '运行监控 · 历史记录 · 执行统计 · 服务器资源'
+                    : 'Live Monitor · History · Analytics · Server Resources'}
+                </span>
+              </div>
+              <ArrowUpRight className="h-4 w-4 shrink-0 text-blue-400" />
+            </button>
+          </div>
         </div>
       )}
     </div>

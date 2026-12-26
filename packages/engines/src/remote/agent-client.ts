@@ -4,6 +4,8 @@ import type {
   AgentUpdateResult,
   ChannelProbeStatus,
   DeleteRemoteModelResult,
+  RemoteDiskTelemetry,
+  RemoteGpuTelemetry,
   RemoteModelFile,
   RemoteModelStorageHealth,
   RemoteSystemTelemetry,
@@ -97,6 +99,24 @@ export class AgentClient {
     const gpuList = Array.isArray(raw.gpu) ? (raw.gpu as Array<Record<string, unknown>>) : [];
     const primaryGpu = gpuList[0];
 
+    const gpus: RemoteGpuTelemetry[] | undefined =
+      gpuList.length > 0
+        ? gpuList.map((g, idx) => ({
+            index: typeof g.index === 'number' ? g.index : idx,
+            name: typeof g.name === 'string' && g.name.trim() ? g.name.trim() : `GPU ${idx}`,
+            vramUsedGb:
+              typeof g.memoryUsedMiB === 'number'
+                ? Number((g.memoryUsedMiB / 1024).toFixed(1))
+                : 0,
+            vramTotalGb:
+              typeof g.memoryTotalMiB === 'number'
+                ? Number((g.memoryTotalMiB / 1024).toFixed(1))
+                : 0,
+            utilPercent: typeof g.utilizationPercent === 'number' ? g.utilizationPercent : 0,
+            tempC: typeof g.temperatureC === 'number' ? g.temperatureC : 0,
+          }))
+        : undefined;
+
     const gpuName =
       typeof primaryGpu?.name === 'string' && primaryGpu.name.trim()
         ? primaryGpu.name.trim()
@@ -128,22 +148,64 @@ export class AgentClient {
           ? raw.gpu_util_percent
           : undefined;
 
+    const rawMem =
+      raw.memory && typeof raw.memory === 'object'
+        ? (raw.memory as Record<string, unknown>)
+        : null;
+    const memoryTotalGb =
+      typeof rawMem?.totalBytes === 'number' && rawMem.totalBytes > 0
+        ? Number((rawMem.totalBytes / 1024 ** 3).toFixed(1))
+        : undefined;
+    const memoryUsedGb =
+      typeof rawMem?.totalBytes === 'number' &&
+      rawMem.totalBytes > 0 &&
+      typeof rawMem?.availableBytes === 'number'
+        ? Number(((rawMem.totalBytes - rawMem.availableBytes) / 1024 ** 3).toFixed(1))
+        : undefined;
+
+    const rawLoad = Array.isArray(raw.load) ? raw.load : null;
+    const loadAvg: [number, number, number] | undefined =
+      rawLoad &&
+      rawLoad.length >= 3 &&
+      rawLoad.slice(0, 3).every((n) => typeof n === 'number' && Number.isFinite(n))
+        ? [Number(rawLoad[0]), Number(rawLoad[1]), Number(rawLoad[2])]
+        : undefined;
+
+    const uptimeSec =
+      typeof raw.uptimeSec === 'number' && Number.isFinite(raw.uptimeSec)
+        ? Math.max(0, Math.floor(raw.uptimeSec))
+        : undefined;
+
+    const nvidiaSmiError =
+      typeof raw.nvidiaSmiError === 'string' && raw.nvidiaSmiError.trim()
+        ? raw.nvidiaSmiError.trim()
+        : null;
+
     const rawDisks = Array.isArray(raw.disk) ? (raw.disk as Array<Record<string, unknown>>) : [];
-    const disks =
+    const disks: RemoteDiskTelemetry[] | undefined =
       rawDisks.length > 0
         ? rawDisks
             .filter((d) => typeof d.path === 'string')
-            .map((d) => ({
-              mount: String(d.path),
-              freeGb:
-                typeof d.freeBytes === 'number'
-                  ? Number((d.freeBytes / 1024 ** 3).toFixed(1))
-                  : 0,
-              totalGb:
+            .map((d) => {
+              const totalGb =
                 typeof d.totalBytes === 'number'
                   ? Number((d.totalBytes / 1024 ** 3).toFixed(1))
-                  : 0,
-            }))
+                  : 0;
+              const freeGb =
+                typeof d.freeBytes === 'number'
+                  ? Number((d.freeBytes / 1024 ** 3).toFixed(1))
+                  : 0;
+              const usedGb =
+                typeof d.usedBytes === 'number'
+                  ? Number((d.usedBytes / 1024 ** 3).toFixed(1))
+                  : Number(Math.max(0, totalGb - freeGb).toFixed(1));
+              return {
+                mount: String(d.path),
+                usedGb,
+                freeGb,
+                totalGb,
+              };
+            })
         : undefined;
 
     const autodlFsAvailable =
@@ -159,6 +221,12 @@ export class AgentClient {
       vramTotalGb,
       gpuTempC,
       gpuUtilPercent,
+      gpus,
+      memoryUsedGb,
+      memoryTotalGb,
+      loadAvg,
+      uptimeSec,
+      nvidiaSmiError,
       disks,
       autodlFsAvailable,
       raw,

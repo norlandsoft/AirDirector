@@ -58,8 +58,10 @@ export interface TaskProgress {
   error?: string;
   resultSummary?: string;
   createdAt: string;
+  startedAt?: string;
   updatedAt: string;
   finishedAt?: string;
+  durationMs?: number;
 }
 
 export interface GenerationRequest {

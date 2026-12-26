@@ -73,6 +73,7 @@ const api: AirDirectorBridgeApi = {
   getBudgetSummary: () => ipcRenderer.invoke(IPC_CHANNELS.BUDGET_GET_SUMMARY),
   listTasks: () => ipcRenderer.invoke(IPC_CHANNELS.TASKS_LIST),
   cancelTask: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_CANCEL, taskId),
+  deleteTask: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_DELETE, taskId),
   clearFinishedTasks: () => ipcRenderer.invoke(IPC_CHANNELS.TASKS_CLEAR_FINISHED),
   walCheckpoint: () => ipcRenderer.invoke(IPC_CHANNELS.DB_WAL_CHECKPOINT),
   selectDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SELECT_DIRECTORY),
@@ -122,6 +123,7 @@ const api: AirDirectorBridgeApi = {
   workstationServiceAction: (id, action) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_SERVICE_ACTION, id, action),
   getWorkstationTelemetry: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_TELEMETRY, id),
+  getServerResources: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_ALL_RESOURCES),
   getWorkstationLogs: (id, tail) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_LOGS, id, tail),
   getWorkstationAgentStatus: (id) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_AGENT_STATUS, id),

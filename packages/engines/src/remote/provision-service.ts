@@ -100,9 +100,6 @@ export const CORE_NODE_TYPES: readonly string[] = [
   'ResizeImageMaskNode',
   'RelayVSRConditioning',
   'VSRDecode',
-  'TextEncodeMOSSImageEdit',
-  'EmptyFlux2LatentImage',
-  'SkipLayerGuidanceDiTSimple',
 ] as const;
 
 export interface BundleWorkflowEntry {

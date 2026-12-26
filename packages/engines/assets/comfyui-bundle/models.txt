@@ -66,8 +66,3 @@ loras/qwen-image-2.1-consistency.safetensors|ausboss/Qwen-Image-2.1-Consistency-
 # ===== A05 图片融合：Qwen-Image 2.1 融合 LoRA（Image Blend Fusion Edit，cranpeach，Civitai 2548669）=====
 # 无国内可下载来源（Civitai 地区限制），需手动放入 models/loras/；不参与自动下载。
 loras/Fusion_2000.safetensors|-|-|152.05MB
-# ===== G11 文生图 / G12 参考生图（MOSS-Image SFT + Qwen3.5-9B + FLUX.2 Small VAE + Edit LoRA）=====
-diffusion_models/moss_image_sft_int8_convrot.safetensors|Comfy-Org/MOSS-Image|diffusion_models/moss_image_sft_int8_convrot.safetensors|5.41GB
-text_encoders/qwen3.5_9b_w4a8_gptq.safetensors|Comfy-Org/MOSS-Image|text_encoders/qwen3.5_9b_w4a8_gptq.safetensors|7.34GB
-vae/flux2-vae_small.safetensors|Comfy-Org/MOSS-Image|vae/flux2-vae_small.safetensors|0.25GB
-loras/moss_image_edit_lora_rank_64_bf16.safetensors|Comfy-Org/MOSS-Image|loras/moss_image_edit_lora_rank_64_bf16.safetensors|0.30GB

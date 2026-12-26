@@ -1649,7 +1649,25 @@ function registerIpcHandlers(): void {
             `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中点击「部署并启动 Tela」。`
           );
         }
-        const installedCards = await telaAdapter.listModels().catch(() => []);
+        const agentForModels = targetWs.agentUrl
+          ? new AgentClient({
+              agentUrl: targetWs.agentUrl,
+              authToken: targetWs.authToken || undefined,
+            })
+          : null;
+        const [installedCards, remoteModelsMeta] = await Promise.all([
+          telaAdapter.listModels().catch(() => []),
+          agentForModels ? agentForModels.listModels().catch(() => null) : Promise.resolve(null),
+        ]);
+        const remoteItems = Array.isArray(remoteModelsMeta?.items) ? remoteModelsMeta.items : [];
+        const availableLoras = remoteItems
+          .filter((item) => item.folder === 'loras' && typeof item.filename === 'string')
+          .map((item) => String(item.filename));
+        const availableLatentUpscalers = remoteItems
+          .filter(
+            (item) => item.folder === 'latent_upscale_models' && typeof item.filename === 'string'
+          )
+          .map((item) => String(item.filename));
         builtTela = buildTelaShotVideoRequest({
           mode: shootMode,
           prompt,
@@ -1659,6 +1677,8 @@ function registerIpcHandlers(): void {
           startFrame: startFrameFile,
           endFrame: endFrameFile,
           availableModels: installedCards.map((c) => c.id),
+          availableLoras,
+          availableLatentUpscalers,
         });
         workflowShape = builtTela.workflowShape;
       } else {
@@ -1807,7 +1827,16 @@ function registerIpcHandlers(): void {
                 frames: builtTela.frames,
                 seed,
                 model: builtTela.model,
+                loras: builtTela.loras,
+                sampler: builtTela.sampler,
+                steps: builtTela.steps,
+                shift: builtTela.shift,
+                cfg: builtTela.cfg,
+                size: builtTela.size,
+                latentUpscaler: builtTela.latentUpscaler,
                 spark: builtTela.payload.spark ?? 'on',
+                sparkWarmup: builtTela.payload['spark-warmup'] ?? 0,
+                crf: builtTela.payload.crf ?? 12,
                 workstationId: targetWs.id,
                 workstationName: targetWs.name,
                 telaJobId: submitted.id,
@@ -2623,6 +2652,56 @@ function registerIpcHandlers(): void {
     const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
     return agent.rollbackAgent();
   });
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_LIST_MODELS, async (_event, id: string) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws) {
+      throw new Error('未找到对应的远程工作站。');
+    }
+    if (!ws.agentUrl) {
+      throw new Error('该工作站未配置 Agent (:6008) 地址，无法获取服务器端模型存储信息。');
+    }
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    const [models, telemetry] = await Promise.all([
+      agent.listModels(),
+      agent.getSystemTelemetry().catch(() => null),
+    ]);
+    return {
+      workstationId: ws.id,
+      workstationName: ws.name,
+      ...models,
+      disks: telemetry?.disks,
+    };
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_DELETE_MODEL,
+    async (_event, id: string, relPath: string) => {
+      const ws = getSettingsDb().getWorkstation(id);
+      if (!ws || !ws.agentUrl) {
+        return {
+          ok: false,
+          relPath: String(relPath ?? ''),
+          message: 'Agent (:6008) URL is required to delete remote models.',
+        };
+      }
+      const cleanRel = String(relPath ?? '').trim();
+      if (
+        !cleanRel ||
+        cleanRel.startsWith('/') ||
+        cleanRel.startsWith('\\') ||
+        cleanRel.split(/[\\/]/).some((seg) => seg === '..')
+      ) {
+        return {
+          ok: false,
+          relPath: cleanRel,
+          message: 'Invalid relative model path.',
+        };
+      }
+      const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+      return agent.deleteModel(cleanRel);
+    }
+  );
 
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_INSPECT_RESOURCES, async (_event, id: string) => {
     const ws = getSettingsDb().getWorkstation(id);

@@ -67,8 +67,10 @@ import type {
   AgentRollbackResult,
   AgentStatusInfo,
   AgentUpdateResult,
+  DeleteRemoteModelResult,
   DisplaySettings,
   PlatformWorkspaceSubdir,
+  RemoteModelStorageInfo,
   RemoteServiceAction,
   RemoteServiceActionResult,
   RemoteSystemTelemetry,
@@ -172,6 +174,8 @@ export const IPC_CHANNELS = {
   WORKSTATION_AGENT_STATUS: 'workstation:agentStatus',
   WORKSTATION_UPDATE_AGENT: 'workstation:updateAgent',
   WORKSTATION_ROLLBACK_AGENT: 'workstation:rollbackAgent',
+  WORKSTATION_LIST_MODELS: 'workstation:listModels',
+  WORKSTATION_DELETE_MODEL: 'workstation:deleteModel',
   WORKSTATION_INSPECT_RESOURCES: 'workstation:inspectResources',
   WORKSTATION_SYNC_RESOURCES: 'workstation:syncResources',
   WORKSTATION_PROVISION_PROGRESS: 'workstation:provisionProgress',
@@ -301,6 +305,8 @@ export interface AirDirectorBridgeApi {
   getWorkstationAgentStatus(id: string): Promise<AgentStatusInfo | null>;
   updateWorkstationAgent(id: string): Promise<AgentUpdateResult>;
   rollbackWorkstationAgent(id: string): Promise<AgentRollbackResult>;
+  listWorkstationModels(id: string): Promise<RemoteModelStorageInfo>;
+  deleteWorkstationModel(id: string, relPath: string): Promise<DeleteRemoteModelResult>;
   inspectWorkstationResources(id: string): Promise<WorkstationResourceInspection>;
   syncWorkstationResources(
     id: string,

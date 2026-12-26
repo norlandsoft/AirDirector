@@ -191,6 +191,40 @@ export interface AgentRollbackResult {
   message: string;
 }
 
+export interface RemoteModelFile {
+  folder: string;
+  filename: string;
+  relPath: string;
+  bytes: number;
+}
+
+export interface RemoteModelStorageHealth {
+  modelsExists: boolean;
+  modelsLink: string | null;
+  autodlFsAvailable: boolean;
+  autodlFsMount: string | null;
+  autoCreatedModels: boolean;
+  hint: string | null;
+}
+
+export interface RemoteModelStorageInfo {
+  workstationId: string;
+  workstationName: string;
+  dir: string;
+  realDir: string;
+  items: RemoteModelFile[];
+  folders: string[];
+  totalBytes: number;
+  storage: RemoteModelStorageHealth;
+  disks?: Array<{ mount: string; freeGb: number; totalGb: number }>;
+}
+
+export interface DeleteRemoteModelResult {
+  ok: boolean;
+  relPath: string;
+  message: string;
+}
+
 export const WorkstationProvisionScopeSchema = z.enum(['workflows', 'nodes', 'models', 'tela']);
 export type WorkstationProvisionScope = z.infer<typeof WorkstationProvisionScopeSchema>;
 

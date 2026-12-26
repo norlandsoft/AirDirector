@@ -31,11 +31,15 @@ export interface UiMessages {
       general: string;
       workstations: string;
       engines: string;
+      modelStorage: string;
       storage: string;
       shortcuts: string;
       about: string;
     };
     agents: {
+      subtitle: string;
+    };
+    modelStorage: {
       subtitle: string;
     };
     display: {
@@ -139,12 +143,16 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         general: '通用设置',
         workstations: '工作站',
         engines: '智能体设置',
+        modelStorage: '模型存储',
         storage: '存储与路径',
         shortcuts: '快捷键',
         about: '关于 AirDirector',
       },
       agents: {
         subtitle: '配置 DeepSeek、Antigravity 与 Codex 智能体，并直接调用执行智能任务。',
+      },
+      modelStorage: {
+        subtitle: '通过远程工作站 Agent 查看服务器端模型目录结构、磁盘余量与权重文件。',
       },
       display: {
         heading: '显示与外观',
@@ -261,12 +269,16 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         general: 'General',
         workstations: 'Workstations',
         engines: 'AI Agents',
+        modelStorage: 'Model Storage',
         storage: 'Storage & Paths',
         shortcuts: 'Keyboard Shortcuts',
         about: 'About AirDirector',
       },
       agents: {
         subtitle: 'Configure DeepSeek, Antigravity, and Codex agents and run intelligent tasks.',
+      },
+      modelStorage: {
+        subtitle: 'Inspect remote workstation model folders, disk usage, and weight files via Agent.',
       },
       display: {
         heading: 'Display & Appearance',

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Bot,
+  Database,
   HardDrive,
   Info,
   Keyboard,
@@ -16,6 +17,7 @@ import {
 import { UI_MESSAGES, type AppLanguage } from '../i18n';
 import { AgentsSection } from './AgentsSection';
 import { ModalDialog, useModalDragHandle } from './ModalDialog';
+import { ModelStorageSection } from './ModelStorageSection';
 import { SelectMenu } from './SelectMenu';
 import { StorageSection } from './StorageSection';
 import { WorkstationsSection } from './WorkstationsSection';
@@ -30,6 +32,7 @@ type SettingsSection =
   | 'general'
   | 'workstations'
   | 'engines'
+  | 'modelStorage'
   | 'storage'
   | 'shortcuts'
   | 'about';
@@ -131,6 +134,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
         items: [
           { id: 'workstations' as const, label: t.sections.workstations, icon: Server },
           { id: 'engines' as const, label: t.sections.engines, icon: Bot },
+          { id: 'modelStorage' as const, label: t.sections.modelStorage, icon: Database },
           { id: 'storage' as const, label: t.sections.storage, icon: HardDrive },
           { id: 'about' as const, label: t.sections.about, icon: Info },
         ],
@@ -164,9 +168,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
       ? t.display.subtitle
       : activeSection === 'engines'
         ? t.agents.subtitle
-        : activeSection === 'storage'
-          ? t.storage.subtitle
-          : undefined;
+        : activeSection === 'modelStorage'
+          ? t.modelStorage.subtitle
+          : activeSection === 'storage'
+            ? t.storage.subtitle
+            : undefined;
 
   return (
     <ModalDialog
@@ -403,6 +409,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               <WorkstationsSection />
             ) : activeSection === 'engines' ? (
               <AgentsSection />
+            ) : activeSection === 'modelStorage' ? (
+              <ModelStorageSection />
             ) : activeSection === 'storage' ? (
               <StorageSection />
             ) : (

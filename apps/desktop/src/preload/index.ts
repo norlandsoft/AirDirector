@@ -128,6 +128,10 @@ const api: AirDirectorBridgeApi = {
   updateWorkstationAgent: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_UPDATE_AGENT, id),
   rollbackWorkstationAgent: (id) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_ROLLBACK_AGENT, id),
+  listWorkstationModels: (id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_LIST_MODELS, id),
+  deleteWorkstationModel: (id, relPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_DELETE_MODEL, id, relPath),
   inspectWorkstationResources: (id) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_INSPECT_RESOURCES, id),
   syncWorkstationResources: (id, input) =>

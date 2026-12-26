@@ -3,6 +3,9 @@ import type {
   AgentStatusInfo,
   AgentUpdateResult,
   ChannelProbeStatus,
+  DeleteRemoteModelResult,
+  RemoteModelFile,
+  RemoteModelStorageHealth,
   RemoteSystemTelemetry,
 } from '@airdirector/shared';
 
@@ -356,21 +359,57 @@ export class AgentClient {
     return text;
   }
 
+  /**
+   * Lists the remote ComfyUI models directory structure & files via `GET /api/models`.
+   */
   async listModels(): Promise<{
-    dir?: string;
-    realDir?: string;
-    items?: Array<{ folder?: string; filename?: string; relPath?: string; bytes?: number }>;
-    storage?: { autodlFsAvailable?: boolean; [key: string]: unknown };
-    [key: string]: unknown;
+    dir: string;
+    realDir: string;
+    items: RemoteModelFile[];
+    folders: string[];
+    totalBytes: number;
+    storage: RemoteModelStorageHealth;
   }> {
     const res = await this.request('/api/models', { method: 'GET' }, 30000);
-    if (!res.ok) throw new Error(`Agent /api/models failed (HTTP ${res.status})`);
-    return (await res.json()) as {
-      dir?: string;
-      realDir?: string;
-      items?: Array<{ folder?: string; filename?: string; relPath?: string; bytes?: number }>;
-      storage?: { autodlFsAvailable?: boolean; [key: string]: unknown };
-      [key: string]: unknown;
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(
+        `Agent /api/models failed (HTTP ${res.status})${text ? `: ${text.slice(0, 200)}` : ''}`
+      );
+    }
+    const raw = (await res.json()) as Record<string, unknown>;
+    const rawItems = Array.isArray(raw.items) ? (raw.items as Array<Record<string, unknown>>) : [];
+    const items: RemoteModelFile[] = rawItems
+      .filter((it) => typeof it.relPath === 'string' && typeof it.filename === 'string')
+      .map((it) => ({
+        folder: typeof it.folder === 'string' ? it.folder : '',
+        filename: String(it.filename),
+        relPath: String(it.relPath),
+        bytes: typeof it.bytes === 'number' && Number.isFinite(it.bytes) ? it.bytes : 0,
+      }));
+    const folders = Array.isArray(raw.folders) ? raw.folders.map(String) : [];
+    const rawStorage =
+      raw.storage && typeof raw.storage === 'object'
+        ? (raw.storage as Record<string, unknown>)
+        : {};
+    return {
+      dir: typeof raw.dir === 'string' ? raw.dir : '/root/ComfyUI/models',
+      realDir: typeof raw.realDir === 'string' ? raw.realDir : '',
+      items,
+      folders,
+      totalBytes:
+        typeof raw.totalBytes === 'number' && Number.isFinite(raw.totalBytes)
+          ? raw.totalBytes
+          : items.reduce((sum, it) => sum + it.bytes, 0),
+      storage: {
+        modelsExists: Boolean(rawStorage.modelsExists),
+        modelsLink: typeof rawStorage.modelsLink === 'string' ? rawStorage.modelsLink : null,
+        autodlFsAvailable: Boolean(rawStorage.autodlFsAvailable),
+        autodlFsMount:
+          typeof rawStorage.autodlFsMount === 'string' ? rawStorage.autodlFsMount : null,
+        autoCreatedModels: Boolean(rawStorage.autoCreatedModels),
+        hint: typeof rawStorage.hint === 'string' ? rawStorage.hint : null,
+      },
     };
   }
 
@@ -620,6 +659,37 @@ export class AgentClient {
       restarting: Boolean(body.restarting),
       files,
       message: `Agent rolled back (${files.length} files), restarting...`,
+    };
+  }
+
+  /**
+   * Deletes a single model file relative to `models/` via `POST /api/models/delete`.
+   */
+  async deleteModel(relPath: string): Promise<DeleteRemoteModelResult> {
+    const res = await this.request(
+      '/api/models/delete',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ relPath }),
+      },
+      20000
+    );
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        relPath,
+        message:
+          typeof body.message === 'string'
+            ? body.message
+            : `Delete model failed (HTTP ${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      relPath,
+      message: typeof body.message === 'string' ? body.message : `Deleted ${relPath}`,
     };
   }
 }

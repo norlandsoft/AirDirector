@@ -354,30 +354,31 @@ export function WorkstationsSection(): React.JSX.Element {
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {items.map((ws) => (
             <div
               key={ws.id}
-              className="space-y-2.5 rounded-xl border p-3.5"
+              className="overflow-hidden rounded-xl border transition-colors"
               style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {/* Row 1: Identity, Specs & Primary Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span
-                    className={`h-2 w-2 rounded-full ${
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                       ws.lastStatus === 'online'
-                        ? 'bg-emerald-400'
+                        ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.65)]'
                         : ws.lastStatus === 'offline'
                           ? 'bg-red-400'
                           : 'bg-slate-500'
                     }`}
                   />
-                  <span className="text-xs font-semibold text-slate-100">{ws.name}</span>
-                  <span className="mono rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-300">
+                  <span className="text-sm font-semibold text-slate-100">{ws.name}</span>
+                  <span className="mono rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">
                     {PROVIDER_LABELS[ws.provider]}
                     {ws.gpuModel ? ` · ${ws.gpuModel}` : zh ? ' · 待探测' : ' · Auto-detect'}
                   </span>
-                  <span className="mono rounded border border-blue-500/35 bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300">
+                  <span className="mono rounded-md border border-blue-500/35 bg-blue-500/12 px-2 py-0.5 text-[11px] text-blue-300">
                     {ws.telaMode === 'standalone'
                       ? zh
                         ? 'Tela: Agent 中转'
@@ -387,23 +388,23 @@ export function WorkstationsSection(): React.JSX.Element {
                         : 'Tela: Embedded'}
                   </span>
                   {ws.hourlyRateCny > 0 && (
-                    <span className="mono text-[10px] text-amber-300">
+                    <span className="mono rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-300">
                       ¥{ws.hourlyRateCny.toFixed(2)}/h
                     </span>
                   )}
                   {ws.lastLatencyMs !== null && (
-                    <span className="mono text-[10px] text-slate-400">{ws.lastLatencyMs} ms</span>
+                    <span className="mono text-[11px] text-slate-400">{ws.lastLatencyMs} ms</span>
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     disabled={busyId === ws.id}
                     onClick={() => void handleTest(ws.id)}
-                    className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[11px] text-slate-200 hover:bg-[#242a38] disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-[#242a38] disabled:opacity-50"
                   >
-                    <PlugZap className="h-3 w-3 text-blue-400" />
+                    <PlugZap className="h-3.5 w-3.5 text-blue-400" />
                     <span>{zh ? '测试' : 'Test'}</span>
                   </button>
                   {ws.agentUrl && (
@@ -411,141 +412,189 @@ export function WorkstationsSection(): React.JSX.Element {
                       type="button"
                       disabled={busyId === ws.id}
                       onClick={() => setProvisionWs(ws)}
-                      title={zh ? '巡检并一键对齐工作流、自定义节点与模型' : 'Inspect & Sync Workflows, Nodes & Models'}
-                      className="flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/15 px-2 py-1 text-[11px] font-medium text-blue-200 hover:bg-blue-500/25 disabled:opacity-50"
+                      title={
+                        zh
+                          ? '巡检并一键对齐工作流、自定义节点与模型'
+                          : 'Inspect & Sync Workflows, Nodes & Models'
+                      }
+                      className="flex items-center gap-1.5 rounded-lg border border-blue-500/40 bg-blue-500/15 px-2.5 py-1 text-[11px] font-medium text-blue-200 transition hover:bg-blue-500/25 disabled:opacity-50"
                     >
-                      <Wrench className="h-3 w-3 text-blue-300" />
+                      <Wrench className="h-3.5 w-3.5 text-blue-400" />
                       <span>{zh ? '巡检/对齐' : 'Inspect/Sync'}</span>
                     </button>
                   )}
+                  <div className="ml-0.5 flex items-center overflow-hidden rounded-lg border border-white/10 bg-[#1d222e]">
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(ws)}
+                      title={zh ? '编辑工作站' : 'Edit'}
+                      className="p-1.5 text-slate-300 transition hover:bg-[#242a38] hover:text-slate-100"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="h-3.5 w-px bg-white/10" />
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(ws.id)}
+                      title={zh ? '删除工作站' : 'Delete'}
+                      className="p-1.5 text-red-400 transition hover:bg-red-500/15"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: Compact Side-by-Side Endpoints */}
+              <div
+                className={`grid gap-2 px-4 pb-3 ${
+                  ws.agentUrl ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-1.5">
+                  <span className="mono shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+                    ComfyUI :6006
+                  </span>
+                  <span
+                    title={ws.baseUrl}
+                    className="mono min-w-0 flex-1 truncate select-all text-[11px] text-slate-300"
+                  >
+                    {ws.baseUrl}
+                  </span>
                   <button
                     type="button"
-                    disabled={busyId === ws.id}
-                    onClick={() => void handleAction(ws.id, 'free_vram')}
-                    title={zh ? '释放显存 (ComfyUI + Tela /free)' : 'Free VRAM (ComfyUI + Tela)'}
-                    className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38] disabled:opacity-50"
+                    onClick={() => void handleCopy(`${ws.id}:comfy`, ws.baseUrl)}
+                    title={zh ? '复制 ComfyUI 地址' : 'Copy ComfyUI URL'}
+                    className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-white/10 hover:text-slate-100"
                   >
-                    <MemoryStick className="h-3 w-3" />
+                    {copiedKey === `${ws.id}:comfy` ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
                   </button>
+                </div>
+
+                {ws.agentUrl && (
+                  <div className="flex min-w-0 items-center gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-1.5">
+                    <span className="mono shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+                      Agent :6008
+                    </span>
+                    <span
+                      title={ws.agentUrl}
+                      className="mono min-w-0 flex-1 truncate select-all text-[11px] text-slate-300"
+                    >
+                      {ws.agentUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(`${ws.id}:agent`, ws.agentUrl)}
+                      title={zh ? '复制 Agent 地址' : 'Copy Agent URL'}
+                      className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-white/10 hover:text-slate-100"
+                    >
+                      {copiedKey === `${ws.id}:agent` ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Row 3: Grouped Service & Agent Operations Strip */}
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2"
+                style={{
+                  background: 'var(--bg-strip)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
                   {ws.agentUrl && (
-                    <>
+                    <div className="inline-flex items-center overflow-hidden rounded-lg border border-white/10 bg-[#1d222e]">
                       <button
                         type="button"
                         disabled={busyId === ws.id}
                         onClick={() => void handleAction(ws.id, 'start')}
                         title={zh ? '启动服务' : 'Start'}
-                        className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-emerald-400 hover:bg-[#242a38] disabled:opacity-50"
+                        className="flex items-center gap-1 px-2 py-1 text-[11px] text-emerald-400 transition hover:bg-[#242a38] disabled:opacity-50"
                       >
                         <Play className="h-3 w-3" />
+                        <span>{zh ? '启动' : 'Start'}</span>
                       </button>
+                      <span className="h-3.5 w-px bg-white/10" />
                       <button
                         type="button"
                         disabled={busyId === ws.id}
                         onClick={() => void handleAction(ws.id, 'restart')}
                         title={zh ? '重启服务' : 'Restart'}
-                        className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-amber-400 hover:bg-[#242a38] disabled:opacity-50"
+                        className="flex items-center gap-1 px-2 py-1 text-[11px] text-amber-400 transition hover:bg-[#242a38] disabled:opacity-50"
                       >
                         <RotateCw className="h-3 w-3" />
+                        <span>{zh ? '重启' : 'Restart'}</span>
                       </button>
+                      <span className="h-3.5 w-px bg-white/10" />
                       <button
                         type="button"
                         disabled={busyId === ws.id}
                         onClick={() => void handleAction(ws.id, 'stop')}
                         title={zh ? '停止服务' : 'Stop'}
-                        className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-red-400 hover:bg-[#242a38] disabled:opacity-50"
+                        className="flex items-center gap-1 px-2 py-1 text-[11px] text-red-400 transition hover:bg-[#242a38] disabled:opacity-50"
                       >
                         <Square className="h-3 w-3" />
+                        <span>{zh ? '停止' : 'Stop'}</span>
                       </button>
-                      <button
-                        type="button"
-                        disabled={busyId === ws.id}
-                        onClick={() => void handleLogs(ws)}
-                        title={zh ? '查看日志' : 'Logs'}
-                        className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38] disabled:opacity-50"
-                      >
-                        <FileText className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === ws.id}
-                        onClick={() => void handleUpdateAgent(ws)}
-                        title={zh ? '打包并在线升级 Agent' : 'Online Update Agent'}
-                        className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-blue-400 hover:bg-blue-500/15 disabled:opacity-50"
-                      >
-                        <ArrowUpCircle className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === ws.id}
-                        onClick={() => void handleRollbackAgent(ws)}
-                        title={zh ? '回滚 Agent 到上一版本' : 'Rollback Agent'}
-                        className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-amber-300 hover:bg-amber-500/15 disabled:opacity-50"
-                      >
-                        <Undo2 className="h-3 w-3" />
-                      </button>
-                    </>
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => handleEdit(ws)}
-                    title={zh ? '编辑' : 'Edit'}
-                    className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38]"
-                  >
-                    <Pencil className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(ws.id)}
-                    title={zh ? '删除' : 'Delete'}
-                    className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-red-400 hover:bg-red-500/15"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
 
-              <div className="space-y-2 pt-0.5">
-                <div className="space-y-0.5">
-                  <div className="text-[10px] text-slate-500">ComfyUI API (:6006)</div>
-                  <div className="flex items-center justify-between gap-2 rounded-md bg-white/[0.03] px-2 py-1">
-                    <span className="mono break-all select-all text-[11px] text-slate-300">
-                      {ws.baseUrl}
-                    </span>
+                  <button
+                    type="button"
+                    disabled={busyId === ws.id}
+                    onClick={() => void handleAction(ws.id, 'free_vram')}
+                    title={zh ? '释放显存 (ComfyUI + Tela /free)' : 'Free VRAM (ComfyUI + Tela)'}
+                    className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#1d222e] px-2 py-1 text-[11px] text-slate-300 transition hover:bg-[#242a38] disabled:opacity-50"
+                  >
+                    <MemoryStick className="h-3 w-3 text-slate-400" />
+                    <span>{zh ? '释放显存' : 'Free VRAM'}</span>
+                  </button>
+
+                  {ws.agentUrl && (
                     <button
                       type="button"
-                      onClick={() => void handleCopy(`${ws.id}:comfy`, ws.baseUrl)}
-                      title={zh ? '复制 ComfyUI 地址' : 'Copy ComfyUI URL'}
-                      className="shrink-0 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
+                      disabled={busyId === ws.id}
+                      onClick={() => void handleLogs(ws)}
+                      title={zh ? '查看服务日志' : 'View Logs'}
+                      className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#1d222e] px-2 py-1 text-[11px] text-slate-300 transition hover:bg-[#242a38] disabled:opacity-50"
                     >
-                      {copiedKey === `${ws.id}:comfy` ? (
-                        <Check className="h-3 w-3 text-emerald-400" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )}
+                      <FileText className="h-3 w-3 text-slate-400" />
+                      <span>{zh ? '日志' : 'Logs'}</span>
                     </button>
-                  </div>
+                  )}
                 </div>
 
                 {ws.agentUrl && (
-                  <div className="space-y-0.5">
-                    <div className="text-[10px] text-slate-500">Agent (:6008)</div>
-                    <div className="flex items-center justify-between gap-2 rounded-md bg-white/[0.03] px-2 py-1">
-                      <span className="mono break-all select-all text-[11px] text-slate-300">
-                        {ws.agentUrl}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(`${ws.id}:agent`, ws.agentUrl)}
-                        title={zh ? '复制 Agent 地址' : 'Copy Agent URL'}
-                        className="shrink-0 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-slate-100"
-                      >
-                        {copiedKey === `${ws.id}:agent` ? (
-                          <Check className="h-3 w-3 text-emerald-400" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </button>
-                    </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyId === ws.id}
+                      onClick={() => void handleUpdateAgent(ws)}
+                      title={zh ? '打包并在线升级 Agent' : 'Online Update Agent'}
+                      className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#1d222e] px-2 py-1 text-[11px] text-blue-300 transition hover:bg-blue-500/15 disabled:opacity-50"
+                    >
+                      <ArrowUpCircle className="h-3 w-3" />
+                      <span>{zh ? '升级 Agent' : 'Update Agent'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === ws.id}
+                      onClick={() => void handleRollbackAgent(ws)}
+                      title={zh ? '回滚 Agent 到上一版本' : 'Rollback Agent'}
+                      className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#1d222e] px-2 py-1 text-[11px] text-amber-300 transition hover:bg-amber-500/15 disabled:opacity-50"
+                    >
+                      <Undo2 className="h-3 w-3" />
+                      <span>{zh ? '回滚' : 'Rollback'}</span>
+                    </button>
                   </div>
                 )}
               </div>

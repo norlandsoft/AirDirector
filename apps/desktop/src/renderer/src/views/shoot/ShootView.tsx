@@ -439,10 +439,6 @@ export function ShootView(): React.JSX.Element {
     if (target?.requestFullscreen) {
       void target.requestFullscreen().catch(() => {});
     }
-    if (!activeTakeLoaded) {
-      pendingAutoPlayRef.current = true;
-      setLoadedTakeId(activeTake.id);
-    }
   };
 
   const formatSec = (sec: number): string => {
@@ -935,7 +931,7 @@ export function ShootView(): React.JSX.Element {
                             ? '退出全屏'
                             : 'Exit Fullscreen'
                           : isZh
-                            ? '全屏播放'
+                            ? '全屏'
                             : 'Fullscreen'
                       }
                       className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"

@@ -16,6 +16,7 @@ const VIDEO_EXT_RE = /\.(mp4|mov|mkv|webm|avi|m4v)$/i;
 const AUDIO_EXT_RE = /\.(mp3|wav|m4a|flac|ogg|aac)$/i;
 const TURNAROUND_RE =
   /三视图|多视角|三等分|定妆三视|turnaround|character\s*sheet|model\s*sheet|orthographic|three[- ]?view|front[,\s/]+side[,\s/]+back/i;
+const CLOSEUP_PORTRAIT_RE = /面部特写|脸部特写|大特写|face\s*close[- ]?up|closeup|headshot/i;
 const LIGHTING_MOOD_RE =
   /冷光|阴天|冷雾|铅灰|暖光|夕阳|黄昏|夜景|霓虹|雨夜|5600k|3200k|overcast|noir|fog|rain|sunset|warm|cool|daylight|night/i;
 const EXPLICIT_MUSIC_RE =
@@ -51,7 +52,7 @@ export interface H3OptimizeContext {
 }
 
 export interface ShotReferenceDiagnostic {
-  code: 'turnaround-sheet' | 'scene-lighting-lock' | 'many-refs-downgrade';
+  code: 'turnaround-sheet' | 'closeup-only-character' | 'scene-lighting-lock' | 'many-refs-downgrade';
   severity: 'info' | 'warn';
   titleZh: string;
   titleEn: string;
@@ -165,6 +166,7 @@ export function analyzeShotReferences(params: {
 
   const imageRefs = params.referenceAssets.filter((r) => IMAGE_EXT_RE.test(r.relPath));
   const turnaroundIdx: number[] = [];
+  const characterRefs: Array<{ idx: number; isCloseup: boolean }> = [];
   let hasSceneRef = false;
 
   imageRefs.forEach((ref, idx) => {
@@ -172,10 +174,27 @@ export function analyzeShotReferences(params: {
     if (ref.role === 'scene' || proj?.category === 'blank_scenes') {
       hasSceneRef = true;
     }
+    if (ref.role === 'character' || proj?.category === 'makeup') {
+      const hay = [ref.title, ref.relPath, proj?.title ?? '', ...(proj?.tags ?? [])].join(' ');
+      characterRefs.push({ idx: idx + 1, isCloseup: CLOSEUP_PORTRAIT_RE.test(hay) });
+    }
     if (detectTurnaroundSheet(ref, proj)) {
       turnaroundIdx.push(idx + 1);
     }
   });
+
+  if (characterRefs.length === 1 && characterRefs[0]!.isCloseup) {
+    diagnostics.push({
+      code: 'closeup-only-character',
+      severity: 'warn',
+      titleZh: `当前仅绑定了单张面部特写（图片${characterRefs[0]!.idx}）`,
+      titleEn: `Only a single face close-up is bound (Picture ${characterRefs[0]!.idx})`,
+      detailZh:
+        'H3 实测单挂面部特写演全景/推拉镜头时易出现鼻翼阴影伪影与下装色偏；建议同时绑定「正面全身」或「正面七分半身」定妆照组成黄金双图（纯定机位面部特写镜头可忽略）。',
+      detailEn:
+        'Binding only a tight face close-up for wide/push-in shots can cause facial shadow artifacts and outfit drift in H3. Pair it with a full-body or 3/4 portrait (Golden Pair) unless this is a static close-up.',
+    });
+  }
 
   if (turnaroundIdx.length > 0) {
     const tags = turnaroundIdx.map((n) => `图片${n}`).join('、');

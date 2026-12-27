@@ -1,14 +1,25 @@
 import {
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
+  DRAMA_DERIVE_VIEW_IDS,
+  PORTRAIT_VIEW_PRESETS,
+  PORTRAIT_VIEW_PRESET_IDS,
   isCharacterPortraitCategory,
   renderPromptTemplate,
   type AssetAspectRatio,
+  type PortraitViewPresetId,
   type PromptAgentScope,
   type PromptTemplateSettings,
   type PromptVideoTypeScope,
 } from '@airdirector/shared';
 
-export { DEFAULT_PORTRAIT_NEGATIVE_PROMPT, isCharacterPortraitCategory };
+export {
+  DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
+  DRAMA_DERIVE_VIEW_IDS,
+  PORTRAIT_VIEW_PRESETS,
+  PORTRAIT_VIEW_PRESET_IDS,
+  isCharacterPortraitCategory,
+  type PortraitViewPresetId,
+};
 
 export interface AssetPromptRenderOptions {
   promptSettings?: PromptTemplateSettings;
@@ -133,25 +144,42 @@ function formatReverseSection(
  */
 export function buildPortraitDirectPrompt(params: {
   rawPrompt: string;
-  aspectRatio: AssetAspectRatio;
+  aspectRatio?: AssetAspectRatio;
+  viewPreset?: PortraitViewPresetId;
   referenceCount: number;
   existingNegativePrompt?: string;
+  isZh?: boolean;
   promptSettings?: PromptTemplateSettings;
   videoType?: PromptVideoTypeScope;
-}): { prompt: string; negativePrompt: string } {
+}): { prompt: string; negativePrompt: string; aspectRatio: AssetAspectRatio } {
+  const viewId: PortraitViewPresetId = params.viewPreset ?? 'half_front';
+  const viewDef = PORTRAIT_VIEW_PRESETS[viewId];
+  const aspectRatio = params.aspectRatio ?? viewDef.recommendedAspectRatio;
+  const isZh = params.isZh ?? true;
+
+  const trimmedRaw = params.rawPrompt.trim();
+  const effectiveRaw =
+    trimmedRaw ||
+    (params.referenceCount > 0
+      ? isZh
+        ? viewDef.defaultDeriveInstructionZh
+        : viewDef.defaultDeriveInstructionEn
+      : '');
+
   const referencePrefix =
     params.referenceCount > 0
       ? params.referenceCount === 1
-        ? '严格保持图1人物五官骨相与核心辨识度，完全舍弃图1原有杂乱背景或多视角分栏，统一重构为单一连续正面视角标准定妆照。'
-        : `严格依据图1至图${params.referenceCount}保持人物身份与指定造型锚点，完全舍弃参考图原有杂乱背景或多视角分栏，统一重构为单一连续正面视角标准定妆照。`
+        ? '严格保持图1人物五官骨相、发型、妆容与服装配饰核心辨识度，完全舍弃图1原有杂乱背景或多视角分栏，按指定视角重构为单一连续标准定妆照。'
+        : `严格依据图1至图${params.referenceCount}保持人物身份与指定造型锚点，完全舍弃参考图原有杂乱背景或多视角分栏，按指定视角重构为单一连续标准定妆照。`
       : '';
 
   const prompt = renderPromptTemplate(
     'asset_portrait_direct',
     {
-      aspectRatio: params.aspectRatio,
+      aspectRatio,
+      viewFramingRule: isZh ? viewDef.framingRuleZh : viewDef.framingRuleEn,
       referencePrefix,
-      rawPrompt: params.rawPrompt.trim(),
+      rawPrompt: effectiveRaw,
     },
     {
       settings: params.promptSettings,
@@ -160,11 +188,15 @@ export function buildPortraitDirectPrompt(params: {
     }
   );
 
-  const negativePrompt = params.existingNegativePrompt?.trim()
-    ? params.existingNegativePrompt.trim()
+  const defaultNeg = viewDef.extraNegative
+    ? `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${viewDef.extraNegative}`
     : DEFAULT_PORTRAIT_NEGATIVE_PROMPT;
 
-  return { prompt, negativePrompt };
+  const negativePrompt = params.existingNegativePrompt?.trim()
+    ? params.existingNegativePrompt.trim()
+    : defaultNeg;
+
+  return { prompt, negativePrompt, aspectRatio };
 }
 
 /**
@@ -172,16 +204,21 @@ export function buildPortraitDirectPrompt(params: {
  */
 export function buildPortraitTextOptimizeInstruction(params: {
   rawPrompt: string;
-  aspectRatio: AssetAspectRatio;
+  aspectRatio?: AssetAspectRatio;
+  viewPreset?: PortraitViewPresetId;
   isZh: boolean;
   promptSettings?: PromptTemplateSettings;
   videoType?: PromptVideoTypeScope;
   agentId?: PromptAgentScope;
 }): string {
+  const viewId: PortraitViewPresetId = params.viewPreset ?? 'half_front';
+  const viewDef = PORTRAIT_VIEW_PRESETS[viewId];
+  const aspectRatio = params.aspectRatio ?? viewDef.recommendedAspectRatio;
   return renderPromptTemplate(
     'asset_portrait_text',
     {
-      aspectRatio: params.aspectRatio,
+      aspectRatio,
+      viewFramingRule: params.isZh ? viewDef.framingRuleZh : viewDef.framingRuleEn,
       rawPrompt: params.rawPrompt.trim(),
       outputLanguage: params.isZh ? '简体中文' : 'English',
     },
@@ -200,18 +237,27 @@ export function buildPortraitReferenceSynthesisInstruction(params: {
   rawPrompt: string;
   references: OptimizerReferenceMeta[];
   reverseItems: ReversePromptItem[];
-  aspectRatio: AssetAspectRatio;
+  aspectRatio?: AssetAspectRatio;
+  viewPreset?: PortraitViewPresetId;
   isZh: boolean;
   promptSettings?: PromptTemplateSettings;
   videoType?: PromptVideoTypeScope;
   agentId?: PromptAgentScope;
 }): string {
+  const viewId: PortraitViewPresetId = params.viewPreset ?? 'half_front';
+  const viewDef = PORTRAIT_VIEW_PRESETS[viewId];
+  const aspectRatio = params.aspectRatio ?? viewDef.recommendedAspectRatio;
+  const effectiveRaw =
+    params.rawPrompt.trim() ||
+    (params.isZh ? viewDef.defaultDeriveInstructionZh : viewDef.defaultDeriveInstructionEn);
+
   return renderPromptTemplate(
     'asset_portrait_ref',
     {
-      aspectRatio: params.aspectRatio,
+      aspectRatio,
+      viewFramingRule: params.isZh ? viewDef.framingRuleZh : viewDef.framingRuleEn,
       reverseSection: formatReverseSection(params.references, params.reverseItems),
-      rawPrompt: params.rawPrompt.trim(),
+      rawPrompt: effectiveRaw,
       referenceCount: String(params.references.length),
       outputLanguage: params.isZh ? '简体中文' : 'English',
     },

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type AssetAspectRatio } from './assets.js';
 import { PresetIdSchema, type PresetId } from './presets.js';
 import { AgentCliProviderSchema, type AgentCliProvider } from './settings.js';
 
@@ -48,6 +49,133 @@ export const PROMPT_WORK_ITEM_IDS: readonly PromptWorkItemId[] = [
 
 export const DEFAULT_PORTRAIT_NEGATIVE_PROMPT =
   '三视图, 多视角, 分栏拼图, 拼贴边框, 文字水印, 多余人物, 杂乱背景, 家具背景, 手持杂物, 畸形手指, 多指, 塑料感皮肤, 过度磨皮, 强硬阴影, 过曝高光, 广角畸变, 模糊失焦, multi-view turnaround sheet, split panels, collage, text labels';
+
+export const PortraitViewPresetIdSchema = z.enum([
+  'half_front',
+  'closeup',
+  'full_front',
+  'side_45',
+]);
+export type PortraitViewPresetId = z.infer<typeof PortraitViewPresetIdSchema>;
+
+export const PORTRAIT_VIEW_PRESET_IDS: readonly PortraitViewPresetId[] = [
+  'half_front',
+  'closeup',
+  'full_front',
+  'side_45',
+] as const;
+
+export interface PortraitViewPresetDefinition {
+  id: PortraitViewPresetId;
+  labelZh: string;
+  labelEn: string;
+  shortTagZh: string;
+  shortTagEn: string;
+  roleHintZh: string;
+  roleHintEn: string;
+  recommendedAspectRatio: AssetAspectRatio;
+  assetTag: string;
+  /** Framing & pose rule injected into `{{viewFramingRule}}`. */
+  framingRuleZh: string;
+  framingRuleEn: string;
+  /** Default description used when deriving this view from an existing master portrait with empty prompt. */
+  defaultDeriveInstructionZh: string;
+  defaultDeriveInstructionEn: string;
+  extraNegative?: string;
+}
+
+/**
+ * Episodic drama (剧集) standard 4-view casting portrait pack validated on MiniMax-H3 (V78 Ref2VA):
+ * 1. `half_front` (9:16): Master anchor & single-slot workhorse (80% medium/multi-character shots)
+ * 2. `closeup` (3:4): High-density facial anchor (paired with `full_front` as the Golden Pair)
+ * 3. `full_front` (9:16): Full head-to-toe proportions, skirt/pants & footwear anchor
+ * 4. `side_45` (9:16): 45°–60° three-quarter side profile for head-turn / OTS / profile scenes
+ */
+export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPresetDefinition> = {
+  half_front: {
+    id: 'half_front',
+    labelZh: '正面七分半身',
+    labelEn: 'Front 3/4 Portrait',
+    shortTagZh: '主卡',
+    shortTagEn: 'Master',
+    roleHintZh: '选角主锚点 · 常规中近景与多人戏单图主力（1 槽最快）',
+    roleHintEn: 'Master casting anchor & fastest 1-slot workhorse for medium/group shots',
+    recommendedAspectRatio: '9:16',
+    assetTag: '定妆主卡',
+    framingRuleZh:
+      '正面七分半身主定妆照（头顶适度留白至大腿中上部）：画面中仅有一名人物居中正面站立、平视直视镜头、表情平和自然闭唇，双臂自然放松垂于身体两侧且双手完全空手，清晰呈现五官特征、发型、上下装面料肌理剪裁、自然褶皱与固定配饰。',
+    framingRuleEn:
+      'Front-facing 3/4 portrait (moderate headroom down to mid-thigh): single centered person standing naturally facing camera at eye level with a calm closed-lip neutral expression, arms relaxed naturally at sides with completely empty hands, clearly showing facial features, hairstyle, upper/lower outfit fabric drape, and fixed accessories.',
+    defaultDeriveInstructionZh:
+      '严格保持图1人物五官骨相、发型、妆容与服饰配饰完全一致，重构为标准正面七分半身主定妆照',
+    defaultDeriveInstructionEn:
+      'Keep the exact facial identity, hair, makeup, and outfit from image 1, framed as a standard front 3/4 casting portrait',
+  },
+  closeup: {
+    id: 'closeup',
+    labelZh: '正面面部特写',
+    labelEn: 'Face Close-up',
+    shortTagZh: '特写',
+    shortTagEn: 'Close-up',
+    roleHintZh: '与全身图组成「黄金双图」，死锁近景五官与瞳色（勿单挂演全景）',
+    roleHintEn: 'Pairs with full-body as the Golden Pair for razor-sharp close-up identity',
+    recommendedAspectRatio: '3:4',
+    assetTag: '面部特写',
+    framingRuleZh:
+      '正面高清面部特写定妆照（头顶适度留白至锁骨与肩部）：单一人物居中正面平视直视镜头、表情平和自然闭唇，高分辨率清晰刻画五官骨相、瞳色与眉眼细节、真实毛孔雾面肤质、发际线与自然分缕发丝、耳饰及领口剪裁。',
+    framingRuleEn:
+      'Front-facing high-detail facial close-up (moderate headroom to collarbone and shoulders): single centered person looking straight at camera at eye level with calm closed-lip expression, crisp facial structure, iris detail, natural matte skin pores, hairline and separated strands, earrings, and collar detail.',
+    defaultDeriveInstructionZh:
+      '严格保持图1人物完全一致的五官骨相、瞳色、眉形、唇形、发型、耳饰与领口细节，生成高清正面面部特写定妆照',
+    defaultDeriveInstructionEn:
+      'Preserve the exact facial structure, eyes, brows, lips, hair, earrings, and collar from image 1 in a tight front facial close-up',
+  },
+  full_front: {
+    id: 'full_front',
+    labelZh: '正面全身照',
+    labelEn: 'Full-Body Front',
+    shortTagZh: '全身',
+    shortTagEn: 'Full',
+    roleHintZh: '锁定身高头身比、裙长/裤型与鞋履，与特写组成主角「黄金双图」',
+    roleHintEn: 'Locks full body proportions, hemline, and footwear; pairs with close-up',
+    recommendedAspectRatio: '9:16',
+    assetTag: '正面全身',
+    framingRuleZh:
+      '正面全身高清定妆照（头顶与脚底均留白完整入画，严禁裁切鞋履或头部）：单一人物自然直立正面平视镜头、表情平和自然闭唇，双臂自然放松垂于身体两侧且双手完全空手，完整呈现真实头身比例、上装下装版型长度、腿部比例与完整鞋履款式。',
+    framingRuleEn:
+      'Full-body front standing portrait (clean headroom and full footwear visible with floor margin, never cropping feet): single person standing naturally facing camera with calm closed-lip expression, arms relaxed at sides with empty hands, clearly showing full proportions, complete outfit, and shoes.',
+    defaultDeriveInstructionZh:
+      '严格保持图1人物五官、发型、上装、下装与腕表耳饰完全一致，延展为头脚完整入画的正面全身定妆照，搭配协调简约鞋履',
+    defaultDeriveInstructionEn:
+      'Preserve the exact face, hair, top, bottom, and accessories from image 1 and extend into a full head-to-toe front standing portrait with matching footwear',
+    extraNegative: '裁切脚部, 裁切头部, cropped feet, cut off shoes',
+  },
+  side_45: {
+    id: 'side_45',
+    labelZh: '45° 斜侧半身',
+    labelEn: '45° Side Profile',
+    shortTagZh: '侧颜',
+    shortTagEn: 'Side 45°',
+    roleHintZh: '锁定侧脸鼻梁/下颌/卷发层次，转头看窗与过肩 OTS 戏按需挂载',
+    roleHintEn: 'Locks nose bridge, jawline, and hair drape for head-turn & OTS scenes',
+    recommendedAspectRatio: '9:16',
+    assetTag: '斜侧半身',
+    framingRuleZh:
+      '45° 至 60° 斜侧半身高清定妆照（头顶适度留白至大腿中上部）：单一人物身体与头部自然向一侧转约 50° 展现清晰侧脸鼻梁、颧骨、下颌轮廓线与侧后方发型垂坠层次，表情平和自然闭唇，双臂自然垂于身侧且双手完全空手，清晰呈现侧身服装剪裁与袖口腕表细节。',
+    framingRuleEn:
+      '45°–60° three-quarter side profile portrait (headroom to mid-thigh): single person turned ~50° obliquely showing clear nose bridge, cheekbone, jawline contour, and flowing hair drape, calm closed-lip expression, arms relaxed at sides with empty hands, showing side garment fit and cuff/watch details.',
+    defaultDeriveInstructionZh:
+      '严格保持图1人物五官脸型、发型发色、耳饰、上装、下装与腕表完全一致，拍摄向右侧身约50°的清晰斜侧半身定妆照',
+    defaultDeriveInstructionEn:
+      'Preserve the exact identity, hair, outfit, and accessories from image 1 in a crisp 50° three-quarter side profile portrait',
+  },
+};
+
+export const DRAMA_DERIVE_VIEW_IDS: readonly PortraitViewPresetId[] = [
+  'closeup',
+  'full_front',
+  'side_45',
+] as const;
 
 export function isCharacterPortraitCategory(categoryId: string): boolean {
   return categoryId === 'makeup' || categoryId === 'characters';
@@ -257,22 +385,23 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     group: 'asset',
     titleZh: '人物定妆照直出补全（免 AI 强化）',
     titleEn: 'Character Casting Portrait Direct Completion',
-    descZh: '当入库分类为「定妆照 / 演员与角色」且用户直接点击生成（未走 AI 强化）时，自动补全单人正面纯灰背景高清定妆照规范，直接提交给 Qwen-Image 2.1。',
-    descEn: 'Automatically wraps user input into a standardized single-view neutral-gray casting portrait prompt when generating directly without AI enhancement.',
+    descZh: '当入库分类为「定妆照 / 演员与角色」且用户直接点击生成（未走 AI 强化）时，按所选剧集视角（七分半身主卡 / 面部特写 / 正面全身 / 45°斜侧）自动补全纯灰背景单视角定妆照规范，直接提交给 Qwen-Image 2.1。',
+    descEn: 'Automatically wraps user input into a standardized single-view neutral-gray casting portrait prompt for the chosen drama view when generating directly without AI enhancement.',
     outputFormat: 'plain',
     guidanceDomain: 'asset',
     usesReferenceImages: true,
     skipAgentAdapter: true,
     variables: [
-      { name: 'aspectRatio', descZh: '目标画幅（默认 9:16 竖屏）', descEn: 'Target aspect ratio (default 9:16)', required: true },
+      { name: 'aspectRatio', descZh: '目标画幅（主卡/全身/斜侧 9:16，特写 3:4）', descEn: 'Target aspect ratio', required: true },
+      { name: 'viewFramingRule', descZh: '所选剧集视角构图与姿态规范', descEn: 'Selected drama portrait view framing & pose rule', required: true },
       { name: 'referencePrefix', descZh: '参考图一致性前缀（有参考图时自动填充）', descEn: 'Reference consistency prefix when refs exist' },
       { name: 'rawPrompt', descZh: '用户输入的人物设定描述', descEn: 'User raw character description', required: true },
       { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
     ],
     defaultTemplate: [
-      '单人正面高清影视定妆照（{{aspectRatio}} 竖屏单视角写实人像，严禁三视图、多视角拼图或分栏边框）。',
+      '单人高清影视定妆照（{{aspectRatio}} 竖屏单视角写实人像，严禁三视图、多视角拼图或分栏边框）。',
       '{{referencePrefix}}人物与造型设定：{{rawPrompt}}。',
-      '构图与姿态：画面中仅有一名人物居中正面站立、平视直视镜头、神态自然从容，景别为头顶适度留白至大腿中上部的七分半身人像，双臂自然放松垂于身体两侧且双手完全空手，清晰呈现五官特征、发型、上下装面料质感剪裁、自然褶皱与固定配饰。',
+      '视角与构图规范：{{viewFramingRule}}',
       '背景与布光：纯色均匀浅中性灰无缝棚拍背景，无杂物与强烈阴影；大面积柔和漫射棚拍主光与均匀补光，面部、脸颊至颈部明暗过渡平滑柔和、低反差真实电影动态范围，保留自然毛孔雾面肤质与轻盈自然分缕的细发丝，85mm 电影人像镜头光学质感，无塑料光泽与过度磨皮。',
       '{{videoTypeGuidance}}',
     ].join('\n'),
@@ -283,41 +412,43 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     group: 'asset',
     titleZh: '人物定妆照提示词重构（文生图 AI 强化）',
     titleEn: 'Character Casting Portrait Prompt Architect (Text-to-Image)',
-    descZh: '当入库分类为「定妆照 / 演员与角色」且无参考图点击「AI 强化」时自动调用，将简短人物设定重构为标准单人正面高清定妆照提示词。',
-    descEn: 'Rewrites a brief character description into a cinema-grade single-view neutral-gray casting portrait prompt.',
+    descZh: '当入库分类为「定妆照 / 演员与角色」且无参考图点击「AI 强化」时自动调用，按所选剧集视角将简短人物设定重构为标准单视角高清定妆照提示词。',
+    descEn: 'Rewrites a brief character description into a cinema-grade single-view neutral-gray casting portrait prompt for the chosen drama view.',
     outputFormat: 'json',
     guidanceDomain: 'asset',
     usesReferenceImages: false,
     variables: [
-      { name: 'aspectRatio', descZh: '目标画幅（默认 9:16）', descEn: 'Target aspect ratio', required: true },
+      { name: 'aspectRatio', descZh: '目标画幅', descEn: 'Target aspect ratio', required: true },
+      { name: 'viewFramingRule', descZh: '所选剧集视角构图与姿态规范', descEn: 'Selected drama portrait view framing & pose rule', required: true },
       { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
       { name: 'rawPrompt', descZh: '用户输入的人物设定描述', descEn: 'User raw character description', required: true },
       { name: 'outputLanguage', descZh: '输出语言（简体中文 / English）', descEn: 'Target output language', required: true },
     ],
     defaultTemplate: [
       '你是资深影视选角摄影指导与 Qwen-Image 2.1 人物定妆照提示词架构师。',
-      '请根据用户提供的人物设定，重构为一张可直接作为后续视频生成（MiniMax-H3）角色身份锚点的【单人正面高清影视定妆照】专业提示词。',
+      '请根据用户提供的人物设定，重构为一张可直接作为剧集视频生成（MiniMax-H3）角色身份锚点的【单人高清影视定妆照】专业提示词。',
       '',
       '目标画幅：{{aspectRatio}}',
+      '指定视角构图要求：{{viewFramingRule}}',
       '{{videoTypeGuidance}}',
       '',
       '【用户人物设定】',
       '{{rawPrompt}}',
       '',
       '定妆照核心规范（必须严格遵守）：',
-      '1. 单人单视角构图（严禁三视图）：画面中只能出现一位人物、单一连续正面视角，严禁生成三视图、多视角拼图、分栏线、边框或文字标注。采用竖屏七分半身构图（头顶留白适中，取景至大腿中上部），人物居中正面站立、平视直视镜头、表情平和自然。',
+      '1. 单人单视角构图（严禁三视图）：画面中只能出现一位人物、严格遵循上方「指定视角构图要求」，严禁生成三视图、多视角拼图、分栏线、边框或文字标注；表情平和自然闭唇（不露齿大笑），便于后续 H3 自然驱动各类情绪与对白。',
       '2. 纯净浅灰无缝背景：使用均匀干净的浅中性灰（soft neutral gray）无影棚无缝背景，零家具、零室内场景干扰、零杂乱阴影，确保后续视频生成模型能纯净提取人物身份而不被背景光色污染。',
       '3. 柔光写实肤质与发丝：采用大面积柔和漫射棚拍主光 + 均匀柔光补光，面部、颧骨、下颌与颈部的明暗过渡平滑柔和、保持低反差电影级动态范围；刻画真实毛孔雾面肤质与自然分缕、轻盈蓬松的细发丝，严禁塑料 CG 光泽、油亮反光、过度磨皮或硬切暗部阴影。',
-      '4. 自然垂手与空手基准：明确描述双臂自然放松垂于身体两侧、双手自然舒展且完全空手（不拿手机/文件/包等杂物，除非用户明确指定），清晰展现手部自然比例与腕表/耳饰等固定小配饰，为后续视频生成提供高质量人体与手部锚点。',
-      '5. 服装质感具象化：细化上装与下装的面料材质（如真丝微光、精纺羊毛、棉麻织纹）、版型剪裁、领口袖口与自然垂坠褶皱，忠实保留用户的年龄、气质、发型、发色与穿搭设定。',
+      '4. 自然垂手与空手基准（非特写视角时）：双臂自然放松垂于身体两侧、双手自然舒展且完全空手（不插兜、不抱臂、不拿手机/文件等杂物），清晰展现手部自然比例与腕表/耳饰等固定配饰。',
+      '5. 服装质感具象化：细化上装与下装的面料材质（如真丝微光、精纺羊毛、棉麻织纹）、版型剪裁、领口袖口与自然垂坠褶皱，全身视角须交代协调鞋履，忠实保留用户的年龄、气质、发型、发色与穿搭设定。',
       '6. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
       '7. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–260 字；negativePrompt 必须排除三视图、多视角分栏、杂乱背景、塑料肤质与手部畸变（20–70 字）。',
       '',
       '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
       '{',
-      '  "intentAnalysis": "2-3句简明定妆照设计策略（人物特征、造型面料、布光与构图定位）",',
+      '  "intentAnalysis": "2-3句简明定妆照设计策略（人物特征、造型面料、布光与指定视角定位）",',
       '  "referenceBreakdown": [],',
-      '  "polishedPrompt": "最终可直接用于生图的完整单人正面定妆照提示词",',
+      '  "polishedPrompt": "最终可直接用于生图的完整单视角定妆照提示词",',
       '  "negativePrompt": "精准负向排除词"',
       '}',
     ].join('\n'),
@@ -328,13 +459,14 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     group: 'asset',
     titleZh: '人物定妆照提示词重构（参考图 AI 强化）',
     titleEn: 'Character Casting Portrait Prompt Architect (Reference-to-Image)',
-    descZh: '当入库分类为「定妆照 / 演员与角色」且附带参考图（如人脸照、服装参考或旧三视图）点击「AI 强化」时自动调用，保持角色一致性并重构为纯灰背景单人正面标准定妆照。',
-    descEn: 'Preserves character identity/wardrobe from attached references while rebuilding a clean single-view neutral-gray casting portrait.',
+    descZh: '当入库分类为「定妆照 / 演员与角色」且附带参考图（如主卡定妆照派生特写/全身/45°斜侧，或换装/人脸参考）点击「AI 强化」时自动调用。',
+    descEn: 'Preserves character identity/wardrobe from attached references while generating the selected drama casting portrait view.',
     outputFormat: 'json',
     guidanceDomain: 'asset',
     usesReferenceImages: true,
     variables: [
-      { name: 'aspectRatio', descZh: '目标画幅（默认 9:16）', descEn: 'Target aspect ratio', required: true },
+      { name: 'aspectRatio', descZh: '目标画幅', descEn: 'Target aspect ratio', required: true },
+      { name: 'viewFramingRule', descZh: '所选剧集视角构图与姿态规范', descEn: 'Selected drama portrait view framing & pose rule', required: true },
       { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
       { name: 'reverseSection', descZh: 'Stage 1 参考图反推分析正文', descEn: 'Stage 1 reverse-prompt analysis', required: true },
       { name: 'rawPrompt', descZh: '用户自然语言定妆照需求', descEn: 'User raw portrait instruction', required: true },
@@ -342,10 +474,11 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       { name: 'outputLanguage', descZh: '输出语言（简体中文 / English）', descEn: 'Target output language', required: true },
     ],
     defaultTemplate: [
-      '你是资深影视选角摄影指导与 Qwen-Image 2.1 参考图定妆照提示词总架构师（Stage 2：参考图综合重构为标准单人定妆照）。',
-      '请结合下方「参考图反推结果」与「用户的定妆照需求」，保持核心人物身份/指定服装的一致性，并统一重构为可直接用于后续视频生成（MiniMax-H3）的【单人正面高清影视定妆照】。',
+      '你是资深影视选角摄影指导与 Qwen-Image 2.1 参考图定妆照提示词总架构师（Stage 2：参考图综合重构为剧集标准单视角定妆照）。',
+      '请结合下方「参考图反推结果」与「用户的定妆照需求」，保持核心人物身份/指定服装的一致性，并严格按指定视角重构为可直接用于后续剧集视频生成（MiniMax-H3）的【单人高清影视定妆照】。',
       '',
       '目标画幅：{{aspectRatio}}',
+      '指定视角构图要求：{{viewFramingRule}}',
       '{{videoTypeGuidance}}',
       '',
       '【参考图反推分析】',
@@ -355,20 +488,20 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '{{rawPrompt}}',
       '',
       '参考图定妆照重构铁律（必须严格遵守）：',
-      '1. 必须在 polishedPrompt 中明确使用「图1」至「图{{referenceCount}}」指代对应参考图（如保持图1人物五官骨相与神态，穿着图2服装等），严禁编造不存在的图片编号。',
-      '2. 强制剥离原图杂乱场景与三视图格式：无论参考图原本是生活照、带复杂背景的剧照还是多格三视图，必须明确声明完全舍弃原图背景、强色偏光影与多视角分栏线，仅提取人物身份/指定造型并重构为【单一人物、单一连续正面视角】的标准定妆照。',
-      '3. 标准构图与纯净背景：竖屏七分半身构图（头顶留白适中至大腿中上部），人物居中正面站立直视镜头、表情自然从容，双臂自然放松垂于身体两侧且双手完全空手；背景统一为纯色均匀浅中性灰无影棚无缝背景，零杂物干扰。',
+      '1. 必须在 polishedPrompt 中明确使用「图1」至「图{{referenceCount}}」指代对应参考图（如严格保持图1人物五官骨相、发型、耳饰与服装，或穿着图2服装），严禁编造不存在的图片编号。',
+      '2. 强制剥离原图杂乱场景与三视图格式：无论参考图原本是生活照、带复杂背景的剧照还是多格三视图，必须明确声明完全舍弃原图背景、强色偏光影与多视角分栏线，仅提取人物身份/指定造型并严格按照上方「指定视角构图要求」重构为单一连续视角的标准定妆照。',
+      '3. 纯净背景与一致姿态：背景统一为纯色均匀浅中性灰无影棚无缝背景，零杂物干扰；表情平和自然闭唇；非特写视角保持双臂自然放松垂于体侧、双手完全空手，全身视角确保头顶与鞋底完整入画。',
       '4. 柔光写实肤质与自然发丝：统一重构为大面积柔和漫射棚拍主光与均匀补光，面部至颈部明暗过渡平滑柔和、低反差电影动态范围，保留真实毛孔雾面肤质与自然分缕的细发丝，完整呈现服装面料纹理、剪裁褶皱与固定配饰，杜绝塑料 CG 感与过曝/死黑。',
       '5. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
       '6. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–260 字；negativePrompt 必须排除三视图、多视角分栏、杂乱背景、塑料肤质与手部畸变（20–70 字）。',
       '',
       '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
       '{',
-      '  "intentAnalysis": "2-3句简明重构策略（保留哪些参考图身份/服装锚点、如何统一为纯灰背景单人定妆照）",',
+      '  "intentAnalysis": "2-3句简明重构策略（保留哪些参考图身份/服装锚点、如何按目标视角统一为纯灰背景单人定妆照）",',
       '  "referenceBreakdown": [',
       '    { "ref": "图1", "summary": "提取并采纳的核心参考特征（20-45字）" }',
       '  ],',
-      '  "polishedPrompt": "最终可直接用于生图的完整单人正面定妆照提示词",',
+      '  "polishedPrompt": "最终可直接用于生图的完整单视角定妆照提示词",',
       '  "negativePrompt": "精准负向排除词"',
       '}',
     ].join('\n'),

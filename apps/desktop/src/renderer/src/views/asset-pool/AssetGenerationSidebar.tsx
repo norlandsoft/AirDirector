@@ -31,6 +31,9 @@ import { useAppStore } from '../../stores/useAppStore';
 import type { CategoryOption } from './AssetLibraryBrowser';
 import {
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
+  DRAMA_DERIVE_VIEW_IDS,
+  PORTRAIT_VIEW_PRESETS,
+  PORTRAIT_VIEW_PRESET_IDS,
   buildPortraitDirectPrompt,
   buildPortraitReferenceSynthesisInstruction,
   buildPortraitTextOptimizeInstruction,
@@ -40,6 +43,7 @@ import {
   isCharacterPortraitCategory,
   parseOptimizeResult,
   parseReversePromptResult,
+  type PortraitViewPresetId,
   type ReversePromptItem,
 } from './assetPromptOptimizer';
 
@@ -107,13 +111,22 @@ export function AssetGenerationSidebar({
   const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
   const [targetCategory, setTargetCategory] = useState<string>(defaultCategory);
   const isPortraitCategory = isCharacterPortraitCategory(targetCategory);
+  const [portraitView, setPortraitView] = useState<PortraitViewPresetId>('half_front');
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [showNegative, setShowNegative] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>(() =>
-    isCharacterPortraitCategory(defaultCategory) ? '9:16' : '16:9'
+    isCharacterPortraitCategory(defaultCategory)
+      ? PORTRAIT_VIEW_PRESETS.half_front.recommendedAspectRatio
+      : '16:9'
   );
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
+  const [batchDeriveProgress, setBatchDeriveProgress] = useState<{
+    current: number;
+    total: number;
+    label: string;
+  } | null>(null);
+  const batchDeriveCancelledRef = useRef(false);
 
   const globalTasks = useAppStore((s) => s.tasks);
   const activeGlobalAssetTask =
@@ -131,15 +144,25 @@ export function AssetGenerationSidebar({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [history, setHistory] = useState<GenerateAssetImg2ImgResult[]>([]);
 
-  const generating = submittingLocal || Boolean(activeGlobalAssetTask);
-  const displayProgress = activeGlobalAssetTask
+  const generating = submittingLocal || Boolean(activeGlobalAssetTask) || Boolean(batchDeriveProgress);
+  const displayProgress = batchDeriveProgress
     ? {
-        message: activeGlobalAssetTask.message || (isZh ? '生成中…' : 'Generating…'),
-        percent: activeGlobalAssetTask.percent,
+        message: `${batchDeriveProgress.label} (${batchDeriveProgress.current}/${batchDeriveProgress.total})${
+          progress?.message ? ` · ${progress.message}` : ''
+        }`,
+        percent: Math.round(
+          (((batchDeriveProgress.current - 1) * 100 + (progress?.percent ?? 10)) /
+            batchDeriveProgress.total)
+        ),
       }
-    : progress
-      ? { message: progress.message, percent: progress.percent }
-      : null;
+    : activeGlobalAssetTask
+      ? {
+          message: activeGlobalAssetTask.message || (isZh ? '生成中…' : 'Generating…'),
+          percent: activeGlobalAssetTask.percent,
+        }
+      : progress
+        ? { message: progress.message, percent: progress.percent }
+        : null;
 
   // AI 2-stage prompt optimizer state (Stage 1: Reference reverse-prompt -> Stage 2: Synthesis & strengthening)
   const [polishing, setPolishing] = useState(false);
@@ -177,9 +200,20 @@ export function AssetGenerationSidebar({
     if (isPortraitCategory !== prev) {
       prevPortraitCategoryRef.current = isPortraitCategory;
       portraitEnhancedRef.current = false;
-      setAspectRatio(isPortraitCategory ? '9:16' : '16:9');
+      if (isPortraitCategory) {
+        setPortraitView('half_front');
+        setAspectRatio(PORTRAIT_VIEW_PRESETS.half_front.recommendedAspectRatio);
+      } else {
+        setAspectRatio('16:9');
+      }
     }
   }, [isPortraitCategory]);
+
+  const handleSelectPortraitView = (viewId: PortraitViewPresetId): void => {
+    setPortraitView(viewId);
+    portraitEnhancedRef.current = false;
+    setAspectRatio(PORTRAIT_VIEW_PRESETS[viewId].recommendedAspectRatio);
+  };
 
   // Load enabled workstations
   const loadWorkstations = async (): Promise<void> => {
@@ -301,7 +335,7 @@ export function AssetGenerationSidebar({
     }
 
     const original = prompt.trim();
-    if (!original) {
+    if (!original && !(isPortraitCategory && references.length > 0)) {
       setErrorText(
         isZh
           ? '请先输入自然语言描述后再使用 AI 强化。'
@@ -395,6 +429,7 @@ export function AssetGenerationSidebar({
               references: refMetas,
               reverseItems,
               aspectRatio,
+              viewPreset: portraitView,
               isZh,
               promptSettings,
               videoType: effectiveVideoType,
@@ -403,6 +438,7 @@ export function AssetGenerationSidebar({
           : buildPortraitTextOptimizeInstruction({
               rawPrompt: original,
               aspectRatio,
+              viewPreset: portraitView,
               isZh,
               promptSettings,
               videoType: effectiveVideoType,
@@ -516,30 +552,54 @@ export function AssetGenerationSidebar({
 
   const activeWorkflowId: 'G01' | 'G02' = references.length > 0 ? 'G02' : 'G01';
 
+  const resolveEnabledWorkstationId = async (): Promise<string | null> => {
+    const bridge = window.airDirector;
+    if (!bridge) return null;
+    if (selectedWorkstationId) return selectedWorkstationId;
+    try {
+      const latest = (await bridge.listWorkstations()).filter((w) => w.enabled);
+      setWorkstations(latest);
+      const picked = latest.find((w) => w.isDefault) ?? latest[0];
+      if (picked) {
+        setSelectedWorkstationId(picked.id);
+        return picked.id;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const buildPayloadRefs = (): AssetImg2ImgReference[] =>
+    references.map((r) => {
+      if (r.kind === 'local_file') {
+        return { kind: 'local_file', absPath: r.absPath!, fileName: r.fileName };
+      }
+      return { kind: r.kind, relPath: r.relPath!, fileName: r.fileName };
+    });
+
+  const deriveBaseActorTitle = (): string => {
+    const firstRefTitle = references[0]?.title?.trim();
+    if (firstRefTitle) {
+      return firstRefTitle
+        .replace(/\s*[·\-—]\s*(?:正面七分半身|正面面部特写|面部特写|正面全身照?|45°\s*斜侧半身|斜侧半身|定妆主卡)$/i, '')
+        .trim();
+    }
+    const snippet = prompt.trim().replace(/\s+/g, ' ').slice(0, 18);
+    return snippet || (isZh ? '角色定妆' : 'Character');
+  };
+
   const handleGenerate = async (): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || generating || polishing) return;
 
-    if (!prompt.trim()) {
+    const canDeriveEmpty = isPortraitCategory && references.length > 0;
+    if (!prompt.trim() && !canDeriveEmpty) {
       setErrorText(isZh ? '请输入生图提示词。' : 'Please enter a prompt.');
       return;
     }
 
-    let wsId = selectedWorkstationId;
-    if (!wsId) {
-      try {
-        const latest = (await bridge.listWorkstations()).filter((w) => w.enabled);
-        setWorkstations(latest);
-        const picked = latest.find((w) => w.isDefault) ?? latest[0];
-        if (picked) {
-          wsId = picked.id;
-          setSelectedWorkstationId(picked.id);
-        }
-      } catch {
-        // ignore
-      }
-    }
-
+    const wsId = await resolveEnabledWorkstationId();
     if (!wsId) {
       setErrorText(
         isZh
@@ -549,13 +609,7 @@ export function AssetGenerationSidebar({
       return;
     }
 
-    const payloadRefs: AssetImg2ImgReference[] = references.map((r) => {
-      if (r.kind === 'local_file') {
-        return { kind: 'local_file', absPath: r.absPath!, fileName: r.fileName };
-      }
-      return { kind: r.kind, relPath: r.relPath!, fileName: r.fileName };
-    });
-
+    const payloadRefs = buildPayloadRefs();
     const jobId = `${activeWorkflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     setActiveJobId(jobId);
     setSubmittingLocal(true);
@@ -564,21 +618,30 @@ export function AssetGenerationSidebar({
     const { promptSettings, activeProject } = useAppStore.getState();
     let effectivePrompt = prompt.trim();
     let effectiveNegative = negativePrompt.trim();
+    const viewDef = PORTRAIT_VIEW_PRESETS[portraitView];
+    let effectiveTitle: string | undefined;
+    let effectiveTags: string[] | undefined;
 
     if (isPortraitCategory) {
+      effectiveTags = [viewDef.assetTag];
+      effectiveTitle = `${deriveBaseActorTitle()} · ${isZh ? viewDef.labelZh : viewDef.labelEn}`;
       if (!portraitEnhancedRef.current) {
         const completed = buildPortraitDirectPrompt({
           rawPrompt: effectivePrompt,
           aspectRatio,
+          viewPreset: portraitView,
           referenceCount: payloadRefs.length,
           existingNegativePrompt: effectiveNegative,
+          isZh,
           promptSettings,
           videoType: activeProject?.preset ?? 'default',
         });
         effectivePrompt = completed.prompt;
         effectiveNegative = completed.negativePrompt;
       } else if (!effectiveNegative) {
-        effectiveNegative = DEFAULT_PORTRAIT_NEGATIVE_PROMPT;
+        effectiveNegative = viewDef.extraNegative
+          ? `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${viewDef.extraNegative}`
+          : DEFAULT_PORTRAIT_NEGATIVE_PROMPT;
       }
     }
 
@@ -588,7 +651,7 @@ export function AssetGenerationSidebar({
       percent: 4,
       message: isZh
         ? isPortraitCategory
-          ? `已自动应用定妆照规范，正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
+          ? `已自动应用「${viewDef.labelZh}」定妆规范，正在准备生成…`
           : `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
         : 'Preparing generation job…',
     });
@@ -604,6 +667,8 @@ export function AssetGenerationSidebar({
         references: payloadRefs,
         aspectRatio,
         upscale4k,
+        ...(effectiveTitle ? { title: effectiveTitle } : {}),
+        ...(effectiveTags ? { tags: effectiveTags } : {}),
       });
       setHistory((prev) => [result, ...prev.slice(0, 9)]);
       onGenerated(result);
@@ -619,7 +684,102 @@ export function AssetGenerationSidebar({
     }
   };
 
+  /**
+   * One-click episodic drama pack derivation: derives Close-up (3:4), Full-Body Front (9:16),
+   * and 45° Side Profile (9:16) sequentially from the attached master portrait reference(s).
+   */
+  const handleDeriveDramaPack = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || generating || polishing) return;
+    if (references.length === 0) {
+      setErrorText(
+        isZh
+          ? '请先将主定妆照添加到参考图（图1），再一键派生剧集全套视角。'
+          : 'Add your master portrait as Reference 1 before deriving the drama pack.'
+      );
+      return;
+    }
+
+    const wsId = await resolveEnabledWorkstationId();
+    if (!wsId) {
+      setErrorText(
+        isZh
+          ? '未配置可用的远程算力节点，请先前往「设置 → 算力工作站」添加 ComfyUI 节点。'
+          : 'No enabled workstation found. Please add a ComfyUI workstation in Settings.'
+      );
+      return;
+    }
+
+    const payloadRefs = buildPayloadRefs();
+    const { promptSettings, activeProject } = useAppStore.getState();
+    const baseActorTitle = deriveBaseActorTitle();
+    batchDeriveCancelledRef.current = false;
+    setSubmittingLocal(true);
+    setErrorText(null);
+
+    try {
+      for (let i = 0; i < DRAMA_DERIVE_VIEW_IDS.length; i += 1) {
+        if (batchDeriveCancelledRef.current) break;
+        const viewId = DRAMA_DERIVE_VIEW_IDS[i]!;
+        const viewDef = PORTRAIT_VIEW_PRESETS[viewId];
+        const jobId = `g02-pack-${viewId}-${Date.now().toString(36)}`;
+        setActiveJobId(jobId);
+        setBatchDeriveProgress({
+          current: i + 1,
+          total: DRAMA_DERIVE_VIEW_IDS.length,
+          label: isZh ? `派生剧集定妆 · ${viewDef.labelZh}` : `Deriving ${viewDef.labelEn}`,
+        });
+        setProgress({
+          jobId,
+          stage: 'queued',
+          percent: 6,
+          message: isZh ? `正在生成 ${viewDef.labelZh}…` : `Generating ${viewDef.labelEn}…`,
+        });
+
+        const completed = buildPortraitDirectPrompt({
+          rawPrompt: prompt.trim(),
+          aspectRatio: viewDef.recommendedAspectRatio,
+          viewPreset: viewId,
+          referenceCount: payloadRefs.length,
+          existingNegativePrompt: negativePrompt.trim(),
+          isZh,
+          promptSettings,
+          videoType: activeProject?.preset ?? 'default',
+        });
+
+        const result = await bridge.generateAssetImg2Img({
+          jobId,
+          scope,
+          workstationId: wsId,
+          category: targetCategory,
+          prompt: completed.prompt,
+          negativePrompt: completed.negativePrompt,
+          references: payloadRefs,
+          aspectRatio: completed.aspectRatio,
+          upscale4k,
+          title: `${baseActorTitle} · ${isZh ? viewDef.labelZh : viewDef.labelEn}`,
+          tags: [viewDef.assetTag],
+        });
+        setHistory((prev) => [result, ...prev.slice(0, 9)]);
+        onGenerated(result);
+      }
+    } catch (err) {
+      if (!batchDeriveCancelledRef.current) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const cleanMsg = rawMsg.replace(
+          /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i,
+          ''
+        );
+        setErrorText(cleanMsg || rawMsg);
+      }
+    } finally {
+      setBatchDeriveProgress(null);
+      setSubmittingLocal(false);
+    }
+  };
+
   const handleCancel = async (): Promise<void> => {
+    batchDeriveCancelledRef.current = true;
     const bridge = window.airDirector;
     const targetTaskId = activeGlobalAssetTask?.taskId ?? activeJobId;
     if (!bridge || !targetTaskId) return;
@@ -806,7 +966,10 @@ export function AssetGenerationSidebar({
               )}
               <button
                 type="button"
-                disabled={generating || (!polishing && !prompt.trim())}
+                disabled={
+                  generating ||
+                  (!polishing && !prompt.trim() && !(isPortraitCategory && references.length > 0))
+                }
                 onClick={() => void handlePolishPrompt()}
                 title={
                   polishing
@@ -842,13 +1005,76 @@ export function AssetGenerationSidebar({
             </div>
           </div>
           {isPortraitCategory && (
-            <div className="flex items-start gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-[10px] leading-relaxed text-blue-200">
-              <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-blue-400" />
-              <span>
+            <div className="space-y-2 rounded-xl border border-blue-500/30 bg-blue-500/8 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-200">
+                  <Sparkles className="h-3 w-3 text-blue-400" />
+                  <span>{isZh ? '剧集标准定妆视角（自动补全）' : 'Drama Casting Portrait View'}</span>
+                </span>
+                <span className="mono text-[10px] text-blue-300">
+                  {PORTRAIT_VIEW_PRESETS[portraitView].recommendedAspectRatio}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {PORTRAIT_VIEW_PRESET_IDS.map((vid) => {
+                  const def = PORTRAIT_VIEW_PRESETS[vid];
+                  const active = portraitView === vid;
+                  return (
+                    <button
+                      key={vid}
+                      type="button"
+                      disabled={generating || polishing}
+                      onClick={() => handleSelectPortraitView(vid)}
+                      className={`rounded-lg border px-2 py-1.5 text-left transition disabled:opacity-50 ${
+                        active
+                          ? 'border-blue-500/70 bg-blue-500/20 text-blue-100'
+                          : 'border-white/10 bg-[#10141d] text-slate-300 hover:border-white/20 hover:bg-white/5'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-[11px] font-medium">
+                          {isZh ? def.labelZh : def.labelEn}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded px-1 py-0.2 text-[9px] ${
+                            active
+                              ? 'bg-blue-500/30 text-blue-200'
+                              : 'bg-white/8 text-slate-400'
+                          }`}
+                        >
+                          {isZh ? def.shortTagZh : def.shortTagEn}
+                        </span>
+                      </div>
+                      <div className="mono mt-0.5 text-[9px] text-slate-400">
+                        {def.recommendedAspectRatio}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="text-[10px] leading-snug text-slate-300">
                 {isZh
-                  ? '定妆照规范已自动生效：无论是否点击「AI 强化」，均自动补全单人正面竖屏纯灰背景定妆照提示词（可在「设置 → 提示词管理」调整）。'
-                  : 'Casting Portrait preset active: single-view neutral-gray portrait prompt rules apply automatically with or without AI Enhance.'}
-              </span>
+                  ? PORTRAIT_VIEW_PRESETS[portraitView].roleHintZh
+                  : PORTRAIT_VIEW_PRESETS[portraitView].roleHintEn}
+              </div>
+
+              {references.length > 0 && (
+                <button
+                  type="button"
+                  disabled={generating || polishing}
+                  onClick={() => void handleDeriveDramaPack()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Sparkles className="h-3 w-3 text-emerald-300" />
+                  <span>
+                    {isZh
+                      ? '一键派生剧集其余 3 视角（特写 + 全身 + 45°斜侧）'
+                      : 'Derive Full Drama Pack (Close-up + Full + Side 45°)'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
           {references.length > 0 && (

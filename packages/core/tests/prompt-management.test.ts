@@ -6,6 +6,9 @@ import {
   DEFAULT_AGENT_ADAPTERS,
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DEFAULT_VIDEO_TYPE_GUIDANCE,
+  DRAMA_DERIVE_VIEW_IDS,
+  PORTRAIT_VIEW_PRESETS,
+  PORTRAIT_VIEW_PRESET_IDS,
   PROMPT_WORK_ITEM_CATALOG,
   PROMPT_WORK_ITEM_IDS,
   countPromptCustomizations,
@@ -301,7 +304,7 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
       promptSettings: settings,
       videoType: 'film',
     });
-    expect(direct.prompt).toContain('单人正面高清影视定妆照');
+    expect(direct.prompt).toContain('单人高清影视定妆照');
     expect(direct.prompt).toContain('9:16');
     expect(direct.prompt).toContain('图1');
     expect(direct.prompt).toContain('纯色均匀浅中性灰无缝棚拍背景');
@@ -310,10 +313,34 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(direct.prompt).not.toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
     expect(direct.negativePrompt).toBe(DEFAULT_PORTRAIT_NEGATIVE_PROMPT);
 
+    // Drama 4-view pack presets: close-up defaults to 3:4, full_front adds feet-crop guard, empty prompt auto-fills when deriving
+    expect(PORTRAIT_VIEW_PRESET_IDS).toEqual(['half_front', 'closeup', 'full_front', 'side_45']);
+    expect(DRAMA_DERIVE_VIEW_IDS).toEqual(['closeup', 'full_front', 'side_45']);
+
+    const derivedCloseup = buildPortraitDirectPrompt({
+      rawPrompt: '',
+      viewPreset: 'closeup',
+      referenceCount: 1,
+      promptSettings: settings,
+    });
+    expect(derivedCloseup.aspectRatio).toBe('3:4');
+    expect(derivedCloseup.prompt).toContain(PORTRAIT_VIEW_PRESETS.closeup.framingRuleZh);
+    expect(derivedCloseup.prompt).toContain(PORTRAIT_VIEW_PRESETS.closeup.defaultDeriveInstructionZh);
+
+    const derivedFull = buildPortraitDirectPrompt({
+      rawPrompt: '',
+      viewPreset: 'full_front',
+      referenceCount: 1,
+      promptSettings: settings,
+    });
+    expect(derivedFull.aspectRatio).toBe('9:16');
+    expect(derivedFull.negativePrompt).toContain('裁切脚部');
+
     // Direct generation preserves explicit user negative prompt
     const directCustomNeg = buildPortraitDirectPrompt({
       rawPrompt: '中年男侦探，深灰大衣',
       aspectRatio: '3:4',
+      viewPreset: 'half_front',
       referenceCount: 0,
       existingNegativePrompt: 'custom negative',
       promptSettings: settings,
@@ -324,12 +351,14 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     const textEnhance = buildPortraitTextOptimizeInstruction({
       rawPrompt: '30岁金发职场女性',
       aspectRatio: '9:16',
+      viewPreset: 'side_45',
       isZh: true,
       promptSettings: settings,
       videoType: 'ad',
       agentId: 'antigravity',
     });
-    expect(textEnhance).toContain('单人正面高清影视定妆照');
+    expect(textEnhance).toContain('单人高清影视定妆照');
+    expect(textEnhance).toContain(PORTRAIT_VIEW_PRESETS.side_45.framingRuleZh);
     expect(textEnhance).toContain(DEFAULT_VIDEO_TYPE_GUIDANCE.ad.assetGuidance);
     expect(textEnhance).toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
 

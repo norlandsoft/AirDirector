@@ -101,6 +101,37 @@ describe('H3 prompt optimizer & reference pre-flight diagnostics', () => {
       projectAssets: [],
     });
     expect(heavyDiags.map((d) => d.code)).toContain('many-refs-downgrade');
+
+    // Single close-up character portrait triggers warning; Golden Pair (close-up + full-body) clears it
+    const refCloseup = {
+      assetId: 'pa-cu',
+      source: 'local' as const,
+      sha256: 'sha_cu_001',
+      title: '女主 · 正面面部特写',
+      relPath: '01_brief/assets/makeup/cu.jpg',
+      role: 'character' as const,
+    };
+    const refFull = {
+      assetId: 'pa-full',
+      source: 'local' as const,
+      sha256: 'sha_full_002',
+      title: '女主 · 正面全身照',
+      relPath: '01_brief/assets/makeup/full.jpg',
+      role: 'character' as const,
+    };
+    const cuOnlyDiags = analyzeShotReferences({
+      shootMode: 'ingredients',
+      referenceAssets: [refCloseup, refScene],
+      projectAssets: [],
+    });
+    expect(cuOnlyDiags.map((d) => d.code)).toContain('closeup-only-character');
+
+    const goldenPairDiags = analyzeShotReferences({
+      shootMode: 'ingredients',
+      referenceAssets: [refCloseup, refFull, refScene],
+      projectAssets: [],
+    });
+    expect(goldenPairDiags.map((d) => d.code)).not.toContain('closeup-only-character');
   });
 
   it('collects ordered referenceFiles for both ingredients and frames modes', () => {

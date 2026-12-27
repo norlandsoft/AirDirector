@@ -64,6 +64,8 @@ export const PortraitViewPresetIdSchema = z.enum([
   'half_front',
   'closeup',
   'full_front',
+  'full_front_headless',
+  'full_back',
   'side_45',
 ]);
 export type PortraitViewPresetId = z.infer<typeof PortraitViewPresetIdSchema>;
@@ -72,6 +74,8 @@ export const PORTRAIT_VIEW_PRESET_IDS: readonly PortraitViewPresetId[] = [
   'half_front',
   'closeup',
   'full_front',
+  'full_front_headless',
+  'full_back',
   'side_45',
 ] as const;
 
@@ -123,24 +127,24 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
   },
   closeup: {
     id: 'closeup',
-    labelZh: '正面面部特写',
-    labelEn: 'Face Close-up',
-    shortTagZh: '特写',
-    shortTagEn: 'Close-up',
-    roleHintZh: '与全身图组成「黄金双图」，死锁近景五官与瞳色（勿单挂演全景）',
-    roleHintEn: 'Pairs with full-body as the Golden Pair for razor-sharp close-up identity',
+    labelZh: '正面胸部以上特写',
+    labelEn: 'Front Chest-Up Close-Up',
+    shortTagZh: '胸部特写',
+    shortTagEn: 'Chest-Up',
+    roleHintZh: '4:3:3 定妆母版左区（40%）：高密度锁定五官、发型、妆容、领口与胸部以上造型',
+    roleHintEn: '4:3:3 sheet Left Zone (40%): high-density anchor for face, hair, collar, and upper chest',
     recommendedAspectRatio: '3:4',
-    assetTag: '面部特写',
+    assetTag: '胸部以上特写',
     framingRuleZh:
-      '【紧构图正面头肩面部特写定妆照】画面严格裁切为头顶适度留白至锁骨与肩部上沿（面部占画面主体，严禁出现腰部以下、手臂、双手、裙裤、腿部或鞋履）：单一人物居中正面平视直视镜头、表情平和自然闭唇，头肩体态舒展挺拔、双肩柔和下沉不耸肩、颈部修长线条利落，高分辨率清晰刻画五官骨相、瞳色与眉眼细节、真实毛孔雾面肤质、发际线与自然分缕发丝、耳饰、项链及上衣领口剪裁。',
+      '【紧构图正面胸部以上特写定妆照】画面严格裁切为头顶适度留白至胸部位置（仅展示头部、五官、颈部、锁骨、双肩与胸部以上上衣细节，严禁出现腰部以下、腹部、双手、前臂、裙裤、腿部或鞋履；严禁裁切头部）：单一人物居中正面平视直视镜头、表情平和自然闭唇，头肩体态舒展挺拔、双肩柔和下沉不耸肩、颈部修长线条利落，高分辨率清晰刻画五官骨相、瞳色与眉眼细节、真实毛孔雾面肤质、发际线与自然分缕发丝、耳饰、项链及上衣领口/肩部/胸部剪裁纹理。',
     framingRuleEn:
-      '[Tight Front Head-and-Shoulders Close-Up] Strictly framed from moderate headroom down to collarbone and upper shoulders only (face fills the portrait frame; never show waist, arms, hands, skirt, pants, legs, or shoes): single centered person with poised upright head-and-shoulder posture, relaxed dropped shoulders, and clean elongated neckline, looking straight at camera at eye level with calm closed-lip expression, crisp facial structure, iris detail, natural matte skin pores, hairline and separated strands, earrings, necklace, and upper collar detail.',
+      '[Tight Front Chest-Up Bust Close-Up] Strictly framed from moderate headroom down to mid-chest / upper bust only (showing head, face, neck, collarbone, full shoulders, and upper-chest garment tailoring; never show waist, abdomen, forearms, hands, skirt, pants, legs, or shoes; never crop head): single centered person with poised upright head-and-shoulder posture, relaxed dropped shoulders, and clean elongated neckline, looking straight at camera at eye level with calm closed-lip expression, crisp facial structure, iris detail, natural matte skin pores, hairline and separated strands, earrings, necklace, collar, and upper-chest fabric detail.',
     defaultDeriveInstructionZh:
-      '严格保持图1人物完全一致的五官骨相、瞳色、眉形、唇形、发型、耳饰与领口细节，生成高清正面面部特写定妆照',
+      '严格保持图1人物完全一致的五官骨相、瞳色、眉形、唇形、发型、耳饰、项链与上衣领口及胸部以上细节，生成高清正面胸部以上特写定妆照',
     defaultDeriveInstructionEn:
-      'Preserve the exact facial structure, eyes, brows, lips, hair, earrings, and collar from image 1 in a tight front facial close-up',
+      'Preserve the exact facial structure, eyes, brows, lips, hair, earrings, necklace, collar, and upper-chest details from image 1 in a tight front chest-up close-up',
     extraNegative:
-      '全身照, 半身照, 腰部以下, 腿部, 膝盖, 脚踝, 脚部, 鞋子, 高跟鞋, 裙子下摆, 裤子, 手部, 手臂, 远景, full body, half body, waist down, legs, knees, ankles, feet, shoes, heels, hands, arms, wide shot',
+      '全身照, 半身照, 腰部以下, 腹部, 臀部, 腿部, 膝盖, 脚踝, 脚部, 鞋子, 高跟鞋, 裙子下摆, 裤子, 手部, 手臂, 远景, 裁切头部, full body, half body, waist down, abdomen, hips, legs, knees, ankles, feet, shoes, heels, hands, arms, wide shot, cropped head',
   },
   full_front: {
     id: 'full_front',
@@ -161,6 +165,48 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
     defaultDeriveInstructionEn:
       'Preserve the exact face, hair, top, bottom, and accessories from image 1 and extend into a poised full head-to-toe front standing portrait with graceful posture, accurate slender hands and grounded feet, and matching footwear',
     extraNegative: '面部特写, 大头照, 半身照, 裁切脚部, 裁切头部, 脚底悬空, 鞋尖被切, 双腿交叉, close-up, headshot, half body, cropped feet, cut off shoes, cropped head, floating above floor, crossed legs',
+  },
+  full_front_headless: {
+    id: 'full_front_headless',
+    labelZh: '全身正面照（去头）',
+    labelEn: 'Full-Body Front (No Head)',
+    shortTagZh: '正面全身·去头',
+    shortTagEn: 'Front Body',
+    roleHintZh: '4:3:3 定妆母版中区（30%）：去掉头部显示，避免双脸干扰，完整呈现颈部以下正面全身穿搭、手部与鞋履',
+    roleHintEn: '4:3:3 sheet Center Zone (30%): neck-down full-body front avoiding dual-face conflict while locking complete front outfit & footwear',
+    recommendedAspectRatio: '9:16',
+    assetTag: '正面全身去头',
+    framingRuleZh:
+      '【无头构图·颈部以下正面全身定妆照】严格去掉头部显示：画面顶部从颈部中下段/锁骨上方干净裁切，整个头部、脸部、下巴与五官完全位于画面上沿之外（画面内严禁出现任何头部、脸部、下巴、嘴唇或五官），自颈部与衣领向下完整展示至脚底鞋履并保留适量脚底留白（严禁裁切鞋履或脚部）：单一人物居中正面自然优雅直立，体态挺拔舒展不僵硬（沉肩开背、身形比例匀称修长、双腿笔直匀称且不交叉遮挡、重心自然微落）；双臂自然松弛垂落于身侧且双手完全空手，手型纤细修长、五指根根分明自然微曲、指节比例精准、指甲洁净、手腕线条柔和；双脚微距分开自然平稳踩地并带柔和地面接触阴影（严禁悬空、歪斜或双腿交叉），脚踝纤细笔直、足弓与脚背线条流畅，鞋履左右对称版型端正（若为凉鞋或赤足，则双足洁净修长、五趾分明比例精准且指甲干净自然），高清晰度完整呈现正面上下装剪裁、面料垂坠、腕部配饰、腿部比例与鞋履款式。',
+    framingRuleEn:
+      '[Headless Neck-Down Full-Body Front Lookbook Portrait] Strictly exclude the head from the frame: top edge cuts cleanly at the mid-to-lower neck above the collarbone so the entire head, face, chin, and facial features remain completely outside the top frame boundary (zero head, face, chin, mouth, or eyes visible); framed continuously from the neck and collar down to complete footwear with clean floor margin (never cropping shoes or feet): single centered person standing straight facing camera with graceful poised upright posture (dropped shoulders, open chest, balanced elongated body proportions, straight uncrossed legs), arms relaxed at sides with empty slender anatomically accurate hands, five distinct gently curved fingers, clean nails, and smooth wrists; feet slightly apart grounded firmly on the studio floor with subtle contact shadows (never floating, twisted, or crossed), slender straight ankles, symmetrical well-fitted footwear (or clean slender feet with five well-proportioned toes and neat nails if wearing sandals or barefoot), clearly showing complete front wardrobe tailoring, wrist accessories, and shoes.',
+    defaultDeriveInstructionZh:
+      '仅承接图1上衣领口面料与肤色，严格去掉头部显示（画面从颈部以下起拍），完整呈现颈部至脚底的正面全身服装穿搭、纤细空手与鞋履定妆照',
+    defaultDeriveInstructionEn:
+      'Keep the collar, top fabric, and skin tone from image 1 while strictly excluding the head above the top edge (cropped cleanly at mid-neck), showing the complete neck-to-toe front outfit, slender empty hands, and grounded footwear',
+    extraNegative:
+      '头部, 人脸, 五官, 眼睛, 鼻子, 嘴巴, 嘴唇, 下巴, 额头, 露脸, 完整头部, 大头照, 面部特写, 半身照, 裁切脚部, 脚底悬空, 鞋尖被切, 双腿交叉, head, face, facial features, eyes, nose, mouth, lips, chin, jawline, forehead, visible head, visible face, headshot, close-up, half body, cropped feet, cut off shoes, floating above floor, crossed legs',
+  },
+  full_back: {
+    id: 'full_back',
+    labelZh: '全身背面照',
+    labelEn: 'Full-Body Back',
+    shortTagZh: '全身背面',
+    shortTagEn: 'Full Back',
+    roleHintZh: '4:3:3 定妆母版右区（30%）：180° 纯背面全身站立照，锁定后脑发型、背部服装剪裁、裙裤背影与鞋跟细节',
+    roleHintEn: '4:3:3 sheet Right Zone (30%): strict 180° full-body rear view locking back hairstyle, rear garment tailoring, silhouette, and footwear',
+    recommendedAspectRatio: '9:16',
+    assetTag: '全身背面',
+    framingRuleZh:
+      '【纯背面 180° 全身站立高清定妆照】头顶留白至脚底鞋履完整入画（严禁裁切头部或鞋履）：单一人物居中完全背对镜头自然优雅直立（180° 纯背面朝向镜头，严禁回头、转头、斜侧身或露出任何正脸/侧脸五官），体态挺拔舒展不僵硬（双肩水平放松下沉、脊背自然挺直、约 7.2–7.5 写实黄金头身比、双腿笔直匀称不交叉、重心自然平稳）；清晰呈现后脑与背部的完整发型发长/发色/自然垂坠分缕层次；双臂自然松弛垂落于身侧且双手完全空手，手型纤细修长、五指根根分明自然微曲、手腕线条柔和；双脚微距分开自然平稳踩地并带柔和地面接触阴影（严禁悬空、歪斜或双腿交叉），脚踝纤细笔直，鞋履左右对称且鞋跟/后帮结构端正清晰，完整呈现背部上装剪裁、腰线收省、下装背面版型长度与鞋履背面细节。',
+    framingRuleEn:
+      '[Strict 180° Full-Body Rear View Standing Portrait] Clean headroom and full footwear visible with floor margin (never cropping head or shoes): single centered person standing completely facing away from the camera (pure 180° back view; never turn head, look over shoulder, or reveal any front or side facial features), poised relaxed upright posture (level dropped shoulders, straight back, balanced ~7.2–7.5 head-to-body proportions, straight uncrossed legs), clearly showing the back of the head and full rear hair length, color, and natural separated drape; arms relaxed naturally at sides with empty slender anatomically accurate hands and five distinct gently curved fingers; feet slightly apart grounded firmly on the studio floor with subtle contact shadows (never floating, twisted, or crossed), slender straight ankles, symmetrical well-fitted footwear with clear heel/back counter structure, clearly showing complete rear garment tailoring, seams, hemline, and shoes.',
+    defaultDeriveInstructionZh:
+      '严格保持图1发色发型与图2完整上下装及鞋履完全一致，生成头脚完整入画的180°纯背面全身站立定妆照（人物完全背对镜头，严禁回头露脸）',
+    defaultDeriveInstructionEn:
+      'Preserve the exact hairstyle from image 1 and complete wardrobe and shoes from image 2 in a strict 180° full-body rear view standing portrait (completely facing away from camera, never turning head)',
+    extraNegative:
+      '正面照, 正脸, 露脸, 回头看镜头, 转头露脸, 侧脸, 斜侧身, 眼睛, 鼻子, 嘴巴, 嘴唇, 面部特写, 大头照, 半身照, 裁切头部, 裁切脚部, 脚底悬空, 鞋尖被切, 双腿交叉, front view, facing camera, visible face, looking over shoulder, head turned back, side profile, three-quarter view, eyes, nose, mouth, lips, close-up, headshot, half body, cropped head, cropped feet, cut off shoes, floating above floor, crossed legs',
   },
   side_45: {
     id: 'side_45',
@@ -187,47 +233,52 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
 
 export const PORTRAIT_SHEET_4K_SPEC = {
   sheetType: 'portrait_3zone_4k' as const,
+  layoutVersion: 'v2_433' as const,
   width: 3840,
   height: 2160,
   aspectRatio: '16:9' as const,
+  widthRatios: [4, 3, 3] as const,
   zones: {
     left: {
-      role: 'face_closeup' as const,
+      role: 'chest_closeup' as const,
       x: 0,
       y: 0,
-      width: 1440,
+      width: 1536,
       height: 2160,
-      ratioPercent: '0–37.5%',
-      labelZh: '左区 · 正面面部特写',
-      labelEn: 'LEFT ZONE · Front Face Close-Up',
+      ratioPercent: '0–40%',
+      widthRatio: 4,
+      labelZh: '左区 · 正面胸部以上特写',
+      labelEn: 'LEFT ZONE · Front Chest-Up Close-Up',
     },
     center: {
-      role: 'side_45_profile' as const,
-      x: 1440,
+      role: 'full_body_front_headless' as const,
+      x: 1536,
       y: 0,
-      width: 1200,
+      width: 1152,
       height: 2160,
-      ratioPercent: '37.5–68.75%',
-      labelZh: '中区 · 45°斜侧半身',
-      labelEn: 'CENTER ZONE · 45° Side Profile',
+      ratioPercent: '40–70%',
+      widthRatio: 3,
+      labelZh: '中区 · 全身正面（去头）',
+      labelEn: 'CENTER ZONE · Full-Body Front (No Head)',
     },
     right: {
-      role: 'full_body_front' as const,
-      x: 2640,
+      role: 'full_body_back' as const,
+      x: 2688,
       y: 0,
-      width: 1200,
+      width: 1152,
       height: 2160,
-      ratioPercent: '68.75–100%',
-      labelZh: '右区 · 正面全身',
-      labelEn: 'RIGHT ZONE · Full-Body Front',
+      ratioPercent: '70–100%',
+      widthRatio: 3,
+      labelZh: '右区 · 全身背面',
+      labelEn: 'RIGHT ZONE · Full-Body Back',
     },
   },
 } as const;
 
 export const DRAMA_DERIVE_VIEW_IDS: readonly PortraitViewPresetId[] = [
   'closeup',
-  'full_front',
-  'side_45',
+  'full_front_headless',
+  'full_back',
 ] as const;
 
 export function isCharacterPortraitCategory(categoryId: string): boolean {
@@ -438,14 +489,14 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     group: 'asset',
     titleZh: '4K 三区定妆母版 · 面板直出补全',
     titleEn: '4K 3-Zone Casting Sheet · Panel Direct Completion',
-    descZh: '一键生成 4K 16:9 三区定妆母版（左：正面面部特写 / 中：45°斜侧半身 / 右：正面全身）时，为每个独立视角面板自动补全单视角纯灰背景、服装与饰品规范，最终自动拼接为单张 3840×2160 4K 16:9 定妆卡。',
-    descEn: 'Completes each individual high-res panel (Left Close-up, Center 45° Side, Right Full-Body) before stitching into a strict 3-zone 4K 16:9 casting sheet.',
+    descZh: '一键生成 4K 16:9 三区定妆母版（4:3:3 分区：左 40% 正面胸部以上特写 / 中 30% 全身正面去头 / 右 30% 全身背面）时，为每个独立视角面板自动补全单视角纯灰背景、服装与饰品规范，最终自动拼接为单张 3840×2160 4K 16:9 定妆卡。',
+    descEn: 'Completes each individual high-res panel (4:3:3 layout: Left 40% Front Chest-Up Close-Up, Center 30% Headless Full-Body Front, Right 30% Full-Body Back) before stitching into a strict 3-zone 4K 16:9 casting sheet.',
     outputFormat: 'plain',
     guidanceDomain: 'asset',
     usesReferenceImages: true,
     skipAgentAdapter: true,
     variables: [
-      { name: 'aspectRatio', descZh: '当前面板目标画幅（特写 2:3，全身/斜侧 9:16）', descEn: 'Panel target aspect ratio', required: true },
+      { name: 'aspectRatio', descZh: '当前面板目标画幅（左区特写 3:4，中区去头全身正面/右区全身背面 9:16）', descEn: 'Panel target aspect ratio', required: true },
       { name: 'viewFramingRule', descZh: '当前分区视角构图与姿态规范', descEn: 'Zone framing & pose rule', required: true },
       { name: 'referencePrefix', descZh: '参考图一致性前缀（人物脸部/服装/饰品参考）', descEn: 'Reference consistency prefix for face/wardrobe/accessories' },
       { name: 'rawPrompt', descZh: '用户输入的人物、服装与饰品设定', descEn: 'User character, wardrobe & accessory description', required: true },
@@ -464,13 +515,13 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     group: 'asset',
     titleZh: '4K 三区定妆母版 · 设定 AI 强化（文生图）',
     titleEn: '4K 3-Zone Casting Sheet · Character Brief AI Enhance (Text)',
-    descZh: '无参考图时点击「AI 强化」，将简短角色想法扩写为统一的人物外貌、发型妆容、完整上下装穿搭、鞋履与饰品（耳饰/腕表/项链/眼镜等）设定，供后续一键生成 4K 三区定妆母版使用。',
-    descEn: 'Expands a brief character idea into a cohesive character, wardrobe, footwear, and accessories specification for 4K 3-zone casting sheet generation.',
+    descZh: '无参考图时点击「AI 强化」，将简短角色想法扩写为统一的人物外貌、发型前后层次、完整上下装前后剪裁、鞋履与饰品（耳饰/腕表/项链/眼镜等）设定，供后续一键生成 4:3:3 4K 三区定妆母版使用。',
+    descEn: 'Expands a brief character idea into a cohesive character, front/back hair, wardrobe, footwear, and accessories specification for 4:3:3 4K 3-zone casting sheet generation.',
     outputFormat: 'json',
     guidanceDomain: 'asset',
     usesReferenceImages: false,
     variables: [
-      { name: 'aspectRatio', descZh: '母版规格（4K 16:9 三区母版）', descEn: 'Sheet spec', required: true },
+      { name: 'aspectRatio', descZh: '母版规格（4K 16:9 4:3:3 三区母版）', descEn: 'Sheet spec', required: true },
       { name: 'viewFramingRule', descZh: '三区定妆母版统一规范', descEn: '3-zone casting sheet rules', required: true },
       { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
       { name: 'rawPrompt', descZh: '用户输入的人物、服装与饰品设定', descEn: 'User raw character/wardrobe/accessories description', required: true },
@@ -478,8 +529,8 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     ],
     defaultTemplate: [
       '你是资深影视选角与造型总监（负责为 4K 16:9 三区人物定妆母版编写统一的角色与服化道设定描述）。',
-      '系统随后将根据你输出的 polishedPrompt 自动分别生成「左区正面面部特写」「中区45°斜侧半身」「右区正面全身」三个高清视角并严格分区拼接为单张 4K 16:9 定妆母版。',
-      '因此，你输出的 polishedPrompt 必须是一段**不写死单一景别或单张构图、可在特写/斜侧/全身三视角间高度一致复用**的完整人物+服装+饰品定妆设定。',
+      '系统随后将根据你输出的 polishedPrompt 自动分别生成「左区(40%)正面胸部以上特写」「中区(30%)全身正面照（去掉头部显示）」「右区(30%)全身背面照」三个高清视角并按 4:3:3 严格分区拼接为单张 4K 16:9 定妆母版。',
+      '因此，你输出的 polishedPrompt 必须是一段**不写死单一景别或单张构图、可在正面胸部特写/去头全身正面/全身背面三视角间高度一致复用**的完整人物+服装+饰品定妆设定。',
       '',
       '母版规格：{{aspectRatio}}（{{viewFramingRule}}）',
       '{{videoTypeGuidance}}',
@@ -488,11 +539,11 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '{{rawPrompt}}',
       '',
       '强化要求（必须严格遵守）：',
-      '1. 五官与发型妆容：清晰刻画年龄段、脸型骨相、眉眼特征与瞳色、鼻唇比例、自然雾面肤质、发型长度/分缝/卷度/发色与克制写实妆容。',
-      '2. 完整服装与面料剪裁：明确写出上装（领型、袖长、面料纹理、颜色）、下装（裙型/裤型、腰线、长度、材质）以及协调鞋履（明确鞋型、材质与贴合脚型细节，供右区全身照使用），确保跨视角完全一致。',
+      '1. 五官与发型妆容：清晰刻画年龄段、脸型骨相、眉眼特征与瞳色、鼻唇比例、自然雾面肤质、完整发型长度/分缝/卷度/发色（含背影垂坠长度，便于右区全身背面保持一致）与克制写实妆容。',
+      '2. 完整服装与前后剪裁：明确写出上装（领型、袖长、面料纹理、颜色及背部收腰/廓形）、下装（裙型/裤型、腰线、长度、材质）以及协调鞋履（明确鞋型、材质与贴合脚型细节，供中区正面与右区背面全身照使用），确保跨视角完全一致。',
       '3. 体态气质与手足品质：自然融入舒展挺拔的影视演员体态描述（沉肩开背、修长颈肩线、匀称修长的身形比例），保持双手空手放松且手型纤细优雅、五指自然分明，腿部脚踝修长稳实（若为凉鞋或赤足设定则强调双足洁净修长、五趾自然美观）。',
       '4. 饰品与固定配饰：若用户指定了耳饰、项链、腕表、眼镜、胸针、腰带等饰品，必须精准保留材质、款式与佩戴位置（如左手腕细带金表、珍珠小耳坠）；若未指定则保持克制自然，严禁添加手持杂物（手机/文件/包）。',
-      '5. 禁止写入“三视图”“分栏”“背景场景”“具体景别（如特写/远景）”或“夸张动作”，保持纯人物与服化道设定，便于三区引擎按各自视角稳定渲染。',
+      '5. 禁止写入“三视图”“分栏”“背景场景”“具体景别（如特写/远景/背面）”或“夸张动作”，保持纯人物与服化道设定，便于三区引擎按各自视角稳定渲染。',
       '6. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清”等无效标签词。',
       '7. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–240 字；negativePrompt 必须精准排除三视图分栏、杂乱背景、塑料肤质、手持杂物、僵硬体态、比例失调、畸形手掌/多指粘连与畸形脚掌/多趾/脚踝扭曲（30–90 字）。',
       '',
@@ -511,13 +562,13 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     group: 'asset',
     titleZh: '4K 三区定妆母版 · 参考图融合 AI 强化（含服装/饰品）',
     titleEn: '4K 3-Zone Casting Sheet · Reference Fusion AI Enhance',
-    descZh: '附带人物/服装/饰品参考图（图1..图N）点击「AI 强化」时调用，精准梳理各参考图的角色身份、服装款式与饰品锚点，供一键生成 4K 三区定妆母版跨三视角稳定继承。',
-    descEn: 'Fuses face, wardrobe, and accessory references (图1..图N) into a cohesive specification for 4K 3-zone casting sheet generation.',
+    descZh: '附带人物/服装/饰品参考图（图1..图N）点击「AI 强化」时调用，精准梳理各参考图的角色身份、服装款式与饰品锚点，供一键生成 4:3:3 4K 三区定妆母版跨三视角稳定继承。',
+    descEn: 'Fuses face, wardrobe, and accessory references (图1..图N) into a cohesive specification for 4:3:3 4K 3-zone casting sheet generation.',
     outputFormat: 'json',
     guidanceDomain: 'asset',
     usesReferenceImages: true,
     variables: [
-      { name: 'aspectRatio', descZh: '母版规格（4K 16:9 三区母版）', descEn: 'Sheet spec', required: true },
+      { name: 'aspectRatio', descZh: '母版规格（4K 16:9 4:3:3 三区母版）', descEn: 'Sheet spec', required: true },
       { name: 'viewFramingRule', descZh: '三区定妆母版统一规范', descEn: '3-zone casting sheet rules', required: true },
       { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
       { name: 'reverseSection', descZh: 'Stage 1 参考图反推分析正文', descEn: 'Stage 1 reverse-prompt analysis', required: true },
@@ -527,7 +578,7 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     ],
     defaultTemplate: [
       '你是资深影视选角与服化道总监（Stage 2：多参考图融合为 4K 16:9 三区人物定妆母版统一设定）。',
-      '系统随后将基于你的 polishedPrompt 与参考图，自动依次生成「左区正面面部特写」「中区45°斜侧半身」「右区正面全身」三个独立视角并严格分区拼接为单张 4K 16:9 定妆母版。',
+      '系统随后将基于你的 polishedPrompt 与参考图，自动依次生成「左区(40%)正面胸部以上特写」「中区(30%)全身正面照（去掉头部显示）」「右区(30%)全身背面照」三个独立视角并按 4:3:3 严格分区拼接为单张 4K 16:9 定妆母版。',
       '',
       '母版规格：{{aspectRatio}}（{{viewFramingRule}}）',
       '{{videoTypeGuidance}}',
@@ -540,8 +591,8 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '',
       '融合重构铁律（必须严格遵守）：',
       '1. 必须在 polishedPrompt 中明确使用「图1」至「图{{referenceCount}}」指代对应参考图职责（例如：保持图1人物五官骨相与发型，身穿图2大衣/衬衫，佩戴图3耳饰/腕表/眼镜），严禁编造不存在的图片编号。',
-      '2. 明确拆解四大维度并补齐缺失细节：① 人物身份与发型妆容；② 舒展挺拔的自然体态与匀称修长的身形比例（沉肩开背、手型纤细五指分明、脚踝修长稳实）；③ 完整上下装服装剪裁、面料色彩与协调鞋履（鞋型端正贴合脚型，若凉鞋/赤足则强调双足洁净美观五趾自然）；④ 耳饰、项链、腕表、眼镜、腰带等固定饰品及佩戴位置。',
-      '3. 强制声明舍弃参考图原有杂乱场景背景、强环境色偏与多格三视图布局，但不要在 polishedPrompt 中写死单一景别（如“仅特写”或“仅背面”），以便后续三区视角引擎稳定生成特写、斜侧与全身。',
+      '2. 明确拆解四大维度并补齐缺失细节：① 人物身份与发型妆容（含头发长度与背面垂坠形态）；② 舒展挺拔的自然体态与匀称修长的身形比例（沉肩开背、手型纤细五指分明、脚踝修长稳实）；③ 完整上下装前后剪裁、面料色彩与协调鞋履（鞋型端正贴合脚型，若凉鞋/赤足则强调双足洁净美观五趾自然）；④ 耳饰、项链、腕表、眼镜、腰带等固定饰品及佩戴位置。',
+      '3. 强制声明舍弃参考图原有杂乱场景背景、强环境色偏与多格三视图布局，但不要在 polishedPrompt 中写死单一景别（如“仅特写”或“仅背面”），以便后续三区视角引擎稳定生成正面胸部特写、去头全身正面与全身背面。',
       '4. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清”等无效标签词。',
       '5. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–250 字；negativePrompt 必须精准排除三视图分栏、杂乱背景、塑料肤质、手持杂物、僵硬体态、比例失调、畸形手掌/多指粘连与畸形脚掌/多趾/脚踝扭曲（30–90 字）。',
       '',

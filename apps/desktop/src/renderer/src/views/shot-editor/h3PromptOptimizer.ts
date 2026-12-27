@@ -319,6 +319,21 @@ function buildKinematicPacingGuidance(durationSec: number): string {
   ].join('\n');
 }
 
+function detectPortraitSheetLayoutFromMeta(asset?: ProjectAssetRecord): 'v2_433' | 'legacy_375' {
+  if (!asset?.metadataJson) return 'v2_433';
+  try {
+    const meta = JSON.parse(asset.metadataJson) as Record<string, unknown>;
+    if (meta.layoutVersion === 'v2_433') return 'v2_433';
+    const zones = meta.zones as Record<string, Record<string, unknown>> | undefined;
+    if (zones?.center?.role === 'side_45_profile' || zones?.left?.width === 1440) {
+      return 'legacy_375';
+    }
+  } catch {
+    // ignore invalid JSON
+  }
+  return 'v2_433';
+}
+
 function formatReferenceCatalog(
   referenceAssets: ShotReferenceAsset[],
   projectAssets: ProjectAssetRecord[]
@@ -329,7 +344,7 @@ function formatReferenceCatalog(
   hasAudio: boolean;
   hasTurnaroundSheet: boolean;
   hasPortraitSheet3Zone: boolean;
-  portraitSheet3ZoneIndices: number[];
+  portraitSheet3ZoneEntries: Array<{ idx: number; layout: 'v2_433' | 'legacy_375' }>;
   hasSceneRef: boolean;
 } {
   const lines: string[] = [];
@@ -338,7 +353,7 @@ function formatReferenceCatalog(
   let audIdx = 0;
   let hasTurnaroundSheet = false;
   let hasPortraitSheet3Zone = false;
-  const portraitSheet3ZoneIndices: number[] = [];
+  const portraitSheet3ZoneEntries: Array<{ idx: number; layout: 'v2_433' | 'legacy_375' }> = [];
   let hasSceneRef = false;
 
   for (const ref of referenceAssets) {
@@ -354,14 +369,17 @@ function formatReferenceCatalog(
       imgIdx += 1;
       const is3ZoneSheet = detectPortraitSheet3Zone(ref, proj);
       const isTurnaround = !is3ZoneSheet && detectTurnaroundSheet(ref, proj);
+      const sheetLayout = is3ZoneSheet ? detectPortraitSheetLayoutFromMeta(proj) : 'v2_433';
       if (is3ZoneSheet) {
         hasPortraitSheet3Zone = true;
-        portraitSheet3ZoneIndices.push(imgIdx);
+        portraitSheet3ZoneEntries.push({ idx: imgIdx, layout: sheetLayout });
       }
       if (isTurnaround) hasTurnaroundSheet = true;
       if (ref.role === 'scene' || proj?.category === 'blank_scenes') hasSceneRef = true;
       const flags = is3ZoneSheet
-        ? ' [4K 3-ZONE CHARACTER CASTING SHEET: LEFT ZONE (0-37.5%) = front face close-up & earrings/collar; CENTER ZONE (37.5-68.75%) = 45-degree side profile, jawline & hair drape; RIGHT ZONE (68.75-100%) = full-body front proportions, complete wardrobe, wrist accessories & footwear — discard composite layout and render ONE continuous living person]'
+        ? sheetLayout === 'legacy_375'
+          ? ' [4K 3-ZONE CHARACTER CASTING SHEET: LEFT ZONE (0-37.5%) = front face close-up & earrings/collar; CENTER ZONE (37.5-68.75%) = 45-degree side profile, jawline & hair drape; RIGHT ZONE (68.75-100%) = full-body front proportions, complete wardrobe, wrist accessories & footwear — discard composite layout and render ONE continuous living person]'
+          : ' [4K 3-ZONE CHARACTER CASTING SHEET (4:3:3): LEFT ZONE (0-40%) = front chest-up close-up (face, hair, earrings, necklace, collar & upper chest); CENTER ZONE (40-70%) = headless neck-down full-body front (complete front wardrobe, arms/hands, wrist accessories, leg proportions & front footwear); RIGHT ZONE (70-100%) = full-body back (back hairstyle drape, rear garment tailoring & rear footwear) — discard composite layout and render ONE continuous living person]'
         : isTurnaround
           ? ' [MULTI-VIEW TURNAROUND SHEET: discard split lines/panels, render ONE continuous person]'
           : '';
@@ -386,7 +404,7 @@ function formatReferenceCatalog(
     hasAudio: audIdx > 0,
     hasTurnaroundSheet,
     hasPortraitSheet3Zone,
-    portraitSheet3ZoneIndices,
+    portraitSheet3ZoneEntries,
     hasSceneRef,
   };
 }
@@ -506,14 +524,39 @@ export function buildH3OptimizationInstruction(ctx: H3OptimizeContext): string {
   const videoType = ctx.project?.preset ?? 'default';
 
   if (ctx.shootMode === 'ingredients') {
-    const sheetTags = refCatalog.portraitSheet3ZoneIndices.map((n) => `<Picture ${n}>`).join(', ');
-    const turnaroundRule = refCatalog.hasPortraitSheet3Zone
-      ? [
-          `   - STRICT 3-ZONE 4K CHARACTER SHEET MAPPING (${sheetTags}): In \`subject_definitions:\`, explicitly extract character features by zone and discard the composite layout/divider lines so ONLY ONE continuous living person appears:`,
-          `       • LEFT ZONE of ${sheetTags} (Front Face Close-Up): extract exact front facial bone structure, eyes, brows, nose, lips, natural matte skin texture, hair parting, earrings, and collar.`,
-          `       • CENTER ZONE of ${sheetTags} (45-degree Side Profile): extract exact three-quarter side-profile nose bridge, cheekbones, jawline contour, flowing hair drape, and side sleeve/cuff tailoring.`,
-          `       • RIGHT ZONE of ${sheetTags} (Full-Body Front): extract exact head-to-toe proportions, complete upper/lower wardrobe, wrist accessories/watch, and footwear (keep wardrobe and accessories strictly consistent from start to end).`,
+    const v2SheetTags = refCatalog.portraitSheet3ZoneEntries
+      .filter((e) => e.layout === 'v2_433')
+      .map((e) => `<Picture ${e.idx}>`)
+      .join(', ');
+    const legacySheetTags = refCatalog.portraitSheet3ZoneEntries
+      .filter((e) => e.layout === 'legacy_375')
+      .map((e) => `<Picture ${e.idx}>`)
+      .join(', ');
+
+    const sheetRuleParts: string[] = [];
+    if (v2SheetTags) {
+      sheetRuleParts.push(
+        [
+          `   - STRICT 3-ZONE 4K CHARACTER SHEET MAPPING (${v2SheetTags}, 4:3:3): In \`subject_definitions:\`, explicitly extract character features by zone and discard the composite layout/divider lines so ONLY ONE continuous living person appears:`,
+          `       • LEFT ZONE of ${v2SheetTags} (0-40%, Front Chest-Up Close-Up): extract exact front facial bone structure, eyes, brows, nose, lips, natural matte skin texture, front hairstyle, earrings, necklace, collar, and upper chest tailoring.`,
+          `       • CENTER ZONE of ${v2SheetTags} (40-70%, Headless Full-Body Front): extract exact neck-down front proportions, complete upper/lower front wardrobe, sleeves, wrist accessories/watch, and front footwear (head is intentionally omitted in this panel so face identity stays exclusively locked to LEFT ZONE).`,
+          `       • RIGHT ZONE of ${v2SheetTags} (70-100%, Full-Body Back): extract exact back-of-head hairstyle drape, rear garment tailoring/cut, back silhouette, and rear footwear.`,
         ].join('\n')
+      );
+    }
+    if (legacySheetTags) {
+      sheetRuleParts.push(
+        [
+          `   - STRICT 3-ZONE 4K CHARACTER SHEET MAPPING (${legacySheetTags}): In \`subject_definitions:\`, explicitly extract character features by zone and discard the composite layout/divider lines so ONLY ONE continuous living person appears:`,
+          `       • LEFT ZONE of ${legacySheetTags} (Front Face Close-Up): extract exact front facial bone structure, eyes, brows, nose, lips, natural matte skin texture, hair parting, earrings, and collar.`,
+          `       • CENTER ZONE of ${legacySheetTags} (45-degree Side Profile): extract exact three-quarter side-profile nose bridge, cheekbones, jawline contour, flowing hair drape, and side sleeve/cuff tailoring.`,
+          `       • RIGHT ZONE of ${legacySheetTags} (Full-Body Front): extract exact head-to-toe proportions, complete upper/lower wardrobe, wrist accessories/watch, and footwear (keep wardrobe and accessories strictly consistent from start to end).`,
+        ].join('\n')
+      );
+    }
+
+    const turnaroundRule = refCatalog.hasPortraitSheet3Zone
+      ? sheetRuleParts.join('\n')
       : refCatalog.hasTurnaroundSheet
         ? '   - Multi-View Turnaround Sheet Cleanup: One or more character references are multi-panel turnaround sheets. Explicitly state in `subject_definitions:` that all panel dividers, multiple angles, and studio collage borders are discarded so ONLY ONE living person exists in continuous perspective, and keep subtle wardrobe/wrist accessories consistent from start to end (no suddenly appearing/disappearing watches or dark objects).'
         : '   - Keep wardrobe and accessories faithful and consistent throughout the entire take (no suddenly appearing/disappearing watches, bags, or dark objects).';

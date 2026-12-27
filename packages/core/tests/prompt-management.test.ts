@@ -8,6 +8,7 @@ import {
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DEFAULT_VIDEO_TYPE_GUIDANCE,
   DRAMA_DERIVE_VIEW_IDS,
+  PORTRAIT_SHEET_4K_SPEC,
   PORTRAIT_VIEW_PRESETS,
   PORTRAIT_VIEW_PRESET_IDS,
   PROMPT_WORK_ITEM_CATALOG,
@@ -318,9 +319,28 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(direct.prompt).not.toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
     expect(direct.negativePrompt).toBe(DEFAULT_PORTRAIT_NEGATIVE_PROMPT);
 
-    // Drama 4-view pack presets: close-up defaults to 3:4, full_front adds feet-crop guard, empty prompt auto-fills when deriving
-    expect(PORTRAIT_VIEW_PRESET_IDS).toEqual(['half_front', 'closeup', 'full_front', 'side_45']);
-    expect(DRAMA_DERIVE_VIEW_IDS).toEqual(['closeup', 'full_front', 'side_45']);
+    // 4:3:3 casting sheet spec & portrait presets
+    expect(PORTRAIT_SHEET_4K_SPEC.width).toBe(3840);
+    expect(PORTRAIT_SHEET_4K_SPEC.height).toBe(2160);
+    expect(PORTRAIT_SHEET_4K_SPEC.widthRatios).toEqual([4, 3, 3]);
+    expect(PORTRAIT_SHEET_4K_SPEC.zones.left.width).toBe(1536);
+    expect(PORTRAIT_SHEET_4K_SPEC.zones.center.width).toBe(1152);
+    expect(PORTRAIT_SHEET_4K_SPEC.zones.right.width).toBe(1152);
+    expect(
+      PORTRAIT_SHEET_4K_SPEC.zones.left.width +
+        PORTRAIT_SHEET_4K_SPEC.zones.center.width +
+        PORTRAIT_SHEET_4K_SPEC.zones.right.width
+    ).toBe(3840);
+
+    expect(PORTRAIT_VIEW_PRESET_IDS).toEqual([
+      'half_front',
+      'closeup',
+      'full_front',
+      'full_front_headless',
+      'full_back',
+      'side_45',
+    ]);
+    expect(DRAMA_DERIVE_VIEW_IDS).toEqual(['closeup', 'full_front_headless', 'full_back']);
 
     const derivedCloseup = buildPortraitDirectPrompt({
       rawPrompt: '',
@@ -365,16 +385,21 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(textEnhance).toContain(DEFAULT_VIDEO_TYPE_GUIDANCE.ad.assetGuidance);
     expect(textEnhance).toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
 
-    // Synchronized 3-panel builder shifts user refs (+1 in Full, +2 in Side) AND scopes lower-body/shoes/watch out of close-up/side
+    // Synchronized 3-panel 4:3:3 builder:
+    // Left (40%): Front Chest-Up Close-Up (3:4)
+    // Center (30%): Headless Full-Body Front (+1 ref shift, strips head/face/earrings/hair, forbids head/face)
+    // Right (30%): Full-Body Back (+2 ref shift, keeps hair/outfit/shoes, strips face/front-necklace, forbids front/visible face)
     const panelPrompts = buildPortraitSheetPanelPrompts({
       rawPrompt:
         '保持图1人脸与发型，身穿图2米白真丝衬衫，束入驼色铅笔裙，配裸驼色尖头中跟鞋，佩戴图3金色腕表，锁骨处佩戴细链钻石项链',
       referenceCount: 3,
-      existingNegativePrompt: '杂乱背景, 裁切脚部, 畸形脚掌, cropped feet',
+      existingNegativePrompt: '杂乱背景, 裁切脚部, 裁切头部, 畸形脚掌, cropped feet, cropped head',
       promptSettings: settings,
       videoType: 'film',
     });
-    // Left Zone (Close-Up): keeps face, hair, silk shirt, diamond necklace; strips skirt, heels, watch; NEVER gets cropped-feet negative
+    // Left Zone (40%, Chest-Up Close-Up): keeps face, hair, silk shirt, diamond necklace; strips skirt, heels, watch; NEVER gets cropped-feet negative
+    expect(panelPrompts.closeup).toContain('3:4');
+    expect(panelPrompts.closeup).toContain('正面胸部以上特写');
     expect(panelPrompts.closeup).toContain('保持图1人脸与发型');
     expect(panelPrompts.closeup).toContain('身穿图2米白真丝衬衫');
     expect(panelPrompts.closeup).toContain('锁骨处佩戴细链钻石项链');
@@ -386,26 +411,33 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(panelPrompts.negativeCloseup).not.toContain('裁切脚部');
     expect(panelPrompts.negativeCloseup).not.toContain('cropped feet');
 
-    // Right Zone (Full-Body): keeps EVERYTHING with +1 ref shift and includes feet-crop guard
-    expect(panelPrompts.full).toContain('保持图2人脸与发型');
-    expect(panelPrompts.full).toContain('身穿图3米白真丝衬衫');
-    expect(panelPrompts.full).toContain('配裸驼色尖头中跟鞋');
-    expect(panelPrompts.full).toContain('佩戴图4金色腕表');
-    expect(panelPrompts.negativeFull).toContain('裁切脚部');
-    expect(panelPrompts.negativeFull).toContain('cropped feet');
-    expect(panelPrompts.negative).toContain('裁切脚部');
+    // Center Zone (30%, Headless Full-Body Front): +1 ref shift, keeps shirt/skirt/heels/watch/necklace, strips face/head/hair, forbids head/face while keeping feet-crop guard and omitting cropped-head negative
+    expect(panelPrompts.fullFront).toContain('去掉头部显示');
+    expect(panelPrompts.fullFront).toContain('身穿图3米白真丝衬衫');
+    expect(panelPrompts.fullFront).toContain('束入驼色铅笔裙');
+    expect(panelPrompts.fullFront).toContain('配裸驼色尖头中跟鞋');
+    expect(panelPrompts.fullFront).toContain('佩戴图4金色腕表');
+    expect(panelPrompts.fullFront).toContain('锁骨处佩戴细链钻石项链');
+    expect(panelPrompts.fullFront).not.toContain('保持图2人脸与发型');
+    expect(panelPrompts.negativeFullFront).toContain('头部');
+    expect(panelPrompts.negativeFullFront).toContain('visible head');
+    expect(panelPrompts.negativeFullFront).toContain('裁切脚部');
+    expect(panelPrompts.negativeFullFront).toContain('cropped feet');
+    expect(panelPrompts.negativeFullFront).not.toContain('裁切头部');
+    expect(panelPrompts.negativeFullFront).not.toContain('cropped head');
 
-    // Center Zone (45° Side Profile): keeps face, shirt, skirt, watch, necklace with +2 ref shift; strips heels; excludes front-facing & full-body
-    expect(panelPrompts.side).toContain('保持图3人脸与发型');
-    expect(panelPrompts.side).toContain('身穿图4米白真丝衬衫');
-    expect(panelPrompts.side).toContain('佩戴图5金色腕表');
-    expect(panelPrompts.side).not.toContain('尖头中跟鞋');
-    expect(panelPrompts.negativeSide).toContain('全身照');
-    expect(panelPrompts.negativeSide).toContain('正面平拍');
-    expect(panelPrompts.negativeSide).not.toContain('裁切脚部');
-    expect(panelPrompts.negativeSide).not.toContain('cropped feet');
+    // Right Zone (30%, Full-Body Back): +2 ref shift, keeps hair/shirt/skirt/heels/watch, strips face & front collarbone necklace, forbids front view & looking over shoulder
+    expect(panelPrompts.fullBack).toContain('纯背面 180°');
+    expect(panelPrompts.fullBack).toContain('身穿图4米白真丝衬衫');
+    expect(panelPrompts.fullBack).toContain('配裸驼色尖头中跟鞋');
+    expect(panelPrompts.fullBack).toContain('佩戴图5金色腕表');
+    expect(panelPrompts.fullBack).not.toContain('细链钻石项链');
+    expect(panelPrompts.negativeFullBack).toContain('正面照');
+    expect(panelPrompts.negativeFullBack).toContain('looking over shoulder');
+    expect(panelPrompts.negativeFullBack).toContain('裁切头部');
+    expect(panelPrompts.negativeFullBack).toContain('裁切脚部');
 
-    // Direct test on real AI-enhanced full-body prompt scoping
+    // Direct test on real AI-enhanced full-body prompt scoping across all 3 zones
     const realAiPrompt =
       '保持图1的30余岁欧美女性鹅蛋脸骨相、浅蓝灰眼眸与侧分金色波浪长发。双臂自然垂落空手，脚踝修长稳实。身穿图1象牙白真丝长袖衬衫，束入驼色高腰及膝铅笔裙，配裸驼色皮质尖头中跟鞋。保留图1双耳金珠耳坠与左手细金带白盘腕表，锁骨处新增佩戴精致细链钻石项链。';
     const scopedClose = scopePromptForPortraitPanel(realAiPrompt, 'closeup');
@@ -418,11 +450,24 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(scopedClose).not.toContain('铅笔裙');
     expect(scopedClose).not.toContain('腕表');
 
-    const scopedSide = scopePromptForPortraitPanel(realAiPrompt, 'side');
-    expect(scopedSide).toContain('象牙白真丝长袖衬衫');
-    expect(scopedSide).toContain('腕表');
-    expect(scopedSide).not.toContain('尖头中跟鞋');
-    expect(scopedSide).not.toContain('脚踝修长稳实');
+    const scopedHeadlessFront = scopePromptForPortraitPanel(realAiPrompt, 'full_front_headless');
+    expect(scopedHeadlessFront).toContain('象牙白真丝长袖衬衫');
+    expect(scopedHeadlessFront).toContain('驼色高腰及膝铅笔裙');
+    expect(scopedHeadlessFront).toContain('尖头中跟鞋');
+    expect(scopedHeadlessFront).toContain('左手细金带白盘腕表');
+    expect(scopedHeadlessFront).toContain('细链钻石项链');
+    expect(scopedHeadlessFront).not.toContain('鹅蛋脸骨相');
+    expect(scopedHeadlessFront).not.toContain('浅蓝灰眼眸');
+    expect(scopedHeadlessFront).not.toContain('金珠耳坠');
+
+    const scopedBack = scopePromptForPortraitPanel(realAiPrompt, 'full_back');
+    expect(scopedBack).toContain('侧分金色波浪长发');
+    expect(scopedBack).toContain('象牙白真丝长袖衬衫');
+    expect(scopedBack).toContain('尖头中跟鞋');
+    expect(scopedBack).toContain('左手细金带白盘腕表');
+    expect(scopedBack).not.toContain('鹅蛋脸骨相');
+    expect(scopedBack).not.toContain('浅蓝灰眼眸');
+    expect(scopedBack).not.toContain('细链钻石项链');
 
     const refEnhance = buildPortraitReferenceSynthesisInstruction({
       rawPrompt: '换成米白色真丝衬衫和驼色半裙',
@@ -446,11 +491,11 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(DEFAULT_PORTRAIT_NEGATIVE_PROMPT).toContain(DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT);
 
     expect(panelPrompts.closeup).toContain('双肩柔和下沉不耸肩');
-    expect(panelPrompts.full).toContain('五指根根分明自然微曲');
-    expect(panelPrompts.full).toContain('脚踝纤细笔直');
-    expect(panelPrompts.full).toContain('双足洁净修长、五趾分明比例精准');
-    expect(panelPrompts.side).toContain('沉肩开背不驼背含胸');
-    expect(panelPrompts.side).toContain('五指分明且自然微曲');
+    expect(panelPrompts.fullFront).toContain('五指根根分明自然微曲');
+    expect(panelPrompts.fullFront).toContain('脚踝纤细笔直');
+    expect(panelPrompts.fullFront).toContain('双足洁净修长、五趾分明比例精准');
+    expect(panelPrompts.fullBack).toContain('双肩水平放松下沉');
+    expect(panelPrompts.fullBack).toContain('五指根根分明自然微曲');
     expect(panelPrompts.negative).toContain('畸形脚趾');
     expect(panelPrompts.negative).toContain('floating above floor');
 

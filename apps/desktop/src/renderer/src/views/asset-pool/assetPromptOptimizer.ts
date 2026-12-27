@@ -180,7 +180,19 @@ const CLOSEUP_EXCLUDE_CLAUSE_RE =
   /(?:双臂|手臂|手型|手指|五指|双手|左手|右手|腕表|手表|手链|手镯|戒指|腰部|高腰|束入|腰带|铅笔裙|半身裙|长裙|短裙|裙摆|裙子|长裤|短裤|牛仔裤|西装裤|下装|裤型|裤子|腿部|双腿|小腿|大腿|膝盖|及膝|过膝|脚踝|脚背|足弓|脚掌|脚趾|五趾|双足|赤足|鞋履|高跟鞋|中跟鞋|低跟鞋|单鞋|皮鞋|凉鞋|靴子|运动鞋|休闲鞋|平底鞋|鞋型|身形匀称|全身|full[\s-]?body|head[\s-]?to[\s-]?toe|arms?\b|hands?\b|fingers?\b|wrist|watch\b|waist\b|skirt|trousers|pants|jeans|legs?\b|knees?\b|ankles?\b|feet\b|foot\b|toes?\b|shoes?\b|heels?\b|boots?\b|sandals?\b|footwear)/i;
 
 const CLOSEUP_KEEP_CLAUSE_RE =
-  /(?:脸|五官|眉|眼|瞳|鼻|唇|妆|肤|发|耳|项链|锁骨|颈|肩|领口|衬衫|上衣|西装外套|外套|针织|毛衣|风衣|大衣|眼镜|面容|神情|表情|背景|棚拍|光比|质感|face|facial|eyes?\b|hair|earring|necklace|collar|blouse|shirt|makeup|skin)/i;
+  /(?:脸|五官|眉|眼|瞳|鼻|唇|妆|肤|发|耳|项链|锁骨|颈|肩|胸|胸针|领口|翻领|领带|丝巾|衬衫|上衣|西装外套|外套|针织|毛衣|风衣|大衣|眼镜|面容|神情|表情|背景|棚拍|光比|质感|face|facial|eyes?\b|hair|earring|necklace|collar|chest|bust|brooch|lapel|blouse|shirt|makeup|skin)/i;
+
+const HEADLESS_FRONT_EXCLUDE_CLAUSE_RE =
+  /(?:鹅蛋脸|瓜子脸|圆脸|方脸|脸型|人脸|五官|骨相|面容|眉眼|眉形|眉毛|眼眸|眼睛|瞳色|瞳孔|眼神|目光|鼻梁|鼻子|唇形|嘴唇|红唇|下巴|额头|脸颊|面颊|妆容|淡妆|浓妆|底妆|神情|表情|微笑|闭唇|直视镜头|平视镜头|耳坠|耳环|耳钉|耳饰|眼镜|墨镜|发型|发色|发际线|刘海|长发|短发|卷发|直发|盘发|马尾|金发|黑发|棕发|波浪发|face|facial|eyes?\b|iris|brows?\b|nose\b|lips?\b|mouth\b|chin\b|jawline|forehead|makeup|expression|gaze|smile|earrings?|glasses|eyewear|hairstyle|hairline|bangs|hair\b)/i;
+
+const HEADLESS_FRONT_KEEP_CLAUSE_RE =
+  /(?:颈|锁骨|项链|肩|胸|胸针|领口|领带|丝巾|衬衫|上衣|外套|西装|风衣|大衣|毛衣|针织|双臂|手臂|手型|手指|五指|双手|左手|右手|腕表|手表|手链|手镯|戒指|腰|腰带|束入|裙|裤|下装|腿|膝|脚踝|脚背|足弓|脚掌|脚趾|双足|赤足|鞋|靴|凉鞋|体态|身形|身材|全身|collar|necklace|shoulder|chest|shirt|blouse|jacket|coat|top\b|arms?\b|hands?\b|fingers?\b|wrist|watch\b|waist|belt|skirt|pants|trousers|jeans|legs?\b|ankles?\b|feet\b|shoes?\b|heels?\b|boots?\b|footwear)/i;
+
+const BACK_VIEW_EXCLUDE_CLAUSE_RE =
+  /(?:鹅蛋脸|瓜子脸|圆脸|方脸|脸型|人脸|五官|骨相|面容|眉眼|眉形|眉毛|眼眸|眼睛|瞳色|瞳孔|眼神|目光|鼻梁|鼻子|唇形|嘴唇|红唇|下巴|额头|脸颊|面颊|妆容|淡妆|浓妆|底妆|神情|表情|微笑|闭唇|直视镜头|平视镜头|眼镜|墨镜|锁骨|项链|吊坠|胸针|face|facial|eyes?\b|iris|brows?\b|nose\b|lips?\b|mouth\b|chin\b|jawline|forehead|makeup|expression|gaze|smile|glasses|eyewear|collarbone|necklace|pendant|brooch)/i;
+
+const BACK_VIEW_KEEP_CLAUSE_RE =
+  /(?:发|发型|发色|长发|短发|卷发|直发|盘发|马尾|金发|黑发|棕发|波浪发|背|肩|上衣|衬衫|外套|西装|风衣|大衣|毛衣|针织|双臂|手臂|手型|手指|五指|双手|左手|右手|腕表|手表|手链|手镯|戒指|腰|腰带|束入|裙|裤|下装|腿|膝|脚踝|脚背|足弓|脚掌|脚趾|双足|赤足|鞋|靴|凉鞋|体态|身形|身材|全身|hair|hairstyle|back\b|shoulder|shirt|blouse|jacket|coat|top\b|arms?\b|hands?\b|fingers?\b|wrist|watch\b|waist|belt|skirt|pants|trousers|jeans|legs?\b|ankles?\b|feet\b|shoes?\b|heels?\b|boots?\b|footwear)/i;
 
 const SIDE_EXCLUDE_CLAUSE_RE =
   /(?:小腿|膝盖|及膝|过膝|脚踝|脚背|足弓|脚掌|脚趾|五趾|双足|赤足|鞋履|高跟鞋|中跟鞋|低跟鞋|单鞋|皮鞋|凉鞋|靴子|运动鞋|休闲鞋|平底鞋|鞋型|踩地|地面接触|全身照|calves?\b|knees?\b|ankles?\b|feet\b|foot\b|toes?\b|shoes?\b|heels?\b|boots?\b|sandals?\b|footwear|floor shadow|head[\s-]?to[\s-]?toe)/i;
@@ -190,6 +202,8 @@ const FOOT_OR_CROP_NEG_TERM_RE =
 
 const HAND_NEG_TERM_RE =
   /(?:畸形手|手掌|手指|多指|缺指|粘连手指|粗短手指|手腕|摊手|deformed hands|malformed fingers|extra fingers|missing fingers|fused fingers|twisted wrists)/i;
+
+const HEAD_CROP_NEG_TERM_RE = /(?:裁切头部|cropped head)/i;
 
 function filterNegativePromptTerms(
   neg: string,
@@ -202,13 +216,27 @@ function filterNegativePromptTerms(
     .join(', ');
 }
 
+function cleanDanglingConnectors(text: string): string {
+  return text
+    .replace(/[、]+/g, '、')
+    .replace(/^(?:[、，,与和及]\s*)+/, '')
+    .replace(/(?:\s*[、，,与和及])+$/, '')
+    .replace(/(保留图\d+|佩戴图\d+|保持图\d+的?)\s*[、与和及]+/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 /**
- * Scopes a unified full-character description so lower-body / footwear / hand tokens
- * never force Qwen-Image 2.1 to zoom out on tight close-up or 45° half-body panels.
+ * Scopes a unified full-character description per 4:3:3 casting sheet zone so irrelevant
+ * body-part or facial tokens never pull Qwen-Image 2.1 away from each panel's framing lock:
+ * - `'closeup'`: keeps head/face/hair/earrings/necklace/collar/upper-chest; strips waist/hands/watch/skirt/legs/shoes
+ * - `'full_front_headless'`: keeps neck/collar/necklace/outfit/hands/watch/skirt/legs/shoes; strips face/head/eyes/brows/lips/earrings/glasses/hair
+ * - `'full_back'`: keeps back-hair/outfit/hands/watch/skirt/legs/shoes; strips face/eyes/brows/lips/makeup/glasses/front-necklace
+ * - `'side'`: keeps head-to-thigh; strips calves/ankles/feet/shoes
  */
 export function scopePromptForPortraitPanel(
   rawPrompt: string,
-  panel: 'closeup' | 'side' | 'full'
+  panel: 'closeup' | 'full_front_headless' | 'full_back' | 'side' | 'full'
 ): string {
   const trimmed = rawPrompt.trim();
   if (!trimmed || panel === 'full') return trimmed;
@@ -246,6 +274,53 @@ export function scopePromptForPortraitPanel(
           continue;
         }
         keptClauses.push(clause);
+      } else if (panel === 'full_front_headless') {
+        if (HEADLESS_FRONT_EXCLUDE_CLAUSE_RE.test(clause)) {
+          if (HEADLESS_FRONT_KEEP_CLAUSE_RE.test(clause)) {
+            const stripped = cleanDanglingConnectors(
+              clause
+                .replace(/(?:双耳|耳部)?[^，。；、与和及]*?(?:耳坠|耳环|耳钉|耳饰|眼镜|墨镜)(?:\s*[与和及、]\s*)?/g, '')
+                .replace(/(?:[与和及、]\s*)?(?:双耳|耳部)?[^，。；、与和及]*?(?:耳坠|耳环|耳钉|耳饰|眼镜|墨镜)/g, '')
+                .replace(/(?:鹅蛋脸|瓜子脸|圆脸|方脸|脸型|人脸|五官|骨相|面容|眉眼|眉形|眉毛|眼眸|眼睛|瞳色|瞳孔|鼻梁|鼻子|唇形|嘴唇|红唇|下巴|额头|妆容|神情|表情|发型|发色|刘海|长发|短发|卷发|直发|盘发|马尾|金发|黑发|棕发|波浪发)[^，。；、与和及]*/g, '')
+                .replace(/\b(?:with\s+)?(?:earrings?|glasses|face|facial\s+features?|eyes?|brows?|nose|lips?|mouth|chin|makeup|hairstyle|hair)\b/gi, '')
+            );
+            if (stripped && !HEADLESS_FRONT_EXCLUDE_CLAUSE_RE.test(stripped)) {
+              keptClauses.push(stripped);
+            }
+          }
+          continue;
+        }
+        keptClauses.push(clause);
+      } else if (panel === 'full_back') {
+        if (BACK_VIEW_EXCLUDE_CLAUSE_RE.test(clause)) {
+          if (BACK_VIEW_KEEP_CLAUSE_RE.test(clause)) {
+            const parts = clause
+              .split(/(?:[、]|\s*(?:与|和|及)\s*)/)
+              .map((p) => p.trim())
+              .filter(Boolean);
+            const cleanedParts: string[] = [];
+            for (const part of parts) {
+              if (!BACK_VIEW_EXCLUDE_CLAUSE_RE.test(part)) {
+                cleanedParts.push(part);
+              } else if (BACK_VIEW_KEEP_CLAUSE_RE.test(part)) {
+                const trimmedPart = cleanDanglingConnectors(
+                  part
+                    .replace(/(?:鹅蛋脸|瓜子脸|圆脸|方脸|脸型|人脸|五官|骨相|面容|眉眼|眉形|眉毛|眼眸|眼睛|瞳色|瞳孔|鼻梁|鼻子|唇形|嘴唇|红唇|下巴|额头|妆容|神情|表情|眼镜|墨镜|锁骨处?[^，。；、]*?项链|项链|吊坠|胸针)/g, '')
+                    .replace(/\b(?:face|facial\s+features?|eyes?|brows?|nose|lips?|mouth|chin|makeup|glasses|necklace|pendant|brooch)\b/gi, '')
+                );
+                if (trimmedPart && !BACK_VIEW_EXCLUDE_CLAUSE_RE.test(trimmedPart)) {
+                  cleanedParts.push(trimmedPart);
+                }
+              }
+            }
+            const stripped = cleanDanglingConnectors(cleanedParts.join('、'));
+            if (stripped && !BACK_VIEW_EXCLUDE_CLAUSE_RE.test(stripped)) {
+              keptClauses.push(stripped);
+            }
+          }
+          continue;
+        }
+        keptClauses.push(clause);
       } else {
         // panel === 'side' (head to upper-thigh: keep top, waist/skirt, arms, hands, watch; strip ankles/feet/shoes)
         if (SIDE_EXCLUDE_CLAUSE_RE.test(clause)) {
@@ -269,14 +344,21 @@ export function scopePromptForPortraitPanel(
   }
 
   const scoped = keptSentences.join('').replace(/[，,]+([。；;！？!])/g, '$1').trim();
-  return scoped.length >= 12 ? scoped : trimmed;
+  if (scoped.length >= 6) return scoped;
+  if (panel === 'full_front_headless') {
+    return '自然优雅站姿，完整正面上下装穿搭与协调鞋履';
+  }
+  if (panel === 'full_back') {
+    return '自然优雅背面站姿，完整背影发型、上下装背面剪裁与协调鞋履';
+  }
+  return trimmed;
 }
 
 /**
- * Builds the synchronized 3-panel prompts for 1-click 4K 16:9 strict-zone casting sheet generation:
- * - Panel 1 (`closeup`, 2:3): uses original user refs `[userRef1..k]` directly, scoped to head/neck/shoulders/collar
- * - Panel 2 (`full`, 9:16): prepends `[panel1_closeup]` as `图1`, shifts user refs by +1, full head-to-toe prompt
- * - Panel 3 (`side`, 9:16): prepends `[panel1_closeup, panel2_full]` as `图1, 图2`, shifts user refs by +2, 55° half-body
+ * Builds the synchronized 3-panel prompts for 1-click 4K 16:9 strict 4:3:3 3-zone casting sheet generation:
+ * - Panel 1 (`closeup`, 3:4, Left 40%): Front Chest-Up Close-Up — uses original user refs `[userRef1..k]` directly
+ * - Panel 2 (`fullFront`, 9:16, Center 30%): Headless Full-Body Front (neck down to shoes) — prepends `[panel1_closeup]` as `图1`, shifts user refs by +1
+ * - Panel 3 (`fullBack`, 9:16, Right 30%): Full-Body Back (180° head-to-toe rear view) — prepends `[panel1_closeup, panel2_fullFront]` as `图1, 图2`, shifts user refs by +2
  */
 export function buildPortraitSheetPanelPrompts(params: {
   rawPrompt: string;
@@ -297,19 +379,20 @@ export function buildPortraitSheetPanelPrompts(params: {
       : '');
 
   const scopedCloseupDesc = scopePromptForPortraitPanel(baseUserDesc, 'closeup');
-  const scopedSideDesc = scopePromptForPortraitPanel(baseUserDesc, 'side');
+  const scopedFullFrontDesc = scopePromptForPortraitPanel(baseUserDesc, 'full_front_headless');
+  const scopedFullBackDesc = scopePromptForPortraitPanel(baseUserDesc, 'full_back');
 
-  // Panel 1 (Left Zone · Front Face Close-Up, 2:3) — uses user refs 1..k as-is
+  // Panel 1 (Left Zone · 40% · Front Chest-Up Close-Up, 3:4) — uses user refs 1..k as-is
   const closeupRefPrefix =
     params.referenceCount > 0
       ? params.referenceCount === 1
-        ? '仅继承图1人物的五官骨相、瞳色、发型、妆容、耳饰、项链与上衣领口，完全舍弃图1原有构图景别、全身布局、杂乱背景或多视角分栏，严格重构为单人头肩面部特写；'
-        : `仅继承图1至图${params.referenceCount}中定义的人物面部五官、发型、耳饰、项链与上衣领口，完全舍弃原图全身布局、杂乱背景或多视角分栏，严格重构为单人头肩面部特写；`
+        ? '仅继承图1人物的五官骨相、瞳色、发型、妆容、耳饰、项链与上衣领口及胸部以上造型，完全舍弃图1原有构图景别、全身布局、杂乱背景或多视角分栏，严格重构为单人正面胸部以上特写；'
+        : `仅继承图1至图${params.referenceCount}中定义的人物面部五官、发型、耳饰、项链与上衣领口及胸部以上造型，完全舍弃原图全身布局、杂乱背景或多视角分栏，严格重构为单人正面胸部以上特写；`
       : '';
   const closeup = renderPromptTemplate(
     'asset_portrait_direct',
     {
-      aspectRatio: '2:3',
+      aspectRatio: '3:4',
       viewFramingRule: isZh
         ? PORTRAIT_VIEW_PRESETS.closeup.framingRuleZh
         : PORTRAIT_VIEW_PRESETS.closeup.framingRuleEn,
@@ -319,38 +402,38 @@ export function buildPortraitSheetPanelPrompts(params: {
     { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
   );
 
-  // Panel 2 (Right Zone · Full-Body Front, 9:16) — 图1 is freshly locked Close-up anchor; user refs shift +1
-  const fullRefPrefix =
+  // Panel 2 (Center Zone · 30% · Full-Body Front without Head, 9:16) — 图1 is Chest-Up Close-Up; user refs shift +1
+  const fullFrontRefPrefix =
     params.referenceCount > 0
-      ? `严格锁定图1（正面面部特写基准）的五官、瞳色、发型、耳饰、项链与领口完全一致，同时严格承接图2至图${Math.min(6, params.referenceCount + 1)}中的完整上下装剪裁、腕表饰品与鞋履定义，延展为头脚完整入画的正面全身站立照；`
-      : '严格锁定图1（正面面部特写基准）的五官、瞳色、发型、耳饰、项链与领口完全一致，完整延展为头脚完整入画的正面全身站立定妆照；';
-  const full = renderPromptTemplate(
+      ? `仅参考图1（正面胸部以上特写）中的颈部肤色、上衣领口与胸部面料剪裁及锁骨项链（严禁复刻或画出图1的头部、脸部与五官，头部必须完全裁切在画面上沿之外），同时严格承接图2至图${Math.min(6, params.referenceCount + 1)}中的完整上下装版型、腕表配饰与鞋履定义，构图为去掉头部显示的颈部以下正面全身站立照；`
+      : '仅参考图1（正面胸部以上特写）中的颈部肤色、上衣领口与胸部面料剪裁及锁骨项链（严禁复刻或画出图1的头部、脸部与五官，头部必须完全裁切在画面上沿之外），完整延展为去掉头部显示的颈部以下正面全身站立定妆照；';
+  const fullFront = renderPromptTemplate(
     'asset_portrait_direct',
     {
       aspectRatio: '9:16',
       viewFramingRule: isZh
-        ? PORTRAIT_VIEW_PRESETS.full_front.framingRuleZh
-        : PORTRAIT_VIEW_PRESETS.full_front.framingRuleEn,
-      referencePrefix: fullRefPrefix,
-      rawPrompt: shiftUserRefTokens(baseUserDesc, 1),
+        ? PORTRAIT_VIEW_PRESETS.full_front_headless.framingRuleZh
+        : PORTRAIT_VIEW_PRESETS.full_front_headless.framingRuleEn,
+      referencePrefix: fullFrontRefPrefix,
+      rawPrompt: shiftUserRefTokens(scopedFullFrontDesc, 1),
     },
     { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
   );
 
-  // Panel 3 (Center Zone · 45° Side Profile, 9:16) — 图1 is Close-up, 图2 is Full-Body; user refs shift +2
-  const sideRefPrefix =
+  // Panel 3 (Right Zone · 30% · Full-Body Back, 9:16) — 图1 is Chest-Up Close-Up (hair/collar), 图2 is Headless Full-Body Front (complete outfit/shoes); user refs shift +2
+  const fullBackRefPrefix =
     params.referenceCount > 0
-      ? `严格锁定图1（正面面部特写）的五官与发型、图2（正面全身）的上衣与下装材质剪裁及腕表饰品（同时尊重图3至图${Math.min(6, params.referenceCount + 2)}的造型细节），完全脱离正面全身机位，重新构图为身体与头部向画面右侧转约55°的清晰三分之四侧颜半身照（仅拍到头顶至大腿中上部）；`
-      : '严格锁定图1（正面面部特写）的五官、发型、耳饰与项链，以及图2（正面全身）的完整上装、腰部下装与腕表配饰，完全脱离正面全身机位，重新构图为身体与头部向画面右侧转约55°的清晰三分之四侧颜半身照（仅拍到头顶至大腿中上部）；';
-  const side = renderPromptTemplate(
+      ? `严格锁定图1（正面胸部以上特写）的发色、发质、发型长度与上衣领口肩部，以及图2（去头全身正面）的完整上下装色彩面料、袖长、裙裤长度、身材比例与鞋履款式（同时尊重图3至图${Math.min(6, params.referenceCount + 2)}的造型细节），完全转向 180° 纯背面，重构为头顶留白至脚底完整入画的全身背面站立照（严禁回头或露出正脸/侧脸）；`
+      : '严格锁定图1（正面胸部以上特写）的发色、发质、发型长度与上衣肩领，以及图2（去头全身正面）的完整上下装色彩面料、裙裤长度、身材比例与鞋履款式，完全转向 180° 纯背面，重构为头顶留白至脚底完整入画的全身背面站立定妆照（严禁回头或露出正脸/侧脸）；';
+  const fullBack = renderPromptTemplate(
     'asset_portrait_direct',
     {
       aspectRatio: '9:16',
       viewFramingRule: isZh
-        ? PORTRAIT_VIEW_PRESETS.side_45.framingRuleZh
-        : PORTRAIT_VIEW_PRESETS.side_45.framingRuleEn,
-      referencePrefix: sideRefPrefix,
-      rawPrompt: shiftUserRefTokens(scopedSideDesc, 2),
+        ? PORTRAIT_VIEW_PRESETS.full_back.framingRuleZh
+        : PORTRAIT_VIEW_PRESETS.full_back.framingRuleEn,
+      referencePrefix: fullBackRefPrefix,
+      rawPrompt: shiftUserRefTokens(scopedFullBackDesc, 2),
     },
     { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
   );
@@ -358,28 +441,29 @@ export function buildPortraitSheetPanelPrompts(params: {
   const userNeg = params.existingNegativePrompt?.trim() ?? '';
   const userNegNoFoot = filterNegativePromptTerms(userNeg, (t) => !FOOT_OR_CROP_NEG_TERM_RE.test(t));
   const userNegCloseup = filterNegativePromptTerms(userNegNoFoot, (t) => !HAND_NEG_TERM_RE.test(t));
+  const userNegHeadless = filterNegativePromptTerms(userNeg, (t) => !HEAD_CROP_NEG_TERM_RE.test(t));
 
   const negativeCloseup = mergeNegativePrompts(
     userNegCloseup,
     `${DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT}, 耸肩缩颈, 驼背, hunched shoulders, ${PORTRAIT_VIEW_PRESETS.closeup.extraNegative ?? ''}`
   );
-  const negativeSide = mergeNegativePrompts(
-    userNegNoFoot,
-    `${DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT}, ${DEFAULT_HAND_POSTURE_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.side_45.extraNegative ?? ''}`
+  const negativeFullFront = mergeNegativePrompts(
+    userNegHeadless,
+    `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.full_front_headless.extraNegative ?? ''}`
   );
-  const negativeFull = mergeNegativePrompts(
+  const negativeFullBack = mergeNegativePrompts(
     userNeg,
-    `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.full_front.extraNegative ?? ''}`
+    `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.full_back.extraNegative ?? ''}`
   );
 
   return {
     closeup,
-    full,
-    side,
-    negative: negativeFull,
+    fullFront,
+    fullBack,
+    negative: negativeFullFront,
     negativeCloseup,
-    negativeFull,
-    negativeSide,
+    negativeFullFront,
+    negativeFullBack,
   };
 }
 
@@ -444,6 +528,11 @@ export function buildPortraitDirectPrompt(params: {
   return { prompt, negativePrompt, aspectRatio };
 }
 
+const SHEET_3ZONE_FRAMING_RULE_ZH =
+  '4:3:3 比例 4K 16:9 三区定妆母版：左区(40%)正面胸部以上特写 + 中区(30%)全身正面照（去掉头部显示） + 右区(30%)全身背面照';
+const SHEET_3ZONE_FRAMING_RULE_EN =
+  '4:3:3 4K 16:9 3-zone casting sheet: Left (40%) Front Chest-Up Close-Up + Center (30%) Headless Full-Body Front + Right (30%) Full-Body Back';
+
 /**
  * Casting portrait AI Enhance (no references): builds the Agent CLI instruction for `asset_portrait_text`.
  */
@@ -456,14 +545,20 @@ export function buildPortraitTextOptimizeInstruction(params: {
   videoType?: PromptVideoTypeScope;
   agentId?: PromptAgentScope;
 }): string {
-  const viewId: PortraitViewPresetId = params.viewPreset ?? 'half_front';
-  const viewDef = PORTRAIT_VIEW_PRESETS[viewId];
-  const aspectRatio = params.aspectRatio ?? viewDef.recommendedAspectRatio;
+  const viewDef = params.viewPreset ? PORTRAIT_VIEW_PRESETS[params.viewPreset] : null;
+  const aspectRatio = params.aspectRatio ?? viewDef?.recommendedAspectRatio ?? '16:9';
+  const viewFramingRule = viewDef
+    ? params.isZh
+      ? viewDef.framingRuleZh
+      : viewDef.framingRuleEn
+    : params.isZh
+      ? SHEET_3ZONE_FRAMING_RULE_ZH
+      : SHEET_3ZONE_FRAMING_RULE_EN;
   return renderPromptTemplate(
     'asset_portrait_text',
     {
       aspectRatio,
-      viewFramingRule: params.isZh ? viewDef.framingRuleZh : viewDef.framingRuleEn,
+      viewFramingRule,
       rawPrompt: params.rawPrompt.trim(),
       outputLanguage: params.isZh ? '简体中文' : 'English',
     },
@@ -489,18 +584,30 @@ export function buildPortraitReferenceSynthesisInstruction(params: {
   videoType?: PromptVideoTypeScope;
   agentId?: PromptAgentScope;
 }): string {
-  const viewId: PortraitViewPresetId = params.viewPreset ?? 'half_front';
-  const viewDef = PORTRAIT_VIEW_PRESETS[viewId];
-  const aspectRatio = params.aspectRatio ?? viewDef.recommendedAspectRatio;
+  const viewDef = params.viewPreset ? PORTRAIT_VIEW_PRESETS[params.viewPreset] : null;
+  const aspectRatio = params.aspectRatio ?? viewDef?.recommendedAspectRatio ?? '16:9';
+  const viewFramingRule = viewDef
+    ? params.isZh
+      ? viewDef.framingRuleZh
+      : viewDef.framingRuleEn
+    : params.isZh
+      ? SHEET_3ZONE_FRAMING_RULE_ZH
+      : SHEET_3ZONE_FRAMING_RULE_EN;
   const effectiveRaw =
     params.rawPrompt.trim() ||
-    (params.isZh ? viewDef.defaultDeriveInstructionZh : viewDef.defaultDeriveInstructionEn);
+    (viewDef
+      ? params.isZh
+        ? viewDef.defaultDeriveInstructionZh
+        : viewDef.defaultDeriveInstructionEn
+      : params.isZh
+        ? '严格保持图1人物五官骨相、发型、妆容与完整前后服饰鞋履配饰一致，整理为统一的三区定妆设定'
+        : 'Preserve exact facial identity, hair, makeup, and complete front/back wardrobe and accessories from image 1');
 
   return renderPromptTemplate(
     'asset_portrait_ref',
     {
       aspectRatio,
-      viewFramingRule: params.isZh ? viewDef.framingRuleZh : viewDef.framingRuleEn,
+      viewFramingRule,
       reverseSection: formatReverseSection(params.references, params.reverseItems),
       rawPrompt: effectiveRaw,
       referenceCount: String(params.references.length),

@@ -543,7 +543,10 @@ export function AssetGenerationSidebar({
     const firstRefTitle = references[0]?.title?.trim();
     if (firstRefTitle) {
       return firstRefTitle
-        .replace(/\s*[·\-—]\s*(?:正面七分半身|正面面部特写|面部特写|正面全身照?|45°\s*斜侧半身|斜侧半身|定妆主卡)$/i, '')
+        .replace(
+          /\s*[·\-—]\s*(?:正面七分半身|正面胸部以上特写|胸部以上特写|正面面部特写|面部特写|正面全身照?|全身正面（去头）|全身正面|全身背面照?|45°\s*斜侧半身|斜侧半身|定妆主卡|4K三区定妆母版)$/i,
+          ''
+        )
         .trim();
     }
     const snippet = prompt.trim().replace(/\s+/g, ' ').slice(0, 18);
@@ -900,13 +903,13 @@ export function AssetGenerationSidebar({
                   <span>{isZh ? '4K 16:9 三区定妆母版 · 自动一键生成' : '4K 16:9 3-Zone Casting Sheet (Auto)'}</span>
                 </span>
                 <span className="mono rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] text-blue-200">
-                  3840×2160
+                  3840×2160 · 4:3:3
                 </span>
               </div>
               <p className="text-[10px] leading-relaxed text-slate-300">
                 {isZh
-                  ? '自动依次生成「左：正面面部特写 · 中：45°斜侧半身 · 右：正面全身」并严格分区拼接为单张 4K 母版；可在上方添加人物/服装/饰品参考图并在提示词中指定穿搭与配饰。'
-                  : 'Automatically generates Left Close-Up, Center 45° Side, and Right Full-Body panels and stitches them into one strict 3-zone 4K 16:9 sheet. Attach face/wardrobe/accessory references above as needed.'}
+                  ? '自动依次生成「左(40%)：正面胸部以上特写 · 中(30%)：全身正面（去头）· 右(30%)：全身背面」并按 4:3:3 严格分区拼接为单张 4K 母版；可在上方添加人物/服装/饰品参考图并在提示词中指定穿搭与配饰。'
+                  : 'Automatically generates Left (40%) Front Chest-Up Close-Up, Center (30%) Full-Body Front (No Head), and Right (30%) Full-Body Back panels and stitches them at 4:3:3 into one 4K 16:9 sheet. Attach face/wardrobe/accessory references above as needed.'}
               </p>
             </div>
           )}

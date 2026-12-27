@@ -86,6 +86,7 @@ import {
   buildShotVideoWorkflow,
   buildTelaShotVideoRequest,
   computeWorkflowShape,
+  detectPortraitSheetLayout,
   formatComfyCrashDiagnostic,
   inspectWorkstationResources,
   normalizeH3ReferenceTags,
@@ -1926,23 +1927,34 @@ function registerIpcHandlers(): void {
         // scale (eliminating 7.45MP INT8 VAE nose artifacts while keeping V78 within 6-ref max budget)
         const allProjAssets = queryProjectAssets(activeProjectDb!, getLibraryDb()).assets;
         const sheetPattern = /三区4k定妆卡|三区定妆母版|定妆母版|portrait_3zone_4k|3zone_4k/i;
-        const isSheetFlags = imageRefs.map((r) => {
+        const sheetDetection = imageRefs.map((r) => {
           const asset = allProjAssets.find((a) => a.sha256 === r.sha256);
           if (asset?.metadataJson) {
             try {
               const meta = JSON.parse(asset.metadataJson) as Record<string, unknown>;
-              if (meta.sheetType === 'portrait_3zone_4k') return true;
+              if (meta.sheetType === 'portrait_3zone_4k') {
+                return {
+                  isSheet: true,
+                  layout: detectPortraitSheetLayout(asset.metadataJson),
+                };
+              }
             } catch {
               // ignore
             }
           }
           const hay = [r.title, r.relPath, asset?.title ?? '', ...(asset?.tags ?? [])].join(' ');
-          return sheetPattern.test(hay);
+          const isSheet = sheetPattern.test(hay);
+          return {
+            isSheet,
+            layout: isSheet ? detectPortraitSheetLayout(asset?.metadataJson) : undefined,
+          };
         });
 
+        const isSheetFlags = sheetDetection.map((d) => d.isSheet);
+        const sheetLayouts = sheetDetection.map((d) => d.layout);
         const hasAnySheet = isSheetFlags.some(Boolean);
         if (hasAnySheet) {
-          const expansionPlan = planPortraitSheetExpansion(isSheetFlags);
+          const expansionPlan = planPortraitSheetExpansion(isSheetFlags, sheetLayouts);
           const normalizedBase = normalizeH3ReferenceTags(
             prompt,
             imageRefs.map((r) => r.sha256)
@@ -1960,7 +1972,9 @@ function registerIpcHandlers(): void {
                   : planEntry.mode === 'pair2'
                     ? 'pair2'
                     : 'downscale1080p';
-              const panels = await splitPortraitSheet4kZones(loaded.data, splitMode);
+              const panels = await splitPortraitSheet4kZones(loaded.data, splitMode, {
+                layout: planEntry.layout,
+              });
               for (const p of panels) {
                 refFiles.push({
                   fileName: `${path.parse(loaded.fileName).name}_${p.suffix}.jpg`,
@@ -2636,7 +2650,7 @@ function registerIpcHandlers(): void {
         negativePrompt: isPortraitSheetJob
           ? input.portraitSheetPrompts!.negative
           : input.negativePrompt,
-        aspectRatio: isPortraitSheetJob ? '2:3' : input.aspectRatio,
+        aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
         seed,
         steps: input.steps,
         uploadedRefNames: refBuffers.map((_, idx) => `ref_${idx + 1}.png`),
@@ -2756,7 +2770,7 @@ function registerIpcHandlers(): void {
               const runSinglePanel = async (panelOpts: {
                 stageIndex: number;
                 stageLabel: string;
-                aspectRatio: '2:3' | '9:16';
+                aspectRatio: '3:4' | '9:16';
                 promptText: string;
                 negativePrompt: string;
                 panelSeed: number;
@@ -2808,11 +2822,11 @@ function registerIpcHandlers(): void {
                 return client.downloadOutput(img, controller.signal);
               };
 
-              // 1/3: Left Zone (Front Face Close-Up, 2:3)
+              // 1/3: Left Zone (40% · Front Chest-Up Close-Up, 3:4)
               const leftCloseup = await runSinglePanel({
                 stageIndex: 1,
-                stageLabel: '左区·正面面部特写',
-                aspectRatio: '2:3',
+                stageLabel: '左区·正面胸部以上特写',
+                aspectRatio: '3:4',
                 promptText: sheetPrompts.closeup,
                 negativePrompt: sheetPrompts.negativeCloseup ?? sheetPrompts.negative,
                 panelSeed: seed,
@@ -2820,41 +2834,41 @@ function registerIpcHandlers(): void {
                 pctStart: 22,
                 pctEnd: 46,
               });
-              const anchorFaceRef = await client.uploadImage(
-                `ad_${jobId}_anchor_face.png`,
+              const anchorCloseupRef = await client.uploadImage(
+                `ad_${jobId}_anchor_closeup.png`,
                 leftCloseup,
                 'image/png',
                 controller.signal
               );
 
-              // 2/3: Right Zone (Full-Body Front, 9:16) anchored on face + user wardrobe/accessory refs
-              const rightFull = await runSinglePanel({
+              // 2/3: Center Zone (30% · Full-Body Front without Head, 9:16) anchored on chest-up + user wardrobe/accessory refs
+              const centerFullFront = await runSinglePanel({
                 stageIndex: 2,
-                stageLabel: '右区·正面全身照',
+                stageLabel: '中区·全身正面（去头）',
                 aspectRatio: '9:16',
-                promptText: sheetPrompts.full,
-                negativePrompt: sheetPrompts.negativeFull ?? sheetPrompts.negative,
+                promptText: sheetPrompts.fullFront,
+                negativePrompt: sheetPrompts.negativeFullFront ?? sheetPrompts.negative,
                 panelSeed: seed + 1,
-                panelRefs: [anchorFaceRef, ...uploadedRefNames],
+                panelRefs: [anchorCloseupRef, ...uploadedRefNames],
                 pctStart: 48,
                 pctEnd: 71,
               });
-              const anchorFullRef = await client.uploadImage(
-                `ad_${jobId}_anchor_full.png`,
-                rightFull,
+              const anchorFullFrontRef = await client.uploadImage(
+                `ad_${jobId}_anchor_full_front.png`,
+                centerFullFront,
                 'image/png',
                 controller.signal
               );
 
-              // 3/3: Center Zone (45° Side Profile, 9:16) anchored on face + full-body + user refs
-              const centerSide = await runSinglePanel({
+              // 3/3: Right Zone (30% · Full-Body Back, 9:16) anchored on chest-up (hair/collar) + headless full-front (complete outfit/shoes) + user refs
+              const rightFullBack = await runSinglePanel({
                 stageIndex: 3,
-                stageLabel: '中区·45°斜侧半身',
+                stageLabel: '右区·全身背面照',
                 aspectRatio: '9:16',
-                promptText: sheetPrompts.side,
-                negativePrompt: sheetPrompts.negativeSide ?? sheetPrompts.negative,
+                promptText: sheetPrompts.fullBack,
+                negativePrompt: sheetPrompts.negativeFullBack ?? sheetPrompts.negative,
                 panelSeed: seed + 2,
-                panelRefs: [anchorFaceRef, anchorFullRef, ...uploadedRefNames],
+                panelRefs: [anchorCloseupRef, anchorFullFrontRef, ...uploadedRefNames],
                 pctStart: 73,
                 pctEnd: 92,
               });
@@ -2863,13 +2877,13 @@ function registerIpcHandlers(): void {
                 jobId,
                 stage: 'upscaling',
                 percent: 94,
-                message: '正在严格分区拼接 4K 16:9（3840×2160）三区定妆母版…',
+                message: '正在按 4:3:3 严格分区拼接 4K 16:9（3840×2160）三区定妆母版…',
               });
 
               finalBuffer = await stitchPortraitSheet4k({
                 leftCloseup,
-                centerSide,
-                rightFull,
+                centerFullFront,
+                rightFullBack,
               });
               finalFileName = `portrait_3zone_4k_${jobId.slice(-6)}.jpg`;
               finalWidth = PORTRAIT_SHEET_4K_SPEC.width;
@@ -3077,6 +3091,8 @@ function registerIpcHandlers(): void {
               ...(sheetType
                 ? {
                     sheetType,
+                    layoutVersion: PORTRAIT_SHEET_4K_SPEC.layoutVersion,
+                    widthRatios: PORTRAIT_SHEET_4K_SPEC.widthRatios,
                     zones: PORTRAIT_SHEET_4K_SPEC.zones,
                   }
                 : {}),

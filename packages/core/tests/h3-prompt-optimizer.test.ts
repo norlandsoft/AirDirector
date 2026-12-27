@@ -193,9 +193,10 @@ describe('H3 prompt optimizer & reference pre-flight diagnostics', () => {
       isZh: true,
     });
     expect(sheetInstruction).toContain('STRICT 3-ZONE 4K CHARACTER SHEET MAPPING');
-    expect(sheetInstruction).toContain('LEFT ZONE of <Picture 1>');
-    expect(sheetInstruction).toContain('CENTER ZONE of <Picture 1>');
-    expect(sheetInstruction).toContain('RIGHT ZONE of <Picture 1>');
+    expect(sheetInstruction).toContain('4:3:3');
+    expect(sheetInstruction).toContain('LEFT ZONE of <Picture 1> (0-40%, Front Chest-Up Close-Up)');
+    expect(sheetInstruction).toContain('CENTER ZONE of <Picture 1> (40-70%, Headless Full-Body Front)');
+    expect(sheetInstruction).toContain('RIGHT ZONE of <Picture 1> (70-100%, Full-Body Back)');
   });
 
   it('collects ordered referenceFiles for both ingredients and frames modes', () => {

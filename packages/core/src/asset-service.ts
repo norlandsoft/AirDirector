@@ -183,12 +183,21 @@ interface FilterableAsset {
   updatedAt: string;
 }
 
-function computeCounts(assets: FilterableAsset[]): {
+function computeCounts(
+  assets: FilterableAsset[],
+  managedTags: string[] = []
+): {
   categoryCounts: Record<string, number>;
   tagCounts: AssetTagCount[];
 } {
   const categoryCounts: Record<string, number> = {};
   const tagMap = new Map<string, number>();
+
+  for (const tag of managedTags) {
+    if (!tagMap.has(tag)) {
+      tagMap.set(tag, 0);
+    }
+  }
 
   for (const asset of assets) {
     categoryCounts[asset.category] = (categoryCounts[asset.category] ?? 0) + 1;
@@ -244,7 +253,7 @@ export function queryGlobalAssets(
   query?: AssetQueryInput
 ): GlobalAssetListResponse {
   const all = libraryDb.listAssets();
-  const { categoryCounts, tagCounts } = computeCounts(all);
+  const { categoryCounts, tagCounts } = computeCounts(all, libraryDb.listManagedTags());
   const filtered = applyQuery(all, query);
   return {
     assets: filtered,
@@ -470,7 +479,7 @@ export function queryProjectAssets(
   });
 
   const combined = [...localRecords, ...linkedRecords];
-  const { categoryCounts, tagCounts } = computeCounts(combined);
+  const { categoryCounts, tagCounts } = computeCounts(combined, projectDb.listManagedTags());
   const filtered = applyQuery(combined, query);
 
   return {

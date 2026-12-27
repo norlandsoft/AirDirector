@@ -167,6 +167,9 @@ export const IPC_CHANNELS = {
   PROJECT_ASSETS_VERIFY_CHECKSUMS: 'projectAssets:verifyChecksums',
   PROJECT_ASSETS_RELINK_OFFLINE: 'projectAssets:relinkOffline',
   PROJECT_ASSETS_REVEAL_FILE: 'projectAssets:revealFile',
+  ASSETS_TAG_CREATE: 'assets:createTag',
+  ASSETS_TAG_RENAME: 'assets:renameTag',
+  ASSETS_TAG_DELETE: 'assets:deleteTag',
   ASSETS_GENERATE_IMG2IMG: 'assets:generateImg2Img',
   ASSETS_CANCEL_GENERATION: 'assets:cancelGeneration',
   ASSETS_GENERATION_PROGRESS: 'assets:generationProgress',
@@ -304,6 +307,19 @@ export interface AirDirectorBridgeApi {
   verifyProjectAssetChecksums(): Promise<VerifyChecksumsResult>;
   relinkProjectAssetsOffline(rootDir: string): Promise<RelinkOfflineResult>;
   revealProjectAssetFile(relPath: string): Promise<boolean>;
+  createAssetTag(
+    scope: 'global' | 'project',
+    tag: string
+  ): Promise<{ tag: string; created: boolean }>;
+  renameAssetTag(
+    scope: 'global' | 'project',
+    oldTag: string,
+    newTag: string
+  ): Promise<{ oldTag: string; newTag: string; updatedAssets: number }>;
+  deleteAssetTag(
+    scope: 'global' | 'project',
+    tag: string
+  ): Promise<{ tag: string; updatedAssets: number }>;
   generateAssetImg2Img(input: GenerateAssetImg2ImgInput): Promise<GenerateAssetImg2ImgResult>;
   cancelAssetGeneration(jobId: string): Promise<boolean>;
   onAssetGenerationProgress(cb: (progress: AssetGenerationProgress) => void): () => void;

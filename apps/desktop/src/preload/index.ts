@@ -108,6 +108,12 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_RELINK_OFFLINE, rootDir),
   revealProjectAssetFile: (relPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.PROJECT_ASSETS_REVEAL_FILE, relPath),
+  createAssetTag: (scope, tag) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ASSETS_TAG_CREATE, scope, tag),
+  renameAssetTag: (scope, oldTag, newTag) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ASSETS_TAG_RENAME, scope, oldTag, newTag),
+  deleteAssetTag: (scope, tag) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ASSETS_TAG_DELETE, scope, tag),
   generateAssetImg2Img: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.ASSETS_GENERATE_IMG2IMG, input),
   cancelAssetGeneration: (jobId) =>

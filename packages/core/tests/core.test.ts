@@ -6,6 +6,7 @@ import { resolveShotShootMode } from '@airdirector/shared';
 import {
   BudgetGuard,
   CircuitBreaker,
+  LibraryDB,
   PathGuardError,
   ProjectDB,
   RelativePathGuard,
@@ -16,6 +17,8 @@ import {
   createProjectScaffold,
   evaluateChapterCacheState,
   planSmartArchive,
+  queryGlobalAssets,
+  queryProjectAssets,
   scanProjects,
 } from '../src/index.js';
 
@@ -551,5 +554,87 @@ describe('resolveShotShootMode', () => {
         startFrameRelPath: '03_assets/start.png',
       })
     ).toBe('ingredients');
+  });
+});
+
+describe('Managed asset tags CRUD', () => {
+  it('supports create, rename (with merge), and delete in ProjectDB and LibraryDB', async () => {
+    const dir = makeTempDir();
+    const projectDb = new ProjectDB(path.join(dir, 'project.db'));
+    const libraryDb = new LibraryDB(path.join(dir, 'library.db'));
+
+    // ProjectDB: create unused managed tag and attach tags to assets
+    const createdProj = await projectDb.createManagedTag('#雨夜');
+    expect(createdProj).toEqual({ tag: '雨夜', created: true });
+    expect((await projectDb.createManagedTag('雨夜')).created).toBe(false);
+
+    await projectDb.upsertProjectAsset({
+      id: 'pa-1',
+      sha256: 'a'.repeat(64),
+      category: 'scene',
+      title: 'Scene A',
+      relPath: '03_assets/scene_a.png',
+      fileSizeBytes: 1234,
+      mimeType: 'image/png',
+      tags: ['霓虹', '夜景'],
+    });
+    await projectDb.upsertProjectAsset({
+      id: 'pa-2',
+      sha256: 'b'.repeat(64),
+      category: 'scene',
+      title: 'Scene B',
+      relPath: '03_assets/scene_b.png',
+      fileSizeBytes: 2345,
+      mimeType: 'image/png',
+      tags: ['霓虹'],
+    });
+
+    // Unused managed tag appears with count 0
+    const beforeProj = queryProjectAssets(projectDb, libraryDb);
+    expect(beforeProj.tagCounts).toEqual(
+      expect.arrayContaining([
+        { tag: '霓虹', count: 2 },
+        { tag: '夜景', count: 1 },
+        { tag: '雨夜', count: 0 },
+      ])
+    );
+
+    // Rename '霓虹' -> '夜景' (merges cleanly on pa-1 without PK collision)
+    const renamedProj = await projectDb.renameManagedTag('霓虹', '夜景');
+    expect(renamedProj).toEqual({ oldTag: '霓虹', newTag: '夜景', updatedAssets: 2 });
+    const afterRenameProj = queryProjectAssets(projectDb, libraryDb);
+    expect(afterRenameProj.tagCounts.find((t) => t.tag === '霓虹')).toBeUndefined();
+    expect(afterRenameProj.tagCounts.find((t) => t.tag === '夜景')).toEqual({
+      tag: '夜景',
+      count: 2,
+    });
+
+    // Delete '夜景' detaches from both assets and removes from managed_tags
+    const deletedProj = await projectDb.deleteManagedTag('夜景');
+    expect(deletedProj).toEqual({ tag: '夜景', updatedAssets: 2 });
+    const afterDeleteProj = queryProjectAssets(projectDb, libraryDb);
+    expect(afterDeleteProj.tagCounts.find((t) => t.tag === '夜景')).toBeUndefined();
+
+    // LibraryDB: create, rename, delete
+    await libraryDb.createManagedTag('赛博');
+    await libraryDb.upsertAsset({
+      sha256: 'c'.repeat(64),
+      category: 'env',
+      title: 'Cyber Street',
+      relPath: 'env/street.png',
+      fileSizeBytes: 4096,
+      mimeType: 'image/png',
+      tags: ['赛博'],
+    });
+    const renamedLib = await libraryDb.renameManagedTag('赛博', '未来城市');
+    expect(renamedLib).toEqual({ oldTag: '赛博', newTag: '未来城市', updatedAssets: 1 });
+    expect(queryGlobalAssets(libraryDb).tagCounts).toEqual([{ tag: '未来城市', count: 1 }]);
+
+    const deletedLib = await libraryDb.deleteManagedTag('未来城市');
+    expect(deletedLib).toEqual({ tag: '未来城市', updatedAssets: 1 });
+    expect(queryGlobalAssets(libraryDb).tagCounts).toEqual([]);
+
+    await projectDb.closeSafely();
+    await libraryDb.closeSafely();
   });
 });

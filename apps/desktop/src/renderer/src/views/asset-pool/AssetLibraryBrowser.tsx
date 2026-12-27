@@ -65,6 +65,7 @@ import {
   AssetGenerationSidebar,
   type SidebarReferenceItem,
 } from './AssetGenerationSidebar';
+import { TagManagerModal, type TagChangeEvent } from './TagManagerModal';
 
 export interface CategoryOption {
   id: string;
@@ -202,6 +203,9 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   // Asset generation sidebar state
   const [genSidebarOpen, setGenSidebarOpen] = useState(false);
   const [genReferences, setGenReferences] = useState<SidebarReferenceItem[]>([]);
+
+  // Tag manager dialog state
+  const [tagManagerOpen, setTagManagerOpen] = useState(false);
 
   // Fullscreen preview lightbox state
   const [previewAsset, setPreviewAsset] = useState<NormalizedAsset | null>(null);
@@ -763,19 +767,30 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
 
         {/* Smart Tags */}
         <div className="space-y-1.5 pt-2 border-t border-white/8">
-          <div className="flex items-center justify-between px-2">
-            <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+          <div className="flex items-center justify-between gap-1 px-2">
+            <span className="truncate text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
               {isZh ? '智能标签 SMART TAGS' : 'SMART TAGS'}
             </span>
-            {selectedTags.length > 0 && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {selectedTags.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTags([])}
+                  className="text-[10px] text-blue-400 hover:underline"
+                >
+                  {isZh ? '清空' : 'Clear'}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setSelectedTags([])}
-                className="text-[10px] text-blue-400 hover:underline"
+                onClick={() => setTagManagerOpen(true)}
+                title={isZh ? '集中维护标签（新增/重命名/删除）' : 'Manage tags'}
+                className="inline-flex items-center gap-0.5 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 transition hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-300"
               >
-                {isZh ? '清空' : 'Clear'}
+                <Tag className="h-2.5 w-2.5" />
+                <span>{isZh ? '管理' : 'Manage'}</span>
               </button>
-            )}
+            </div>
           </div>
 
           {tagCounts.length === 0 ? (
@@ -1898,6 +1913,28 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                           </span>
                         ))}
                       </div>
+                      {tagCounts.some((t) => !editTags.includes(t.tag)) && (
+                        <div className="mt-2 border-t border-white/8 pt-2">
+                          <div className="mb-1 text-[10px] text-slate-500">
+                            {isZh ? '快速选择已有标签' : 'Quick-pick existing tags'}
+                          </div>
+                          <div className="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
+                            {tagCounts
+                              .filter((t) => !editTags.includes(t.tag))
+                              .map(({ tag }) => (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  onClick={() => setEditTags((prev) => [...prev, tag])}
+                                  className="inline-flex items-center gap-0.5 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 transition hover:border-blue-500/45 hover:bg-blue-500/10 hover:text-blue-300"
+                                >
+                                  <Plus className="h-2.5 w-2.5" />
+                                  <span>{tag}</span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </>
                 )}
@@ -1953,6 +1990,45 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             </div>
         )}
       </ModalDialog>
+
+      <TagManagerModal
+        open={tagManagerOpen}
+        onClose={() => setTagManagerOpen(false)}
+        scope={scope}
+        tagCounts={tagCounts}
+        isZh={isZh}
+        onChanged={async (evt: TagChangeEvent) => {
+          if (evt.type === 'rename' && evt.oldTag && evt.newTag) {
+            setSelectedTags((prev) =>
+              Array.from(new Set(prev.map((t) => (t === evt.oldTag ? evt.newTag! : t))))
+            );
+            setStatusBanner({
+              tone: 'ok',
+              text: isZh
+                ? `已将标签「#${evt.oldTag}」重命名为「#${evt.newTag}」${
+                    evt.updatedAssets ? `（同步更新 ${evt.updatedAssets} 个资产）` : ''
+                  }`
+                : `Renamed tag "#${evt.oldTag}" to "#${evt.newTag}"`,
+            });
+          } else if (evt.type === 'delete' && evt.tag) {
+            setSelectedTags((prev) => prev.filter((t) => t !== evt.tag));
+            setStatusBanner({
+              tone: 'ok',
+              text: isZh
+                ? `已删除标签「#${evt.tag}」${
+                    evt.updatedAssets ? `（已从 ${evt.updatedAssets} 个资产移除）` : ''
+                  }`
+                : `Deleted tag "#${evt.tag}"`,
+            });
+          } else if (evt.type === 'create' && evt.tag) {
+            setStatusBanner({
+              tone: 'ok',
+              text: isZh ? `已新增标签「#${evt.tag}」` : `Added tag "#${evt.tag}"`,
+            });
+          }
+          await loadAssets();
+        }}
+      />
     </div>
   );
 }

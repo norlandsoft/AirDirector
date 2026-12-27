@@ -296,6 +296,16 @@ export class ProjectDB {
     }
     this.ensureShotBriefColumn();
     this.ensureChapterContinuityColumn();
+    this.ensureManagedTagsTable();
+  }
+
+  private ensureManagedTagsTable(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS managed_tags (
+        tag        TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL
+      );
+    `);
   }
 
   private ensureShotBriefColumn(): void {
@@ -1332,6 +1342,89 @@ export class ProjectDB {
     };
   }
 
+  listManagedTags(): string[] {
+    const rows = this.db
+      .prepare('SELECT tag FROM managed_tags ORDER BY tag ASC')
+      .all() as Array<{ tag: string }>;
+    return rows.map((r) => r.tag);
+  }
+
+  async createManagedTag(rawTag: string): Promise<{ tag: string; created: boolean }> {
+    const [tag] = normalizeTags([rawTag]);
+    if (!tag) {
+      throw new Error('Tag name cannot be empty');
+    }
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      const res = this.db
+        .prepare('INSERT OR IGNORE INTO managed_tags (tag, created_at) VALUES (?, ?)')
+        .run(tag, now) as { changes?: number } | undefined;
+      return { tag, created: Number(res?.changes ?? 0) > 0 };
+    });
+  }
+
+  async renameManagedTag(
+    oldRaw: string,
+    newRaw: string
+  ): Promise<{ oldTag: string; newTag: string; updatedAssets: number }> {
+    const [oldTag] = normalizeTags([oldRaw]);
+    const [newTag] = normalizeTags([newRaw]);
+    if (!oldTag || !newTag) {
+      throw new Error('Tag name cannot be empty');
+    }
+    if (oldTag === newTag) {
+      return { oldTag, newTag, updatedAssets: 0 };
+    }
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db.exec('BEGIN');
+      try {
+        const countRow = this.db
+          .prepare('SELECT COUNT(*) AS cnt FROM project_asset_tags WHERE tag = ?')
+          .get(oldTag) as { cnt: number } | undefined;
+        const updatedAssets = Number(countRow?.cnt ?? 0);
+
+        this.db
+          .prepare('INSERT OR IGNORE INTO managed_tags (tag, created_at) VALUES (?, ?)')
+          .run(newTag, now);
+        this.db.prepare('DELETE FROM managed_tags WHERE tag = ?').run(oldTag);
+        this.db
+          .prepare(
+            'INSERT OR IGNORE INTO project_asset_tags (asset_id, tag) SELECT asset_id, ? FROM project_asset_tags WHERE tag = ?'
+          )
+          .run(newTag, oldTag);
+        this.db.prepare('DELETE FROM project_asset_tags WHERE tag = ?').run(oldTag);
+
+        this.db.exec('COMMIT');
+        return { oldTag, newTag, updatedAssets };
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+    });
+  }
+
+  async deleteManagedTag(rawTag: string): Promise<{ tag: string; updatedAssets: number }> {
+    const [tag] = normalizeTags([rawTag]);
+    if (!tag) {
+      throw new Error('Tag name cannot be empty');
+    }
+    return this.writeQueue.enqueue(() => {
+      this.db.exec('BEGIN');
+      try {
+        this.db.prepare('DELETE FROM managed_tags WHERE tag = ?').run(tag);
+        const res = this.db.prepare('DELETE FROM project_asset_tags WHERE tag = ?').run(tag) as
+          | { changes?: number }
+          | undefined;
+        this.db.exec('COMMIT');
+        return { tag, updatedAssets: Number(res?.changes ?? 0) };
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+    });
+  }
+
   async checkpointTruncate(): Promise<CheckpointResult> {
     await this.writeQueue.flush();
     const row = this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as
@@ -1391,6 +1484,16 @@ export class LibraryDB {
         .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
         .run(2, now);
     }
+    this.ensureManagedTagsTable();
+  }
+
+  private ensureManagedTagsTable(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS managed_tags (
+        tag        TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL
+      );
+    `);
   }
 
   getSchemaVersion(): number {
@@ -1606,6 +1709,89 @@ export class LibraryDB {
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     };
+  }
+
+  listManagedTags(): string[] {
+    const rows = this.db
+      .prepare('SELECT tag FROM managed_tags ORDER BY tag ASC')
+      .all() as Array<{ tag: string }>;
+    return rows.map((r) => r.tag);
+  }
+
+  async createManagedTag(rawTag: string): Promise<{ tag: string; created: boolean }> {
+    const [tag] = normalizeTags([rawTag]);
+    if (!tag) {
+      throw new Error('Tag name cannot be empty');
+    }
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      const res = this.db
+        .prepare('INSERT OR IGNORE INTO managed_tags (tag, created_at) VALUES (?, ?)')
+        .run(tag, now) as { changes?: number } | undefined;
+      return { tag, created: Number(res?.changes ?? 0) > 0 };
+    });
+  }
+
+  async renameManagedTag(
+    oldRaw: string,
+    newRaw: string
+  ): Promise<{ oldTag: string; newTag: string; updatedAssets: number }> {
+    const [oldTag] = normalizeTags([oldRaw]);
+    const [newTag] = normalizeTags([newRaw]);
+    if (!oldTag || !newTag) {
+      throw new Error('Tag name cannot be empty');
+    }
+    if (oldTag === newTag) {
+      return { oldTag, newTag, updatedAssets: 0 };
+    }
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db.exec('BEGIN');
+      try {
+        const countRow = this.db
+          .prepare('SELECT COUNT(*) AS cnt FROM asset_tags WHERE tag = ?')
+          .get(oldTag) as { cnt: number } | undefined;
+        const updatedAssets = Number(countRow?.cnt ?? 0);
+
+        this.db
+          .prepare('INSERT OR IGNORE INTO managed_tags (tag, created_at) VALUES (?, ?)')
+          .run(newTag, now);
+        this.db.prepare('DELETE FROM managed_tags WHERE tag = ?').run(oldTag);
+        this.db
+          .prepare(
+            'INSERT OR IGNORE INTO asset_tags (asset_sha256, tag) SELECT asset_sha256, ? FROM asset_tags WHERE tag = ?'
+          )
+          .run(newTag, oldTag);
+        this.db.prepare('DELETE FROM asset_tags WHERE tag = ?').run(oldTag);
+
+        this.db.exec('COMMIT');
+        return { oldTag, newTag, updatedAssets };
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+    });
+  }
+
+  async deleteManagedTag(rawTag: string): Promise<{ tag: string; updatedAssets: number }> {
+    const [tag] = normalizeTags([rawTag]);
+    if (!tag) {
+      throw new Error('Tag name cannot be empty');
+    }
+    return this.writeQueue.enqueue(() => {
+      this.db.exec('BEGIN');
+      try {
+        this.db.prepare('DELETE FROM managed_tags WHERE tag = ?').run(tag);
+        const res = this.db.prepare('DELETE FROM asset_tags WHERE tag = ?').run(tag) as
+          | { changes?: number }
+          | undefined;
+        this.db.exec('COMMIT');
+        return { tag, updatedAssets: Number(res?.changes ?? 0) };
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+    });
   }
 
   async checkpointTruncate(): Promise<CheckpointResult> {

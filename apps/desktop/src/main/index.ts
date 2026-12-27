@@ -1703,6 +1703,70 @@ function registerIpcHandlers(): void {
     return true;
   });
 
+  ipcMain.handle(
+    IPC_CHANNELS.ASSETS_TAG_CREATE,
+    async (_event, scope: unknown, rawTag: unknown) => {
+      if ((scope !== 'global' && scope !== 'project') || typeof rawTag !== 'string') {
+        throw new Error('Invalid tag create parameters.');
+      }
+      if (scope === 'global') {
+        return getLibraryDb().createManagedTag(rawTag);
+      }
+      if (!activeProjectDb) {
+        throw new Error('No active project.');
+      }
+      const res = await activeProjectDb.createManagedTag(rawTag);
+      if (activeProjectId) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return res;
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ASSETS_TAG_RENAME,
+    async (_event, scope: unknown, oldRaw: unknown, newRaw: unknown) => {
+      if (
+        (scope !== 'global' && scope !== 'project') ||
+        typeof oldRaw !== 'string' ||
+        typeof newRaw !== 'string'
+      ) {
+        throw new Error('Invalid tag rename parameters.');
+      }
+      if (scope === 'global') {
+        return getLibraryDb().renameManagedTag(oldRaw, newRaw);
+      }
+      if (!activeProjectDb) {
+        throw new Error('No active project.');
+      }
+      const res = await activeProjectDb.renameManagedTag(oldRaw, newRaw);
+      if (activeProjectId) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return res;
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ASSETS_TAG_DELETE,
+    async (_event, scope: unknown, rawTag: unknown) => {
+      if ((scope !== 'global' && scope !== 'project') || typeof rawTag !== 'string') {
+        throw new Error('Invalid tag delete parameters.');
+      }
+      if (scope === 'global') {
+        return getLibraryDb().deleteManagedTag(rawTag);
+      }
+      if (!activeProjectDb) {
+        throw new Error('No active project.');
+      }
+      const res = await activeProjectDb.deleteManagedTag(rawTag);
+      if (activeProjectId) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return res;
+    }
+  );
+
   const globalTaskRegistry = new GlobalTaskRegistry({ maxFinishedHistory: 200 });
   // Hydrate persisted historical tasks from settings.db (non-blocking; awaited by TASKS_LIST)
   const taskHistoryReady: Promise<void> = (async () => {
@@ -2632,6 +2696,7 @@ function registerIpcHandlers(): void {
                 stageLabel: string;
                 aspectRatio: '2:3' | '9:16';
                 promptText: string;
+                negativePrompt: string;
                 panelSeed: number;
                 panelRefs: string[];
                 pctStart: number;
@@ -2639,7 +2704,7 @@ function registerIpcHandlers(): void {
               }): Promise<Buffer> => {
                 const builtPanel = buildG02Img2ImgWorkflow({
                   prompt: panelOpts.promptText,
-                  negativePrompt: sheetPrompts.negative,
+                  negativePrompt: panelOpts.negativePrompt,
                   aspectRatio: panelOpts.aspectRatio,
                   seed: panelOpts.panelSeed,
                   steps: input.steps,
@@ -2685,6 +2750,7 @@ function registerIpcHandlers(): void {
                 stageLabel: '左区·正面面部特写',
                 aspectRatio: '2:3',
                 promptText: sheetPrompts.closeup,
+                negativePrompt: sheetPrompts.negativeCloseup ?? sheetPrompts.negative,
                 panelSeed: seed,
                 panelRefs: uploadedRefNames,
                 pctStart: 22,
@@ -2703,6 +2769,7 @@ function registerIpcHandlers(): void {
                 stageLabel: '右区·正面全身照',
                 aspectRatio: '9:16',
                 promptText: sheetPrompts.full,
+                negativePrompt: sheetPrompts.negativeFull ?? sheetPrompts.negative,
                 panelSeed: seed + 1,
                 panelRefs: [anchorFaceRef, ...uploadedRefNames],
                 pctStart: 48,
@@ -2721,6 +2788,7 @@ function registerIpcHandlers(): void {
                 stageLabel: '中区·45°斜侧半身',
                 aspectRatio: '9:16',
                 promptText: sheetPrompts.side,
+                negativePrompt: sheetPrompts.negativeSide ?? sheetPrompts.negative,
                 panelSeed: seed + 2,
                 panelRefs: [anchorFaceRef, anchorFullRef, ...uploadedRefNames],
                 pctStart: 73,

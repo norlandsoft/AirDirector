@@ -236,79 +236,112 @@ export function ShotEditorView(): React.JSX.Element {
     setPickerTarget(null);
   };
 
-  const handleSave = useCallback(async (): Promise<boolean> => {
-    const bridge = window.airDirector;
-    if (!bridge || !shot || saving) return false;
+  const persistShotBrief = useCallback(
+    async (overrides?: {
+      targetShotId?: string;
+      prompt?: string;
+      originalPrompt?: string | null;
+      successNotice?: string;
+      skipGuard?: boolean;
+    }): Promise<boolean> => {
+      const bridge = window.airDirector;
+      const targetShotId = overrides?.targetShotId ?? shot?.id;
+      if (!bridge || !shot || !targetShotId || (!overrides?.skipGuard && saving)) return false;
 
-    const cleanDuration = Math.min(15, Math.max(3, Math.round(durationSec)));
+      const cleanDuration = Math.min(15, Math.max(3, Math.round(durationSec)));
+      const effectivePrompt = overrides?.prompt !== undefined ? overrides.prompt : prompt;
+      const effectiveOriginalPrompt =
+        overrides?.originalPrompt !== undefined ? overrides.originalPrompt : originalPrompt;
 
-    const hadStartFrame = Boolean(shot.brief?.startFrameRelPath);
-    const hadEndFrame = Boolean(shot.brief?.endFrameRelPath);
-    const hadOriginalPrompt = typeof shot.brief?.originalPrompt === 'string';
+      const hadStartFrame = Boolean(shot.brief?.startFrameRelPath);
+      const hadEndFrame = Boolean(shot.brief?.endFrameRelPath);
+      const hadOriginalPrompt = typeof shot.brief?.originalPrompt === 'string';
 
-    const patch: Partial<ShotBriefMeta> & { title?: string } = {
-      title: title.trim() || `Shot ${String(shot.shotNo).padStart(3, '0')}`,
-      prompt: prompt.trim(),
-      durationSec: cleanDuration,
-      shootMode,
-      engine: shot.brief?.engine ?? 'comfyui',
-      ...(originalPrompt !== null
-        ? { originalPrompt }
-        : hadOriginalPrompt
-          ? { originalPrompt: null }
-          : {}),
-      ...(startFrameRelPath
-        ? { startFrameRelPath, startFrameSource }
-        : hadStartFrame
-          ? { startFrameRelPath: null }
-          : {}),
-      ...(endFrameRelPath
-        ? { endFrameRelPath, endFrameSource }
-        : hadEndFrame
-          ? { endFrameRelPath: null }
-          : {}),
+      const patch: Partial<ShotBriefMeta> & { title?: string } = {
+        title: title.trim() || `Shot ${String(shot.shotNo).padStart(3, '0')}`,
+        prompt: effectivePrompt.trim(),
+        durationSec: cleanDuration,
+        shootMode,
+        engine: shot.brief?.engine ?? 'comfyui',
+        ...(effectiveOriginalPrompt !== null
+          ? { originalPrompt: effectiveOriginalPrompt }
+          : hadOriginalPrompt
+            ? { originalPrompt: null }
+            : {}),
+        ...(startFrameRelPath
+          ? { startFrameRelPath, startFrameSource }
+          : hadStartFrame
+            ? { startFrameRelPath: null }
+            : {}),
+        ...(endFrameRelPath
+          ? { endFrameRelPath, endFrameSource }
+          : hadEndFrame
+            ? { endFrameRelPath: null }
+            : {}),
+        referenceAssets,
+      };
+
+      const isCurrentShot = (): boolean => {
+        const st = useAppStore.getState();
+        const activeId = st.selectedShotId ?? st.shots[0]?.id ?? null;
+        return activeId === targetShotId;
+      };
+
+      if (isCurrentShot()) {
+        setSaving(true);
+        setSaveNotice(null);
+      }
+      try {
+        await bridge.updateShotBrief(targetShotId, patch);
+        if (isCurrentShot()) {
+          setDirty(false);
+          setSaveNotice({
+            tone: 'ok',
+            text:
+              overrides?.successNotice ??
+              (isZh ? '镜头参数已保存' : 'Shot parameters saved'),
+          });
+        }
+        return true;
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const cleanMsg = rawMsg.replace(
+          /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i,
+          ''
+        );
+        if (isCurrentShot()) {
+          setSaveNotice({
+            tone: 'error',
+            text: cleanMsg || rawMsg,
+          });
+        }
+        return false;
+      } finally {
+        if (isCurrentShot()) {
+          setSaving(false);
+        }
+      }
+    },
+    [
+      durationSec,
+      endFrameRelPath,
+      endFrameSource,
+      isZh,
+      originalPrompt,
+      prompt,
       referenceAssets,
-    };
+      saving,
+      shootMode,
+      shot,
+      startFrameRelPath,
+      startFrameSource,
+      title,
+    ]
+  );
 
-    setSaving(true);
-    setSaveNotice(null);
-    try {
-      await bridge.updateShotBrief(shot.id, patch);
-      setDirty(false);
-      setSaveNotice({
-        tone: 'ok',
-        text: isZh ? '镜头参数已保存' : 'Shot parameters saved',
-      });
-      return true;
-    } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : String(err);
-      const cleanMsg = rawMsg.replace(
-        /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i,
-        ''
-      );
-      setSaveNotice({
-        tone: 'error',
-        text: cleanMsg || rawMsg,
-      });
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }, [
-    durationSec,
-    endFrameRelPath,
-    endFrameSource,
-    isZh,
-    originalPrompt,
-    prompt,
-    referenceAssets,
-    saving,
-    shootMode,
-    shot,
-    startFrameRelPath,
-    startFrameSource,
-    title,
-  ]);
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    return persistShotBrief();
+  }, [persistShotBrief]);
 
   // Keyboard shortcut Cmd/Ctrl + S
   useEffect(() => {
@@ -480,16 +513,37 @@ export function ShotEditorView(): React.JSX.Element {
       const hydrated = hydrateH3PromptChips(cleaned, shootMode, referenceAssets, isZh);
 
       // Preserve the very first hand-written prompt across repeated AI optimizations & saves
-      setOriginalPrompt((prev) => (prev !== null ? prev : prompt));
-      setPrompt(hydrated);
-      setDirty(true);
+      const nextOriginalPrompt = originalPrompt !== null ? originalPrompt : prompt;
+      const targetShotId = shot.id;
+      const st = useAppStore.getState();
+      const stillOnShot = (st.selectedShotId ?? st.shots[0]?.id ?? null) === targetShotId;
+      if (stillOnShot) {
+        setOriginalPrompt(nextOriginalPrompt);
+        setPrompt(hydrated);
+        setDirty(true);
+      }
+
+      // Auto-save the optimized prompt immediately so changes are persisted without extra clicks
+      const autoSaved = await persistShotBrief({
+        targetShotId,
+        prompt: hydrated,
+        originalPrompt: nextOriginalPrompt,
+        successNotice: isZh ? '优化后的提示词已自动保存' : 'Optimized prompt auto-saved',
+        skipGuard: true,
+      });
+
+      if (!stillOnShot) return;
 
       if (validation.ok && validation.hasTimeline) {
         setOptimizeFeedback({
-          tone: 'ok',
-          text: isZh
-            ? `已结合 ${referenceFiles.length} 张参考图视觉内容按影视级规范优化（含 ${durationSec}s 逐秒时间轴与防穿帮约束），请检查后点击「保存」。`
-            : `Optimized with ${referenceFiles.length} visual reference(s) and ${durationSec}s timeline. Review and click Save.`,
+          tone: autoSaved ? 'ok' : 'warn',
+          text: autoSaved
+            ? isZh
+              ? `已结合 ${referenceFiles.length} 张参考图视觉内容按影视级规范优化（含 ${durationSec}s 逐秒时间轴与防穿帮约束），并已自动保存。`
+              : `Optimized with ${referenceFiles.length} visual reference(s) and ${durationSec}s timeline, and auto-saved.`
+            : isZh
+              ? `已结合 ${referenceFiles.length} 张参考图优化完成，但自动保存失败，请点击「保存」重试。`
+              : `Optimized with ${referenceFiles.length} visual reference(s), but auto-save failed. Please click Save.`,
         });
       } else {
         const notes: string[] = [];
@@ -512,9 +566,13 @@ export function ShotEditorView(): React.JSX.Element {
         }
         setOptimizeFeedback({
           tone: 'warn',
-          text: isZh
-            ? `已生成优化提示词（${notes.join('；')}），可补充要求后重新优化或手动微调。`
-            : `Optimized with notes (${notes.join('; ')}).`,
+          text: autoSaved
+            ? isZh
+              ? `已生成优化提示词并自动保存（${notes.join('；')}），可补充要求后重新优化或手动微调。`
+              : `Optimized & auto-saved with notes (${notes.join('; ')}).`
+            : isZh
+              ? `已生成优化提示词但自动保存失败（${notes.join('；')}），请检查后点击「保存」。`
+              : `Optimized with notes (${notes.join('; ')}), but auto-save failed.`,
         });
       }
     } catch (err) {

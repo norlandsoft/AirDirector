@@ -256,7 +256,10 @@ export function ShootView(): React.JSX.Element {
   );
 
   const loadTakes = useCallback(
-    async (shotId: string | undefined, preferredTakeId?: string | null) => {
+    async (
+      shotId: string | undefined,
+      options?: { preferredTakeId?: string | null; selectLatest?: boolean }
+    ) => {
       const bridge = window.airDirector;
       if (!bridge || !shotId) {
         setTakes([]);
@@ -265,10 +268,27 @@ export function ShootView(): React.JSX.Element {
       }
       try {
         const list = await bridge.listTakesByShot(shotId);
+        // Guard against stale async response if the user switched shots while fetching
+        const st = useAppStore.getState();
+        const currentActiveId = st.selectedShotId ?? st.shots[0]?.id ?? null;
+        if (currentActiveId && currentActiveId !== shotId) return;
+
         setTakes(list);
+        if (options?.selectLatest) {
+          const latestId =
+            options.preferredTakeId && list.some((t) => t.id === options.preferredTakeId)
+              ? options.preferredTakeId
+              : (list[0]?.id ?? null);
+          setSelectedTakeId(latestId);
+          setLoadedTakeId(null);
+          requestAnimationFrame(() => {
+            takesStripRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+          });
+          return;
+        }
         setSelectedTakeId((prev) => {
-          if (preferredTakeId && list.some((t) => t.id === preferredTakeId)) {
-            return preferredTakeId;
+          if (options?.preferredTakeId && list.some((t) => t.id === options.preferredTakeId)) {
+            return options.preferredTakeId;
           }
           if (prev && list.some((t) => t.id === prev)) return prev;
           return list[0]?.id ?? null;
@@ -299,12 +319,21 @@ export function ShootView(): React.JSX.Element {
     ? runningShotTaskByShotId.get(activeShot.id) ?? null
     : null;
 
-  const latestCompletedShotTaskId = useMemo(() => {
+  // Pick the NEWEST completed shoot task for the active shot (tasks.finished is sorted ascending)
+  const latestCompletedShotTaskKey = useMemo(() => {
     if (!activeShot) return null;
-    const done = tasks.find(
-      (t) => t.kind === 'shoot_video' && t.shotId === activeShot.id && t.status === 'completed'
-    );
-    return done?.taskId ?? null;
+    let latest: TaskProgress | null = null;
+    for (const t of tasks) {
+      if (t.kind !== 'shoot_video' || t.shotId !== activeShot.id || t.status !== 'completed') {
+        continue;
+      }
+      const ts = t.updatedAt || t.createdAt;
+      const latestTs = latest ? latest.updatedAt || latest.createdAt : '';
+      if (!latest || ts >= latestTs) {
+        latest = t;
+      }
+    }
+    return latest ? `${latest.taskId}:${latest.updatedAt || latest.createdAt}` : null;
   }, [tasks, activeShot?.id]);
 
   const activeShotId = activeShot?.id ?? null;
@@ -313,9 +342,41 @@ export function ShootView(): React.JSX.Element {
     Boolean(activeShotId && submittingShotIds.includes(activeShotId));
   const shootError = activeShotId ? (shootErrorByShotId[activeShotId] ?? null) : null;
 
+  const lastSyncedShotRef = useRef<{ shotId: string | null; completedKey: string | null }>({
+    shotId: null,
+    completedKey: null,
+  });
+
   useEffect(() => {
-    void loadTakes(activeShot?.id, activeShot?.approvedTakeId ?? null);
-  }, [activeShot?.id, activeShot?.approvedTakeId, latestCompletedShotTaskId, loadTakes]);
+    const prev = lastSyncedShotRef.current;
+    const shotChanged = prev.shotId !== activeShotId;
+    const taskJustCompleted =
+      !shotChanged &&
+      Boolean(latestCompletedShotTaskKey) &&
+      latestCompletedShotTaskKey !== prev.completedKey;
+
+    lastSyncedShotRef.current = {
+      shotId: activeShotId,
+      completedKey: latestCompletedShotTaskKey,
+    };
+
+    if (taskJustCompleted) {
+      void loadTakes(activeShot?.id, { selectLatest: true });
+      return;
+    }
+    void loadTakes(activeShot?.id, { preferredTakeId: activeShot?.approvedTakeId ?? null });
+  }, [activeShotId, activeShot?.approvedTakeId, latestCompletedShotTaskKey, loadTakes]);
+
+  // Also refresh immediately on direct shoot-completion progress events for the current shot
+  useEffect(() => {
+    const bridge = window.airDirector;
+    if (!bridge || !activeShotId) return;
+    return bridge.onShootGenerationProgress((ev) => {
+      if (ev.stage === 'completed' && ev.shotId === activeShotId) {
+        void loadTakes(activeShotId, { selectLatest: true });
+      }
+    });
+  }, [activeShotId, loadTakes]);
 
   const handleShoot = async (): Promise<void> => {
     const bridge = window.airDirector;
@@ -339,8 +400,10 @@ export function ShootView(): React.JSX.Element {
         workstationId: selectedWorkstationId || undefined,
         engine,
       });
-      if (useAppStore.getState().selectedShotId === targetShotId) {
-        await loadTakes(targetShotId, res.take.id);
+      const st = useAppStore.getState();
+      const currentActiveId = st.selectedShotId ?? st.shots[0]?.id ?? null;
+      if (currentActiveId === targetShotId) {
+        await loadTakes(targetShotId, { preferredTakeId: res.take.id, selectLatest: true });
       }
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
@@ -373,7 +436,7 @@ export function ShootView(): React.JSX.Element {
     try {
       await bridge.deleteTake(shotId, target.id);
       setPendingDeleteTake(null);
-      await loadTakes(shotId, activeShot.approvedTakeId ?? null);
+      await loadTakes(shotId, { preferredTakeId: activeShot.approvedTakeId ?? null });
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
       const clean = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');

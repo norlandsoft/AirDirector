@@ -56,7 +56,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airfactory-agent/1.2.0"
+AGENT_VERSION = "airfactory-agent/1.2.1"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -576,11 +576,15 @@ class ServiceManager:
             out_dir = os.path.join(tmp_root, "ComfyUI", "output")
             tmp_dir = os.path.join(tmp_root, "ComfyUI", "temp")
             inp_dir = os.path.join(tmp_root, "ComfyUI", "input")
-            for d in (out_dir, tmp_dir, inp_dir,
+            cache_root = os.path.join(tmp_root, "cache")
+            tela_cache_dir = os.path.join(cache_root, "tela")
+            for d in (out_dir, tmp_dir, inp_dir, cache_root, tela_cache_dir,
                       os.path.join(tmp_root, "tmp"), os.path.join(tmp_root, "torch"),
                       os.path.join(tmp_root, "triton"), os.path.join(tmp_root, "hf")):
                 os.makedirs(d, exist_ok=True)
             env["TMPDIR"] = os.path.join(tmp_root, "tmp")
+            env["XDG_CACHE_HOME"] = cache_root
+            env["TELA_CACHE"] = tela_cache_dir
             env["TORCH_HOME"] = os.path.join(tmp_root, "torch")
             env["TRITON_CACHE_DIR"] = os.path.join(tmp_root, "triton")
             env["HF_HOME"] = os.path.join(tmp_root, "hf")
@@ -999,11 +1003,14 @@ class TelaManager:
         tmp_base = "/root/autodl-tmp" if os.path.isdir("/root/autodl-tmp") else "/tmp"
         work_dir = os.path.join(tmp_base, "tela-work")
         spill_dir = os.path.join(tmp_base, "tela-spill")
-        cache_dir = os.path.join(tmp_base, "tela-cache")
-        for d in (work_dir, spill_dir, cache_dir):
+        cache_root = os.path.join(tmp_base, "cache")
+        tela_cache_dir = os.path.join(cache_root, "tela")
+        for d in (work_dir, spill_dir, cache_root, tela_cache_dir):
             os.makedirs(d, exist_ok=True)
         env["TELA_OFFLINE"] = "1"
-        env["TELA_CACHE_DIR"] = cache_dir
+        env["XDG_CACHE_HOME"] = cache_root
+        env["TELA_CACHE"] = tela_cache_dir
+        env["TELA_SPILL_DIR"] = spill_dir
         env["TELA_MODELS"] = models_dir
 
         argv = [

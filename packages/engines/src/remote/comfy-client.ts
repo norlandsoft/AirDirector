@@ -85,6 +85,34 @@ export function pickComfyVideoOutputs(outputs: Record<string, unknown>): ComfyOu
   });
 }
 
+function extractComfyStatusErrorMessage(status: unknown): string | null {
+  if (!status || typeof status !== 'object') return null;
+  const messages = (status as { messages?: unknown }).messages;
+  if (!Array.isArray(messages)) return null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const entry = messages[i];
+    if (!Array.isArray(entry) || entry.length < 2) continue;
+    const [eventType, payload] = entry as [unknown, unknown];
+    if (eventType === 'execution_error' && payload && typeof payload === 'object') {
+      const p = payload as {
+        node_type?: string;
+        node_id?: string;
+        exception_message?: string;
+      };
+      const detail = typeof p.exception_message === 'string' ? p.exception_message.trim() : '';
+      const nodeLabel = p.node_type
+        ? `${p.node_type}${p.node_id ? `#${p.node_id}` : ''}`
+        : p.node_id
+          ? `node#${p.node_id}`
+          : '';
+      if (detail) {
+        return nodeLabel ? `ComfyUI 节点报错 (${nodeLabel}): ${detail}` : `ComfyUI 节点报错: ${detail}`;
+      }
+    }
+  }
+  return null;
+}
+
 export type PromptExecutionState =
   | { state: 'queued' }
   | { state: 'running' }
@@ -272,7 +300,11 @@ export class ComfyClient {
       if (entry.status?.status_str === 'error') {
         return { state: 'error', error: entry.status };
       }
-      if (entry.status?.completed || entry.status?.status_str === 'success') {
+      const hasOutputs =
+        entry.outputs !== null &&
+        typeof entry.outputs === 'object' &&
+        Object.keys(entry.outputs as Record<string, unknown>).length > 0;
+      if (entry.status?.completed || entry.status?.status_str === 'success' || hasOutputs) {
         return { state: 'completed', outputs: entry.outputs };
       }
       return { state: 'running' };
@@ -410,28 +442,50 @@ export class ComfyClient {
   }
 
   /**
-   * Waits for a submitted prompt to finish using WebSocket progress + 1.5s `/history` fallback polling.
+   * Waits for a submitted prompt to finish using WebSocket progress + `/queue` & `/history` reconciliation.
+   * Detects backend crashes and auto-restarts quickly instead of waiting until the full timeout.
    */
   async waitForPrompt(
     promptId: string,
     options: {
       clientId: string;
       timeoutMs?: number;
+      pollIntervalMs?: number;
+      /** Consecutive confirmed-missing polls (neither in /queue nor /history) before failing fast. */
+      missingFailThreshold?: number;
+      /** Consecutive unreachable/gateway-error polls before failing fast. */
+      unreachableFailThreshold?: number;
+      /** Grace window after submit before missing polls count as fatal (avoids enqueue race). */
+      missingGraceMs?: number;
+      /** Optional hook (e.g. Agent /api/service/status) to enrich crash/restart errors. */
+      getCrashDiagnostic?: () => Promise<string | null>;
       onProgress?: (step: number, maxSteps: number) => void;
       signal?: AbortSignal;
     }
   ): Promise<Record<string, unknown>> {
     const timeoutMs = options.timeoutMs ?? 600_000;
-    const deadline = Date.now() + timeoutMs;
+    const pollIntervalMs = Math.max(250, options.pollIntervalMs ?? 1500);
+    const missingFailThreshold = Math.max(2, options.missingFailThreshold ?? 4);
+    const unreachableFailThreshold = Math.max(3, options.unreachableFailThreshold ?? 20);
+    const missingGraceMs = Math.max(0, options.missingGraceMs ?? 4000);
+    const submittedAt = Date.now();
+    const deadline = submittedAt + timeoutMs;
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      let polling = false;
+      let seenActive = false;
+      let consecutiveMissing = 0;
+      let consecutiveUnknown = 0;
+      let lastUnknownReason = '';
       let ws: WsLike | null = null;
       let pollTimer: NodeJS.Timeout | null = null;
+      let closeCheckTimer: NodeJS.Timeout | null = null;
       let timeoutTimer: NodeJS.Timeout | null = null;
 
       const cleanup = (): void => {
         if (pollTimer) clearInterval(pollTimer);
+        if (closeCheckTimer) clearTimeout(closeCheckTimer);
         if (timeoutTimer) clearTimeout(timeoutTimer);
         if (options.signal) {
           options.signal.removeEventListener('abort', onAbort);
@@ -458,6 +512,15 @@ export class ComfyClient {
         reject(err);
       };
 
+      const readDiagnosticSafe = async (): Promise<string | null> => {
+        if (!options.getCrashDiagnostic) return null;
+        try {
+          return await options.getCrashDiagnostic();
+        } catch {
+          return null;
+        }
+      };
+
       const onAbort = (): void => {
         void this.cancelPrompt(promptId);
         fail(new Error('已取消生成任务'));
@@ -474,44 +537,75 @@ export class ComfyClient {
       }, timeoutMs);
       timeoutTimer.unref?.();
 
-      const pollHistory = async (): Promise<void> => {
-        if (settled) return;
+      const pollState = async (): Promise<void> => {
+        if (settled || polling) return;
+        polling = true;
         try {
-          const res = await this.request(`/history/${encodeURIComponent(promptId)}`, {
-            method: 'GET',
-          });
-          if (!res.ok) return;
-          const data = (await res.json()) as Record<
-            string,
-            {
-              outputs?: Record<string, unknown>;
-              status?: { status_str?: string; completed?: boolean };
+          const state = await this.readPromptState(promptId);
+          if (settled) return;
+
+          if (state.state === 'completed') {
+            finish();
+            return;
+          }
+          if (state.state === 'error') {
+            const detail = extractComfyStatusErrorMessage(state.error);
+            fail(
+              new Error(
+                detail ?? 'ComfyUI 执行失败（节点报错或任务被中断，请检查算力节点日志）'
+              )
+            );
+            return;
+          }
+          if (state.state === 'queued' || state.state === 'running') {
+            seenActive = true;
+            consecutiveMissing = 0;
+            consecutiveUnknown = 0;
+            return;
+          }
+          if (state.state === 'missing') {
+            consecutiveUnknown = 0;
+            if (seenActive || Date.now() - submittedAt >= missingGraceMs) {
+              consecutiveMissing += 1;
+              if (consecutiveMissing >= missingFailThreshold) {
+                const diag = await readDiagnosticSafe();
+                fail(
+                  new Error(
+                    diag
+                      ? `ComfyUI 任务已丢失（${diag}）`
+                      : 'ComfyUI 后端进程疑似崩溃或已重启，当前任务已从队列与历史记录中丢失（请检查算力节点内存与日志）'
+                  )
+                );
+                return;
+              }
             }
-          >;
-          const entry = data[promptId];
-          if (entry) {
-            if (entry.status?.status_str === 'error') {
-              fail(new Error('ComfyUI 执行失败（节点报错或任务被中断，请检查算力节点日志）'));
-              return;
-            }
-            if (
-              entry.status?.completed === true ||
-              (entry.outputs && Object.keys(entry.outputs).length > 0)
-            ) {
-              finish();
+          } else if (state.state === 'unknown') {
+            consecutiveMissing = 0;
+            consecutiveUnknown += 1;
+            lastUnknownReason = state.reason;
+            if (consecutiveUnknown >= unreachableFailThreshold) {
+              const diag = await readDiagnosticSafe();
+              fail(
+                new Error(
+                  diag
+                    ? `ComfyUI 算力节点连接中断（${diag}）`
+                    : `ComfyUI 算力节点持续无响应（${lastUnknownReason}），后端进程可能已崩溃`
+                )
+              );
               return;
             }
           }
-        } catch {
-          // Transient polling error; continue until timeout
-        }
-        if (!settled && Date.now() >= deadline) {
-          fail(new Error('等待 ComfyUI 产物超时'));
+
+          if (!settled && Date.now() >= deadline) {
+            fail(new Error('等待 ComfyUI 产物超时'));
+          }
+        } finally {
+          polling = false;
         }
       };
 
-      pollTimer = setInterval(() => void pollHistory(), 1500);
-      void pollHistory();
+      pollTimer = setInterval(() => void pollState(), pollIntervalMs);
+      void pollState();
 
       const WsConstructor = (globalThis as unknown as { WebSocket?: WsCtor }).WebSocket;
       if (WsConstructor) {
@@ -534,6 +628,9 @@ export class ComfyClient {
               const d = msg.data;
               if (d?.prompt_id && d.prompt_id !== promptId) return;
               if (msg.type === 'progress' && typeof d?.value === 'number' && typeof d?.max === 'number') {
+                seenActive = true;
+                consecutiveMissing = 0;
+                consecutiveUnknown = 0;
                 options.onProgress?.(d.value, d.max);
               } else if (msg.type === 'execution_error') {
                 fail(
@@ -552,6 +649,15 @@ export class ComfyClient {
           };
           ws.onerror = () => {
             // Polling fallback remains active
+          };
+          ws.onclose = () => {
+            if (settled) return;
+            // Probe immediately after WS drops so backend crashes are surfaced quickly
+            if (closeCheckTimer) clearTimeout(closeCheckTimer);
+            closeCheckTimer = setTimeout(() => {
+              void pollState();
+            }, 800);
+            closeCheckTimer.unref?.();
           };
         } catch {
           ws = null;

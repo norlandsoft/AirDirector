@@ -86,6 +86,7 @@ import {
   buildShotVideoWorkflow,
   buildTelaShotVideoRequest,
   computeWorkflowShape,
+  formatComfyCrashDiagnostic,
   inspectWorkstationResources,
   normalizeH3ReferenceTags,
   packAgentBundle,
@@ -2228,18 +2229,57 @@ function registerIpcHandlers(): void {
                 telaJobId: submitted.id,
               };
             } else {
-              // Single-GPU VRAM mutual exclusion: release Tela VRAM when switching back to ComfyUI
-              if (previousShape?.startsWith('tela:') && telaAdapter) {
+              const agentForComfy = targetWs.agentUrl
+                ? new AgentClient({
+                    agentUrl: targetWs.agentUrl,
+                    authToken: targetWs.authToken || undefined,
+                  })
+                : null;
+
+              // Dual-engine RAM & VRAM mutual exclusion:
+              // `tela serve` keeps ~21 GiB of model weights resident in host RAM even when idle
+              // (`POST /free` only unloads VRAM). On 90 GiB AutoDL containers, leaving Tela resident
+              // alongside ComfyUI's MiniMax-H3 (40+ GiB) + 15s Video VAE decode triggers SIGKILL OOM.
+              // Stop idle Tela via Agent before dispatching ComfyUI video jobs (Tela auto-starts on demand).
+              if (agentForComfy) {
+                try {
+                  const telaStatus = await agentForComfy.getTelaStatus();
+                  const health = telaStatus.health as
+                    | { jobs_in_progress?: number; jobs_queued?: number }
+                    | null
+                    | undefined;
+                  const telaIdle =
+                    (health?.jobs_in_progress ?? 0) === 0 && (health?.jobs_queued ?? 0) === 0;
+                  if (telaStatus.running && telaIdle) {
+                    emitShootProgress({
+                      jobId,
+                      shotId: shot.id,
+                      workflowId,
+                      stage: 'uploading',
+                      percent: 6,
+                      message: '正在释放 Tela 驻留内存以保障 ComfyUI 视频生成…',
+                    });
+                    await agentForComfy.stopTela();
+                  }
+                } catch {
+                  if (previousShape?.startsWith('tela:') && telaAdapter) {
+                    await telaAdapter.freeVram().catch(() => false);
+                  }
+                }
+              } else if (previousShape?.startsWith('tela:') && telaAdapter) {
                 try {
                   await telaAdapter.freeVram();
                 } catch {
                   // Non-fatal VRAM clear before switching back to ComfyUI
                 }
-              } else if (needsModelFree) {
+              }
+
+              // Clear stale ComfyUI models from VRAM & RAM cache on model switch or fresh session
+              if (previousShape === null || needsModelFree || previousShape.startsWith('tela:')) {
                 try {
                   await comfyClient.freeVram();
                 } catch {
-                  // Non-fatal VRAM clear before model switch
+                  // Non-fatal VRAM/RAM pre-clear before loading heavy H3 weights
                 }
               }
 
@@ -2327,6 +2367,7 @@ function registerIpcHandlers(): void {
               });
 
               const clientId = `ad-shoot-${jobId}`;
+              const promptSubmittedAt = Date.now();
               const promptId = await comfyClient.submitPrompt(built.workflow, clientId);
 
               emitShootProgress({
@@ -2342,6 +2383,13 @@ function registerIpcHandlers(): void {
                 clientId,
                 timeoutMs: 900_000,
                 signal: controller.signal,
+                getCrashDiagnostic: agentForComfy
+                  ? async () =>
+                      formatComfyCrashDiagnostic(
+                        await agentForComfy.getServiceStatus(),
+                        promptSubmittedAt
+                      )
+                  : undefined,
                 onProgress: (step, maxSteps) => {
                   const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
                   emitShootProgress({
@@ -2641,6 +2689,20 @@ function registerIpcHandlers(): void {
               comfyUrl: targetWs.baseUrl,
               authToken: targetWs.authToken || undefined,
             });
+            const agentForImg = targetWs.agentUrl
+              ? new AgentClient({
+                  agentUrl: targetWs.agentUrl,
+                  authToken: targetWs.authToken || undefined,
+                })
+              : null;
+            const makeImgCrashDiag = (submittedAtMs: number) =>
+              agentForImg
+                ? async () =>
+                    formatComfyCrashDiagnostic(
+                      await agentForImg.getServiceStatus(),
+                      submittedAtMs
+                    )
+                : undefined;
 
             if (previousShape?.startsWith('tela:') && (targetWs.agentUrl || targetWs.telaUrl)) {
               const tela = new TelaEngineAdapter({
@@ -2718,11 +2780,13 @@ function registerIpcHandlers(): void {
                   percent: panelOpts.pctStart,
                   message: `(${panelOpts.stageIndex}/3) 正在生成${panelOpts.stageLabel}…`,
                 });
+                const pSubmittedAt = Date.now();
                 const pId = await client.submitPrompt(builtPanel.workflow, cId);
                 const pOut = await client.waitForPrompt(pId, {
                   clientId: cId,
                   timeoutMs: 600_000,
                   signal: controller.signal,
+                  getCrashDiagnostic: makeImgCrashDiag(pSubmittedAt),
                   onProgress: (step, maxSteps) => {
                     const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
                     emitAssetGenProgress({
@@ -2840,6 +2904,7 @@ function registerIpcHandlers(): void {
               });
 
               const clientId = `ad-${jobId}`;
+              const promptSubmittedAt = Date.now();
               const promptId = await client.submitPrompt(built.workflow, clientId);
 
               emitAssetGenProgress({
@@ -2855,6 +2920,7 @@ function registerIpcHandlers(): void {
                 clientId,
                 timeoutMs: 600_000,
                 signal: controller.signal,
+                getCrashDiagnostic: makeImgCrashDiag(promptSubmittedAt),
                 onProgress: (step, maxSteps) => {
                   const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
                   const span = input.upscale4k ? 36 : 53;
@@ -2917,6 +2983,7 @@ function registerIpcHandlers(): void {
                   });
 
                   const a02ClientId = `ad-a02-${jobId}`;
+                  const a02SubmittedAt = Date.now();
                   const a02PromptId = await client.submitPrompt(a02.workflow, a02ClientId);
 
                   emitAssetGenProgress({
@@ -2930,6 +2997,7 @@ function registerIpcHandlers(): void {
                     clientId: a02ClientId,
                     timeoutMs: 600_000,
                     signal: controller.signal,
+                    getCrashDiagnostic: makeImgCrashDiag(a02SubmittedAt),
                     onProgress: (step, maxSteps) => {
                       const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
                       emitAssetGenProgress({

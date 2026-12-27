@@ -17,6 +17,66 @@ export interface AgentClientOptions {
   timeoutMs?: number;
 }
 
+export interface RemoteComfyServiceStatus {
+  online: boolean;
+  pid: number | null;
+  pidAlive: boolean;
+  port: number;
+  lastStartAt: string | null;
+  lastStartError: string | null;
+  lastExitCode: number | null;
+  queue?: { running: number; pending: number } | null;
+}
+
+/**
+ * Formats a human-readable diagnostic string from Agent `/api/service/status`
+ * when a ComfyUI job disappears or the server becomes unreachable mid-run.
+ */
+export function formatComfyCrashDiagnostic(
+  status: RemoteComfyServiceStatus | null,
+  jobStartedAtMs?: number
+): string | null {
+  if (!status) return null;
+  const parts: string[] = [];
+
+  if (!status.online) {
+    parts.push('ComfyUI 服务当前已离线');
+  }
+
+  const code = status.lastExitCode;
+  if (typeof code === 'number' && code !== 0) {
+    if (code === -9 || code === 137) {
+      parts.push(`进程被系统强杀 (SIGKILL / code ${code}，通常为容器内存 OOM)`);
+    } else if (code === -6 || code === 134) {
+      parts.push(`进程异常中止 (SIGABRT / code ${code}，可能为 CUDA 底层错误)`);
+    } else if (code === -11 || code === 139) {
+      parts.push(`进程发生段错误 (SIGSEGV / code ${code})`);
+    } else if (code === -15 || code === 143) {
+      parts.push(`进程被外部终止 (SIGTERM / code ${code})`);
+    } else {
+      parts.push(`进程异常退出 (code ${code})`);
+    }
+  }
+
+  if (status.lastStartAt) {
+    const startMs = Date.parse(status.lastStartAt);
+    if (
+      status.online &&
+      Number.isFinite(startMs) &&
+      typeof jobStartedAtMs === 'number' &&
+      startMs >= jobStartedAtMs - 2000
+    ) {
+      parts.push(`服务已于 ${status.lastStartAt} 自动重启`);
+    }
+  }
+
+  if (status.lastStartError) {
+    parts.push(`启动错误: ${status.lastStartError}`);
+  }
+
+  return parts.length > 0 ? parts.join('；') : null;
+}
+
 /**
  * Control-plane HTTP client for the remote Python Agent (:6008).
  * Replaces the legacy SSH channel for service lifecycle, telemetry,
@@ -280,6 +340,35 @@ export class AgentClient {
   async restartService(): Promise<boolean> {
     const res = await this.request('/api/service/restart', { method: 'POST' }, 25000);
     return res.ok;
+  }
+
+  async getServiceStatus(timeoutMs = 5000): Promise<RemoteComfyServiceStatus | null> {
+    try {
+      const res = await this.request('/api/service/status', { method: 'GET' }, timeoutMs);
+      if (!res.ok) return null;
+      const raw = (await res.json()) as Record<string, unknown>;
+      const rawQueue =
+        raw.queue && typeof raw.queue === 'object'
+          ? (raw.queue as { running?: unknown; pending?: unknown })
+          : null;
+      return {
+        online: Boolean(raw.online),
+        pid: typeof raw.pid === 'number' ? raw.pid : null,
+        pidAlive: Boolean(raw.pidAlive),
+        port: typeof raw.port === 'number' ? raw.port : 6006,
+        lastStartAt: typeof raw.lastStartAt === 'string' ? raw.lastStartAt : null,
+        lastStartError: typeof raw.lastStartError === 'string' ? raw.lastStartError : null,
+        lastExitCode: typeof raw.lastExitCode === 'number' ? raw.lastExitCode : null,
+        queue: rawQueue
+          ? {
+              running: typeof rawQueue.running === 'number' ? rawQueue.running : 0,
+              pending: typeof rawQueue.pending === 'number' ? rawQueue.pending : 0,
+            }
+          : null,
+      };
+    } catch {
+      return null;
+    }
   }
 
   async getLogs(tail = 200): Promise<string> {

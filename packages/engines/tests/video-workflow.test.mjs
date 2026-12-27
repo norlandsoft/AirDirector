@@ -80,8 +80,30 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
       uploadedRefNames: ['r1.png', 'r2.png', 'r3.png', 'r4.png', 'r5.png', 'r6.png', 'r7.png'],
     });
     assert.equal(built.workflow['268'].inputs.ref_image_size, 'match');
+    assert.equal(built.workflow['267'].inputs.value, 2);
     assert.equal(built.workflow['283'].inputs.image, 'r7.png');
     assert.equal(built.workflow['284'], undefined);
+  });
+
+  it('reduces V78 latent upscaling to 1.5x (1536x864) for long clips (>10s) to prevent 15s Video VAE OOM', () => {
+    const shortClip = buildShotVideoWorkflow({
+      mode: 'ingredients',
+      prompt: '中短镜头',
+      durationSec: 10,
+      seed: 10,
+      uploadedRefNames: ['r1.png'],
+    });
+    assert.equal(shortClip.workflow['267'].inputs.value, 2);
+
+    const longClip = buildShotVideoWorkflow({
+      mode: 'ingredients',
+      prompt: '15秒长镜头',
+      durationSec: 15,
+      seed: 15,
+      uploadedRefNames: ['r1.png'],
+    });
+    assert.equal(longClip.durationSec, 15);
+    assert.equal(longClip.workflow['267'].inputs.value, 1.5);
   });
 
   it('builds V80 start/end-frame workflow for both, start-only (i2v), end-only (last), and t2v branches', () => {

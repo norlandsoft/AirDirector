@@ -11,6 +11,7 @@ import {
   buildA02Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
   computeWorkflowShape,
+  formatComfyCrashDiagnostic,
   normalizeReferenceTags,
   packAgentBundle,
   pickComfyImageOutputs,
@@ -92,6 +93,221 @@ describe('ComfyClient gateway anti-false-missing', () => {
       const client = new ComfyClient({ comfyUrl: 'https://demo.seetacloud.com:6006' });
       const res = await client.readPromptState('prompt-123');
       assert.equal(res.state, 'unknown');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('fails fast when prompt disappears from both /queue and /history (backend crash/restart) and attaches Agent diagnostic', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalWs = globalThis.WebSocket;
+    globalThis.WebSocket = undefined;
+    let pollCount = 0;
+    globalThis.fetch = async (url) => {
+      const s = String(url);
+      if (s.endsWith('/queue')) {
+        pollCount += 1;
+        // First poll sees job running; subsequent polls simulate crashed & restarted empty server
+        return new Response(
+          JSON.stringify({
+            queue_running: pollCount === 1 ? [[0, 'prompt-crash']] : [],
+            queue_pending: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes('/history/prompt-crash')) {
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+    try {
+      const client = new ComfyClient({ comfyUrl: 'https://demo.seetacloud.com:6006' });
+      const started = Date.now();
+      await assert.rejects(
+        () =>
+          client.waitForPrompt('prompt-crash', {
+            clientId: 'test-client',
+            timeoutMs: 30_000,
+            pollIntervalMs: 250,
+            missingFailThreshold: 3,
+            missingGraceMs: 0,
+            getCrashDiagnostic: async () =>
+              formatComfyCrashDiagnostic(
+                {
+                  online: true,
+                  pid: 447574,
+                  pidAlive: true,
+                  port: 6006,
+                  lastStartAt: new Date(started + 50).toISOString(),
+                  lastStartError: null,
+                  lastExitCode: -9,
+                },
+                started
+              ),
+          }),
+        (err) => {
+          assert.ok(err instanceof Error);
+          assert.match(err.message, /SIGKILL/);
+          assert.match(err.message, /OOM/);
+          assert.match(err.message, /自动重启/);
+          return true;
+        }
+      );
+      assert.ok(Date.now() - started < 5000, 'Expected fast failure well below 30s timeout');
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.WebSocket = originalWs;
+    }
+  });
+
+  it('tolerates transient 502 blips but fails fast on sustained unreachable backend', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalWs = globalThis.WebSocket;
+    globalThis.WebSocket = undefined;
+    let queueCalls = 0;
+    globalThis.fetch = async (url) => {
+      const s = String(url);
+      if (s.endsWith('/queue')) {
+        queueCalls += 1;
+        if (queueCalls <= 2) {
+          return new Response('Bad Gateway', { status: 502 });
+        }
+        return new Response(JSON.stringify({ queue_running: [], queue_pending: [] }), {
+          status: 200,
+        });
+      }
+      if (s.includes('/history/prompt-ok')) {
+        return new Response(
+          JSON.stringify({
+            'prompt-ok': {
+              status: { status_str: 'success', completed: true },
+              outputs: { '253': { gifs: [{ filename: 'out.mp4', type: 'output' }] } },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('Bad Gateway', { status: 502 });
+    };
+    try {
+      const client = new ComfyClient({ comfyUrl: 'https://demo.seetacloud.com:6006' });
+      const outputs = await client.waitForPrompt('prompt-ok', {
+        clientId: 'test-client',
+        timeoutMs: 10_000,
+        pollIntervalMs: 250,
+        unreachableFailThreshold: 4,
+      });
+      assert.ok(outputs['253']);
+
+      // Now simulate sustained 502 (backend dead and not coming back)
+      globalThis.fetch = async () => new Response('Bad Gateway', { status: 502 });
+      await assert.rejects(
+        () =>
+          client.waitForPrompt('prompt-dead', {
+            clientId: 'test-client',
+            timeoutMs: 30_000,
+            pollIntervalMs: 250,
+            unreachableFailThreshold: 3,
+            getCrashDiagnostic: async () =>
+              formatComfyCrashDiagnostic({
+                online: false,
+                pid: null,
+                pidAlive: false,
+                port: 6006,
+                lastStartAt: null,
+                lastStartError: null,
+                lastExitCode: -9,
+              }),
+          }),
+        (err) => {
+          assert.ok(err instanceof Error);
+          assert.match(err.message, /已离线/);
+          assert.match(err.message, /SIGKILL/);
+          return true;
+        }
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.WebSocket = originalWs;
+    }
+  });
+
+  it('surfaces execution_error details from /history status messages', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalWs = globalThis.WebSocket;
+    globalThis.WebSocket = undefined;
+    globalThis.fetch = async (url) => {
+      const s = String(url);
+      if (s.endsWith('/queue')) {
+        return new Response(JSON.stringify({ queue_running: [], queue_pending: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          'prompt-err': {
+            status: {
+              status_str: 'error',
+              messages: [
+                [
+                  'execution_error',
+                  {
+                    node_id: '263',
+                    node_type: 'VAEDecode',
+                    exception_message: 'CUDA out of memory',
+                  },
+                ],
+              ],
+            },
+          },
+        }),
+        { status: 200 }
+      );
+    };
+    try {
+      const client = new ComfyClient({ comfyUrl: 'https://demo.seetacloud.com:6006' });
+      await assert.rejects(
+        () =>
+          client.waitForPrompt('prompt-err', {
+            clientId: 'test-client',
+            timeoutMs: 5_000,
+            pollIntervalMs: 250,
+          }),
+        /VAEDecode#263.*CUDA out of memory/
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.WebSocket = originalWs;
+    }
+  });
+});
+
+describe('AgentClient.getServiceStatus', () => {
+  it('parses /api/service/status including lastExitCode and lastStartAt', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          online: true,
+          pid: 447574,
+          pidAlive: true,
+          port: 6006,
+          lastStartAt: '2026-12-27T18:45:44+0800',
+          lastStartError: null,
+          lastExitCode: -9,
+          queue: { running: 0, pending: 0 },
+        }),
+        { status: 200 }
+      );
+    try {
+      const agent = new AgentClient({ agentUrl: 'http://127.0.0.1:6008' });
+      const st = await agent.getServiceStatus();
+      assert.equal(st?.online, true);
+      assert.equal(st?.pid, 447574);
+      assert.equal(st?.lastExitCode, -9);
+      assert.equal(st?.lastStartAt, '2026-12-27T18:45:44+0800');
+      assert.deepEqual(st?.queue, { running: 0, pending: 0 });
     } finally {
       globalThis.fetch = originalFetch;
     }

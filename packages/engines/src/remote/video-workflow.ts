@@ -215,11 +215,15 @@ export function buildShotVideoWorkflow(
     }
   }
 
-  // Inject params declared by manifest
+  // Inject params declared by manifest.
+  // For V78 long clips (>10s, up to 362 frames at 24fps), scale latent upscale from 2x (2048x1152)
+  // to 1.5x (1536x864, matching V80's 15s-verified pipeline) before final lanczos 1920x1080 output.
+  // This cuts Stage 2 attention tokens & Video VAE decode peak host RAM by ~44% to prevent container OOM.
   const paramValues: Record<string, unknown> = {
     prompt: normalizedPrompt,
     seed: options.seed,
     durationSec,
+    ...(workflowId === 'V78' && durationSec > 10 ? { upscaling: 1.5 } : {}),
     ...(workflowId === 'V78' && (options.uploadedRefNames?.length ?? 0) > 6
       ? { refImageSize: 'match' }
       : {}),

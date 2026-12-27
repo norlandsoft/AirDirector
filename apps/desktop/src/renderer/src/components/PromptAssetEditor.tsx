@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Plus,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { ProjectAssetRecord, ShootMode, ShotReferenceAsset } from '@airdirector/shared';
@@ -688,9 +689,10 @@ export function PromptAssetEditor({
               <button
                 type="button"
                 onClick={() => onChangeReferenceAssets([])}
-                className="text-[11px] text-slate-400 transition hover:text-rose-400"
+                className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400"
               >
-                {isZh ? '清空全部素材' : 'Clear All'}
+                <Trash2 className="h-3 w-3" />
+                <span>{isZh ? '清空全部素材' : 'Clear All'}</span>
               </button>
             )}
           </div>

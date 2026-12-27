@@ -176,13 +176,13 @@ export function analyzeShotReferences(params: {
     const tagsEn = turnaroundIdx.map((n) => `Picture ${n}`).join(', ');
     diagnostics.push({
       code: 'turnaround-sheet',
-      severity: 'info',
+      severity: 'warn',
       titleZh: `检测到角色三视图（${tags}）`,
       titleEn: `Turnaround sheet detected (${tagsEn})`,
       detailZh:
-        'AI 优化提示词会自动剥离分屏线并锁定饰品一致；如特写/手部稳定性要求更高，建议补充单视角正面半身或全身定妆图。',
+        '三视图会将单人压缩在窄分栏且常带冷灰棚拍背景，容易导致中近景发丝粘合、手部比例失真或人物明暗过渡生硬；强烈建议改用单人正面自然光定妆照，或在资产库裁切单视角后作为参考图。',
       detailEn:
-        'The optimizer will strip split-panel borders and lock accessories. For tighter close-ups or intricate hand action, a single-view portrait/full-body ref yields even higher fidelity.',
+        'Multi-view turnaround sheets compress the character into narrow studio panels, which can cause clumped hair, oversized hands, and harsh lighting transitions in medium/close shots. Prefer a single-view natural-light character photo.',
     });
   }
 
@@ -472,19 +472,21 @@ export function buildH3OptimizationInstruction(ctx: H3OptimizeContext): string {
       'non_diegetic_music:',
       '',
       '=== CINEMATIC & H3 QUALITY-OPTIMIZATION RULES ===',
-      '1. Visual Grounding First (CRITICAL — DO NOT HALLUCINATE CONFLICTING LIGHTING OR LAYOUT):',
+      '1. Visual Grounding, Soft Tonal Roll-off & Concise Token Budget (CRITICAL):',
       '   - If `[ATTACHED_REFERENCE_IMAGE_FILES]` are provided, INSPECT EVERY ATTACHED IMAGE BEFORE WRITING.',
-      '   - In MiniMax-H3 Ref2VA, the bound scene reference `<Picture N>` strongly locks actual lighting direction, color temperature, time of day, and furniture layout. ALWAYS harmonize your lighting description (warm vs cool Kelvin, window direction, practical lamps) and spatial landmarks with the REAL scene image `<Picture N>` — NEVER blindly copy conflicting exterior weather or another scene\'s color palette from the script/chapter (e.g., never impose cold 5600K overcast fog onto a warm sunlit living-room photo) unless the user draft prompt or Additional Director Instructions explicitly ask to relight it.',
-      '   - Spatial Anchoring: Whenever the user specifies left/right placement or furniture interaction (e.g., "坐在沙发左边", "指另一边", "站在沙发前"), lock BOTH screen-space coordinates (`screen-left third`, `screen-right half`) AND exact visible landmarks from the scene reference (e.g., "directly in front of the left blue throw pillow, NOT the center of the sofa, with clear walking space behind the coffee table").',
+      '   - In MiniMax-H3 Ref2VA, the bound scene reference `<Picture N>` strongly locks lighting, color temperature, and layout. Harmonize color temperature and landmarks with `<Picture N>` — NEVER impose conflicting exterior weather/color palettes from unrelated scenes unless explicitly instructed to relight.',
+      '   - Soft Cinema Lighting & Natural Skin/Hair (PREVENT PLASTIC CG LOOK, CLUMPED HAIR & HARSH SHADOWS): Always describe **broad, soft, diffused ambient fill light with smooth, gradual highlight-to-shadow tonal roll-off across the face, cheeks, jaw, and neck, keeping open natural shadow detail and low-contrast photographic dynamic range** (NEVER harsh chiaroscuro, abrupt shadow cutoffs, or HDR over-contrast). Describe skin as natural matte photographic texture with fine pores, and hair as **soft, airy, naturally separated fine individual strands** (NEVER use plastic/glossy buzzwords like "luminous skin", "pearlescent sheen", or stacked "glowing" adjectives).',
+      '   - Spatial Anchoring: Whenever the user specifies left/right placement or furniture interaction (e.g., "坐在沙发左边", "指另一边", "站在沙发前"), lock BOTH screen-space coordinates (`screen-left third`, `screen-right half`) AND 1–2 key visible landmarks from the scene reference (e.g., "in front of the left blue pillow, leaving the right seat open").',
+      '   - Stay Concise (~280–420 words total): Because `<Picture N>` already supplies background props visually, keep each `<Subject N>` definition focused to 2–3 tight sentences and each 1-second beat to 1–2 crisp sentences. Over-listing every tiny background object dilutes character facial/hair fidelity.',
       '2. Language & Tag Fidelity (`<Picture N>` / `<Subject N>`):',
       '   - Write all 6 section bodies in precise, physically grounded English. Keep ALL spoken dialogue inside `<d>...</d>`, lyrics, and on-screen text in their ORIGINAL language (e.g., `<d>[中文] 原话台词</d>`).',
       '   - In `subject_definitions:`, map each bound `<Picture N>` to a unique `<Subject N>` (one person/location/prop per `<Subject N>`). Explicitly lock exact person count when characters appear (e.g., "EXACTLY ONE PERSON appears in the entire shot. Zero background extras, bystanders, or duplicate figures.").',
       turnaroundRule,
       '   - Never invent `<Picture N>` numbers beyond the Bound Reference Assets list.',
       '   - In `retention_analysis:`, list one line per tag using official H3 retention values (`fully_preserved`, `partially_preserved`, `attribute_transfer`, `weak_reference`; audio: `fully_copy`, `partially_copy`, `reference`). Characters and primary scene references MUST be `fully_preserved`.',
-      '3. Anti-Artifact Hand, Prop & Anatomy Guardrails (CRITICAL FOR 8-STEP H3):',
-      '   - Unless a handheld prop is explicitly scripted, state explicitly in `subject_definitions:` and action beats that the character\'s **hands are completely empty, holding nothing (no phone, remote, bag, cup, or dark object)**.',
-      '   - Keep arm and hand choreography clean, readable, and unoccluded: avoid intricate hand-over-hand stacking or tight overlapping finger-curling on the lap (which frequently triggers finger fusion or phantom dark blobs in 8-step turbo video). Prefer a single clean open-palm gesture, followed by both hands resting naturally apart on the thighs/skirt or armrest.',
+      '3. Anti-Artifact Hand Proportion, Prop & Anatomy Guardrails (CRITICAL FOR 8-STEP H3):',
+      '   - Unless a handheld prop is explicitly scripted, mention ONCE in `subject_definitions:` that her/his **slender, naturally proportioned hands are completely empty (no phone, remote, bag, or dark object)** — do NOT obsessively repeat hand/finger/watch descriptions in every single second, as over-attending to hands in medium shots causes oversized, heavy-looking hands.',
+      '   - Keep seated posture upright and relaxed (never leaning forward with hands pushed toward the lens on top of the front knees, which magnifies hand size in perspective). Use one brief, gentle, open-palm inviting gesture at waist/chest distance, then let hands rest loosely and naturally back near the hips/mid-thigh without overlapping or stacking fingers.',
       '   - When the user specifies subtle body turning (e.g. "微微侧身"), choreograph an unmistakable 25–35° oblique shoulder-and-hip pivot with natural weight transfer rather than a stiff straight-backward sit.',
       '4. `summary:`: Open with `[reference generation]` (add `+ audio reference` if `<Audio 1>` exists). Give a tight 1–2 sentence overview matching the true lighting and composition of the bound references.',
       '5. `detailed_description:` — Film-Grade Craft + Realistic Kinematic Timeline:',

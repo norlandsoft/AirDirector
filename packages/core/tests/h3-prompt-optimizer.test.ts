@@ -173,7 +173,9 @@ describe('H3 prompt optimizer & reference pre-flight diagnostics', () => {
 
     expect(instruction).toContain('INSPECT EVERY ATTACHED IMAGE BEFORE WRITING');
     expect(instruction).toContain('MULTI-VIEW TURNAROUND SHEET');
-    expect(instruction).toContain('hands are completely empty');
+    expect(instruction).toContain('slender, naturally proportioned hands are completely empty');
+    expect(instruction).toContain('smooth, gradual highlight-to-shadow tonal roll-off');
+    expect(instruction).toContain('naturally separated fine individual strands');
     expect(instruction).toContain('Output `N/A`');
     expect(instruction).toContain('温暖午后阳光现代客厅');
     expect(instruction).toContain('更靠左侧蓝抱枕坐下，保持客厅原有暖光');

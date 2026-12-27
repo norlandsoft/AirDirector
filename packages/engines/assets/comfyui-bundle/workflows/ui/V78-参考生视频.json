@@ -825,9 +825,9 @@
       },
       "widgets_values": [
         "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
-        0.88
+        1
       ],
-      "title": "LoRA · Ref2V Turbo 8step 768p（0.88）"
+      "title": "LoRA · Ref2V Turbo 8step 768p（1.0）"
     },
     {
       "id": 235,

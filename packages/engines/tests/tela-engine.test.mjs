@@ -88,6 +88,20 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(v78Req.payload.crf, 12);
     assert.equal(v78Req.payload['spark-warmup'], 0.35);
     assert.deepEqual(v78Req.payload.options, [
+      'lora=minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors:1:fold',
+    ]);
+
+    // Community Singularity merged checkpoint dials 8-step LoRA down to 0.88
+    const singReq = buildTelaShotVideoRequest({
+      mode: 'ingredients',
+      prompt: 'test',
+      durationSec: 5,
+      seed: 1,
+      refImages: [{ fileName: 'hero.png', mimeType: 'image/png', data: imgBuf, sha256: 'sha_1' }],
+      availableModels: ['Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors'],
+      availableLoras: ['minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'],
+    });
+    assert.deepEqual(singReq.payload.options, [
       'lora=minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors:0.88:fold',
     ]);
     assert.equal(v78Req.payload.refs?.length, 2);

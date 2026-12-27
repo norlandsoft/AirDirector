@@ -152,7 +152,7 @@ interface TelaTurboLoraRecipe {
 const REF2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
   {
     file: 'minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
-    strength: 0.88,
+    strength: 1.0,
     sampler: 'euler',
     steps: 8,
     shift: '6/3',
@@ -313,8 +313,15 @@ export function resolveTelaSamplingRecipe(
   );
   if (hitFile) {
     const matched = recipes.find((r) => r.file.toLowerCase() === hitFile.toLowerCase())!;
+    // Official base Ref2VA at 8-step CFG=1.0 requires full 1.0 LoRA strength for clean tonal/hair
+    // convergence; only community Singularity merged checkpoints dial back to 0.88.
+    const effectiveStrength =
+      model.toLowerCase().includes('singularity') &&
+      hitFile.toLowerCase().includes('ref2v_turbo_8step')
+        ? 0.88
+        : matched.strength;
     return {
-      loras: [`${hitFile}:${matched.strength}:${applyMode}`],
+      loras: [`${hitFile}:${effectiveStrength}:${applyMode}`],
       sampler: matched.sampler,
       steps: matched.steps,
       shift: matched.shift,

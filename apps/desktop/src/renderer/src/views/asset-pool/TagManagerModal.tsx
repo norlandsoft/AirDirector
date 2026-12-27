@@ -160,8 +160,9 @@ export function TagManagerModal({
       }
       icon={<Tag className="h-4 w-4 text-blue-400" />}
       panelClassName="w-full max-w-lg"
+      bodyClassName="p-5"
       footer={
-        <div className="flex w-full items-center justify-between">
+        <div className="flex w-full items-center justify-between border-t border-white/10 px-5 py-3.5">
           <span className="text-[11px] text-slate-400">
             {isZh ? `共 ${tagCounts.length} 个标签` : `${tagCounts.length} tags`}
           </span>

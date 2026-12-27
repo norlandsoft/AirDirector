@@ -820,14 +820,14 @@ export function TimelinePanel({
                       )}
 
                       <div className="flex items-center justify-between gap-1">
-                        <span className="mono truncate text-[9px] font-semibold text-white/90">
+                        <span className="mono truncate text-[9px] font-semibold text-slate-100">
                           {item.chapterCode}
                           {item.shot
                             ? `-S${String(item.shot.shotNo).padStart(2, '0')}`
                             : ` #${item.index + 1}`}
                         </span>
                         <span
-                          className={`mono shrink-0 text-[9px] text-white/65 ${
+                          className={`mono shrink-0 text-[9px] text-slate-300 ${
                             !v1Locked ? 'group-hover:hidden' : ''
                           }`}
                         >
@@ -843,13 +843,13 @@ export function TimelinePanel({
                               onDeleteVideoClip(item.clip.id);
                             }}
                             title={isZh ? '从视频轨道移除' : 'Remove from video track'}
-                            className="hidden shrink-0 items-center justify-center rounded bg-red-500/25 p-0.5 text-red-200 transition hover:bg-red-500/50 hover:text-white group-hover:flex"
+                            className="hidden shrink-0 items-center justify-center rounded bg-rose-500/20 p-0.5 text-rose-300 transition hover:bg-rose-600 hover:text-white group-hover:flex"
                           >
                             <Trash2 className="h-2.5 w-2.5" />
                           </button>
                         )}
                       </div>
-                      <span className="truncate text-[10px] text-white/85">{item.clip.title}</span>
+                      <span className="truncate text-[10px] font-medium text-slate-200">{item.clip.title}</span>
 
                       {/* Right Trim Handle */}
                       {showTrimHandles && (

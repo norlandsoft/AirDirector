@@ -781,13 +781,13 @@ export function ShootView(): React.JSX.Element {
                       onPlay={() => setIsPlaying(true)}
                       onPause={() => setIsPlaying(false)}
                       onEnded={() => setIsPlaying(false)}
-                      className="max-h-full max-w-full object-contain"
+                      className="absolute inset-0 h-full w-full object-contain"
                     />
                   ) : (
                     <img
                       src={toThumbUrl(activeTakeVideoUrl, activeTake.fileSha256) ?? activeTakeVideoUrl}
                       alt={activeTake.version}
-                      className="max-h-full max-w-full object-contain"
+                      className="absolute inset-0 h-full w-full object-contain"
                     />
                   )}
                 </div>

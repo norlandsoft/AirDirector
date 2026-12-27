@@ -980,21 +980,14 @@ export function AssetGenerationSidebar({
             </div>
           </div>
           {isPortraitCategory && (
-            <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/8 px-3 py-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-200">
-                  <Sparkles className="h-3 w-3 text-blue-400" />
-                  <span>{isZh ? '4K 16:9 三区定妆母版 · 自动一键生成' : '4K 16:9 3-Zone Casting Sheet (Auto)'}</span>
-                </span>
-                <span className="mono rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] text-blue-200">
-                  3840×2160 · 4:3:3
-                </span>
-              </div>
-              <p className="text-[10px] leading-relaxed text-slate-300">
-                {isZh
-                  ? '自动依次生成「左(40%)：正面胸部以上特写 · 中(30%)：全身正面（面部模糊遮罩）· 右(30%)：全身背面」，自动统一正背面全身高度并按 4:3:3 严格分区拼接为单张 4K 母版；可在上方添加人物/服装/饰品参考图并在提示词中指定穿搭与配饰。'
-                  : 'Automatically generates Left (40%) Front Chest-Up Close-Up, Center (30%) Full-Body Front (Gaussian-blurred face mask), and Right (30%) Full-Body Back panels, aligns front/back heights, and stitches at 4:3:3 into one 4K 16:9 sheet.'}
-              </p>
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/30 bg-blue-500/8 px-3 py-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-200">
+                <Sparkles className="h-3 w-3 text-blue-400" />
+                <span>{isZh ? '4K 16:9 三区定妆母版 · 自动一键生成' : '4K 16:9 3-Zone Casting Sheet (Auto)'}</span>
+              </span>
+              <span className="mono rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] text-blue-200">
+                3840×2160 · 4:3:3
+              </span>
             </div>
           )}
           {references.length > 0 && (

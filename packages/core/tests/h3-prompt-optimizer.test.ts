@@ -3,6 +3,7 @@ import {
   analyzeShotReferences,
   buildH3OptimizationInstruction,
   collectOptimizationReferenceFiles,
+  detectPortraitSheet3Zone,
   detectTurnaroundSheet,
   validateH3PromptStructure,
 } from '../../../apps/desktop/src/renderer/src/views/shot-editor/h3PromptOptimizer';
@@ -132,6 +133,69 @@ describe('H3 prompt optimizer & reference pre-flight diagnostics', () => {
       projectAssets: [],
     });
     expect(goldenPairDiags.map((d) => d.code)).not.toContain('closeup-only-character');
+
+    // 4K 3-Zone casting sheet is recognized positively without triggering turnaround or closeup-only warnings
+    const ref3Zone = {
+      assetId: 'pa-3zone',
+      source: 'local' as const,
+      sha256: 'sha_3zone_001',
+      title: '女主 · 4K三区定妆母版',
+      relPath: '01_brief/assets/makeup/portrait_3zone_4k.jpg',
+      role: 'character' as const,
+    };
+    const proj3Zone = {
+      ...projectAssets[0],
+      id: 'pa-3zone',
+      sha256: 'sha_3zone_001',
+      title: ref3Zone.title,
+      tags: ['定妆母版', '三区4k定妆卡'],
+      metadataJson: JSON.stringify({ sheetType: 'portrait_3zone_4k', width: 3840, height: 2160 }),
+    };
+    expect(detectPortraitSheet3Zone(ref3Zone, proj3Zone)).toBe(true);
+    expect(detectTurnaroundSheet(ref3Zone, proj3Zone)).toBe(false);
+    const sheetDiags = analyzeShotReferences({
+      shootMode: 'ingredients',
+      referenceAssets: [ref3Zone, refScene],
+      projectAssets: [proj3Zone, projectAssets[1]],
+    });
+    expect(sheetDiags.map((d) => d.code)).not.toContain('turnaround-sheet');
+    expect(sheetDiags.map((d) => d.code)).not.toContain('closeup-only-character');
+
+    const sheetInstruction = buildH3OptimizationInstruction({
+      project: null,
+      chapter: null,
+      shot: {
+        id: 's004',
+        chapterId: 'sc01',
+        shotNo: 4,
+        title: '三区定妆测试',
+        status: 'pending',
+        approvedTakeId: null,
+        inMs: 0,
+        outMs: null,
+        asrStartMs: null,
+        asrEndMs: null,
+        failStreak: 0,
+        sortOrder: 4,
+        updatedAt: '',
+      },
+      prevShot: null,
+      nextShot: null,
+      scriptExcerpt: '',
+      title: '三区定妆测试',
+      draftPrompt: '@{{sha_3zone_001|图片1}}走在@{{sha_scene_0002|图片2}}客厅里',
+      durationSec: 5,
+      shootMode: 'ingredients',
+      referenceAssets: [ref3Zone, refScene],
+      projectAssets: [proj3Zone, projectAssets[1]],
+      startFrameRelPath: null,
+      endFrameRelPath: null,
+      isZh: true,
+    });
+    expect(sheetInstruction).toContain('STRICT 3-ZONE 4K CHARACTER SHEET MAPPING');
+    expect(sheetInstruction).toContain('LEFT ZONE of <Picture 1>');
+    expect(sheetInstruction).toContain('CENTER ZONE of <Picture 1>');
+    expect(sheetInstruction).toContain('RIGHT ZONE of <Picture 1>');
   });
 
   it('collects ordered referenceFiles for both ingredients and frames modes', () => {

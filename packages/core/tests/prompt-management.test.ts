@@ -22,6 +22,7 @@ import { SettingsDB } from '../src/settings-db.js';
 import {
   buildPortraitDirectPrompt,
   buildPortraitReferenceSynthesisInstruction,
+  buildPortraitSheetPanelPrompts,
   buildPortraitTextOptimizeInstruction,
   buildReferenceSynthesisInstruction,
 } from '../../../apps/desktop/src/renderer/src/views/asset-pool/assetPromptOptimizer';
@@ -349,18 +350,28 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
 
     // AI Enhance (text & ref): includes casting portrait rules + agent CLI adapter
     const textEnhance = buildPortraitTextOptimizeInstruction({
-      rawPrompt: '30岁金发职场女性',
-      aspectRatio: '9:16',
-      viewPreset: 'side_45',
+      rawPrompt: '30岁金发职场女性，米白色衬衫、驼色铅笔裙、金色腕表',
+      aspectRatio: '16:9',
       isZh: true,
       promptSettings: settings,
       videoType: 'ad',
       agentId: 'antigravity',
     });
-    expect(textEnhance).toContain('单人高清影视定妆照');
-    expect(textEnhance).toContain(PORTRAIT_VIEW_PRESETS.side_45.framingRuleZh);
+    expect(textEnhance).toContain('4K 16:9 三区人物定妆母版');
     expect(textEnhance).toContain(DEFAULT_VIDEO_TYPE_GUIDANCE.ad.assetGuidance);
     expect(textEnhance).toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
+
+    // Synchronized 3-panel builder shifts user refs (+1 in Full, +2 in Side) so face/outfit/accessories stay exact
+    const panelPrompts = buildPortraitSheetPanelPrompts({
+      rawPrompt: '保持图1人脸与发型，身穿图2米白真丝衬衫，佩戴图3金色腕表',
+      referenceCount: 3,
+      promptSettings: settings,
+      videoType: 'film',
+    });
+    expect(panelPrompts.closeup).toContain('保持图1人脸与发型，身穿图2米白真丝衬衫，佩戴图3金色腕表');
+    expect(panelPrompts.full).toContain('保持图2人脸与发型，身穿图3米白真丝衬衫，佩戴图4金色腕表');
+    expect(panelPrompts.side).toContain('保持图3人脸与发型，身穿图4米白真丝衬衫，佩戴图5金色腕表');
+    expect(panelPrompts.negative).toContain('裁切脚部');
 
     const refEnhance = buildPortraitReferenceSynthesisInstruction({
       rawPrompt: '换成米白色真丝衬衫和驼色半裙',
@@ -372,7 +383,7 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
       videoType: 'film',
       agentId: 'antigravity',
     });
-    expect(refEnhance).toContain('强制剥离原图杂乱场景与三视图格式');
+    expect(refEnhance).toContain('强制声明舍弃参考图原有杂乱场景背景');
     expect(refEnhance).toContain('换成米白色真丝衬衫和驼色半裙');
     expect(refEnhance).toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
 

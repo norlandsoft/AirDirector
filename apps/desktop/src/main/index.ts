@@ -33,6 +33,7 @@ import {
   LockUnitInputSchema,
   MergeUnitsInputSchema,
   PLATFORM_WORKSPACE_SUBDIRS,
+  PORTRAIT_SHEET_4K_SPEC,
   ProjectAssetCategorySchema,
   ProjectScriptDocSchema,
   PromoteProjectAssetInputSchema,
@@ -86,12 +87,17 @@ import {
   buildTelaShotVideoRequest,
   computeWorkflowShape,
   inspectWorkstationResources,
+  normalizeH3ReferenceTags,
   packAgentBundle,
   pickComfyImageOutputs,
   pickComfyVideoOutputs,
+  planPortraitSheetExpansion,
   resolveAgentAssetsDir,
   resolveCliExecutable,
   resolveComfyBundleDir,
+  rewriteH3PromptForExpandedSheets,
+  splitPortraitSheet4kZones,
+  stitchPortraitSheet4k,
   syncWorkstationResources,
 } from '@airdirector/engines';
 import {
@@ -1796,7 +1802,7 @@ function registerIpcHandlers(): void {
       const workflowId: 'V78' | 'V80' = shootMode === 'frames' ? 'V80' : 'V78';
       const engine: 'comfyui' | 'tela' =
         input.engine ?? (brief.engine === 'tela' ? 'tela' : 'comfyui');
-      const prompt = (brief.prompt ?? '').trim();
+      let prompt = (brief.prompt ?? '').trim();
       if (!prompt) {
         throw new Error('该镜头尚未填写提示词，请先在分镜中完善镜头提示词。');
       }
@@ -1850,9 +1856,63 @@ function registerIpcHandlers(): void {
         if (imageRefs.length === 0) {
           throw new Error('参考图模式至少需要 1 张参考图片，请先在分镜中绑定参考图。');
         }
-        for (const r of imageRefs) {
-          const loaded = readAssetFile(r.relPath, r.source, r.title);
-          refFiles.push({ ...loaded, sha256: r.sha256 });
+
+        // Detect 4K 3-zone character casting sheets so we transparently split strict zones at native
+        // scale (eliminating 7.45MP INT8 VAE nose artifacts while keeping V78 within 6-ref max budget)
+        const allProjAssets = queryProjectAssets(activeProjectDb!, getLibraryDb()).assets;
+        const sheetPattern = /三区4k定妆卡|三区定妆母版|定妆母版|portrait_3zone_4k|3zone_4k/i;
+        const isSheetFlags = imageRefs.map((r) => {
+          const asset = allProjAssets.find((a) => a.sha256 === r.sha256);
+          if (asset?.metadataJson) {
+            try {
+              const meta = JSON.parse(asset.metadataJson) as Record<string, unknown>;
+              if (meta.sheetType === 'portrait_3zone_4k') return true;
+            } catch {
+              // ignore
+            }
+          }
+          const hay = [r.title, r.relPath, asset?.title ?? '', ...(asset?.tags ?? [])].join(' ');
+          return sheetPattern.test(hay);
+        });
+
+        const hasAnySheet = isSheetFlags.some(Boolean);
+        if (hasAnySheet) {
+          const expansionPlan = planPortraitSheetExpansion(isSheetFlags);
+          const normalizedBase = normalizeH3ReferenceTags(
+            prompt,
+            imageRefs.map((r) => r.sha256)
+          );
+          prompt = rewriteH3PromptForExpandedSheets(normalizedBase, expansionPlan);
+
+          for (let i = 0; i < imageRefs.length; i += 1) {
+            const r = imageRefs[i]!;
+            const loaded = readAssetFile(r.relPath, r.source, r.title);
+            const planEntry = expansionPlan[i]!;
+            if (isSheetFlags[i]) {
+              const splitMode =
+                planEntry.mode === 'all3'
+                  ? 'all3'
+                  : planEntry.mode === 'pair2'
+                    ? 'pair2'
+                    : 'downscale1080p';
+              const panels = await splitPortraitSheet4kZones(loaded.data, splitMode);
+              for (const p of panels) {
+                refFiles.push({
+                  fileName: `${path.parse(loaded.fileName).name}_${p.suffix}.jpg`,
+                  mimeType: p.mimeType,
+                  data: p.data,
+                  sha256: `${r.sha256}:${p.suffix}`,
+                });
+              }
+            } else {
+              refFiles.push({ ...loaded, sha256: r.sha256 });
+            }
+          }
+        } else {
+          for (const r of imageRefs) {
+            const loaded = readAssetFile(r.relPath, r.source, r.title);
+            refFiles.push({ ...loaded, sha256: r.sha256 });
+          }
         }
       } else {
         if (brief.startFrameRelPath) {
@@ -2458,10 +2518,13 @@ function registerIpcHandlers(): void {
           ? input.seed
           : crypto.randomInt(1, 2_147_483_647);
 
+      const isPortraitSheetJob = Boolean(input.portraitSheetMode && input.portraitSheetPrompts);
       const placeholderWorkflow = buildG02Img2ImgWorkflow({
-        prompt: input.prompt,
-        negativePrompt: input.negativePrompt,
-        aspectRatio: input.aspectRatio,
+        prompt: isPortraitSheetJob ? input.portraitSheetPrompts!.closeup : input.prompt,
+        negativePrompt: isPortraitSheetJob
+          ? input.portraitSheetPrompts!.negative
+          : input.negativePrompt,
+        aspectRatio: isPortraitSheetJob ? '2:3' : input.aspectRatio,
         seed,
         steps: input.steps,
         uploadedRefNames: refBuffers.map((_, idx) => `ref_${idx + 1}.png`),
@@ -2480,7 +2543,9 @@ function registerIpcHandlers(): void {
           scope: input.scope,
           workstationId: targetWs.id,
           priority: 'interactive',
-          label: `${input.references.length > 0 ? '参考图生图' : '文生图'} · ${promptPreview}${input.prompt.trim().length > 20 ? '…' : ''}`,
+          label: isPortraitSheetJob
+            ? `4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 20 ? '…' : ''}`
+            : `${input.references.length > 0 ? '参考图生图' : '文生图'} · ${promptPreview}${input.prompt.trim().length > 20 ? '…' : ''}`,
           percent: 5,
           status: 'queued',
           message: `等待算力节点「${targetWs.name}」空闲…`,
@@ -2549,158 +2614,292 @@ function registerIpcHandlers(): void {
               uploadedRefNames.push(remoteName);
             }
 
-            const workflowId: 'G01' | 'G02' = uploadedRefNames.length > 0 ? 'G02' : 'G01';
-            emitAssetGenProgress({
-              jobId,
-              stage: 'submitting',
-              percent: 28,
-              message:
-                workflowId === 'G02'
-                  ? '正在提交参考图生图任务…'
-                  : '正在提交文生图任务…',
-            });
+            let finalBuffer: Buffer;
+            let finalFileName: string;
+            let finalWidth: number;
+            let finalHeight: number;
+            let upscaled4k = false;
+            let upscaleError: string | undefined;
+            let effectiveWorkflowId: 'G01' | 'G02' =
+              uploadedRefNames.length > 0 ? 'G02' : 'G01';
+            let normalizedPromptForMeta = input.prompt;
+            let sheetType: 'portrait_3zone_4k' | undefined;
 
-            const built = buildG02Img2ImgWorkflow({
-              prompt: input.prompt,
-              negativePrompt: input.negativePrompt,
-              aspectRatio: input.aspectRatio,
-              seed,
-              steps: input.steps,
-              uploadedRefNames,
-              filenamePrefix:
-                workflowId === 'G02'
-                  ? `ad_img2img_${jobId.slice(-6)}`
-                  : `ad_t2i_${jobId.slice(-6)}`,
-            });
-
-            const clientId = `ad-${jobId}`;
-            const promptId = await client.submitPrompt(built.workflow, clientId);
-
-            emitAssetGenProgress({
-              jobId,
-              stage: 'running',
-              percent: 32,
-              step: 0,
-              maxSteps: input.steps,
-              message: '算力节点采样生成中…',
-            });
-
-            const outputs = await client.waitForPrompt(promptId, {
-              clientId,
-              timeoutMs: 600_000,
-              signal: controller.signal,
-              onProgress: (step, maxSteps) => {
-                const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
-                const span = input.upscale4k ? 36 : 53;
+            if (isPortraitSheetJob && input.portraitSheetPrompts) {
+              const sheetPrompts = input.portraitSheetPrompts;
+              const runSinglePanel = async (panelOpts: {
+                stageIndex: number;
+                stageLabel: string;
+                aspectRatio: '2:3' | '9:16';
+                promptText: string;
+                panelSeed: number;
+                panelRefs: string[];
+                pctStart: number;
+                pctEnd: number;
+              }): Promise<Buffer> => {
+                const builtPanel = buildG02Img2ImgWorkflow({
+                  prompt: panelOpts.promptText,
+                  negativePrompt: sheetPrompts.negative,
+                  aspectRatio: panelOpts.aspectRatio,
+                  seed: panelOpts.panelSeed,
+                  steps: input.steps,
+                  uploadedRefNames: panelOpts.panelRefs.slice(0, 6),
+                  filenamePrefix: `ad_ps${panelOpts.stageIndex}_${jobId.slice(-6)}`,
+                });
+                const cId = `ad-${jobId}-p${panelOpts.stageIndex}`;
                 emitAssetGenProgress({
                   jobId,
                   stage: 'running',
-                  percent: Math.round(32 + ratio * span),
-                  step,
-                  maxSteps,
-                  message: `采样进度 ${step}/${maxSteps}…`,
+                  percent: panelOpts.pctStart,
+                  message: `(${panelOpts.stageIndex}/3) 正在生成${panelOpts.stageLabel}…`,
                 });
-              },
-            });
-
-            const imageFile = pickComfyImageOutputs(outputs)[0];
-            if (!imageFile) {
-              throw new Error('ComfyUI 执行完成，但未检测到输出图像文件。');
-            }
-
-            emitAssetGenProgress({
-              jobId,
-              stage: 'downloading',
-              percent: input.upscale4k ? 70 : 88,
-              message: input.upscale4k ? '正在回传 2K 原图准备 4K 超分…' : '正在回传生成图像…',
-            });
-
-            let finalBuffer = await client.downloadOutput(imageFile, controller.signal);
-            let finalFileName = imageFile.filename;
-            let finalWidth = built.width;
-            let finalHeight = built.height;
-            let upscaled4k = false;
-            let upscaleError: string | undefined;
-
-            if (input.upscale4k) {
-              try {
-                emitAssetGenProgress({
-                  jobId,
-                  stage: 'upscaling',
-                  percent: 74,
-                  message: '正在准备 4K 超分…',
-                });
-                try {
-                  await client.freeVram();
-                } catch {
-                  // Non-fatal VRAM clear before A02
-                }
-
-                const srcName = `ad_${jobId}_a02_src.png`;
-                const uploadedSrc = await client.uploadImage(
-                  srcName,
-                  finalBuffer,
-                  'image/png',
-                  controller.signal
-                );
-
-                const a02 = buildA02Upscale4kWorkflow({
-                  sourceImageName: uploadedSrc,
-                  aspectRatio: input.aspectRatio,
-                  filenamePrefix: `hq/ad_a02_${jobId.slice(-6)}`,
-                });
-
-                const a02ClientId = `ad-a02-${jobId}`;
-                const a02PromptId = await client.submitPrompt(a02.workflow, a02ClientId);
-
-                emitAssetGenProgress({
-                  jobId,
-                  stage: 'upscaling',
-                  percent: 80,
-                  message: `正在超分至 4K (${a02.width}×${a02.height})…`,
-                });
-
-                const a02Outputs = await client.waitForPrompt(a02PromptId, {
-                  clientId: a02ClientId,
+                const pId = await client.submitPrompt(builtPanel.workflow, cId);
+                const pOut = await client.waitForPrompt(pId, {
+                  clientId: cId,
                   timeoutMs: 600_000,
                   signal: controller.signal,
                   onProgress: (step, maxSteps) => {
                     const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
                     emitAssetGenProgress({
                       jobId,
-                      stage: 'upscaling',
-                      percent: Math.round(80 + ratio * 11),
+                      stage: 'running',
+                      percent: Math.round(
+                        panelOpts.pctStart + ratio * (panelOpts.pctEnd - panelOpts.pctStart)
+                      ),
                       step,
                       maxSteps,
-                      message: `4K 超分进度 ${step}/${maxSteps}…`,
+                      message: `(${panelOpts.stageIndex}/3) ${panelOpts.stageLabel}采样 ${step}/${maxSteps}…`,
                     });
                   },
                 });
-
-                const a02File = pickComfyImageOutputs(a02Outputs)[0];
-                if (!a02File) {
-                  throw new Error('4K 超分完成但未检测到输出图像文件');
+                const img = pickComfyImageOutputs(pOut)[0];
+                if (!img) {
+                  throw new Error(`三区定妆母版第 ${panelOpts.stageIndex} 视角（${panelOpts.stageLabel}）未生成输出文件。`);
                 }
+                return client.downloadOutput(img, controller.signal);
+              };
 
-                emitAssetGenProgress({
-                  jobId,
-                  stage: 'downloading',
-                  percent: 92,
-                  message: '正在回传 4K 超分图像…',
-                });
+              // 1/3: Left Zone (Front Face Close-Up, 2:3)
+              const leftCloseup = await runSinglePanel({
+                stageIndex: 1,
+                stageLabel: '左区·正面面部特写',
+                aspectRatio: '2:3',
+                promptText: sheetPrompts.closeup,
+                panelSeed: seed,
+                panelRefs: uploadedRefNames,
+                pctStart: 22,
+                pctEnd: 46,
+              });
+              const anchorFaceRef = await client.uploadImage(
+                `ad_${jobId}_anchor_face.png`,
+                leftCloseup,
+                'image/png',
+                controller.signal
+              );
 
-                finalBuffer = await client.downloadOutput(a02File, controller.signal);
-                finalFileName = a02File.filename;
-                finalWidth = a02.width;
-                finalHeight = a02.height;
-                upscaled4k = true;
-              } catch (err) {
-                if (controller.signal.aborted) {
-                  throw err;
+              // 2/3: Right Zone (Full-Body Front, 9:16) anchored on face + user wardrobe/accessory refs
+              const rightFull = await runSinglePanel({
+                stageIndex: 2,
+                stageLabel: '右区·正面全身照',
+                aspectRatio: '9:16',
+                promptText: sheetPrompts.full,
+                panelSeed: seed + 1,
+                panelRefs: [anchorFaceRef, ...uploadedRefNames],
+                pctStart: 48,
+                pctEnd: 71,
+              });
+              const anchorFullRef = await client.uploadImage(
+                `ad_${jobId}_anchor_full.png`,
+                rightFull,
+                'image/png',
+                controller.signal
+              );
+
+              // 3/3: Center Zone (45° Side Profile, 9:16) anchored on face + full-body + user refs
+              const centerSide = await runSinglePanel({
+                stageIndex: 3,
+                stageLabel: '中区·45°斜侧半身',
+                aspectRatio: '9:16',
+                promptText: sheetPrompts.side,
+                panelSeed: seed + 2,
+                panelRefs: [anchorFaceRef, anchorFullRef, ...uploadedRefNames],
+                pctStart: 73,
+                pctEnd: 92,
+              });
+
+              emitAssetGenProgress({
+                jobId,
+                stage: 'upscaling',
+                percent: 94,
+                message: '正在严格分区拼接 4K 16:9（3840×2160）三区定妆母版…',
+              });
+
+              finalBuffer = await stitchPortraitSheet4k({
+                leftCloseup,
+                centerSide,
+                rightFull,
+              });
+              finalFileName = `portrait_3zone_4k_${jobId.slice(-6)}.jpg`;
+              finalWidth = PORTRAIT_SHEET_4K_SPEC.width;
+              finalHeight = PORTRAIT_SHEET_4K_SPEC.height;
+              upscaled4k = true;
+              effectiveWorkflowId = 'G02';
+              normalizedPromptForMeta = sheetPrompts.closeup;
+              sheetType = 'portrait_3zone_4k';
+            } else {
+              const workflowId: 'G01' | 'G02' = uploadedRefNames.length > 0 ? 'G02' : 'G01';
+              emitAssetGenProgress({
+                jobId,
+                stage: 'submitting',
+                percent: 28,
+                message:
+                  workflowId === 'G02'
+                    ? '正在提交参考图生图任务…'
+                    : '正在提交文生图任务…',
+              });
+
+              const built = buildG02Img2ImgWorkflow({
+                prompt: input.prompt,
+                negativePrompt: input.negativePrompt,
+                aspectRatio: input.aspectRatio,
+                seed,
+                steps: input.steps,
+                uploadedRefNames,
+                filenamePrefix:
+                  workflowId === 'G02'
+                    ? `ad_img2img_${jobId.slice(-6)}`
+                    : `ad_t2i_${jobId.slice(-6)}`,
+              });
+
+              const clientId = `ad-${jobId}`;
+              const promptId = await client.submitPrompt(built.workflow, clientId);
+
+              emitAssetGenProgress({
+                jobId,
+                stage: 'running',
+                percent: 32,
+                step: 0,
+                maxSteps: input.steps,
+                message: '算力节点采样生成中…',
+              });
+
+              const outputs = await client.waitForPrompt(promptId, {
+                clientId,
+                timeoutMs: 600_000,
+                signal: controller.signal,
+                onProgress: (step, maxSteps) => {
+                  const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
+                  const span = input.upscale4k ? 36 : 53;
+                  emitAssetGenProgress({
+                    jobId,
+                    stage: 'running',
+                    percent: Math.round(32 + ratio * span),
+                    step,
+                    maxSteps,
+                    message: `采样进度 ${step}/${maxSteps}…`,
+                  });
+                },
+              });
+
+              const imageFile = pickComfyImageOutputs(outputs)[0];
+              if (!imageFile) {
+                throw new Error('ComfyUI 执行完成，但未检测到输出图像文件。');
+              }
+
+              emitAssetGenProgress({
+                jobId,
+                stage: 'downloading',
+                percent: input.upscale4k ? 70 : 88,
+                message: input.upscale4k ? '正在回传 2K 原图准备 4K 超分…' : '正在回传生成图像…',
+              });
+
+              finalBuffer = await client.downloadOutput(imageFile, controller.signal);
+              finalFileName = imageFile.filename;
+              finalWidth = built.width;
+              finalHeight = built.height;
+              effectiveWorkflowId = built.workflowId ?? workflowId;
+              normalizedPromptForMeta = built.normalizedPrompt;
+
+              if (input.upscale4k) {
+                try {
+                  emitAssetGenProgress({
+                    jobId,
+                    stage: 'upscaling',
+                    percent: 74,
+                    message: '正在准备 4K 超分…',
+                  });
+                  try {
+                    await client.freeVram();
+                  } catch {
+                    // Non-fatal VRAM clear before A02
+                  }
+
+                  const srcName = `ad_${jobId}_a02_src.png`;
+                  const uploadedSrc = await client.uploadImage(
+                    srcName,
+                    finalBuffer,
+                    'image/png',
+                    controller.signal
+                  );
+
+                  const a02 = buildA02Upscale4kWorkflow({
+                    sourceImageName: uploadedSrc,
+                    aspectRatio: input.aspectRatio,
+                    filenamePrefix: `hq/ad_a02_${jobId.slice(-6)}`,
+                  });
+
+                  const a02ClientId = `ad-a02-${jobId}`;
+                  const a02PromptId = await client.submitPrompt(a02.workflow, a02ClientId);
+
+                  emitAssetGenProgress({
+                    jobId,
+                    stage: 'upscaling',
+                    percent: 80,
+                    message: `正在超分至 4K (${a02.width}×${a02.height})…`,
+                  });
+
+                  const a02Outputs = await client.waitForPrompt(a02PromptId, {
+                    clientId: a02ClientId,
+                    timeoutMs: 600_000,
+                    signal: controller.signal,
+                    onProgress: (step, maxSteps) => {
+                      const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
+                      emitAssetGenProgress({
+                        jobId,
+                        stage: 'upscaling',
+                        percent: Math.round(80 + ratio * 11),
+                        step,
+                        maxSteps,
+                        message: `4K 超分进度 ${step}/${maxSteps}…`,
+                      });
+                    },
+                  });
+
+                  const a02File = pickComfyImageOutputs(a02Outputs)[0];
+                  if (!a02File) {
+                    throw new Error('4K 超分完成但未检测到输出图像文件');
+                  }
+
+                  emitAssetGenProgress({
+                    jobId,
+                    stage: 'downloading',
+                    percent: 92,
+                    message: '正在回传 4K 超分图像…',
+                  });
+
+                  finalBuffer = await client.downloadOutput(a02File, controller.signal);
+                  finalFileName = a02File.filename;
+                  finalWidth = a02.width;
+                  finalHeight = a02.height;
+                  upscaled4k = true;
+                } catch (err) {
+                  if (controller.signal.aborted) {
+                    throw err;
+                  }
+                  // Graceful degradation per ENGINE_DESIGN: preserve 2K output if A02 fails
+                  upscaled4k = false;
+                  upscaleError = err instanceof Error ? err.message : String(err);
                 }
-                // Graceful degradation per ENGINE_DESIGN: preserve 2K output if A02 fails
-                upscaled4k = false;
-                upscaleError = err instanceof Error ? err.message : String(err);
               }
             }
 
@@ -2711,34 +2910,50 @@ function registerIpcHandlers(): void {
               message: '正在计算 SHA-256 并写入资产库…',
             });
 
-            const effectiveWorkflowId: 'G01' | 'G02' = built.workflowId ?? workflowId;
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
             const ext = path.extname(finalFileName).toLowerCase() || (upscaled4k ? '.jpg' : '.png');
-            const prefix = effectiveWorkflowId === 'G02' ? 'img2img' : 'txt2img';
-            const outFileName = `${prefix}_${upscaled4k ? '4k_' : ''}${timestamp}_${seed}${ext}`;
+            const prefix = sheetType
+              ? 'portrait_3zone_4k'
+              : effectiveWorkflowId === 'G02'
+                ? 'img2img'
+                : 'txt2img';
+            const outFileName = `${prefix}_${upscaled4k && !sheetType ? '4k_' : ''}${timestamp}_${seed}${ext}`;
             const defaultTitle =
               input.title?.trim() ||
-              `${effectiveWorkflowId === 'G02' ? '图生图' : '文生图'}${upscaled4k ? ' 4K' : ''} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`;
+              (sheetType
+                ? `定妆母版 4K · ${input.prompt.trim().slice(0, 20)}${input.prompt.trim().length > 20 ? '…' : ''}`
+                : `${effectiveWorkflowId === 'G02' ? '图生图' : '文生图'}${upscaled4k ? ' 4K' : ''} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`);
             const mergedTags = Array.from(
               new Set([
-                prefix,
-                effectiveWorkflowId.toLowerCase(),
+                ...(sheetType ? ['定妆母版', '三区4k定妆卡', '4k'] : [prefix, effectiveWorkflowId.toLowerCase()]),
                 ...(upscaled4k ? ['4k'] : []),
                 'generated',
                 ...(input.tags ?? []),
               ])
             );
             const metadata = {
-              generator: upscaled4k ? `comfyui:${effectiveWorkflowId}+A02` : `comfyui:${effectiveWorkflowId}`,
+              generator: sheetType
+                ? 'comfyui:portrait_3zone_4k'
+                : upscaled4k
+                  ? `comfyui:${effectiveWorkflowId}+A02`
+                  : `comfyui:${effectiveWorkflowId}`,
               workflowId: effectiveWorkflowId,
+              ...(sheetType
+                ? {
+                    sheetType,
+                    zones: PORTRAIT_SHEET_4K_SPEC.zones,
+                  }
+                : {}),
               upscaled4k,
               ...(upscaleError ? { upscaleError } : {}),
               workstationId: targetWs.id,
               workstationName: targetWs.name,
               prompt: input.prompt,
-              normalizedPrompt: built.normalizedPrompt,
-              negativePrompt: input.negativePrompt,
-              aspectRatio: input.aspectRatio,
+              normalizedPrompt: normalizedPromptForMeta,
+              negativePrompt: isPortraitSheetJob
+                ? input.portraitSheetPrompts!.negative
+                : input.negativePrompt,
+              aspectRatio: sheetType ? '16:9' : input.aspectRatio,
               width: finalWidth,
               height: finalHeight,
               steps: input.steps,
@@ -2803,6 +3018,7 @@ function registerIpcHandlers(): void {
               deduplicated: saved.deduplicated,
               upscaled4k,
               ...(upscaleError ? { upscaleError } : {}),
+              ...(sheetType ? { sheetType } : {}),
               assetId: saved.assetId,
             };
 
@@ -2810,9 +3026,11 @@ function registerIpcHandlers(): void {
               jobId,
               stage: 'completed',
               percent: 100,
-              message: upscaled4k
-                ? '4K 超分已完成并入库'
-                : upscaleError
+              message: sheetType
+                ? '4K 16:9 三区定妆母版已完成拼接并入库'
+                : upscaled4k
+                  ? '4K 超分已完成并入库'
+                  : upscaleError
                   ? '已入库（4K 超分失败已降级保留 2K）'
                   : effectiveWorkflowId === 'G02'
                     ? '图生图已完成并入库'

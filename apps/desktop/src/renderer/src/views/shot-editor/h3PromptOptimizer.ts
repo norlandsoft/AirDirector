@@ -16,6 +16,7 @@ const VIDEO_EXT_RE = /\.(mp4|mov|mkv|webm|avi|m4v)$/i;
 const AUDIO_EXT_RE = /\.(mp3|wav|m4a|flac|ogg|aac)$/i;
 const TURNAROUND_RE =
   /三视图|多视角|三等分|定妆三视|turnaround|character\s*sheet|model\s*sheet|orthographic|three[- ]?view|front[,\s/]+side[,\s/]+back/i;
+const PORTRAIT_3ZONE_RE = /三区4k定妆卡|三区定妆母版|定妆母版|portrait_3zone_4k|3zone_4k/i;
 const CLOSEUP_PORTRAIT_RE = /面部特写|脸部特写|大特写|face\s*close[- ]?up|closeup|headshot/i;
 const LIGHTING_MOOD_RE =
   /冷光|阴天|冷雾|铅灰|暖光|夕阳|黄昏|夜景|霓虹|雨夜|5600k|3200k|overcast|noir|fog|rain|sunset|warm|cool|daylight|night/i;
@@ -88,10 +89,27 @@ function parseAssetMetadataSummary(asset: ProjectAssetRecord | undefined): Parse
   }
 }
 
+export function detectPortraitSheet3Zone(
+  ref: ShotReferenceAsset,
+  asset?: ProjectAssetRecord
+): boolean {
+  if (asset?.metadataJson) {
+    try {
+      const meta = JSON.parse(asset.metadataJson) as Record<string, unknown>;
+      if (meta.sheetType === 'portrait_3zone_4k') return true;
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+  const haystack = [ref.title, ref.relPath, asset?.title ?? '', ...(asset?.tags ?? [])].join(' ');
+  return PORTRAIT_3ZONE_RE.test(haystack);
+}
+
 export function detectTurnaroundSheet(
   ref: ShotReferenceAsset,
   asset?: ProjectAssetRecord
 ): boolean {
+  if (detectPortraitSheet3Zone(ref, asset)) return false;
   const haystack = [
     ref.title,
     ref.relPath,
@@ -174,9 +192,13 @@ export function analyzeShotReferences(params: {
     if (ref.role === 'scene' || proj?.category === 'blank_scenes') {
       hasSceneRef = true;
     }
+    const is3ZoneSheet = detectPortraitSheet3Zone(ref, proj);
     if (ref.role === 'character' || proj?.category === 'makeup') {
       const hay = [ref.title, ref.relPath, proj?.title ?? '', ...(proj?.tags ?? [])].join(' ');
-      characterRefs.push({ idx: idx + 1, isCloseup: CLOSEUP_PORTRAIT_RE.test(hay) });
+      characterRefs.push({
+        idx: idx + 1,
+        isCloseup: !is3ZoneSheet && CLOSEUP_PORTRAIT_RE.test(hay),
+      });
     }
     if (detectTurnaroundSheet(ref, proj)) {
       turnaroundIdx.push(idx + 1);
@@ -306,6 +328,8 @@ function formatReferenceCatalog(
   hasVideo: boolean;
   hasAudio: boolean;
   hasTurnaroundSheet: boolean;
+  hasPortraitSheet3Zone: boolean;
+  portraitSheet3ZoneIndices: number[];
   hasSceneRef: boolean;
 } {
   const lines: string[] = [];
@@ -313,6 +337,8 @@ function formatReferenceCatalog(
   let vidIdx = 0;
   let audIdx = 0;
   let hasTurnaroundSheet = false;
+  let hasPortraitSheet3Zone = false;
+  const portraitSheet3ZoneIndices: number[] = [];
   let hasSceneRef = false;
 
   for (const ref of referenceAssets) {
@@ -326,12 +352,19 @@ function formatReferenceCatalog(
 
     if (IMAGE_EXT_RE.test(ref.relPath)) {
       imgIdx += 1;
-      const isTurnaround = detectTurnaroundSheet(ref, proj);
+      const is3ZoneSheet = detectPortraitSheet3Zone(ref, proj);
+      const isTurnaround = !is3ZoneSheet && detectTurnaroundSheet(ref, proj);
+      if (is3ZoneSheet) {
+        hasPortraitSheet3Zone = true;
+        portraitSheet3ZoneIndices.push(imgIdx);
+      }
       if (isTurnaround) hasTurnaroundSheet = true;
       if (ref.role === 'scene' || proj?.category === 'blank_scenes') hasSceneRef = true;
-      const flags = isTurnaround
-        ? ' [MULTI-VIEW TURNAROUND SHEET: discard split lines/panels, render ONE continuous person]'
-        : '';
+      const flags = is3ZoneSheet
+        ? ' [4K 3-ZONE CHARACTER CASTING SHEET: LEFT ZONE (0-37.5%) = front face close-up & earrings/collar; CENTER ZONE (37.5-68.75%) = 45-degree side profile, jawline & hair drape; RIGHT ZONE (68.75-100%) = full-body front proportions, complete wardrobe, wrist accessories & footwear — discard composite layout and render ONE continuous living person]'
+        : isTurnaround
+          ? ' [MULTI-VIEW TURNAROUND SHEET: discard split lines/panels, render ONE continuous person]'
+          : '';
       const desc = meta.promptSummary ? `\n  source_visual_hint: "${meta.promptSummary}"` : '';
       lines.push(`- <Picture ${imgIdx}>: "${ref.title}" (${details.join(' | ')})${flags}${desc}`);
     } else if (VIDEO_EXT_RE.test(ref.relPath)) {
@@ -352,6 +385,8 @@ function formatReferenceCatalog(
     hasVideo: vidIdx > 0,
     hasAudio: audIdx > 0,
     hasTurnaroundSheet,
+    hasPortraitSheet3Zone,
+    portraitSheet3ZoneIndices,
     hasSceneRef,
   };
 }
@@ -471,9 +506,17 @@ export function buildH3OptimizationInstruction(ctx: H3OptimizeContext): string {
   const videoType = ctx.project?.preset ?? 'default';
 
   if (ctx.shootMode === 'ingredients') {
-    const turnaroundRule = refCatalog.hasTurnaroundSheet
-      ? '   - Multi-View Turnaround Sheet Cleanup: One or more character references are multi-panel turnaround sheets. Explicitly state in `subject_definitions:` that all panel dividers, multiple angles, and studio collage borders are discarded so ONLY ONE living person exists in continuous perspective, and keep subtle wardrobe/wrist accessories consistent from start to end (no suddenly appearing/disappearing watches or dark objects).'
-      : '   - Keep wardrobe and accessories faithful and consistent throughout the entire take (no suddenly appearing/disappearing watches, bags, or dark objects).';
+    const sheetTags = refCatalog.portraitSheet3ZoneIndices.map((n) => `<Picture ${n}>`).join(', ');
+    const turnaroundRule = refCatalog.hasPortraitSheet3Zone
+      ? [
+          `   - STRICT 3-ZONE 4K CHARACTER SHEET MAPPING (${sheetTags}): In \`subject_definitions:\`, explicitly extract character features by zone and discard the composite layout/divider lines so ONLY ONE continuous living person appears:`,
+          `       • LEFT ZONE of ${sheetTags} (Front Face Close-Up): extract exact front facial bone structure, eyes, brows, nose, lips, natural matte skin texture, hair parting, earrings, and collar.`,
+          `       • CENTER ZONE of ${sheetTags} (45-degree Side Profile): extract exact three-quarter side-profile nose bridge, cheekbones, jawline contour, flowing hair drape, and side sleeve/cuff tailoring.`,
+          `       • RIGHT ZONE of ${sheetTags} (Full-Body Front): extract exact head-to-toe proportions, complete upper/lower wardrobe, wrist accessories/watch, and footwear (keep wardrobe and accessories strictly consistent from start to end).`,
+        ].join('\n')
+      : refCatalog.hasTurnaroundSheet
+        ? '   - Multi-View Turnaround Sheet Cleanup: One or more character references are multi-panel turnaround sheets. Explicitly state in `subject_definitions:` that all panel dividers, multiple angles, and studio collage borders are discarded so ONLY ONE living person exists in continuous perspective, and keep subtle wardrobe/wrist accessories consistent from start to end (no suddenly appearing/disappearing watches or dark objects).'
+        : '   - Keep wardrobe and accessories faithful and consistent throughout the entire take (no suddenly appearing/disappearing watches, bags, or dark objects).';
 
     const musicRule = musicRequested
       ? '8. `non_diegetic_music:`: The user requested score. Write 1–2 clear, audible sentences specifying instrumentation, tempo, and dynamics (avoid ultra-quiet wording that vanishes in generation).'

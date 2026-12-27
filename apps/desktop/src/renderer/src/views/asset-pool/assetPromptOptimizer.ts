@@ -1,11 +1,13 @@
 import {
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DRAMA_DERIVE_VIEW_IDS,
+  PORTRAIT_SHEET_4K_SPEC,
   PORTRAIT_VIEW_PRESETS,
   PORTRAIT_VIEW_PRESET_IDS,
   isCharacterPortraitCategory,
   renderPromptTemplate,
   type AssetAspectRatio,
+  type PortraitSheetPanelPrompts,
   type PortraitViewPresetId,
   type PromptAgentScope,
   type PromptTemplateSettings,
@@ -15,9 +17,11 @@ import {
 export {
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DRAMA_DERIVE_VIEW_IDS,
+  PORTRAIT_SHEET_4K_SPEC,
   PORTRAIT_VIEW_PRESETS,
   PORTRAIT_VIEW_PRESET_IDS,
   isCharacterPortraitCategory,
+  type PortraitSheetPanelPrompts,
   type PortraitViewPresetId,
 };
 
@@ -136,6 +140,104 @@ function formatReverseSection(
       return `### ${refLabel}（${r.title || r.fileName}）\n- （未提取到反推详情，请结合原图与文件名理解）`;
     })
     .join('\n\n');
+}
+
+function shiftUserRefTokens(text: string, offset: number): string {
+  if (!offset || offset <= 0) return text;
+  return text
+    .replace(/<image\s*([1-9]\d*)>/gi, (_m, n: string) => `<image${Number(n) + offset}>`)
+    .replace(/<Picture\s*([1-9]\d*)>/gi, (_m, n: string) => `<Picture ${Number(n) + offset}>`)
+    .replace(/图片\s*([1-9]\d*)/g, (_m, n: string) => `图片${Number(n) + offset}`)
+    .replace(/图\s*([1-9]\d*)/g, (_m, n: string) => `图${Number(n) + offset}`);
+}
+
+/**
+ * Builds the synchronized 3-panel prompts for 1-click 4K 16:9 strict-zone casting sheet generation:
+ * - Panel 1 (`closeup`, 2:3): uses original user refs `[userRef1..k]` directly
+ * - Panel 2 (`full`, 9:16): prepends `[panel1_closeup]` as `图1`, shifts user refs by +1
+ * - Panel 3 (`side`, 9:16): prepends `[panel1_closeup, panel2_full]` as `图1, 图2`, shifts user refs by +2
+ */
+export function buildPortraitSheetPanelPrompts(params: {
+  rawPrompt: string;
+  referenceCount: number;
+  existingNegativePrompt?: string;
+  isZh?: boolean;
+  promptSettings?: PromptTemplateSettings;
+  videoType?: PromptVideoTypeScope;
+}): PortraitSheetPanelPrompts {
+  const isZh = params.isZh ?? true;
+  const trimmed = params.rawPrompt.trim();
+  const baseUserDesc =
+    trimmed ||
+    (params.referenceCount > 0
+      ? isZh
+        ? '严格保持参考图中的人物五官骨相、发型妆容、服装款式与饰品细节完全一致'
+        : 'Preserve exact character facial identity, hair, wardrobe, and accessories from the references'
+      : '');
+
+  // Panel 1 (Left Zone · Front Face Close-Up, 2:3) — uses user refs 1..k as-is
+  const closeupRefPrefix =
+    params.referenceCount > 0
+      ? params.referenceCount === 1
+        ? '严格保持图1人物五官骨相、发型、妆容与领口耳饰等细节，完全舍弃原图杂乱背景或多视角分栏，'
+        : `严格综合图1至图${params.referenceCount}中定义的人物身份、服装领口与饰品锚点，完全舍弃原图杂乱背景或多视角分栏，`
+      : '';
+  const closeup = renderPromptTemplate(
+    'asset_portrait_direct',
+    {
+      aspectRatio: '2:3',
+      viewFramingRule: isZh
+        ? PORTRAIT_VIEW_PRESETS.closeup.framingRuleZh
+        : PORTRAIT_VIEW_PRESETS.closeup.framingRuleEn,
+      referencePrefix: closeupRefPrefix,
+      rawPrompt: baseUserDesc,
+    },
+    { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
+  );
+
+  // Panel 2 (Right Zone · Full-Body Front, 9:16) — 图1 is freshly locked Close-up anchor; user refs shift +1
+  const fullRefPrefix =
+    params.referenceCount > 0
+      ? `严格锁定图1（正面面部特写基准）的五官、瞳色、发型与耳饰完全一致，同时严格承接图2至图${Math.min(6, params.referenceCount + 1)}中的服装剪裁、鞋履与腕表/饰品定义，`
+      : '严格锁定图1（正面面部特写基准）的五官、瞳色、发型、耳饰与领口完全一致，完整延展为头脚完整入画的正面全身定妆照，';
+  const full = renderPromptTemplate(
+    'asset_portrait_direct',
+    {
+      aspectRatio: '9:16',
+      viewFramingRule: isZh
+        ? PORTRAIT_VIEW_PRESETS.full_front.framingRuleZh
+        : PORTRAIT_VIEW_PRESETS.full_front.framingRuleEn,
+      referencePrefix: fullRefPrefix,
+      rawPrompt: shiftUserRefTokens(baseUserDesc, 1),
+    },
+    { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
+  );
+
+  // Panel 3 (Center Zone · 45° Side Profile, 9:16) — 图1 is Close-up, 图2 is Full-Body; user refs shift +2
+  const sideRefPrefix =
+    params.referenceCount > 0
+      ? `严格锁定图1（正面面部特写）的五官与发型、图2（正面全身）的完整上下装剪裁面料与腕表饰品，同时尊重图3至图${Math.min(6, params.referenceCount + 2)}的造型细节，`
+      : '严格锁定图1（正面面部特写）的五官、发型与耳饰，以及图2（正面全身）的完整上装、下装与腕表配饰，';
+  const side = renderPromptTemplate(
+    'asset_portrait_direct',
+    {
+      aspectRatio: '9:16',
+      viewFramingRule: isZh
+        ? PORTRAIT_VIEW_PRESETS.side_45.framingRuleZh
+        : PORTRAIT_VIEW_PRESETS.side_45.framingRuleEn,
+      referencePrefix: sideRefPrefix,
+      rawPrompt: shiftUserRefTokens(baseUserDesc, 2),
+    },
+    { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
+  );
+
+  const defaultNeg = `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.full_front.extraNegative ?? ''}`
+    .replace(/,\s*$/, '');
+  const negative = params.existingNegativePrompt?.trim()
+    ? params.existingNegativePrompt.trim()
+    : defaultNeg;
+
+  return { closeup, full, side, negative };
 }
 
 /**

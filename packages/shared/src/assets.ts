@@ -256,6 +256,14 @@ export const AssetImg2ImgReferenceSchema = z.discriminatedUnion('kind', [
 
 export type AssetImg2ImgReference = z.infer<typeof AssetImg2ImgReferenceSchema>;
 
+export const PortraitSheetPanelPromptsSchema = z.object({
+  closeup: z.string().trim().min(1).max(8000),
+  full: z.string().trim().min(1).max(8000),
+  side: z.string().trim().min(1).max(8000),
+  negative: z.string().trim().max(4000).optional().default(''),
+});
+export type PortraitSheetPanelPrompts = z.infer<typeof PortraitSheetPanelPromptsSchema>;
+
 export const GenerateAssetImg2ImgInputSchema = z.object({
   jobId: z.string().trim().min(1).max(128).optional(),
   scope: z.enum(['global', 'project']),
@@ -270,6 +278,9 @@ export const GenerateAssetImg2ImgInputSchema = z.object({
     .default([]),
   aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
   upscale4k: z.boolean().optional().default(false),
+  /** When true, automatically generates 3 synchronized high-res portrait views and stitches into a single strict 3-zone 4K 16:9 (3840x2160) character sheet. */
+  portraitSheetMode: z.boolean().optional().default(false),
+  portraitSheetPrompts: PortraitSheetPanelPromptsSchema.optional(),
   steps: z.number().int().min(1).max(60).optional().default(30),
   seed: z.number().int().min(-1).max(9007199254740991).nullable().optional().default(null),
   title: z.string().trim().max(200).optional(),
@@ -316,5 +327,6 @@ export interface GenerateAssetImg2ImgResult {
   deduplicated: boolean;
   upscaled4k?: boolean;
   upscaleError?: string;
+  sheetType?: 'portrait_3zone_4k';
   assetId?: string;
 }

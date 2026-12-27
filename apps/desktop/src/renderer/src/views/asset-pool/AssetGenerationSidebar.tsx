@@ -31,11 +31,8 @@ import { useAppStore } from '../../stores/useAppStore';
 import type { CategoryOption } from './AssetLibraryBrowser';
 import {
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
-  DRAMA_DERIVE_VIEW_IDS,
-  PORTRAIT_VIEW_PRESETS,
-  PORTRAIT_VIEW_PRESET_IDS,
-  buildPortraitDirectPrompt,
   buildPortraitReferenceSynthesisInstruction,
+  buildPortraitSheetPanelPrompts,
   buildPortraitTextOptimizeInstruction,
   buildReferenceReversePromptInstruction,
   buildReferenceSynthesisInstruction,
@@ -43,7 +40,6 @@ import {
   isCharacterPortraitCategory,
   parseOptimizeResult,
   parseReversePromptResult,
-  type PortraitViewPresetId,
   type ReversePromptItem,
 } from './assetPromptOptimizer';
 
@@ -111,22 +107,11 @@ export function AssetGenerationSidebar({
   const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
   const [targetCategory, setTargetCategory] = useState<string>(defaultCategory);
   const isPortraitCategory = isCharacterPortraitCategory(targetCategory);
-  const [portraitView, setPortraitView] = useState<PortraitViewPresetId>('half_front');
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [showNegative, setShowNegative] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>(() =>
-    isCharacterPortraitCategory(defaultCategory)
-      ? PORTRAIT_VIEW_PRESETS.half_front.recommendedAspectRatio
-      : '16:9'
-  );
+  const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
-  const [batchDeriveProgress, setBatchDeriveProgress] = useState<{
-    current: number;
-    total: number;
-    label: string;
-  } | null>(null);
-  const batchDeriveCancelledRef = useRef(false);
 
   const globalTasks = useAppStore((s) => s.tasks);
   const activeGlobalAssetTask =
@@ -144,25 +129,15 @@ export function AssetGenerationSidebar({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [history, setHistory] = useState<GenerateAssetImg2ImgResult[]>([]);
 
-  const generating = submittingLocal || Boolean(activeGlobalAssetTask) || Boolean(batchDeriveProgress);
-  const displayProgress = batchDeriveProgress
+  const generating = submittingLocal || Boolean(activeGlobalAssetTask);
+  const displayProgress = activeGlobalAssetTask
     ? {
-        message: `${batchDeriveProgress.label} (${batchDeriveProgress.current}/${batchDeriveProgress.total})${
-          progress?.message ? ` · ${progress.message}` : ''
-        }`,
-        percent: Math.round(
-          (((batchDeriveProgress.current - 1) * 100 + (progress?.percent ?? 10)) /
-            batchDeriveProgress.total)
-        ),
+        message: activeGlobalAssetTask.message || (isZh ? '生成中…' : 'Generating…'),
+        percent: activeGlobalAssetTask.percent,
       }
-    : activeGlobalAssetTask
-      ? {
-          message: activeGlobalAssetTask.message || (isZh ? '生成中…' : 'Generating…'),
-          percent: activeGlobalAssetTask.percent,
-        }
-      : progress
-        ? { message: progress.message, percent: progress.percent }
-        : null;
+    : progress
+      ? { message: progress.message, percent: progress.percent }
+      : null;
 
   // AI 2-stage prompt optimizer state (Stage 1: Reference reverse-prompt -> Stage 2: Synthesis & strengthening)
   const [polishing, setPolishing] = useState(false);
@@ -172,9 +147,6 @@ export function AssetGenerationSidebar({
   const [negativeBeforePolish, setNegativeBeforePolish] = useState<string | null>(null);
   const reversePromptCacheRef = useRef<Map<string, ReversePromptItem[]>>(new Map());
   const polishCancelledRef = useRef(false);
-  /** Tracks whether current prompt text was already expanded by portrait AI Enhance (prevents double wrapping). */
-  const portraitEnhancedRef = useRef(false);
-  const prevPortraitCategoryRef = useRef(isCharacterPortraitCategory(defaultCategory));
 
   // Hover floating preview for reference thumbnails
   const [hoveredRef, setHoveredRef] = useState<{
@@ -193,27 +165,6 @@ export function AssetGenerationSidebar({
       setTargetCategory(defaultCategory);
     }
   }, [defaultCategory, categories]);
-
-  // Auto-switch aspect ratio when entering/leaving casting portrait category (`makeup` / `characters`)
-  useEffect(() => {
-    const prev = prevPortraitCategoryRef.current;
-    if (isPortraitCategory !== prev) {
-      prevPortraitCategoryRef.current = isPortraitCategory;
-      portraitEnhancedRef.current = false;
-      if (isPortraitCategory) {
-        setPortraitView('half_front');
-        setAspectRatio(PORTRAIT_VIEW_PRESETS.half_front.recommendedAspectRatio);
-      } else {
-        setAspectRatio('16:9');
-      }
-    }
-  }, [isPortraitCategory]);
-
-  const handleSelectPortraitView = (viewId: PortraitViewPresetId): void => {
-    setPortraitView(viewId);
-    portraitEnhancedRef.current = false;
-    setAspectRatio(PORTRAIT_VIEW_PRESETS[viewId].recommendedAspectRatio);
-  };
 
   // Load enabled workstations
   const loadWorkstations = async (): Promise<void> => {
@@ -428,8 +379,7 @@ export function AssetGenerationSidebar({
               rawPrompt: original,
               references: refMetas,
               reverseItems,
-              aspectRatio,
-              viewPreset: portraitView,
+              aspectRatio: '16:9',
               isZh,
               promptSettings,
               videoType: effectiveVideoType,
@@ -437,8 +387,7 @@ export function AssetGenerationSidebar({
             })
           : buildPortraitTextOptimizeInstruction({
               rawPrompt: original,
-              aspectRatio,
-              viewPreset: portraitView,
+              aspectRatio: '16:9',
               isZh,
               promptSettings,
               videoType: effectiveVideoType,
@@ -493,7 +442,6 @@ export function AssetGenerationSidebar({
       setPromptBeforePolish(prompt);
       setNegativeBeforePolish(negativePrompt);
       setPrompt(parsed.polishedPrompt);
-      portraitEnhancedRef.current = isPortraitCategory;
       if (parsed.negativePrompt && !negativePrompt.trim()) {
         setNegativePrompt(parsed.negativePrompt);
       } else if (isPortraitCategory && !negativePrompt.trim()) {
@@ -511,7 +459,6 @@ export function AssetGenerationSidebar({
   const handleUndoPolish = (): void => {
     if (promptBeforePolish === null) return;
     setPrompt(promptBeforePolish);
-    portraitEnhancedRef.current = false;
     if (negativeBeforePolish !== null) {
       setNegativePrompt(negativeBeforePolish);
     }
@@ -610,39 +557,60 @@ export function AssetGenerationSidebar({
     }
 
     const payloadRefs = buildPayloadRefs();
-    const jobId = `${activeWorkflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const jobId = `${isPortraitCategory ? 'ps4k' : activeWorkflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     setActiveJobId(jobId);
     setSubmittingLocal(true);
     setErrorText(null);
 
     const { promptSettings, activeProject } = useAppStore.getState();
-    let effectivePrompt = prompt.trim();
-    let effectiveNegative = negativePrompt.trim();
-    const viewDef = PORTRAIT_VIEW_PRESETS[portraitView];
-    let effectiveTitle: string | undefined;
-    let effectiveTags: string[] | undefined;
 
     if (isPortraitCategory) {
-      effectiveTags = [viewDef.assetTag];
-      effectiveTitle = `${deriveBaseActorTitle()} · ${isZh ? viewDef.labelZh : viewDef.labelEn}`;
-      if (!portraitEnhancedRef.current) {
-        const completed = buildPortraitDirectPrompt({
-          rawPrompt: effectivePrompt,
-          aspectRatio,
-          viewPreset: portraitView,
-          referenceCount: payloadRefs.length,
-          existingNegativePrompt: effectiveNegative,
-          isZh,
-          promptSettings,
-          videoType: activeProject?.preset ?? 'default',
+      const sheetPrompts = buildPortraitSheetPanelPrompts({
+        rawPrompt: prompt.trim(),
+        referenceCount: payloadRefs.length,
+        existingNegativePrompt: negativePrompt.trim(),
+        isZh,
+        promptSettings,
+        videoType: activeProject?.preset ?? 'default',
+      });
+      const baseTitle = deriveBaseActorTitle();
+      setProgress({
+        jobId,
+        stage: 'queued',
+        percent: 4,
+        message: isZh
+          ? '正在准备一键生成 4K 16:9 三区定妆母版…'
+          : 'Preparing 4K 16:9 3-zone casting sheet…',
+      });
+      try {
+        const result = await bridge.generateAssetImg2Img({
+          jobId,
+          scope,
+          workstationId: wsId,
+          category: targetCategory,
+          prompt: prompt.trim() || sheetPrompts.closeup.slice(0, 120),
+          negativePrompt: sheetPrompts.negative,
+          references: payloadRefs,
+          aspectRatio: '16:9',
+          upscale4k: true,
+          portraitSheetMode: true,
+          portraitSheetPrompts: sheetPrompts,
+          title: `${baseTitle} · ${isZh ? '4K三区定妆母版' : '4K 3-Zone Casting Sheet'}`,
+          tags: ['定妆母版', '三区4k定妆卡'],
         });
-        effectivePrompt = completed.prompt;
-        effectiveNegative = completed.negativePrompt;
-      } else if (!effectiveNegative) {
-        effectiveNegative = viewDef.extraNegative
-          ? `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${viewDef.extraNegative}`
-          : DEFAULT_PORTRAIT_NEGATIVE_PROMPT;
+        setHistory((prev) => [result, ...prev.slice(0, 9)]);
+        onGenerated(result);
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const cleanMsg = rawMsg.replace(
+          /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i,
+          ''
+        );
+        setErrorText(cleanMsg || rawMsg);
+      } finally {
+        setSubmittingLocal(false);
       }
+      return;
     }
 
     setProgress({
@@ -650,9 +618,7 @@ export function AssetGenerationSidebar({
       stage: 'queued',
       percent: 4,
       message: isZh
-        ? isPortraitCategory
-          ? `已自动应用「${viewDef.labelZh}」定妆规范，正在准备生成…`
-          : `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
+        ? `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
         : 'Preparing generation job…',
     });
 
@@ -662,13 +628,11 @@ export function AssetGenerationSidebar({
         scope,
         workstationId: wsId,
         category: targetCategory,
-        prompt: effectivePrompt,
-        negativePrompt: effectiveNegative,
+        prompt: prompt.trim(),
+        negativePrompt: negativePrompt.trim(),
         references: payloadRefs,
         aspectRatio,
         upscale4k,
-        ...(effectiveTitle ? { title: effectiveTitle } : {}),
-        ...(effectiveTags ? { tags: effectiveTags } : {}),
       });
       setHistory((prev) => [result, ...prev.slice(0, 9)]);
       onGenerated(result);
@@ -684,102 +648,7 @@ export function AssetGenerationSidebar({
     }
   };
 
-  /**
-   * One-click episodic drama pack derivation: derives Close-up (3:4), Full-Body Front (9:16),
-   * and 45° Side Profile (9:16) sequentially from the attached master portrait reference(s).
-   */
-  const handleDeriveDramaPack = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || generating || polishing) return;
-    if (references.length === 0) {
-      setErrorText(
-        isZh
-          ? '请先将主定妆照添加到参考图（图1），再一键派生剧集全套视角。'
-          : 'Add your master portrait as Reference 1 before deriving the drama pack.'
-      );
-      return;
-    }
-
-    const wsId = await resolveEnabledWorkstationId();
-    if (!wsId) {
-      setErrorText(
-        isZh
-          ? '未配置可用的远程算力节点，请先前往「设置 → 算力工作站」添加 ComfyUI 节点。'
-          : 'No enabled workstation found. Please add a ComfyUI workstation in Settings.'
-      );
-      return;
-    }
-
-    const payloadRefs = buildPayloadRefs();
-    const { promptSettings, activeProject } = useAppStore.getState();
-    const baseActorTitle = deriveBaseActorTitle();
-    batchDeriveCancelledRef.current = false;
-    setSubmittingLocal(true);
-    setErrorText(null);
-
-    try {
-      for (let i = 0; i < DRAMA_DERIVE_VIEW_IDS.length; i += 1) {
-        if (batchDeriveCancelledRef.current) break;
-        const viewId = DRAMA_DERIVE_VIEW_IDS[i]!;
-        const viewDef = PORTRAIT_VIEW_PRESETS[viewId];
-        const jobId = `g02-pack-${viewId}-${Date.now().toString(36)}`;
-        setActiveJobId(jobId);
-        setBatchDeriveProgress({
-          current: i + 1,
-          total: DRAMA_DERIVE_VIEW_IDS.length,
-          label: isZh ? `派生剧集定妆 · ${viewDef.labelZh}` : `Deriving ${viewDef.labelEn}`,
-        });
-        setProgress({
-          jobId,
-          stage: 'queued',
-          percent: 6,
-          message: isZh ? `正在生成 ${viewDef.labelZh}…` : `Generating ${viewDef.labelEn}…`,
-        });
-
-        const completed = buildPortraitDirectPrompt({
-          rawPrompt: prompt.trim(),
-          aspectRatio: viewDef.recommendedAspectRatio,
-          viewPreset: viewId,
-          referenceCount: payloadRefs.length,
-          existingNegativePrompt: negativePrompt.trim(),
-          isZh,
-          promptSettings,
-          videoType: activeProject?.preset ?? 'default',
-        });
-
-        const result = await bridge.generateAssetImg2Img({
-          jobId,
-          scope,
-          workstationId: wsId,
-          category: targetCategory,
-          prompt: completed.prompt,
-          negativePrompt: completed.negativePrompt,
-          references: payloadRefs,
-          aspectRatio: completed.aspectRatio,
-          upscale4k,
-          title: `${baseActorTitle} · ${isZh ? viewDef.labelZh : viewDef.labelEn}`,
-          tags: [viewDef.assetTag],
-        });
-        setHistory((prev) => [result, ...prev.slice(0, 9)]);
-        onGenerated(result);
-      }
-    } catch (err) {
-      if (!batchDeriveCancelledRef.current) {
-        const rawMsg = err instanceof Error ? err.message : String(err);
-        const cleanMsg = rawMsg.replace(
-          /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i,
-          ''
-        );
-        setErrorText(cleanMsg || rawMsg);
-      }
-    } finally {
-      setBatchDeriveProgress(null);
-      setSubmittingLocal(false);
-    }
-  };
-
   const handleCancel = async (): Promise<void> => {
-    batchDeriveCancelledRef.current = true;
     const bridge = window.airDirector;
     const targetTaskId = activeGlobalAssetTask?.taskId ?? activeJobId;
     if (!bridge || !targetTaskId) return;
@@ -1005,76 +874,21 @@ export function AssetGenerationSidebar({
             </div>
           </div>
           {isPortraitCategory && (
-            <div className="space-y-2 rounded-xl border border-blue-500/30 bg-blue-500/8 p-2.5">
+            <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/8 px-3 py-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-200">
                   <Sparkles className="h-3 w-3 text-blue-400" />
-                  <span>{isZh ? '剧集标准定妆视角（自动补全）' : 'Drama Casting Portrait View'}</span>
+                  <span>{isZh ? '4K 16:9 三区定妆母版 · 自动一键生成' : '4K 16:9 3-Zone Casting Sheet (Auto)'}</span>
                 </span>
-                <span className="mono text-[10px] text-blue-300">
-                  {PORTRAIT_VIEW_PRESETS[portraitView].recommendedAspectRatio}
+                <span className="mono rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] text-blue-200">
+                  3840×2160
                 </span>
               </div>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                {PORTRAIT_VIEW_PRESET_IDS.map((vid) => {
-                  const def = PORTRAIT_VIEW_PRESETS[vid];
-                  const active = portraitView === vid;
-                  return (
-                    <button
-                      key={vid}
-                      type="button"
-                      disabled={generating || polishing}
-                      onClick={() => handleSelectPortraitView(vid)}
-                      className={`rounded-lg border px-2 py-1.5 text-left transition disabled:opacity-50 ${
-                        active
-                          ? 'border-blue-500/70 bg-blue-500/20 text-blue-100'
-                          : 'border-white/10 bg-[#10141d] text-slate-300 hover:border-white/20 hover:bg-white/5'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-[11px] font-medium">
-                          {isZh ? def.labelZh : def.labelEn}
-                        </span>
-                        <span
-                          className={`shrink-0 rounded px-1 py-0.2 text-[9px] ${
-                            active
-                              ? 'bg-blue-500/30 text-blue-200'
-                              : 'bg-white/8 text-slate-400'
-                          }`}
-                        >
-                          {isZh ? def.shortTagZh : def.shortTagEn}
-                        </span>
-                      </div>
-                      <div className="mono mt-0.5 text-[9px] text-slate-400">
-                        {def.recommendedAspectRatio}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="text-[10px] leading-snug text-slate-300">
+              <p className="text-[10px] leading-relaxed text-slate-300">
                 {isZh
-                  ? PORTRAIT_VIEW_PRESETS[portraitView].roleHintZh
-                  : PORTRAIT_VIEW_PRESETS[portraitView].roleHintEn}
-              </div>
-
-              {references.length > 0 && (
-                <button
-                  type="button"
-                  disabled={generating || polishing}
-                  onClick={() => void handleDeriveDramaPack()}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Sparkles className="h-3 w-3 text-emerald-300" />
-                  <span>
-                    {isZh
-                      ? '一键派生剧集其余 3 视角（特写 + 全身 + 45°斜侧）'
-                      : 'Derive Full Drama Pack (Close-up + Full + Side 45°)'}
-                  </span>
-                </button>
-              )}
+                  ? '自动依次生成「左：正面面部特写 · 中：45°斜侧半身 · 右：正面全身」并严格分区拼接为单张 4K 母版；可在上方添加人物/服装/饰品参考图并在提示词中指定穿搭与配饰。'
+                  : 'Automatically generates Left Close-Up, Center 45° Side, and Right Full-Body panels and stitches them into one strict 3-zone 4K 16:9 sheet. Attach face/wardrobe/accessory references above as needed.'}
+              </p>
             </div>
           )}
           {references.length > 0 && (
@@ -1096,17 +910,12 @@ export function AssetGenerationSidebar({
             ref={promptRef}
             rows={4}
             value={prompt}
-            onChange={(e) => {
-              setPrompt(e.target.value);
-              if (!e.target.value.trim()) {
-                portraitEnhancedRef.current = false;
-              }
-            }}
+            onChange={(e) => setPrompt(e.target.value)}
             placeholder={
               isPortraitCategory
                 ? isZh
-                  ? '输入人物特征即可，例如：30岁金发职场女性，米白色真丝衬衫、驼色羊毛铅笔裙、金色小腕表…（系统自动补全纯灰背景单人正面高清定妆照规范）'
-                  : 'Describe character appearance & outfit (e.g. 30yo blonde woman in ivory silk shirt and camel pencil skirt)...'
+                  ? '描述人物外貌、服装面料与饰品（如：保持图1人脸与发型，身穿图2米白色真丝衬衫与驼色羊毛铅笔裙，左手戴图3金色腕表、珍珠耳坠…）'
+                  : 'Describe character, wardrobe & accessories (e.g. Keep face from <image1>, wearing outfit from <image2>, gold watch from <image3>)...'
                 : isZh
                   ? '描述画面变化与融合方式，例如：保持图1人物面部特征与发型，换上复古黑色风衣，站在雨夜霓虹街头，电影感冷暖光影…'
                   : 'Describe the transformation, e.g. Keep the subject from <image1>, cinematic neon night street lighting...'
@@ -1139,65 +948,68 @@ export function AssetGenerationSidebar({
           )}
         </div>
 
-        {/* Aspect Ratio */}
-        <div className="space-y-2.5">
-          <label className="block text-[11px] font-medium text-slate-300">
-            {isZh ? '输出画幅' : 'Aspect Ratio'}
-          </label>
-          <div className="grid grid-cols-4 gap-1.5">
-            {VISIBLE_ASPECT_RATIOS.map((ratio) => (
-              <button
-                key={ratio}
-                type="button"
-                onClick={() => setAspectRatio(ratio)}
-                className={`mono rounded-md border py-1 text-[11px] font-medium transition ${
-                  aspectRatio === ratio
-                    ? 'border-blue-500/60 bg-blue-500/20 text-blue-300'
-                    : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-                }`}
-              >
-                {ratio}
-              </button>
-            ))}
-          </div>
-        </div>
+        {/* Aspect Ratio & Resolution (hidden in portrait sheet mode, which is locked to 4K 16:9 3-zone) */}
+        {!isPortraitCategory && (
+          <>
+            <div className="space-y-2.5">
+              <label className="block text-[11px] font-medium text-slate-300">
+                {isZh ? '输出画幅' : 'Aspect Ratio'}
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {VISIBLE_ASPECT_RATIOS.map((ratio) => (
+                  <button
+                    key={ratio}
+                    type="button"
+                    onClick={() => setAspectRatio(ratio)}
+                    className={`mono rounded-md border py-1 text-[11px] font-medium transition ${
+                      aspectRatio === ratio
+                        ? 'border-blue-500/60 bg-blue-500/20 text-blue-300'
+                        : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    {ratio}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        {/* Output Resolution (2K vs 4K A02 Upscale) */}
-        <div className="space-y-2.5">
-          <label className="block text-[11px] font-medium text-slate-300">
-            {isZh ? '输出分辨率' : 'Resolution'}
-          </label>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setUpscale4k(false)}
-              className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                !upscale4k
-                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
-                  : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-              }`}
-            >
-              <div className="text-xs font-medium">{isZh ? '2K 标准' : '2K Standard'}</div>
-              <div className="text-[10px] text-slate-400">
-                {isZh ? '快速出图 · 原生输出' : 'Fast native output'}
+            <div className="space-y-2.5">
+              <label className="block text-[11px] font-medium text-slate-300">
+                {isZh ? '输出分辨率' : 'Resolution'}
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setUpscale4k(false)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
+                    !upscale4k
+                      ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
+                      : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <div className="text-xs font-medium">{isZh ? '2K 标准' : '2K Standard'}</div>
+                  <div className="text-[10px] text-slate-400">
+                    {isZh ? '快速出图 · 原生输出' : 'Fast native output'}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUpscale4k(true)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
+                    upscale4k
+                      ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
+                      : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <div className="text-xs font-medium">{isZh ? '4K 超分' : '4K Upscale'}</div>
+                  <div className="text-[10px] text-slate-400">
+                    {isZh ? '2x 高保真放大' : '2x High-Fidelity SR'}
+                  </div>
+                </button>
               </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setUpscale4k(true)}
-              className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                upscale4k
-                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
-                  : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-              }`}
-            >
-              <div className="text-xs font-medium">{isZh ? '4K 超分' : '4K Upscale'}</div>
-              <div className="text-[10px] text-slate-400">
-                {isZh ? '2x 高保真放大' : '2x High-Fidelity SR'}
-              </div>
-            </button>
-          </div>
-        </div>
+            </div>
+          </>
+        )}
 
         {/* Target Category */}
         <div className="space-y-2.5">
@@ -1358,9 +1170,13 @@ export function AssetGenerationSidebar({
                 ? isZh
                   ? '提示词润色中…'
                   : 'Polishing Prompt…'
-                : isZh
-                  ? '开始生成'
-                  : 'Generate'}
+                : isPortraitCategory
+                  ? isZh
+                    ? '一键生成 4K 三区定妆母版'
+                    : 'Generate 4K 3-Zone Casting Sheet'
+                  : isZh
+                    ? '开始生成'
+                    : 'Generate'}
             </span>
           </button>
         )}

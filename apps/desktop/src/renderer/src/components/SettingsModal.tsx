@@ -180,35 +180,39 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               ? t.storage.subtitle
               : undefined;
 
+  const isPrompts = activeSection === 'prompts';
+
   return (
     <ModalDialog
       open={open}
       onClose={onClose}
       hideHeader
-      panelClassName="flex h-[min(780px,90vh)] max-w-6xl"
+      panelClassName={`flex ${isPrompts ? 'h-[min(860px,92vh)] max-w-[1260px]' : 'h-[min(780px,90vh)] max-w-6xl'}`}
     >
         {/* Left Navigation Sidebar */}
         <aside
-          className="flex w-56 shrink-0 flex-col border-r p-3"
+          className="flex w-52 shrink-0 flex-col border-r"
           style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
         >
-          <SettingsSidebarDragTitle title={t.title} />
+          <div className="px-3 pt-3">
+            <SettingsSidebarDragTitle title={t.title} />
 
-          <div className="relative mb-4">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className="w-full rounded-lg border border-white/10 bg-[#11141b] py-1.5 pl-8 pr-2.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
-            />
+            <div className="relative mb-3">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t.searchPlaceholder}
+                className="w-full rounded-lg border border-white/10 bg-[#11141b] py-1.5 pl-8 pr-2.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+              />
+            </div>
           </div>
 
-          <nav className="flex-1 space-y-4 overflow-y-auto">
+          <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-3">
             {navGroups.map((group) => (
               <div key={group.label}>
-                <div className="mb-1 px-2 text-[10px] font-semibold tracking-wider text-slate-500">
+                <div className="mb-1.5 px-2 text-xs font-semibold tracking-wide text-slate-400">
                   {group.label}
                 </div>
                 <div className="space-y-0.5">
@@ -244,7 +248,13 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
             onClose={onClose}
           />
 
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          <div
+            className={
+              isPrompts
+                ? 'flex flex-1 min-h-0 flex-col overflow-hidden px-4 py-3'
+                : 'flex-1 overflow-y-auto px-6 py-5 space-y-5'
+            }
+          >
             {activeSection === 'display' ? (
               <>
                 {/* General Display Card: Language & Theme */}

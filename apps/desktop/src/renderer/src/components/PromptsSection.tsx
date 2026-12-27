@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Bot,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   Film,
@@ -48,6 +50,7 @@ import { FloatingToast } from './FloatingToast';
 import { SelectMenu } from './SelectMenu';
 
 type PromptTab = 'work_items' | 'video_types' | 'agents';
+type DetailsDrawerPanel = 'adaptations' | 'variables' | null;
 
 const PRESET_IDS: readonly PresetId[] = ['film', 'nature', 'podcast', 'vlog', 'tutorial', 'ad'];
 
@@ -113,6 +116,7 @@ export function PromptsSection(): React.JSX.Element {
   const [editingTemplate, setEditingTemplate] = useState(false);
   const [templateDraft, setTemplateDraft] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [drawerPanel, setDrawerPanel] = useState<DetailsDrawerPanel>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Tab 2: Video type guidance state
@@ -453,15 +457,18 @@ export function PromptsSection(): React.JSX.Element {
     );
   }
 
+  const adaptationCount =
+    (resolved.videoTypeGuidance ? 1 : 0) + (resolved.agentAdaptation ? 1 : 0);
+
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-3">
       <FloatingToast
         message={feedback ? { tone: feedback.tone, text: feedback.text } : null}
         onDismiss={() => setFeedback(null)}
       />
 
       {/* Top Sub-Tab Bar & Global Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div
           className="inline-flex rounded-lg border p-0.5"
           style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
@@ -557,37 +564,38 @@ export function PromptsSection(): React.JSX.Element {
         </div>
       </div>
 
-      {/* TAB 1: WORK ITEM PROMPTS (Master-Detail, Read-First + Simple Edit) */}
+      {/* TAB 1: WORK ITEM PROMPTS (Full-Height Master-Detail, Flush Scrollbars, Maximum Reading Area) */}
       {tab === 'work_items' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
-          {/* Left: Work Item Directory */}
+        <div className="grid flex-1 min-h-0 grid-cols-1 gap-3 lg:grid-cols-[228px_minmax(0,1fr)]">
+          {/* Left: Work Item Directory (scrollbar flush to card right edge) */}
           <div
-            className="flex flex-col rounded-xl border p-2.5"
+            className="flex min-h-0 flex-col overflow-hidden rounded-xl border"
             style={{
               background: 'var(--bg-card)',
               borderColor: 'var(--border-subtle)',
-              maxHeight: '560px',
             }}
           >
-            <div className="relative mb-2.5">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={zh ? '搜索工作项...' : 'Filter work items...'}
-                className="w-full rounded-lg border border-white/10 bg-[#11141b] py-1.5 pl-8 pr-2.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
-              />
+            <div className="shrink-0 px-2.5 pt-2.5 pb-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={zh ? '搜索工作项...' : 'Filter work items...'}
+                  className="w-full rounded-lg border border-white/10 bg-[#11141b] py-1.5 pl-8 pr-2.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+                />
+              </div>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
+            <div className="flex-1 min-h-0 space-y-3.5 overflow-y-auto px-2 pb-2.5">
               {filteredGroupedItems.map(({ group, items }) => {
                 const meta = GROUP_META[group];
                 const GroupIcon = meta.icon;
                 return (
                   <div key={group}>
-                    <div className="mb-1 flex items-center gap-1.5 px-2 text-[10px] font-semibold tracking-wider text-slate-500">
-                      <GroupIcon className="h-3 w-3" />
+                    <div className="mb-1.5 flex items-center gap-1.5 px-2 pt-1 text-sm font-semibold text-slate-100">
+                      <GroupIcon className="h-4 w-4 shrink-0 text-blue-400" />
                       <span>{zh ? meta.zh : meta.en}</span>
                     </div>
                     <div className="space-y-0.5">
@@ -628,36 +636,31 @@ export function PromptsSection(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Right: Prompt Viewer & Simple Editor */}
+          {/* Right: Maximized Prompt Viewer & Simple Editor (scrollbar flush to card right edge) */}
           <div
-            className="flex min-w-0 flex-col rounded-xl border"
+            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border"
             style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
           >
-            {/* Header Info */}
+            {/* Compact Header + Scope Bar */}
             <div
-              className="border-b px-4 py-3"
+              className="shrink-0 space-y-2 border-b px-4 py-2.5"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-semibold text-slate-100">
-                      {zh ? currentDef.titleZh : currentDef.titleEn}
-                    </h3>
-                    <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
-                      {zh
-                        ? FORMAT_BADGE[currentDef.outputFormat].zh
-                        : FORMAT_BADGE[currentDef.outputFormat].en}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    {zh ? currentDef.titleZh : currentDef.titleEn}
+                  </h3>
+                  <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
+                    {zh
+                      ? FORMAT_BADGE[currentDef.outputFormat].zh
+                      : FORMAT_BADGE[currentDef.outputFormat].en}
+                  </span>
+                  {currentDef.usesReferenceImages && (
+                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
+                      {zh ? '支持参考图视觉读取' : 'Vision / Refs'}
                     </span>
-                    {currentDef.usesReferenceImages && (
-                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
-                        {zh ? '支持参考图视觉读取' : 'Vision / Reference Images'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                    {zh ? currentDef.descZh : currentDef.descEn}
-                  </p>
+                  )}
                 </div>
 
                 {/* Quick Actions */}
@@ -726,8 +729,12 @@ export function PromptsSection(): React.JSX.Element {
                 </div>
               </div>
 
-              {/* Scope Selectors: Video Type + Agent CLI */}
-              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+              <p className="text-[11px] leading-snug text-slate-400">
+                {zh ? currentDef.descZh : currentDef.descEn}
+              </p>
+
+              {/* Scope Selectors Row */}
+              <div className="flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-slate-400">
                     {zh ? '视频类型：' : 'Video Type:'}
@@ -738,7 +745,7 @@ export function PromptsSection(): React.JSX.Element {
                       handleScopeChange(val as PromptVideoTypeScope, selectedAgent)
                     }
                     ariaLabel={zh ? '视频类型' : 'Video Type'}
-                    minMenuWidth={170}
+                    minMenuWidth={168}
                     options={PROMPT_VIDEO_TYPE_SCOPES.map((vt) => {
                       const hasOv = Boolean(
                         settings.overrides[
@@ -773,7 +780,7 @@ export function PromptsSection(): React.JSX.Element {
                       handleScopeChange(selectedVideoType, val as PromptAgentScope)
                     }
                     ariaLabel={zh ? '智能体 CLI' : 'Agent CLI'}
-                    minMenuWidth={185}
+                    minMenuWidth={180}
                     options={PROMPT_AGENT_SCOPES.map((ag) => {
                       const hasOv = Boolean(
                         settings.overrides[
@@ -798,22 +805,25 @@ export function PromptsSection(): React.JSX.Element {
                   />
                 </div>
 
-                {/* Resolution source status pill */}
-                <div className="ml-auto">
+                <div className="ml-auto flex items-center gap-2">
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {(editingTemplate ? templateDraft : resolved.template).length}{' '}
+                    {zh ? '字' : 'chars'}
+                  </span>
                   {resolved.hasExactOverride ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-medium text-amber-300">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                       <Sparkles className="h-2.5 w-2.5" />
-                      {zh ? '当前维度已自定义' : 'Customized for this scope'}
+                      {zh ? '当前维度已自定义' : 'Customized'}
                     </span>
                   ) : resolved.matchedScope.source === 'override' ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/35 bg-blue-500/10 px-2.5 py-0.5 text-[10px] text-blue-300">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-blue-500/35 bg-blue-500/10 px-2 py-0.5 text-[10px] text-blue-300">
                       <Eye className="h-2.5 w-2.5" />
                       {zh
-                        ? `继承自定义（${getVideoTypeLabel(resolved.matchedScope.videoType)} · ${getAgentLabel(resolved.matchedScope.agentId)}）`
+                        ? `继承（${getVideoTypeLabel(resolved.matchedScope.videoType)} · ${getAgentLabel(resolved.matchedScope.agentId)}）`
                         : `Inherited (${getVideoTypeLabel(resolved.matchedScope.videoType)} · ${getAgentLabel(resolved.matchedScope.agentId)})`}
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] text-slate-400">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-400">
                       <Eye className="h-2.5 w-2.5" />
                       {zh ? '内置默认模板' : 'Built-in Default'}
                     </span>
@@ -822,159 +832,233 @@ export function PromptsSection(): React.JSX.Element {
               </div>
             </div>
 
-            {/* Body: Read-only Effective Prompt View OR Simple Editor */}
-            <div className="space-y-3 p-4">
-              {!editingTemplate ? (
-                <>
-                  {/* Main Prompt Template Preview */}
-                  <div className="rounded-lg border border-white/10 bg-[#0d1017] p-3.5">
-                    <div className="mb-2 flex items-center justify-between text-[10px] font-semibold tracking-wider text-slate-500">
-                      <span>{zh ? '核心提示词模板（只读查看）' : 'CORE PROMPT TEMPLATE (READ-ONLY)'}</span>
-                      <span className="font-mono text-slate-500">
-                        {resolved.template.length} {zh ? '字' : 'chars'}
-                      </span>
-                    </div>
-                    <pre className="max-h-[300px] overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-200">
-                      {renderHighlightedTemplate(resolved.template)}
-                    </pre>
-                  </div>
+            {/* Maximized Prompt Text Area (edge-to-edge, scrollbar flush right) */}
+            {!editingTemplate ? (
+              <div className="flex flex-1 min-h-0 flex-col">
+                <pre
+                  className="flex-1 min-h-0 overflow-y-auto whitespace-pre-wrap break-words px-4 py-3 font-sans text-xs leading-relaxed text-slate-200"
+                  style={{ background: 'var(--bg-strip)' }}
+                >
+                  {renderHighlightedTemplate(resolved.template)}
+                </pre>
 
-                  {/* Applied Video Type Guidance Preview */}
-                  {resolved.videoTypeGuidance && (
-                    <div className="rounded-lg border border-blue-500/25 bg-blue-500/5 p-3">
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-300">
-                          <Film className="h-3.5 w-3.5" />
+                {/* Compact Collapsible Bottom Bar for Adaptations & Variables */}
+                <div
+                  className="shrink-0 border-t"
+                  style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-card)' }}
+                >
+                  <div className="flex flex-wrap items-center gap-2 px-3.5 py-1.5">
+                    {adaptationCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrawerPanel((p) => (p === 'adaptations' ? null : 'adaptations'))
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition ${
+                          drawerPanel === 'adaptations'
+                            ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
+                            : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/20'
+                        }`}
+                      >
+                        <Bot className="h-3 w-3 text-emerald-400" />
+                        <span>
                           {zh
-                            ? `自动注入 · 视频类型适配（${getVideoTypeLabel(selectedVideoType)}）`
-                            : `Injected · Video Type Guidance (${getVideoTypeLabel(selectedVideoType)})`}
+                            ? `已自动附加适配 (${adaptationCount})`
+                            : `Active Adaptations (${adaptationCount})`}
                         </span>
-                        {selectedVideoType !== 'default' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleSelectPresetTab(selectedVideoType);
-                              setTab('video_types');
-                            }}
-                            className="text-[11px] text-blue-300 hover:underline"
-                          >
-                            {zh ? '去调整 →' : 'Adjust →'}
-                          </button>
+                        {drawerPanel === 'adaptations' ? (
+                          <ChevronDown className="h-3 w-3" />
+                        ) : (
+                          <ChevronUp className="h-3 w-3" />
                         )}
-                      </div>
-                      <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-300">
-                        {resolved.videoTypeGuidance}
-                      </p>
-                    </div>
-                  )}
+                      </button>
+                    )}
 
-                  {/* Applied Agent CLI Adaptation Preview */}
-                  {resolved.agentAdaptation && (
-                    <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3">
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
-                          <Bot className="h-3.5 w-3.5" />
-                          {zh
-                            ? `自动附加 · 智能体 CLI 适配（${getAgentLabel(selectedAgent)}）`
-                            : `Appended · Agent CLI Adapter (${getAgentLabel(selectedAgent)})`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setTab('agents')}
-                          className="text-[11px] text-emerald-300 hover:underline"
-                        >
-                          {zh ? '去调整 →' : 'Adjust →'}
-                        </button>
-                      </div>
-                      <pre className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-slate-300">
-                        {resolved.agentAdaptation}
-                      </pre>
-                    </div>
-                  )}
-
-                  {/* Variable Legend */}
-                  <div className="rounded-lg border border-white/5 bg-[#11141b]/60 p-3">
-                    <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-500">
-                      {zh ? '模板运行时自动填充变量' : 'RUNTIME TEMPLATE VARIABLES'}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {currentDef.variables.map((v) => (
-                        <span
-                          key={v.name}
-                          title={zh ? v.descZh : v.descEn}
-                          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0d1017] px-2 py-0.5 text-[10px] text-slate-300"
-                        >
-                          <code className="text-blue-300">{`{{${v.name}}}`}</code>
-                          <span className="text-slate-500">·</span>
-                          <span>{zh ? v.descZh : v.descEn}</span>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              ) : (
-                /* Simple Edit Mode */
-                <div className="space-y-3">
-                  <div className="rounded-lg border border-blue-500/25 bg-blue-500/10 px-3 py-2 text-[11px] text-blue-200">
-                    {selectedVideoType === 'default' && selectedAgent === 'default'
-                      ? zh
-                        ? '当前正在调整「通用默认」模板，保存后将作为该工作项的默认基线（特定视频类型/智能体若无独立覆盖将继承此版本）。'
-                        : 'Editing the global default template for this work item.'
-                      : zh
-                        ? `当前正在为「${getVideoTypeLabel(selectedVideoType)} · ${getAgentLabel(selectedAgent)}」创建/编辑专属版本，仅在该组合下生效，不影响其他视频类型或智能体。`
-                        : `Editing scope override for ${getVideoTypeLabel(selectedVideoType)} · ${getAgentLabel(selectedAgent)}.`}
-                  </div>
-
-                  {missingVars.length > 0 && (
-                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      <div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDrawerPanel((p) => (p === 'variables' ? null : 'variables'))
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition ${
+                        drawerPanel === 'variables'
+                          ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
+                          : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/20'
+                      }`}
+                    >
+                      <span>
                         {zh
-                          ? `提示：以下必要占位变量未出现在当前文本中，可能影响运行时上下文传入：${missingVars.map((v) => `{{${v.name}}}`).join('、')}`
-                          : `Warning: Missing required variables: ${missingVars.map((v) => `{{${v.name}}}`).join(', ')}`}
-                      </div>
+                          ? `占位变量说明 (${currentDef.variables.length})`
+                          : `Template Variables (${currentDef.variables.length})`}
+                      </span>
+                      {drawerPanel === 'variables' ? (
+                        <ChevronDown className="h-3 w-3" />
+                      ) : (
+                        <ChevronUp className="h-3 w-3" />
+                      )}
+                    </button>
+
+                    {resolved.videoTypeGuidance && (
+                      <span className="truncate text-[10px] text-slate-500">
+                        {zh ? '含视频类型适配' : 'Video type adapted'}
+                      </span>
+                    )}
+                    {resolved.agentAdaptation && (
+                      <span className="truncate text-[10px] text-slate-500">
+                        · {getAgentLabel(selectedAgent)}
+                      </span>
+                    )}
+                  </div>
+
+                  {drawerPanel === 'adaptations' && adaptationCount > 0 && (
+                    <div
+                      className="max-h-44 space-y-2 overflow-y-auto border-t px-4 py-2.5"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      {resolved.videoTypeGuidance && (
+                        <div className="rounded-lg border border-blue-500/25 bg-blue-500/5 p-2.5">
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-300">
+                              <Film className="h-3.5 w-3.5" />
+                              {zh
+                                ? `视频类型适配（${getVideoTypeLabel(selectedVideoType)}）`
+                                : `Video Type Guidance (${getVideoTypeLabel(selectedVideoType)})`}
+                            </span>
+                            {selectedVideoType !== 'default' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleSelectPresetTab(selectedVideoType);
+                                  setTab('video_types');
+                                }}
+                                className="text-[11px] text-blue-300 hover:underline"
+                              >
+                                {zh ? '去调整 →' : 'Adjust →'}
+                              </button>
+                            )}
+                          </div>
+                          <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-300">
+                            {resolved.videoTypeGuidance}
+                          </p>
+                        </div>
+                      )}
+
+                      {resolved.agentAdaptation && (
+                        <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-2.5">
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+                              <Bot className="h-3.5 w-3.5" />
+                              {zh
+                                ? `智能体 CLI 适配（${getAgentLabel(selectedAgent)}）`
+                                : `Agent CLI Adapter (${getAgentLabel(selectedAgent)})`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setTab('agents')}
+                              className="text-[11px] text-emerald-300 hover:underline"
+                            >
+                              {zh ? '去调整 →' : 'Adjust →'}
+                            </button>
+                          </div>
+                          <pre className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-slate-300">
+                            {resolved.agentAdaptation}
+                          </pre>
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  <textarea
-                    ref={textareaRef}
-                    value={templateDraft}
-                    onChange={(e) => setTemplateDraft(e.target.value)}
-                    rows={15}
-                    spellCheck={false}
-                    className="w-full rounded-lg border border-white/15 bg-[#0d1017] p-3 font-mono text-xs leading-relaxed text-slate-100 outline-none focus:border-blue-500"
-                  />
+                  {drawerPanel === 'variables' && (
+                    <div
+                      className="max-h-36 overflow-y-auto border-t px-4 py-2.5"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="flex flex-wrap gap-1.5">
+                        {currentDef.variables.map((v) => (
+                          <span
+                            key={v.name}
+                            title={zh ? v.descZh : v.descEn}
+                            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#0d1017] px-2 py-0.5 text-[10px] text-slate-300"
+                          >
+                            <code className="text-blue-300">{`{{${v.name}}}`}</code>
+                            <span className="text-slate-500">·</span>
+                            <span>{zh ? v.descZh : v.descEn}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* Full-Height Simple Edit Mode (edge-to-edge textarea, flush scrollbar) */
+              <div className="flex flex-1 min-h-0 flex-col">
+                <div
+                  className="shrink-0 border-b bg-blue-500/10 px-4 py-1.5 text-[11px] text-blue-200"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  {selectedVideoType === 'default' && selectedAgent === 'default'
+                    ? zh
+                      ? '正在调整「通用默认」基线模板（特定视频类型/智能体若无独立覆盖将继承此版本）。'
+                      : 'Editing the global default template for this work item.'
+                    : zh
+                      ? `正在编辑「${getVideoTypeLabel(selectedVideoType)} · ${getAgentLabel(selectedAgent)}」专属版本，仅在该组合下生效。`
+                      : `Editing scope override for ${getVideoTypeLabel(selectedVideoType)} · ${getAgentLabel(selectedAgent)}.`}
+                </div>
 
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-semibold tracking-wider text-slate-400">
-                      {zh ? '点击插入占位变量：' : 'Click to insert variable:'}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {currentDef.variables.map((v) => (
-                        <button
-                          key={v.name}
-                          type="button"
-                          onClick={() => handleInsertVariable(v.name)}
-                          title={zh ? v.descZh : v.descEn}
-                          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#11141b] px-2 py-1 text-[10px] text-slate-300 hover:border-blue-500/40 hover:text-blue-200"
-                        >
-                          <code className="text-blue-300">{`{{${v.name}}}`}</code>
-                          <span className="text-slate-500">{zh ? v.descZh : v.descEn}</span>
-                        </button>
-                      ))}
-                    </div>
+                {missingVars.length > 0 && (
+                  <div
+                    className="flex shrink-0 items-center gap-2 border-b bg-amber-500/10 px-4 py-1.5 text-[11px] text-amber-200"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span>
+                      {zh
+                        ? `提示：缺少必要占位变量 ${missingVars.map((v) => `{{${v.name}}}`).join('、')}`
+                        : `Warning: Missing required variables: ${missingVars.map((v) => `{{${v.name}}}`).join(', ')}`}
+                    </span>
+                  </div>
+                )}
+
+                <textarea
+                  ref={textareaRef}
+                  value={templateDraft}
+                  onChange={(e) => setTemplateDraft(e.target.value)}
+                  spellCheck={false}
+                  className="flex-1 min-h-0 w-full resize-none overflow-y-auto px-4 py-3 font-mono text-xs leading-relaxed text-slate-100 outline-none"
+                  style={{ background: 'var(--bg-strip)' }}
+                />
+
+                <div
+                  className="shrink-0 border-t px-3.5 py-2"
+                  style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-card)' }}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-semibold text-slate-400">
+                      {zh ? '插入变量：' : 'Insert:'}
+                    </span>
+                    {currentDef.variables.map((v) => (
+                      <button
+                        key={v.name}
+                        type="button"
+                        onClick={() => handleInsertVariable(v.name)}
+                        title={zh ? v.descZh : v.descEn}
+                        className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#11141b] px-2 py-0.5 text-[10px] text-slate-300 hover:border-blue-500/40 hover:text-blue-200"
+                      >
+                        <code className="text-blue-300">{`{{${v.name}}}`}</code>
+                      </button>
+                    ))}
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* TAB 2: VIDEO TYPE ADAPTATION PROFILES */}
       {tab === 'video_types' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-1 min-h-0 flex-col gap-3">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             {PRESET_IDS.map((pid) => {
               const meta = GENRE_PRESETS[pid];
               const active = selectedPresetTab === pid;
@@ -1003,11 +1087,11 @@ export function PromptsSection(): React.JSX.Element {
           </div>
 
           <div
-            className="rounded-xl border"
+            className="flex flex-1 min-h-0 flex-col overflow-hidden rounded-xl border"
             style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
           >
             <div
-              className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-3"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <div>
@@ -1082,7 +1166,10 @@ export function PromptsSection(): React.JSX.Element {
               </div>
             </div>
 
-            <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div
+              className="flex-1 min-h-0 divide-y overflow-y-auto"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
               {(
                 [
                   {
@@ -1106,12 +1193,18 @@ export function PromptsSection(): React.JSX.Element {
                 ] as const
               ).map(({ key, titleZh, titleEn, icon: Icon }) => (
                 <div key={key} className="p-4">
-                  <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-200">
-                    <Icon className="h-3.5 w-3.5 text-blue-400" />
+                  <div className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-100">
+                    <Icon className="h-4 w-4 text-blue-400" />
                     <span>{zh ? titleZh : titleEn}</span>
                   </div>
                   {!editingGuidance ? (
-                    <div className="rounded-lg border border-white/10 bg-[#0d1017] p-3 text-xs leading-relaxed text-slate-300 whitespace-pre-wrap">
+                    <div
+                      className="rounded-lg border p-3.5 text-xs leading-relaxed text-slate-300 whitespace-pre-wrap"
+                      style={{
+                        background: 'var(--bg-strip)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
                       {activePresetGuidance[key] || (zh ? '（未配置）' : '(Empty)')}
                     </div>
                   ) : (
@@ -1120,8 +1213,9 @@ export function PromptsSection(): React.JSX.Element {
                       onChange={(e) =>
                         setGuidanceDraft((prev) => ({ ...prev, [key]: e.target.value }))
                       }
-                      rows={3}
-                      className="w-full rounded-lg border border-white/15 bg-[#0d1017] p-2.5 text-xs leading-relaxed text-slate-100 outline-none focus:border-blue-500"
+                      rows={4}
+                      className="w-full rounded-lg border border-white/15 p-3 text-xs leading-relaxed text-slate-100 outline-none focus:border-blue-500"
+                      style={{ background: 'var(--bg-strip)' }}
                     />
                   )}
                 </div>
@@ -1133,8 +1227,11 @@ export function PromptsSection(): React.JSX.Element {
 
       {/* TAB 3: AGENT CLI ADAPTERS */}
       {tab === 'agents' && (
-        <div className="space-y-3">
-          <div className="rounded-lg border border-white/10 bg-[#11141b]/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-400">
+        <div className="flex-1 min-h-0 space-y-3 overflow-y-auto">
+          <div
+            className="rounded-lg border px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-400"
+            style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
+          >
             {zh
               ? '不同智能体 CLI（DeepSeek / Antigravity / Codex）在读图方式、输出格式严格度与代码块习惯上存在差异。以下适配指令会在对应智能体执行任务时自动附加到提示词末尾，也可以按需微调。'
               : 'Each Agent CLI has different vision/file-reading and output formatting habits. These adaptation instructions are automatically appended when that CLI executes any prompt work item.'}
@@ -1149,7 +1246,7 @@ export function PromptsSection(): React.JSX.Element {
             return (
               <div
                 key={agentId}
-                className="rounded-xl border"
+                className="overflow-hidden rounded-xl border"
                 style={{
                   background: 'var(--bg-card)',
                   borderColor:
@@ -1164,7 +1261,7 @@ export function PromptsSection(): React.JSX.Element {
                 >
                   <div className="flex items-center gap-2">
                     <Bot className="h-4 w-4 text-blue-400" />
-                    <span className="text-xs font-semibold text-slate-100">
+                    <span className="text-sm font-semibold text-slate-100">
                       {prof.name}
                     </span>
                     <code className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
@@ -1233,27 +1330,32 @@ export function PromptsSection(): React.JSX.Element {
                   </div>
                 </div>
 
-                <div className="p-3.5">
-                  {!isEditing ? (
-                    <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-300">
-                      {effectiveText || (zh ? '（无额外适配指令）' : '(No extra adapter text)')}
-                    </pre>
-                  ) : (
-                    <div className="space-y-2">
-                      <textarea
-                        value={agentAdapterDraft}
-                        onChange={(e) => setAgentAdapterDraft(e.target.value)}
-                        rows={5}
-                        className="w-full rounded-lg border border-white/15 bg-[#0d1017] p-2.5 font-mono text-xs leading-relaxed text-slate-100 outline-none focus:border-blue-500"
-                      />
-                      <div className="text-[10px] text-slate-500">
-                        {zh
-                          ? `内置默认共 ${DEFAULT_AGENT_ADAPTERS[agentId].length} 字；留空保存将不附加该智能体适配指令。`
-                          : `Built-in default is ${DEFAULT_AGENT_ADAPTERS[agentId].length} chars; save empty to disable extra adapter text.`}
-                      </div>
+                {!isEditing ? (
+                  <pre
+                    className="whitespace-pre-wrap px-4 py-3 font-sans text-xs leading-relaxed text-slate-300"
+                    style={{ background: 'var(--bg-strip)' }}
+                  >
+                    {effectiveText || (zh ? '（无额外适配指令）' : '(No extra adapter text)')}
+                  </pre>
+                ) : (
+                  <div className="flex flex-col">
+                    <textarea
+                      value={agentAdapterDraft}
+                      onChange={(e) => setAgentAdapterDraft(e.target.value)}
+                      rows={6}
+                      className="w-full resize-none overflow-y-auto px-4 py-3 font-mono text-xs leading-relaxed text-slate-100 outline-none"
+                      style={{ background: 'var(--bg-strip)' }}
+                    />
+                    <div
+                      className="border-t px-4 py-1.5 text-[10px] text-slate-500"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      {zh
+                        ? `内置默认共 ${DEFAULT_AGENT_ADAPTERS[agentId].length} 字；留空保存将不附加该智能体适配指令。`
+                        : `Built-in default is ${DEFAULT_AGENT_ADAPTERS[agentId].length} chars; save empty to disable extra adapter text.`}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             );
           })}

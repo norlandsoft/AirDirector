@@ -442,6 +442,17 @@ export function ShootView(): React.JSX.Element {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
   };
 
+  const formatFullDateTime = (iso: string): string => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+  };
+
   const activeIndex = activeShot ? shots.findIndex((s) => s.id === activeShot.id) : -1;
   const prevShot = activeIndex > 0 ? shots[activeIndex - 1] : null;
   const nextShot = activeIndex >= 0 && activeIndex < shots.length - 1 ? shots[activeIndex + 1] : null;
@@ -694,7 +705,7 @@ export function ShootView(): React.JSX.Element {
         )}
 
         {/* Center: Monitor & Generated Takes Gallery */}
-        <section className="flex min-w-0 flex-col gap-4 overflow-y-auto p-5">
+        <section className="flex min-w-0 flex-col gap-3 overflow-y-auto px-5 pt-4 pb-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Clapperboard className="h-4 w-4 shrink-0 text-blue-400" />
@@ -936,7 +947,7 @@ export function ShootView(): React.JSX.Element {
           </div>
 
           {/* Takes Strip */}
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold tracking-wider text-slate-400">
                 {isZh ? `已拍镜头素材 (${takes.length})` : `GENERATED TAKES (${takes.length})`}
@@ -986,7 +997,7 @@ export function ShootView(): React.JSX.Element {
             ) : (
               <div
                 ref={takesStripRef}
-                className="flex gap-2.5 overflow-x-auto pb-2.5 pt-0.5"
+                className="flex gap-2 overflow-x-auto pb-1.5 pt-0.5"
               >
                 {takes.map((t) => {
                   const selected = activeTake?.id === t.id;
@@ -1003,14 +1014,14 @@ export function ShootView(): React.JSX.Element {
                       onClick={() => {
                         setSelectedTakeId(t.id);
                       }}
-                      className={`flex w-52 shrink-0 cursor-pointer flex-col gap-1.5 rounded-xl border p-2 transition ${
+                      className={`flex w-52 shrink-0 cursor-pointer flex-col gap-1 rounded-xl border p-1.5 transition ${
                         selected
                           ? 'border-blue-500/60 bg-blue-500/12'
                           : 'border-white/10 bg-[#12161f] hover:border-white/20'
                       }`}
                     >
                       {takeThumbUrl && (
-                        <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black/40">
+                        <div className="relative h-20 w-full overflow-hidden rounded-lg bg-black/40">
                           <img
                             src={takeThumbUrl}
                             alt={t.version}
@@ -1035,15 +1046,12 @@ export function ShootView(): React.JSX.Element {
                           </span>
                         </div>
                       )}
-                      <div className="mono truncate text-[10px] text-slate-500" title={t.fileRelPath}>
+                      <div className="mono truncate text-[10px] text-slate-400" title={t.fileRelPath}>
                         {t.fileRelPath.split('/').pop()}
                       </div>
-                      <div className="mt-0.5 flex items-center justify-between gap-2">
-                        <span className="mono text-[9px] text-slate-500">
-                          {new Date(t.createdAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="mono truncate text-[9px] text-slate-500" title={formatFullDateTime(t.createdAt)}>
+                          {formatFullDateTime(t.createdAt)}
                         </span>
                         {approved ? (
                           <div className="flex items-center gap-1">

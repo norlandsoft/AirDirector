@@ -47,8 +47,10 @@ export const PROMPT_WORK_ITEM_IDS: readonly PromptWorkItemId[] = [
   'script_storyboard_convert',
 ] as const;
 
-export const DEFAULT_PORTRAIT_NEGATIVE_PROMPT =
-  '三视图, 多视角, 分栏拼图, 拼贴边框, 文字水印, 多余人物, 杂乱背景, 家具背景, 手持杂物, 畸形手指, 多指, 塑料感皮肤, 过度磨皮, 强硬阴影, 过曝高光, 广角畸变, 模糊失焦, multi-view turnaround sheet, split panels, collage, text labels';
+export const DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT =
+  '僵硬站姿, 驼背含胸, 耸肩缩颈, 比例失调, 大头短身, 畸形手掌, 畸形手指, 多指, 缺指, 粘连手指, 粗短手指, 扭曲手腕, 僵硬摊手, 畸形脚掌, 畸形脚趾, 多趾, 粘连脚趾, 脚踝扭曲, 悬空脚部, 鞋子变形, 左右鞋不对称, stiff awkward posture, hunched shoulders, bad anatomy, disproportionate limbs, deformed hands, malformed fingers, extra fingers, missing fingers, fused fingers, twisted wrists, deformed feet, malformed toes, extra toes, fused toes, twisted ankles, floating feet, mismatched shoes';
+
+export const DEFAULT_PORTRAIT_NEGATIVE_PROMPT = `三视图, 多视角, 分栏拼图, 拼贴边框, 文字水印, 多余人物, 杂乱背景, 家具背景, 手持杂物, 塑料感皮肤, 过度磨皮, 强硬阴影, 过曝高光, 广角畸变, 模糊失焦, multi-view turnaround sheet, split panels, collage, text labels, ${DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT}`;
 
 export const PortraitViewPresetIdSchema = z.enum([
   'half_front',
@@ -103,9 +105,9 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
     recommendedAspectRatio: '9:16',
     assetTag: '定妆主卡',
     framingRuleZh:
-      '正面七分半身主定妆照（头顶适度留白至大腿中上部）：画面中仅有一名人物居中正面站立、平视直视镜头、表情平和自然闭唇，双臂自然放松垂于身体两侧且双手完全空手，清晰呈现五官特征、发型、上下装面料肌理剪裁、自然褶皱与固定配饰。',
+      '正面七分半身主定妆照（头顶适度留白至大腿中上部）：画面中仅有一名人物居中正面站立、平视直视镜头、表情平和自然闭唇，体态舒展挺拔且优雅松弛（脊背自然直立不僵硬、双肩柔和下沉打开、颈线修长、重心自然微落一侧），双臂自然松弛垂落于身体两侧且双手完全空手，手型纤细优雅、五指根根分明且呈自然微曲放松状态、指节比例精准、指甲洁净自然、手腕线条柔顺流畅，清晰呈现五官特征、发型、上下装面料肌理剪裁、自然褶皱与固定配饰。',
     framingRuleEn:
-      'Front-facing 3/4 portrait (moderate headroom down to mid-thigh): single centered person standing naturally facing camera at eye level with a calm closed-lip neutral expression, arms relaxed naturally at sides with completely empty hands, clearly showing facial features, hairstyle, upper/lower outfit fabric drape, and fixed accessories.',
+      'Front-facing 3/4 portrait (moderate headroom down to mid-thigh): single centered person standing with graceful, relaxed upright posture (elongated neck, dropped relaxed shoulders, natural subtle weight shift, never stiff), facing camera at eye level with a calm closed-lip neutral expression, arms hanging naturally at sides with completely empty hands, slender anatomically accurate hands with five distinct gently curved fingers, clean nails, and smooth wrists, clearly showing facial features, hairstyle, upper/lower outfit fabric drape, and fixed accessories.',
     defaultDeriveInstructionZh:
       '严格保持图1人物五官骨相、发型、妆容与服饰配饰完全一致，重构为标准正面七分半身主定妆照',
     defaultDeriveInstructionEn:
@@ -122,9 +124,9 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
     recommendedAspectRatio: '3:4',
     assetTag: '面部特写',
     framingRuleZh:
-      '正面高清面部特写定妆照（头顶适度留白至锁骨与肩部）：单一人物居中正面平视直视镜头、表情平和自然闭唇，高分辨率清晰刻画五官骨相、瞳色与眉眼细节、真实毛孔雾面肤质、发际线与自然分缕发丝、耳饰及领口剪裁。',
+      '正面高清面部特写定妆照（头顶适度留白至锁骨与肩部）：单一人物居中正面平视直视镜头、表情平和自然闭唇，头肩体态舒展挺拔、双肩柔和下沉不耸肩、颈部修长线条利落，高分辨率清晰刻画五官骨相、瞳色与眉眼细节、真实毛孔雾面肤质、发际线与自然分缕发丝、耳饰及领口剪裁。',
     framingRuleEn:
-      'Front-facing high-detail facial close-up (moderate headroom to collarbone and shoulders): single centered person looking straight at camera at eye level with calm closed-lip expression, crisp facial structure, iris detail, natural matte skin pores, hairline and separated strands, earrings, and collar detail.',
+      'Front-facing high-detail facial close-up (moderate headroom to collarbone and shoulders): single centered person with poised upright head-and-shoulder posture, relaxed dropped shoulders, and clean elongated neckline, looking straight at camera at eye level with calm closed-lip expression, crisp facial structure, iris detail, natural matte skin pores, hairline and separated strands, earrings, and collar detail.',
     defaultDeriveInstructionZh:
       '严格保持图1人物完全一致的五官骨相、瞳色、眉形、唇形、发型、耳饰与领口细节，生成高清正面面部特写定妆照',
     defaultDeriveInstructionEn:
@@ -141,14 +143,14 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
     recommendedAspectRatio: '9:16',
     assetTag: '正面全身',
     framingRuleZh:
-      '正面全身高清定妆照（头顶与脚底均留白完整入画，严禁裁切鞋履或头部）：单一人物自然直立正面平视镜头、表情平和自然闭唇，双臂自然放松垂于身体两侧且双手完全空手，完整呈现真实头身比例、上装下装版型长度、腿部比例与完整鞋履款式。',
+      '正面全身高清定妆照（头顶与脚底均留白完整入画，严禁裁切鞋履或头部）：单一人物自然优雅直立、正面平视镜头、表情平和自然闭唇，体态挺拔舒展不僵硬（沉肩开背、颈线修长、约 7.2–7.5 写实黄金头身比、双腿笔直匀称且不交叉遮挡、重心自然微落呈轻松站姿）；双臂自然松弛垂落于身侧且双手完全空手，手型纤细修长、五指根根分明自然微曲、指节比例精准、指甲洁净、手腕线条柔和；双脚微距分开自然平稳踩地并带柔和地面接触阴影（严禁悬空、歪斜或双腿交叉），脚踝纤细笔直、足弓与脚背线条流畅，鞋履左右对称版型端正（若为凉鞋或赤足，则双足洁净修长、五趾分明比例精准且指甲干净自然），完整呈现上下装版型长度、腿部比例与鞋履款式。',
     framingRuleEn:
-      'Full-body front standing portrait (clean headroom and full footwear visible with floor margin, never cropping feet): single person standing naturally facing camera with calm closed-lip expression, arms relaxed at sides with empty hands, clearly showing full proportions, complete outfit, and shoes.',
+      'Full-body front standing portrait (clean headroom and full footwear visible with floor margin, never cropping feet): single person standing with graceful, poised, relaxed upright posture (dropped shoulders, elongated neck, balanced ~7.2–7.5 head-to-body proportions, straight uncrossed legs with natural relaxed weight distribution), facing camera with calm closed-lip expression; arms relaxed at sides with empty slender anatomically accurate hands, five distinct gently curved fingers, clean nails, and smooth wrists; feet slightly apart and grounded firmly on the studio floor with subtle contact shadows (never floating, twisted, or crossed), slender straight ankles, symmetrical well-fitted footwear (or clean slender feet with five well-proportioned toes and neat nails if wearing sandals or barefoot), clearly showing complete outfit and silhouette.',
     defaultDeriveInstructionZh:
-      '严格保持图1人物五官、发型、上装、下装与腕表耳饰完全一致，延展为头脚完整入画的正面全身定妆照，搭配协调简约鞋履',
+      '严格保持图1人物五官、发型、上装、下装与腕表耳饰完全一致，延展为体态舒展优雅、手足结构精准、头脚完整入画的正面全身定妆照，搭配协调简约鞋履',
     defaultDeriveInstructionEn:
-      'Preserve the exact face, hair, top, bottom, and accessories from image 1 and extend into a full head-to-toe front standing portrait with matching footwear',
-    extraNegative: '裁切脚部, 裁切头部, cropped feet, cut off shoes',
+      'Preserve the exact face, hair, top, bottom, and accessories from image 1 and extend into a poised full head-to-toe front standing portrait with graceful posture, accurate slender hands and grounded feet, and matching footwear',
+    extraNegative: '裁切脚部, 裁切头部, 脚底悬空, 鞋尖被切, cropped feet, cut off shoes, cropped head, floating above floor',
   },
   side_45: {
     id: 'side_45',
@@ -161,9 +163,9 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
     recommendedAspectRatio: '9:16',
     assetTag: '斜侧半身',
     framingRuleZh:
-      '45° 至 60° 斜侧半身高清定妆照（头顶适度留白至大腿中上部）：单一人物身体与头部自然向一侧转约 50° 展现清晰侧脸鼻梁、颧骨、下颌轮廓线与侧后方发型垂坠层次，表情平和自然闭唇，双臂自然垂于身侧且双手完全空手，清晰呈现侧身服装剪裁与袖口腕表细节。',
+      '45° 至 60° 斜侧半身高清定妆照（头顶适度留白至大腿中上部）：单一人物身体与头部自然向一侧转约 50°，体态优雅挺拔、沉肩开背不驼背含胸、颈肩与脊背线条修长舒展，展现清晰侧脸鼻梁、颧骨、下颌轮廓线与侧后方发型垂坠层次，表情平和自然闭唇，双臂随侧身自然松弛垂落于身侧且双手完全空手，可见手部结构精准、手型纤细修长、五指分明且自然微曲、指节与手腕线条干净流畅，清晰呈现侧身服装剪裁与袖口腕表细节。',
     framingRuleEn:
-      '45°–60° three-quarter side profile portrait (headroom to mid-thigh): single person turned ~50° obliquely showing clear nose bridge, cheekbone, jawline contour, and flowing hair drape, calm closed-lip expression, arms relaxed at sides with empty hands, showing side garment fit and cuff/watch details.',
+      '45°–60° three-quarter side profile portrait (headroom to mid-thigh): single person turned ~50° obliquely with poised upright posture (relaxed dropped shoulders, open chest, elongated neck and back line, never hunched), showing clear nose bridge, cheekbone, jawline contour, and flowing hair drape, calm closed-lip expression, arms hanging naturally at sides with empty slender anatomically accurate hands, five distinct gently curved fingers and clean wrists, showing side garment fit and cuff/watch details.',
     defaultDeriveInstructionZh:
       '严格保持图1人物五官脸型、发型发色、耳饰、上装、下装与腕表完全一致，拍摄向右侧身约50°的清晰斜侧半身定妆照',
     defaultDeriveInstructionEn:
@@ -441,6 +443,7 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '单人高清影视定妆照（{{aspectRatio}} 竖屏单视角写实人像，严禁在单张画面内生成三视图、多视角拼图或分栏边框）。',
       '{{referencePrefix}}人物、服装与饰品设定：{{rawPrompt}}。',
       '视角与构图规范：{{viewFramingRule}}',
+      '体态与手足解剖品质：呈现自然舒展、优雅松弛的影视演员仪态（沉肩挺背、颈肩线条修长、头身与肢体比例真实协调，避免僵硬军姿或含胸驼背）；凡画面中出现的手部均须手型纤细美观、五指根根分明且自然微曲、指节比例精准、指甲洁净自然、手腕线条柔和顺滑；凡画面中出现的腿部、脚踝与脚部/鞋履均须重心稳实踩地并带柔和地面接触影、脚踝纤细笔直、足背线条流畅、鞋履左右对称端正（若为凉鞋或赤足则双足洁净修长、五趾分明比例精准）。',
       '背景与布光：纯色均匀浅中性灰无缝棚拍背景，无杂物与强烈阴影；大面积柔和漫射棚拍主光与均匀补光，面部、脸颊至颈部明暗过渡平滑柔和、低反差真实电影动态范围，保留自然毛孔雾面肤质与轻盈自然分缕的细发丝，清晰还原服装面料纹理、剪裁褶皱与耳饰/项链/腕表/眼镜等固定饰品细节，85mm 电影人像镜头光学质感，无塑料光泽与过度磨皮。',
       '{{videoTypeGuidance}}',
     ].join('\n'),
@@ -476,11 +479,12 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '',
       '强化要求（必须严格遵守）：',
       '1. 五官与发型妆容：清晰刻画年龄段、脸型骨相、眉眼特征与瞳色、鼻唇比例、自然雾面肤质、发型长度/分缝/卷度/发色与克制写实妆容。',
-      '2. 完整服装与面料剪裁：明确写出上装（领型、袖长、面料纹理、颜色）、下装（裙型/裤型、腰线、长度、材质）以及协调鞋履（供右区全身照使用），确保跨视角完全一致。',
-      '3. 饰品与固定配饰：若用户指定了耳饰、项链、腕表、眼镜、胸针、腰带等饰品，必须精准保留材质、款式与佩戴位置（如左手腕细带金表、珍珠小耳坠）；若未指定则保持克制自然，严禁添加手持杂物（手机/文件/包）。',
-      '4. 禁止写入“三视图”“分栏”“背景场景”“具体景别（如特写/远景）”或“夸张动作”，保持纯人物与服化道设定，便于三区引擎按各自视角稳定渲染。',
-      '5. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清”等无效标签词。',
-      '6. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 90–220 字；negativePrompt 排除三视图分栏、杂乱背景、塑料肤质、手持杂物与手部畸变（20–70 字）。',
+      '2. 完整服装与面料剪裁：明确写出上装（领型、袖长、面料纹理、颜色）、下装（裙型/裤型、腰线、长度、材质）以及协调鞋履（明确鞋型、材质与贴合脚型细节，供右区全身照使用），确保跨视角完全一致。',
+      '3. 体态气质与手足品质：自然融入舒展挺拔的影视演员体态描述（沉肩开背、修长颈肩线、匀称修长的身形比例），保持双手空手放松且手型纤细优雅、五指自然分明，腿部脚踝修长稳实（若为凉鞋或赤足设定则强调双足洁净修长、五趾自然美观）。',
+      '4. 饰品与固定配饰：若用户指定了耳饰、项链、腕表、眼镜、胸针、腰带等饰品，必须精准保留材质、款式与佩戴位置（如左手腕细带金表、珍珠小耳坠）；若未指定则保持克制自然，严禁添加手持杂物（手机/文件/包）。',
+      '5. 禁止写入“三视图”“分栏”“背景场景”“具体景别（如特写/远景）”或“夸张动作”，保持纯人物与服化道设定，便于三区引擎按各自视角稳定渲染。',
+      '6. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清”等无效标签词。',
+      '7. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–240 字；negativePrompt 必须精准排除三视图分栏、杂乱背景、塑料肤质、手持杂物、僵硬体态、比例失调、畸形手掌/多指粘连与畸形脚掌/多趾/脚踝扭曲（30–90 字）。',
       '',
       '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
       '{',
@@ -526,10 +530,10 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '',
       '融合重构铁律（必须严格遵守）：',
       '1. 必须在 polishedPrompt 中明确使用「图1」至「图{{referenceCount}}」指代对应参考图职责（例如：保持图1人物五官骨相与发型，身穿图2大衣/衬衫，佩戴图3耳饰/腕表/眼镜），严禁编造不存在的图片编号。',
-      '2. 明确拆解三大维度并补齐缺失细节：① 人物身份与发型妆容；② 完整上下装服装剪裁、面料色彩与协调鞋履；③ 耳饰、项链、腕表、眼镜、腰带等固定饰品及佩戴位置。',
+      '2. 明确拆解四大维度并补齐缺失细节：① 人物身份与发型妆容；② 舒展挺拔的自然体态与匀称修长的身形比例（沉肩开背、手型纤细五指分明、脚踝修长稳实）；③ 完整上下装服装剪裁、面料色彩与协调鞋履（鞋型端正贴合脚型，若凉鞋/赤足则强调双足洁净美观五趾自然）；④ 耳饰、项链、腕表、眼镜、腰带等固定饰品及佩戴位置。',
       '3. 强制声明舍弃参考图原有杂乱场景背景、强环境色偏与多格三视图布局，但不要在 polishedPrompt 中写死单一景别（如“仅特写”或“仅背面”），以便后续三区视角引擎稳定生成特写、斜侧与全身。',
       '4. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清”等无效标签词。',
-      '5. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 90–230 字；negativePrompt 排除三视图分栏、杂乱背景、塑料肤质、手持杂物与手部畸变（20–70 字）。',
+      '5. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–250 字；negativePrompt 必须精准排除三视图分栏、杂乱背景、塑料肤质、手持杂物、僵硬体态、比例失调、畸形手掌/多指粘连与畸形脚掌/多趾/脚踝扭曲（30–90 字）。',
       '',
       '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
       '{',
@@ -623,8 +627,9 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '3. 若用户需求表述较口语化或简略，主动补全合理的摄影机位、光线方向（主光/轮廓光/环境反光）、表面材质肌理与电影色彩层次，使成图稳定高质。',
       '4. 美剧播映级光影与曝光铁律（除非用户明确要求极端暗调或高调）：白天室内采用约 3:1 电影光比、标准中间调曝光与干净微暖白平衡（人物面部受光清晰立体、暗面细节可读、背景略暗约 1 档，避免过曝发白或死黑欠曝）；夜间室内必须布置真实点亮的实用光源（吊灯/落地灯/台灯/灯带）照亮人物与环境层次，暗部扎实但绝不漆黑一团；若涉及首尾帧道具位移（如端起桌上杯子、放下手中笔），必须明确说明原位置已空出，严禁同一道具在原位与手中同时重复出现。',
       '5. 严防人物与背景「生硬叠加 / 抠图贴片感」（当同时引用人物参考图与空镜场景参考图时必须遵守）：严禁直接沿用广角空镜的正面平铺构图把人物硬贴在前景正中！必须声明仅复用场景参考图的装修材质、家具风格与光影基调，并重新架设统一焦段的电影机位（如 50mm/85mm 斜侧 45° 中近景），主动加入：① 前景虚化遮挡元素（过肩/桌角/杯子/灯罩边缘）建立前后景纵深；② 人物手臂/身体在桌面或沙发靠垫上的真实接触阴影与压痕褶皱；③ 来自同一光源方向的发丝/肩部环境光包裹（light wrap）与统一的光学浅景深过渡。',
-      '6. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
-      '7. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 80–260 字；同时给出针对本画面定制的 concise negativePrompt（15–60 字）。',
+      '6. 人物体态与手足解剖铁律（凡画面包含人物时必须遵守）：塑造自然舒展、重心真实且富有演员气质的优雅体态（沉肩挺背、头身与肢体比例真实协调，避免僵硬摆拍、含胸驼背或肢体比例失调）；凡画面露出手部，明确刻画松弛自然的动作与纤细美观的手型（五指根根分明、指节比例精准、指甲干净自然、手腕柔顺，抓握/轻搭/垂落符合物理接触逻辑）；凡画面露出脚部或鞋履，确保双脚稳实踩地并带柔和地面接触阴影、脚踝纤细笔直、鞋型左右对称端正（若露趾或赤足，则双足洁净修长、五趾分明比例精准、足弓线条优美自然）。',
+      '7. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
+      '8. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 90–280 字；同时给出针对本画面定制的 negativePrompt（25–80 字，凡含人物必须排除僵硬体态、比例失调、畸形手掌/多指粘连、畸形脚掌/多趾/脚踝扭曲与悬空脚部）。',
       '',
       '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
       '{',
@@ -670,8 +675,9 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '1. 深入补全主体形态/材质细节、景别与构图（适配目标画幅）、主光/轮廓光/环境光方向、空间景深与空气感、电影色板与情绪氛围。',
       '2. 忠实于用户原意，不擅自篡改核心设定，只做合理的影视级具象化强化。',
       '3. 美剧播映级光影与曝光铁律（除非用户明确要求极端风格）：白天室内采用自然漫射侧天光 + 柔和环境补光（约 3:1 电影光比、标准中间调曝光、干净微暖白平衡，绝不过曝发白或欠曝发黑）；夜间室内必须明确点亮真实实用光源（吊灯/落地灯/台灯等）照亮主体面部与室内层次，暗部扎实可读不死黑，并与窗外冷蓝夜色形成自然冷暖呼应。',
-      '4. 语言自然克制、逻辑连贯，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
-      '5. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 80–260 字；同时给出针对本画面定制的 concise negativePrompt（15–60 字）。',
+      '4. 人物体态与手足解剖铁律（凡画面包含人物时必须遵守）：塑造自然舒展、重心真实且富有电影感的优雅体态（沉肩挺背、颈肩线条修长、头身与肢体比例真实协调，避免僵硬站姿或含胸驼背）；凡画面露出手部，明确刻画松弛自然的手势与纤细美观的手型（五指根根分明、指节比例精准、指甲干净自然、手腕线条流畅）；凡画面露出脚部或鞋履，确保双脚稳实贴地并带真实地面接触阴影、脚踝纤细笔直、鞋型左右对称端正（若露趾或赤足，则双足洁净修长、五趾分明比例精准、足弓线条优美自然）。',
+      '5. 语言自然克制、逻辑连贯，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
+      '6. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 90–280 字；同时给出针对本画面定制的 negativePrompt（25–80 字，凡含人物必须排除僵硬体态、比例失调、畸形手掌/多指粘连、畸形脚掌/多趾/脚踝扭曲与悬空脚部）。',
       '',
       '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
       '{',

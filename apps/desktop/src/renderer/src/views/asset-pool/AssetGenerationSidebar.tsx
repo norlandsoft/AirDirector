@@ -30,6 +30,7 @@ import { toThumbUrl } from '../../utils/mediaUrl';
 import { useAppStore } from '../../stores/useAppStore';
 import type { CategoryOption } from './AssetLibraryBrowser';
 import {
+  DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT,
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   buildPortraitReferenceSynthesisInstruction,
   buildPortraitSheetPanelPrompts,
@@ -38,6 +39,7 @@ import {
   buildReferenceSynthesisInstruction,
   buildTextOptimizeInstruction,
   isCharacterPortraitCategory,
+  mergeNegativePrompts,
   parseOptimizeResult,
   parseReversePromptResult,
   type ReversePromptItem,
@@ -442,10 +444,22 @@ export function AssetGenerationSidebar({
       setPromptBeforePolish(prompt);
       setNegativeBeforePolish(negativePrompt);
       setPrompt(parsed.polishedPrompt);
-      if (parsed.negativePrompt && !negativePrompt.trim()) {
-        setNegativePrompt(parsed.negativePrompt);
-      } else if (isPortraitCategory && !negativePrompt.trim()) {
-        setNegativePrompt(DEFAULT_PORTRAIT_NEGATIVE_PROMPT);
+      if (!negativePrompt.trim()) {
+        if (isPortraitCategory) {
+          setNegativePrompt(
+            parsed.negativePrompt
+              ? mergeNegativePrompts(parsed.negativePrompt, DEFAULT_PORTRAIT_NEGATIVE_PROMPT)
+              : DEFAULT_PORTRAIT_NEGATIVE_PROMPT
+          );
+        } else if (targetCategory === 'wardrobe' || targetCategory === 'props_wardrobe') {
+          setNegativePrompt(
+            parsed.negativePrompt
+              ? mergeNegativePrompts(parsed.negativePrompt, DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT)
+              : DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT
+          );
+        } else if (parsed.negativePrompt) {
+          setNegativePrompt(parsed.negativePrompt);
+        }
       }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
@@ -623,13 +637,18 @@ export function AssetGenerationSidebar({
     });
 
     try {
+      const effectiveNegative =
+        negativePrompt.trim() ||
+        (targetCategory === 'wardrobe' || targetCategory === 'props_wardrobe'
+          ? DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT
+          : '');
       const result = await bridge.generateAssetImg2Img({
         jobId,
         scope,
         workstationId: wsId,
         category: targetCategory,
         prompt: prompt.trim(),
-        negativePrompt: negativePrompt.trim(),
+        negativePrompt: effectiveNegative,
         references: payloadRefs,
         aspectRatio,
         upscale4k,

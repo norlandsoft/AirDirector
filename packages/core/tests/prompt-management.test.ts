@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_AGENT_ADAPTERS,
+  DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT,
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DEFAULT_VIDEO_TYPE_GUIDANCE,
   DRAMA_DERIVE_VIEW_IDS,
@@ -25,6 +26,8 @@ import {
   buildPortraitSheetPanelPrompts,
   buildPortraitTextOptimizeInstruction,
   buildReferenceSynthesisInstruction,
+  buildTextOptimizeInstruction,
+  mergeNegativePrompts,
 } from '../../../apps/desktop/src/renderer/src/views/asset-pool/assetPromptOptimizer';
 import { buildH3OptimizationInstruction } from '../../../apps/desktop/src/renderer/src/views/shot-editor/h3PromptOptimizer';
 
@@ -386,6 +389,55 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(refEnhance).toContain('强制声明舍弃参考图原有杂乱场景背景');
     expect(refEnhance).toContain('换成米白色真丝衬衫和驼色半裙');
     expect(refEnhance).toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
+
+    // Posture, hand, and foot quality & bilingual anatomy negative guardrails
+    expect(DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT).toContain('畸形手指');
+    expect(DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT).toContain('畸形脚掌');
+    expect(DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT).toContain('deformed hands');
+    expect(DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT).toContain('deformed feet');
+    expect(DEFAULT_PORTRAIT_NEGATIVE_PROMPT).toContain(DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT);
+
+    expect(panelPrompts.closeup).toContain('双肩柔和下沉不耸肩');
+    expect(panelPrompts.full).toContain('五指根根分明自然微曲');
+    expect(panelPrompts.full).toContain('脚踝纤细笔直');
+    expect(panelPrompts.full).toContain('双足洁净修长、五趾分明比例精准');
+    expect(panelPrompts.side).toContain('沉肩开背不驼背含胸');
+    expect(panelPrompts.side).toContain('五指分明且自然微曲');
+    expect(panelPrompts.negative).toContain('畸形脚趾');
+    expect(panelPrompts.negative).toContain('floating above floor');
+
+    expect(textEnhance).toContain('体态气质与手足品质');
+    expect(refEnhance).toContain('手型纤细五指分明');
+
+    const generalRefSynth = buildReferenceSynthesisInstruction({
+      rawPrompt: '女主角赤脚站在阳台上微风拂面',
+      references: [{ id: 'r1', title: '女主定妆母版', fileName: 'sheet.png' }],
+      reverseItems: [{ ref: '图1', summary: '职场女性定妆母版', reversePrompt: '金发女性三区定妆' }],
+      aspectRatio: '16:9',
+      categoryId: 'characters',
+      isZh: true,
+      promptSettings: settings,
+    });
+    expect(generalRefSynth).toContain('人物体态与手足解剖铁律');
+    expect(generalRefSynth).toContain('五指根根分明');
+    expect(generalRefSynth).toContain('五趾分明比例精准');
+
+    const generalTextOpt = buildTextOptimizeInstruction({
+      rawPrompt: '年轻舞者在排练室自然站立',
+      aspectRatio: '9:16',
+      categoryId: 'wardrobe',
+      isZh: true,
+      promptSettings: settings,
+    });
+    expect(generalTextOpt).toContain('人物体态与手足解剖铁律');
+    expect(generalTextOpt).toContain('脚踝纤细笔直');
+
+    // Negative prompt deduplication merger preserves custom order & appends missing guards
+    const mergedNeg = mergeNegativePrompts(
+      '杂乱背景, 畸形手指, 模糊',
+      '畸形手指, 多指, deformed hands, 模糊'
+    );
+    expect(mergedNeg).toBe('杂乱背景, 畸形手指, 模糊, 多指, deformed hands');
 
     await db.closeSafely();
   });

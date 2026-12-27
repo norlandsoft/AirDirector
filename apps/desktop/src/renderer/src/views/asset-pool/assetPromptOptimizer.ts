@@ -1,4 +1,5 @@
 import {
+  DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT,
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DRAMA_DERIVE_VIEW_IDS,
   PORTRAIT_SHEET_4K_SPEC,
@@ -15,6 +16,7 @@ import {
 } from '@airdirector/shared';
 
 export {
+  DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT,
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DRAMA_DERIVE_VIEW_IDS,
   PORTRAIT_SHEET_4K_SPEC,
@@ -24,6 +26,25 @@ export {
   type PortraitSheetPanelPrompts,
   type PortraitViewPresetId,
 };
+
+/**
+ * Merges two comma-separated negative prompt strings while preserving order and deduplicating terms.
+ */
+export function mergeNegativePrompts(primary: string, fallback: string): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const chunk of [primary, fallback]) {
+    for (const raw of chunk.split(/[,，\n]/)) {
+      const term = raw.trim();
+      if (!term) continue;
+      const key = term.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(term);
+    }
+  }
+  return out.join(', ');
+}
 
 export interface AssetPromptRenderOptions {
   promptSettings?: PromptTemplateSettings;
@@ -52,16 +73,16 @@ export interface PromptOptimizationResult {
 
 const CATEGORY_GUIDANCE: Record<string, { zh: string; en: string }> = {
   characters: {
-    zh: '角色定妆/人物资产：重点刻画五官辨识度、发型细节、神态微表情、服装面料与剪裁、干净的轮廓光与立体受光，避免杂乱背景抢戏。',
-    en: 'Character asset: emphasize facial identity, hairstyle, subtle expression, costume fabric & tailoring, clean rim/key lighting, uncluttered background.',
+    zh: '角色定妆/人物资产：重点刻画五官辨识度、发型细节、神态微表情、舒展挺拔的演员体态（沉肩修长颈线、头身比例自然）、纤细精准的五指手部与稳实美观的脚踝鞋履/足部细节、服装面料剪裁及干净立体受光，避免杂乱背景抢戏。',
+    en: 'Character asset: emphasize facial identity, hairstyle, subtle expression, graceful poised posture (dropped shoulders, balanced proportions), slender anatomically accurate five-finger hands and grounded well-formed ankles/feet/footwear, costume fabric & tailoring, and clean lighting.',
   },
   makeup: {
-    zh: '角色定妆资产：强化面部特征、妆容质感、服装材质与造型细节，确保多镜头一致性可复用。',
-    en: 'Character makeup/look asset: emphasize facial features, makeup texture, costume fabric and silhouette for cross-shot consistency.',
+    zh: '角色定妆资产：强化面部特征、妆容质感、舒展优雅体态、精准纤细的手部与稳实脚部/鞋履比例及服装材质细节，确保多镜头一致性可复用。',
+    en: 'Character makeup/look asset: emphasize facial features, makeup texture, graceful posture, accurate slender hands and grounded feet/footwear, and costume fabric for cross-shot consistency.',
   },
   wardrobe: {
-    zh: '服装造型资产：突出廓形剪裁、布料织纹、褶皱垂坠感、金属/皮革辅料细节与柔和布光。',
-    en: 'Wardrobe asset: highlight garment silhouette, fabric weave, natural drapery, hardware details, and soft studio/cinematic lighting.',
+    zh: '服装造型资产：突出廓形剪裁、布料织纹、褶皱垂坠感、金属/皮革辅料细节与柔和布光；若由模特或角色上身展示，务必保持优雅舒展体态、自然纤细的五指手部与稳实贴地且结构精准的脚部/鞋履。',
+    en: 'Wardrobe asset: highlight garment silhouette, fabric weave, natural drapery, hardware details, and soft lighting; when worn by a person, maintain poised posture, accurate slender five-finger hands, and grounded anatomically accurate feet/footwear.',
   },
   props: {
     zh: '道具资产：聚焦物体造型结构、材质磨损/包浆细节、表面高光反射与空间尺度感。',

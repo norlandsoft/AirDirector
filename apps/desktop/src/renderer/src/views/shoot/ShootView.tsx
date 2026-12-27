@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Maximize2,
+  Minimize2,
   Pause,
   Pencil,
   Play,
@@ -137,8 +138,18 @@ export function ShootView(): React.JSX.Element {
   const [videoDurationSec, setVideoDurationSec] = useState(0);
   const [videoLoop, setVideoLoop] = useState(false);
   const [videoMuted, setVideoMuted] = useState(false);
+  const monitorContainerRef = useRef<HTMLDivElement | null>(null);
   const monitorVideoRef = useRef<HTMLVideoElement | null>(null);
   const pendingAutoPlayRef = useRef(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = (): void => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
   const takesStripRef = useRef<HTMLDivElement | null>(null);
   const [takesScrollState, setTakesScrollState] = useState({ canLeft: false, canRight: false });
 
@@ -420,17 +431,17 @@ export function ShootView(): React.JSX.Element {
 
   const handleMonitorFullscreen = (): void => {
     if (!activeTake || !activeTakeVideoUrl) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+      return;
+    }
+    const target = monitorContainerRef.current ?? monitorVideoRef.current;
+    if (target?.requestFullscreen) {
+      void target.requestFullscreen().catch(() => {});
+    }
     if (!activeTakeLoaded) {
       pendingAutoPlayRef.current = true;
       setLoadedTakeId(activeTake.id);
-      return;
-    }
-    const vid = monitorVideoRef.current;
-    if (!vid) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
-    } else {
-      void vid.requestFullscreen?.().catch(() => {});
     }
   };
 
@@ -749,6 +760,7 @@ export function ShootView(): React.JSX.Element {
 
           {/* Generation Viewport (Clean Monitor + Bottom Transport Control Bar) */}
           <div
+            ref={monitorContainerRef}
             className="flex min-h-[280px] flex-1 flex-col overflow-hidden rounded-2xl border"
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
@@ -917,10 +929,22 @@ export function ShootView(): React.JSX.Element {
                     <button
                       type="button"
                       onClick={handleMonitorFullscreen}
-                      title={isZh ? '全屏播放' : 'Fullscreen'}
+                      title={
+                        isFullscreen
+                          ? isZh
+                            ? '退出全屏'
+                            : 'Exit Fullscreen'
+                          : isZh
+                            ? '全屏播放'
+                            : 'Fullscreen'
+                      }
                       className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
                     >
-                      <Maximize2 className="h-3.5 w-3.5" />
+                      {isFullscreen ? (
+                        <Minimize2 className="h-3.5 w-3.5" />
+                      ) : (
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>

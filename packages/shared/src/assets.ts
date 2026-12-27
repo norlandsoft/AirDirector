@@ -17,6 +17,7 @@ export const GlobalAssetCategorySchema = z.enum(GLOBAL_ASSET_CATEGORIES);
 export type GlobalAssetCategory = z.infer<typeof GlobalAssetCategorySchema>;
 
 export const PROJECT_ASSET_CATEGORIES = [
+  'concept_drafts',
   'makeup',
   'blank_scenes',
   'camera_designs',
@@ -205,6 +206,8 @@ export function mapGlobalToProjectCategory(category: GlobalAssetCategory): Proje
 
 export function mapProjectToGlobalCategory(category: ProjectAssetCategory): GlobalAssetCategory {
   switch (category) {
+    case 'concept_drafts':
+      return 'locations';
     case 'makeup':
       return 'characters';
     case 'blank_scenes':
@@ -267,6 +270,58 @@ export const PortraitSheetPanelPromptsSchema = z.object({
 });
 export type PortraitSheetPanelPrompts = z.infer<typeof PortraitSheetPanelPromptsSchema>;
 
+export const ConceptAssetRoleSchema = z.enum(['scene_sketch', 'character_clay']);
+export type ConceptAssetRole = z.infer<typeof ConceptAssetRoleSchema>;
+
+export const CharacterClayLayoutSchema = z.enum(['single', 'sheet_3zone']);
+export type CharacterClayLayout = z.infer<typeof CharacterClayLayoutSchema>;
+
+export const AssetConceptMetadataSchema = z.object({
+  conceptRole: ConceptAssetRoleSchema.optional(),
+  conceptKey: z.string().trim().max(128).optional(),
+  clayLayout: CharacterClayLayoutSchema.optional(),
+  derivedFromSha256: z.string().trim().max(128).optional(),
+  derivedFromTitle: z.string().trim().max(200).optional(),
+  derivedFromRole: ConceptAssetRoleSchema.optional(),
+  sourceScriptUnitIds: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
+});
+export type AssetConceptMetadata = z.infer<typeof AssetConceptMetadataSchema>;
+
+export const StorySceneConceptSchema = z.object({
+  key: z.string().trim().min(1).max(128),
+  name: z.string().trim().min(1).max(120),
+  sourceUnits: z.array(z.string().trim().min(1).max(128)).optional().default([]),
+  spaceType: z.string().trim().max(120).optional().default(''),
+  eraStyle: z.string().trim().max(160).optional().default(''),
+  layoutElements: z.string().trim().max(1200).optional().default(''),
+  cameraComposition: z.string().trim().max(400).optional().default(''),
+  lightingHint: z.string().trim().max(400).optional().default(''),
+  sketchPrompt: z.string().trim().min(1).max(4000),
+  aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
+});
+export type StorySceneConcept = z.infer<typeof StorySceneConceptSchema>;
+
+export const StoryCharacterConceptSchema = z.object({
+  key: z.string().trim().min(1).max(128),
+  name: z.string().trim().min(1).max(120),
+  roleTier: z.enum(['lead', 'supporting']).optional().default('lead'),
+  clayLayout: CharacterClayLayoutSchema.optional(),
+  sourceUnits: z.array(z.string().trim().min(1).max(128)).optional().default([]),
+  genderAge: z.string().trim().max(160).optional().default(''),
+  heightBuild: z.string().trim().max(300).optional().default(''),
+  facialStructure: z.string().trim().max(600).optional().default(''),
+  hairSilhouette: z.string().trim().max(400).optional().default(''),
+  outfitSilhouette: z.string().trim().max(600).optional().default(''),
+  clayPrompt: z.string().trim().min(1).max(4000),
+});
+export type StoryCharacterConcept = z.infer<typeof StoryCharacterConceptSchema>;
+
+export const StoryVisualPlanSchema = z.object({
+  scenes: z.array(StorySceneConceptSchema).default([]),
+  characters: z.array(StoryCharacterConceptSchema).default([]),
+});
+export type StoryVisualPlan = z.infer<typeof StoryVisualPlanSchema>;
+
 export const GenerateAssetImg2ImgInputSchema = z.object({
   jobId: z.string().trim().min(1).max(128).optional(),
   scope: z.enum(['global', 'project']),
@@ -281,9 +336,10 @@ export const GenerateAssetImg2ImgInputSchema = z.object({
     .default([]),
   aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
   upscale4k: z.boolean().optional().default(false),
-  /** When true, automatically generates 3 synchronized high-res portrait views and stitches into a single strict 3-zone 4K 16:9 (3840x2160) character sheet. */
+  /** When true, automatically generates 3 synchronized high-res panels and stitches into a single strict 3-zone 4K 16:9 (3840x2160) sheet. */
   portraitSheetMode: z.boolean().optional().default(false),
   portraitSheetPrompts: PortraitSheetPanelPromptsSchema.optional(),
+  conceptMeta: AssetConceptMetadataSchema.optional(),
   steps: z.number().int().min(1).max(60).optional().default(30),
   seed: z.number().int().min(-1).max(9007199254740991).nullable().optional().default(null),
   title: z.string().trim().max(200).optional(),
@@ -330,6 +386,6 @@ export interface GenerateAssetImg2ImgResult {
   deduplicated: boolean;
   upscaled4k?: boolean;
   upscaleError?: string;
-  sheetType?: 'portrait_3zone_4k';
+  sheetType?: 'portrait_3zone_4k' | 'clay_3zone_4k';
   assetId?: string;
 }

@@ -20,6 +20,7 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  PenTool,
   Plus,
   Quote,
   Save,
@@ -52,6 +53,7 @@ import {
 } from '../../components/PageHeroHeader';
 import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
+import { StoryConceptModal } from '../asset-pool/StoryConceptModal';
 import { ImportNovelModal } from './ImportNovelModal';
 import {
   buildAiStoryboardPrompt,
@@ -82,6 +84,8 @@ export function ScriptView(): React.JSX.Element {
   const setChapters = useAppStore((s) => s.setChapters);
   const setShots = useAppStore((s) => s.setShots);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
+  const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const setPreferredProjectAssetCategory = useAppStore((s) => s.setPreferredProjectAssetCategory);
   const zh = language === 'zh';
 
   const preset: PresetId = activeProject?.preset ?? 'film';
@@ -183,6 +187,7 @@ export function ScriptView(): React.JSX.Element {
 
   // Modals
   const [importOpen, setImportOpen] = useState(false);
+  const [conceptModalOpen, setConceptModalOpen] = useState(false);
   const [pendingOverwriteUnit, setPendingOverwriteUnit] = useState<ScriptUnitMeta | null>(null);
 
   const activeUnit: ScriptUnitMeta | null = useMemo(() => {
@@ -1437,6 +1442,10 @@ export function ScriptView(): React.JSX.Element {
               <span>{zh ? '全局设定' : 'Global Brief'}</span>
               {bibleDirty && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
             </HeroActionButton>
+            <HeroActionButton onClick={() => setConceptModalOpen(true)}>
+              <PenTool className="h-3.5 w-3.5 text-violet-400" />
+              <span>{zh ? '素描/白模' : 'Sketches & Clay'}</span>
+            </HeroActionButton>
           </>
         }
       />
@@ -2496,6 +2505,17 @@ export function ScriptView(): React.JSX.Element {
           </>
         )}
       </ModalDialog>
+
+      {/* Story -> Scene Sketches & Character Clay Modal */}
+      <StoryConceptModal
+        open={conceptModalOpen}
+        isZh={zh}
+        onClose={() => setConceptModalOpen(false)}
+        onJumpToAssets={() => {
+          setPreferredProjectAssetCategory('concept_drafts');
+          setActiveRoute('project-assets');
+        }}
+      />
 
       {/* External Novel Import & Split Modal */}
       <ImportNovelModal

@@ -76,6 +76,10 @@ export interface PromptOptimizationResult {
 }
 
 const CATEGORY_GUIDANCE: Record<string, { zh: string; en: string }> = {
+  concept_drafts: {
+    zh: '素描与白模前置概念资产：若为场景素描，聚焦纯黑白建筑与空间透视手绘线稿、无人物、无色彩干扰；若为人物白模，聚焦纯中性灰/纯白哑光黏土雕塑渲染（Clay Render）、精准头身比例与服装廓形，不含肤色与花纹色彩。',
+    en: 'Pre-production sketch & clay concept asset: for scene sketches, emphasize clean character-free monochrome architectural perspective line-art; for character clay models, emphasize uniform matte neutral-grey clay sculpture render locking anatomy and silhouette with zero color.',
+  },
   characters: {
     zh: '角色定妆/人物资产：重点刻画五官辨识度、发型细节、神态微表情、舒展挺拔的演员体态（沉肩修长颈线、头身比例自然）、纤细精准的五指手部与稳实美观的脚踝鞋履/足部细节、服装面料剪裁及干净立体受光，避免杂乱背景抢戏。',
     en: 'Character asset: emphasize facial identity, hairstyle, subtle expression, graceful poised posture (dropped shoulders, balanced proportions), slender anatomically accurate five-finger hands and grounded well-formed ankles/feet/footwear, costume fabric & tailoring, and clean lighting.',

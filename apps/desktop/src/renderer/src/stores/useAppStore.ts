@@ -97,6 +97,7 @@ interface AppState {
   globalToast: { tone: 'ok' | 'err'; text: string } | null;
   promptSettings: PromptTemplateSettings;
   defaultAgentId: AgentCliProvider;
+  preferredProjectAssetCategory: string | null;
   hydrateDisplaySettings: (settings: {
     themeMode: AppThemeMode;
     language: AppLanguage;
@@ -123,6 +124,7 @@ interface AppState {
   setGlobalToast: (toast: { tone: 'ok' | 'err'; text: string } | null) => void;
   setPromptSettings: (settings: PromptTemplateSettings) => void;
   setDefaultAgentId: (agentId: AgentCliProvider) => void;
+  setPreferredProjectAssetCategory: (category: string | null) => void;
   resetProjectState: () => void;
 }
 
@@ -145,6 +147,7 @@ export const useAppStore = create<AppState>((set) => ({
   globalToast: null,
   promptSettings: createDefaultPromptSettings(),
   defaultAgentId: 'dsh',
+  preferredProjectAssetCategory: null,
   setActiveRoute: (activeRoute) =>
     set((state) => ({
       activeRoute,
@@ -252,6 +255,8 @@ export const useAppStore = create<AppState>((set) => ({
   setGlobalToast: (globalToast) => set({ globalToast }),
   setPromptSettings: (promptSettings) => set({ promptSettings }),
   setDefaultAgentId: (defaultAgentId) => set({ defaultAgentId }),
+  setPreferredProjectAssetCategory: (preferredProjectAssetCategory) =>
+    set({ preferredProjectAssetCategory }),
   resetProjectState: () =>
     set({
       activeProject: null,

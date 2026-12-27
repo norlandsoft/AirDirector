@@ -2645,6 +2645,8 @@ function registerIpcHandlers(): void {
           : crypto.randomInt(1, 2_147_483_647);
 
       const isPortraitSheetJob = Boolean(input.portraitSheetMode && input.portraitSheetPrompts);
+      const conceptRole = input.conceptMeta?.conceptRole;
+      const isClaySheetJob = Boolean(isPortraitSheetJob && conceptRole === 'character_clay');
       const placeholderWorkflow = buildG02Img2ImgWorkflow({
         prompt: isPortraitSheetJob ? input.portraitSheetPrompts!.closeup : input.prompt,
         negativePrompt: isPortraitSheetJob
@@ -2660,7 +2662,16 @@ function registerIpcHandlers(): void {
       const controller = new AbortController();
       activeAssetGenJobs.set(jobId, controller);
 
-      const promptPreview = input.prompt.trim().slice(0, 20);
+      const promptPreview = (input.title?.trim() || input.prompt.trim()).slice(0, 22);
+      const taskLabel = isClaySheetJob
+        ? `4K 三视图白模 · ${promptPreview}`
+        : isPortraitSheetJob
+          ? `4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
+          : conceptRole === 'scene_sketch'
+            ? `场景素描 · ${promptPreview}`
+            : conceptRole === 'character_clay'
+              ? `人物白模 · ${promptPreview}`
+              : `${input.references.length > 0 ? '参考图生图' : '文生图'} · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`;
       globalTaskRegistry.register(
         {
           taskId: jobId,
@@ -2669,9 +2680,7 @@ function registerIpcHandlers(): void {
           scope: input.scope,
           workstationId: targetWs.id,
           priority: 'interactive',
-          label: isPortraitSheetJob
-            ? `4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 20 ? '…' : ''}`
-            : `${input.references.length > 0 ? '参考图生图' : '文生图'} · ${promptPreview}${input.prompt.trim().length > 20 ? '…' : ''}`,
+          label: taskLabel,
           percent: 5,
           status: 'queued',
           message: `等待算力节点「${targetWs.name}」空闲…`,
@@ -2763,7 +2772,7 @@ function registerIpcHandlers(): void {
             let effectiveWorkflowId: 'G01' | 'G02' =
               uploadedRefNames.length > 0 ? 'G02' : 'G01';
             let normalizedPromptForMeta = input.prompt;
-            let sheetType: 'portrait_3zone_4k' | undefined;
+            let sheetType: 'portrait_3zone_4k' | 'clay_3zone_4k' | undefined;
 
             if (isPortraitSheetJob && input.portraitSheetPrompts) {
               const sheetPrompts = input.portraitSheetPrompts;
@@ -2825,7 +2834,7 @@ function registerIpcHandlers(): void {
               // 1/3: Left Zone (40% · Front Chest-Up Close-Up, 3:4)
               const leftCloseup = await runSinglePanel({
                 stageIndex: 1,
-                stageLabel: '左区·正面胸部以上特写',
+                stageLabel: isClaySheetJob ? '左区·胸部以上白模特写' : '左区·正面胸部以上特写',
                 aspectRatio: '3:4',
                 promptText: sheetPrompts.closeup,
                 negativePrompt: sheetPrompts.negativeCloseup ?? sheetPrompts.negative,
@@ -2844,7 +2853,7 @@ function registerIpcHandlers(): void {
               // 2/3: Center Zone (30% · Full-Body Front without Head, 9:16) anchored on chest-up + user wardrobe/accessory refs
               const centerFullFront = await runSinglePanel({
                 stageIndex: 2,
-                stageLabel: '中区·全身正面（去头）',
+                stageLabel: isClaySheetJob ? '中区·全身正面（去头）白模' : '中区·全身正面（去头）',
                 aspectRatio: '9:16',
                 promptText: sheetPrompts.fullFront,
                 negativePrompt: sheetPrompts.negativeFullFront ?? sheetPrompts.negative,
@@ -2863,7 +2872,7 @@ function registerIpcHandlers(): void {
               // 3/3: Right Zone (30% · Full-Body Back, 9:16) anchored on chest-up (hair/collar) + headless full-front (complete outfit/shoes) + user refs
               const rightFullBack = await runSinglePanel({
                 stageIndex: 3,
-                stageLabel: '右区·全身背面照',
+                stageLabel: isClaySheetJob ? '右区·全身背面白模' : '右区·全身背面照',
                 aspectRatio: '9:16',
                 promptText: sheetPrompts.fullBack,
                 negativePrompt: sheetPrompts.negativeFullBack ?? sheetPrompts.negative,
@@ -2877,7 +2886,9 @@ function registerIpcHandlers(): void {
                 jobId,
                 stage: 'upscaling',
                 percent: 94,
-                message: '正在按 4:3:3 严格分区拼接 4K 16:9（3840×2160）三区定妆母版…',
+                message: isClaySheetJob
+                  ? '正在按 4:3:3 严格分区拼接 4K 16:9（3840×2160）三视图人物白模…'
+                  : '正在按 4:3:3 严格分区拼接 4K 16:9（3840×2160）三区定妆母版…',
               });
 
               finalBuffer = await stitchPortraitSheet4k({
@@ -2885,13 +2896,15 @@ function registerIpcHandlers(): void {
                 centerFullFront,
                 rightFullBack,
               });
-              finalFileName = `portrait_3zone_4k_${jobId.slice(-6)}.jpg`;
+              finalFileName = isClaySheetJob
+                ? `clay_3zone_4k_${jobId.slice(-6)}.jpg`
+                : `portrait_3zone_4k_${jobId.slice(-6)}.jpg`;
               finalWidth = PORTRAIT_SHEET_4K_SPEC.width;
               finalHeight = PORTRAIT_SHEET_4K_SPEC.height;
               upscaled4k = true;
               effectiveWorkflowId = 'G02';
               normalizedPromptForMeta = sheetPrompts.closeup;
-              sheetType = 'portrait_3zone_4k';
+              sheetType = isClaySheetJob ? 'clay_3zone_4k' : 'portrait_3zone_4k';
             } else {
               const workflowId: 'G01' | 'G02' = uploadedRefNames.length > 0 ? 'G02' : 'G01';
               emitAssetGenProgress({
@@ -3062,31 +3075,57 @@ function registerIpcHandlers(): void {
 
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
             const ext = path.extname(finalFileName).toLowerCase() || (upscaled4k ? '.jpg' : '.png');
-            const prefix = sheetType
-              ? 'portrait_3zone_4k'
-              : effectiveWorkflowId === 'G02'
-                ? 'img2img'
-                : 'txt2img';
+            const prefix =
+              sheetType === 'clay_3zone_4k'
+                ? 'clay_3zone_4k'
+                : sheetType === 'portrait_3zone_4k'
+                  ? 'portrait_3zone_4k'
+                  : conceptRole === 'scene_sketch'
+                    ? 'scene_sketch'
+                    : conceptRole === 'character_clay'
+                      ? 'character_clay'
+                      : effectiveWorkflowId === 'G02'
+                        ? 'img2img'
+                        : 'txt2img';
             const outFileName = `${prefix}_${upscaled4k && !sheetType ? '4k_' : ''}${timestamp}_${seed}${ext}`;
             const defaultTitle =
               input.title?.trim() ||
-              (sheetType
-                ? `定妆母版 4K · ${input.prompt.trim().slice(0, 20)}${input.prompt.trim().length > 20 ? '…' : ''}`
-                : `${effectiveWorkflowId === 'G02' ? '图生图' : '文生图'}${upscaled4k ? ' 4K' : ''} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`);
+              (sheetType === 'clay_3zone_4k'
+                ? `人物白模 4K三视图 · ${input.prompt.trim().slice(0, 20)}${input.prompt.trim().length > 20 ? '…' : ''}`
+                : sheetType === 'portrait_3zone_4k'
+                  ? `定妆母版 4K · ${input.prompt.trim().slice(0, 20)}${input.prompt.trim().length > 20 ? '…' : ''}`
+                  : conceptRole === 'scene_sketch'
+                    ? `场景素描 · ${input.prompt.trim().slice(0, 22)}${input.prompt.trim().length > 22 ? '…' : ''}`
+                    : conceptRole === 'character_clay'
+                      ? `人物白模 · ${input.prompt.trim().slice(0, 22)}${input.prompt.trim().length > 22 ? '…' : ''}`
+                      : `${effectiveWorkflowId === 'G02' ? '图生图' : '文生图'}${upscaled4k ? ' 4K' : ''} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`);
+            const baseRoleTags =
+              sheetType === 'clay_3zone_4k'
+                ? ['人物白模', '三视图白模', '4k']
+                : sheetType === 'portrait_3zone_4k'
+                  ? ['定妆母版', '三区4k定妆卡', '4k']
+                  : conceptRole === 'scene_sketch'
+                    ? ['场景素描', '概念线稿', effectiveWorkflowId.toLowerCase()]
+                    : conceptRole === 'character_clay'
+                      ? ['人物白模', '单视图白模', effectiveWorkflowId.toLowerCase()]
+                      : [prefix, effectiveWorkflowId.toLowerCase()];
             const mergedTags = Array.from(
               new Set([
-                ...(sheetType ? ['定妆母版', '三区4k定妆卡', '4k'] : [prefix, effectiveWorkflowId.toLowerCase()]),
+                ...baseRoleTags,
                 ...(upscaled4k ? ['4k'] : []),
                 'generated',
                 ...(input.tags ?? []),
               ])
             );
             const metadata = {
-              generator: sheetType
-                ? 'comfyui:portrait_3zone_4k'
-                : upscaled4k
-                  ? `comfyui:${effectiveWorkflowId}+A02`
-                  : `comfyui:${effectiveWorkflowId}`,
+              generator:
+                sheetType === 'clay_3zone_4k'
+                  ? 'comfyui:clay_3zone_4k'
+                  : sheetType === 'portrait_3zone_4k'
+                    ? 'comfyui:portrait_3zone_4k'
+                    : upscaled4k
+                      ? `comfyui:${effectiveWorkflowId}+A02`
+                      : `comfyui:${effectiveWorkflowId}`,
               workflowId: effectiveWorkflowId,
               ...(sheetType
                 ? {
@@ -3095,6 +3134,22 @@ function registerIpcHandlers(): void {
                     widthRatios: PORTRAIT_SHEET_4K_SPEC.widthRatios,
                     zones: PORTRAIT_SHEET_4K_SPEC.zones,
                   }
+                : {}),
+              ...(input.conceptMeta?.conceptRole ? { conceptRole: input.conceptMeta.conceptRole } : {}),
+              ...(input.conceptMeta?.conceptKey ? { conceptKey: input.conceptMeta.conceptKey } : {}),
+              ...(input.conceptMeta?.clayLayout ? { clayLayout: input.conceptMeta.clayLayout } : {}),
+              ...(input.conceptMeta?.derivedFromSha256
+                ? { derivedFromSha256: input.conceptMeta.derivedFromSha256 }
+                : {}),
+              ...(input.conceptMeta?.derivedFromTitle
+                ? { derivedFromTitle: input.conceptMeta.derivedFromTitle }
+                : {}),
+              ...(input.conceptMeta?.derivedFromRole
+                ? { derivedFromRole: input.conceptMeta.derivedFromRole }
+                : {}),
+              ...(input.conceptMeta?.sourceScriptUnitIds &&
+              input.conceptMeta.sourceScriptUnitIds.length > 0
+                ? { sourceScriptUnitIds: input.conceptMeta.sourceScriptUnitIds }
                 : {}),
               upscaled4k,
               ...(upscaleError ? { upscaleError } : {}),
@@ -3178,15 +3233,22 @@ function registerIpcHandlers(): void {
               jobId,
               stage: 'completed',
               percent: 100,
-              message: sheetType
-                ? '4K 16:9 三区定妆母版已完成拼接并入库'
-                : upscaled4k
-                  ? '4K 超分已完成并入库'
-                  : upscaleError
-                  ? '已入库（4K 超分失败已降级保留 2K）'
-                  : effectiveWorkflowId === 'G02'
-                    ? '图生图已完成并入库'
-                    : '文生图已完成并入库',
+              message:
+                sheetType === 'clay_3zone_4k'
+                  ? '4K 16:9 三视图人物白模已完成拼接并入库'
+                  : sheetType === 'portrait_3zone_4k'
+                    ? '4K 16:9 三区定妆母版已完成拼接并入库'
+                    : conceptRole === 'scene_sketch'
+                      ? '场景素描图已完成并入库'
+                      : conceptRole === 'character_clay'
+                        ? '人物白模已完成并入库'
+                        : upscaled4k
+                          ? '4K 超分已完成并入库'
+                          : upscaleError
+                            ? '已入库（4K 超分失败已降级保留 2K）'
+                            : effectiveWorkflowId === 'G02'
+                              ? '图生图已完成并入库'
+                              : '文生图已完成并入库',
             });
           },
         });

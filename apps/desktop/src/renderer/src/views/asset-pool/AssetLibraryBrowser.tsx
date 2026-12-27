@@ -24,6 +24,7 @@ import {
   MapPin,
   Package,
   Palette,
+  PenTool,
   Pencil,
   Plus,
   Search,
@@ -38,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AssetConceptMetadata,
   AssetIntegrityState,
   AssetMediaFormat,
   AssetSortBy,
@@ -50,7 +52,11 @@ import type {
   RelinkOfflineResult,
   VerifyChecksumsResult,
 } from '@airdirector/shared';
-import { mapProjectToGlobalCategory } from '@airdirector/shared';
+import {
+  buildConceptToFinalDerivePrompt,
+  mapProjectToGlobalCategory,
+  parseAssetConceptMeta,
+} from '@airdirector/shared';
 import {
   HeroActionButton,
   PageHeroHeader,
@@ -63,8 +69,10 @@ import { useAppStore } from '../../stores/useAppStore';
 import { toThumbUrl } from '../../utils/mediaUrl';
 import {
   AssetGenerationSidebar,
+  type AssetGenerationPresetRequest,
   type SidebarReferenceItem,
 } from './AssetGenerationSidebar';
+import { StoryConceptModal } from './StoryConceptModal';
 import { TagManagerModal, type TagChangeEvent } from './TagManagerModal';
 
 export interface CategoryOption {
@@ -88,6 +96,7 @@ export const GLOBAL_CATEGORIES: CategoryOption[] = [
 ];
 
 export const PROJECT_CATEGORIES: CategoryOption[] = [
+  { id: 'concept_drafts', zh: '素描与白模', en: 'Sketches & Clay', icon: PenTool },
   { id: 'makeup', zh: '定妆照', en: 'Costume & Makeup', icon: UserRound },
   { id: 'blank_scenes', zh: '空白场景', en: 'Blank Scenes', icon: MapPin },
   { id: 'camera_designs', zh: '机位设计', en: 'Camera Designs', icon: Camera },
@@ -108,6 +117,8 @@ interface NormalizedAsset {
   relPath: string;
   fileSizeBytes: number;
   mimeType: string;
+  metadataJson: string;
+  conceptMeta: AssetConceptMetadata | null;
   integrityState: AssetIntegrityState;
   tags: string[];
   updatedAt: string;
@@ -203,6 +214,19 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   // Asset generation sidebar state
   const [genSidebarOpen, setGenSidebarOpen] = useState(false);
   const [genReferences, setGenReferences] = useState<SidebarReferenceItem[]>([]);
+  const [genPresetRequest, setGenPresetRequest] = useState<AssetGenerationPresetRequest | null>(
+    null
+  );
+  const [conceptModalOpen, setConceptModalOpen] = useState(false);
+  const preferredProjectAssetCategory = useAppStore((s) => s.preferredProjectAssetCategory);
+  const setPreferredProjectAssetCategory = useAppStore((s) => s.setPreferredProjectAssetCategory);
+
+  useEffect(() => {
+    if (scope === 'project' && preferredProjectAssetCategory) {
+      setSelectedCategory(preferredProjectAssetCategory);
+      setPreferredProjectAssetCategory(null);
+    }
+  }, [scope, preferredProjectAssetCategory, setPreferredProjectAssetCategory]);
 
   // Tag manager dialog state
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
@@ -245,6 +269,8 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           relPath: a.relPath,
           fileSizeBytes: a.fileSizeBytes,
           mimeType: a.mimeType,
+          metadataJson: a.metadataJson,
+          conceptMeta: parseAssetConceptMeta(a.metadataJson, a.tags),
           integrityState: a.integrityState,
           tags: a.tags,
           updatedAt: a.updatedAt,
@@ -268,6 +294,8 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           relPath: a.relPath,
           fileSizeBytes: a.fileSizeBytes,
           mimeType: a.mimeType,
+          metadataJson: a.metadataJson,
+          conceptMeta: parseAssetConceptMeta(a.metadataJson, a.tags),
           integrityState: a.integrityState,
           tags: a.tags,
           updatedAt: a.updatedAt,
@@ -662,6 +690,12 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               <Upload className="h-3.5 w-3.5 text-blue-400" />
               <span>{isZh ? '导入' : 'Import'}</span>
             </HeroActionButton>
+            {scope === 'project' && (
+              <HeroActionButton onClick={() => setConceptModalOpen(true)}>
+                <PenTool className="h-3.5 w-3.5 text-violet-400" />
+                <span>{isZh ? '剧情素描/白模' : 'Story Sketches'}</span>
+              </HeroActionButton>
+            )}
             <HeroActionButton
               variant="primary"
               onClick={() => setGenSidebarOpen((open) => !open)}
@@ -1244,6 +1278,42 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                         {asset.title}
                       </div>
 
+                      {/* Bottom-left Concept / Lineage Pill */}
+                      {asset.conceptMeta?.conceptRole ? (
+                        <span
+                          className={`absolute left-2 bottom-2 rounded-md px-1.5 py-0.5 text-[10px] font-medium backdrop-blur-md ${
+                            asset.conceptMeta.conceptRole === 'scene_sketch'
+                              ? 'bg-sky-500/80 text-white'
+                              : 'bg-violet-500/80 text-white'
+                          }`}
+                        >
+                          {asset.conceptMeta.conceptRole === 'scene_sketch'
+                            ? isZh
+                              ? '场景素描'
+                              : 'Scene Sketch'
+                            : asset.conceptMeta.clayLayout === 'sheet_3zone'
+                              ? isZh
+                                ? '人物白模 · 三视图'
+                                : 'Clay · 3-View'
+                              : isZh
+                                ? '人物白模'
+                                : 'Clay Model'}
+                        </span>
+                      ) : asset.conceptMeta?.derivedFromRole ? (
+                        <span
+                          title={asset.conceptMeta.derivedFromTitle || ''}
+                          className="absolute left-2 bottom-2 rounded-md bg-emerald-600/80 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-md"
+                        >
+                          {asset.conceptMeta.derivedFromRole === 'scene_sketch'
+                            ? isZh
+                              ? '源自素描'
+                              : 'From Sketch'
+                            : isZh
+                              ? '源自白模'
+                              : 'From Clay'}
+                        </span>
+                      ) : null}
+
                       {/* Top-right Badge */}
                       <div className="absolute right-2 top-2 flex items-center gap-1">
                         {asset.integrityState !== 'ok' && (
@@ -1324,6 +1394,85 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                         onClick={(e) => e.stopPropagation()}
                         className="mt-auto flex flex-wrap items-center justify-end gap-1.5 border-t border-white/6 pt-2"
                       >
+                        {scope === 'project' && isImage && asset.conceptMeta?.conceptRole && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const role = asset.conceptMeta!.conceptRole!;
+                              const refKind: 'global' | 'project' =
+                                asset.source === 'global_link' ? 'global' : 'project';
+                              const thumbUrl = buildThumbUrl(asset, activeProject?.projectId ?? null);
+                              let sourcePromptHint = '';
+                              try {
+                                const parsedMeta = JSON.parse(asset.metadataJson) as Record<string, unknown>;
+                                if (typeof parsedMeta.prompt === 'string') {
+                                  sourcePromptHint = parsedMeta.prompt;
+                                }
+                              } catch {
+                                // ignore
+                              }
+                              const { promptSettings, activeProject: curProj } =
+                                useAppStore.getState();
+                              const derivedPrompt = buildConceptToFinalDerivePrompt({
+                                sourceRole: role,
+                                sourceTitle: asset.title,
+                                sourcePromptHint,
+                                isZh,
+                                options: {
+                                  promptSettings,
+                                  videoType: curProj?.preset ?? 'default',
+                                },
+                              });
+                              setGenReferences([
+                                {
+                                  id: `${refKind}:${asset.relPath}`,
+                                  kind: refKind,
+                                  relPath: asset.relPath,
+                                  title: asset.title,
+                                  fileName: asset.fileName,
+                                  thumbUrl,
+                                },
+                              ]);
+                              setGenPresetRequest({
+                                nonce: Date.now(),
+                                targetCategory: role === 'scene_sketch' ? 'blank_scenes' : 'makeup',
+                                prompt: derivedPrompt,
+                                aspectRatio: '16:9',
+                                derivedFrom: {
+                                  sha256: asset.sha256,
+                                  title: asset.title,
+                                  role,
+                                },
+                              });
+                              setGenSidebarOpen(true);
+                            }}
+                            title={
+                              asset.conceptMeta.conceptRole === 'scene_sketch'
+                                ? isZh
+                                  ? '以此素描图为构图参考生成正式空白场景'
+                                  : 'Derive realistic blank scene from this sketch'
+                                : isZh
+                                  ? '以此白模为体态参考生成正式 4K 定妆照'
+                                  : 'Derive 4K casting portrait from this clay model'
+                            }
+                            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium transition ${
+                              asset.conceptMeta.conceptRole === 'scene_sketch'
+                                ? 'border border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                                : 'border border-violet-500/40 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25'
+                            }`}
+                          >
+                            <Sparkles className="h-3 w-3 shrink-0" />
+                            <span>
+                              {asset.conceptMeta.conceptRole === 'scene_sketch'
+                                ? isZh
+                                  ? '生场景'
+                                  : 'To Scene'
+                                : isZh
+                                  ? '生定妆'
+                                  : 'To Look'}
+                            </span>
+                          </button>
+                        )}
                         {genSidebarOpen && isImage && (
                           <button
                             type="button"
@@ -1404,12 +1553,13 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           activeProjectId={activeProject?.projectId ?? null}
           references={genReferences}
           onChangeReferences={setGenReferences}
+          presetRequest={genPresetRequest}
           onClose={() => setGenSidebarOpen(false)}
           onGenerated={(res) => {
             setStatusBanner({
               tone: 'ok',
               text: isZh
-                ? `图生图完成，已入库「${res.title}」(${res.width}×${res.height})。`
+                ? `资产生成完成，已入库「${res.title}」(${res.width}×${res.height})。`
                 : `Generated "${res.title}" (${res.width}×${res.height}) and saved to library.`,
             });
             void loadAssets();
@@ -1417,6 +1567,18 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         />
       )}
       </div>
+
+      {scope === 'project' && (
+        <StoryConceptModal
+          open={conceptModalOpen}
+          isZh={isZh}
+          onClose={() => setConceptModalOpen(false)}
+          onBatchSubmitted={() => {
+            setSelectedCategory('concept_drafts');
+            void loadAssets();
+          }}
+        />
+      )}
 
       {/* Import Assets Modal */}
       <ModalDialog

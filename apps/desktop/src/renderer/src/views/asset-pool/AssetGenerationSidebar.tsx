@@ -21,6 +21,7 @@ import {
   type AssetAspectRatio,
   type AssetGenerationProgress,
   type AssetImg2ImgReference,
+  type ConceptAssetRole,
   type GenerateAssetImg2ImgResult,
   type WorkstationRecord,
 } from '@airdirector/shared';
@@ -55,6 +56,19 @@ export interface SidebarReferenceItem {
   thumbUrl: string | null;
 }
 
+export interface AssetGenerationPresetRequest {
+  nonce: number;
+  targetCategory: string;
+  prompt: string;
+  negativePrompt?: string;
+  aspectRatio?: AssetAspectRatio;
+  derivedFrom?: {
+    sha256: string;
+    title: string;
+    role: ConceptAssetRole;
+  };
+}
+
 interface AssetGenerationSidebarProps {
   scope: 'global' | 'project';
   isZh: boolean;
@@ -63,6 +77,7 @@ interface AssetGenerationSidebarProps {
   activeProjectId: string | null;
   references: SidebarReferenceItem[];
   onChangeReferences: React.Dispatch<React.SetStateAction<SidebarReferenceItem[]>>;
+  presetRequest?: AssetGenerationPresetRequest | null;
   onClose: () => void;
   onGenerated: (result: GenerateAssetImg2ImgResult) => void;
 }
@@ -101,6 +116,7 @@ export function AssetGenerationSidebar({
   activeProjectId,
   references,
   onChangeReferences,
+  presetRequest,
   onClose,
   onGenerated,
 }: AssetGenerationSidebarProps): React.JSX.Element {
@@ -114,6 +130,7 @@ export function AssetGenerationSidebar({
   const [showNegative, setShowNegative] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
+  const [derivedFrom, setDerivedFrom] = useState<AssetGenerationPresetRequest['derivedFrom']>(undefined);
 
   const globalTasks = useAppStore((s) => s.tasks);
   const activeGlobalAssetTask =
@@ -167,6 +184,25 @@ export function AssetGenerationSidebar({
       setTargetCategory(defaultCategory);
     }
   }, [defaultCategory, categories]);
+
+  // Apply one-click derivation preset from a concept sketch or clay model
+  useEffect(() => {
+    if (!presetRequest) return;
+    if (categories.some((c) => c.id === presetRequest.targetCategory)) {
+      setTargetCategory(presetRequest.targetCategory);
+    }
+    setPrompt(presetRequest.prompt);
+    if (presetRequest.negativePrompt !== undefined) {
+      setNegativePrompt(presetRequest.negativePrompt);
+    }
+    if (presetRequest.aspectRatio) {
+      setAspectRatio(presetRequest.aspectRatio);
+    }
+    setDerivedFrom(presetRequest.derivedFrom);
+    setPromptBeforePolish(null);
+    setNegativeBeforePolish(null);
+    setErrorText(null);
+  }, [presetRequest?.nonce, categories]);
 
   // Load enabled workstations
   const loadWorkstations = async (): Promise<void> => {
@@ -544,7 +580,7 @@ export function AssetGenerationSidebar({
     if (firstRefTitle) {
       return firstRefTitle
         .replace(
-          /\s*[·\-—]\s*(?:正面七分半身|正面胸部以上特写|胸部以上特写|正面面部特写|面部特写|正面全身照?|全身正面（去头）|全身正面|全身背面照?|45°\s*斜侧半身|斜侧半身|定妆主卡|4K三区定妆母版)$/i,
+          /\s*[·\-—]\s*(?:正面七分半身|正面胸部以上特写|胸部以上特写|正面面部特写|面部特写|正面全身照?|全身正面（去头）|全身正面|全身背面照?|45°\s*斜侧半身|斜侧半身|定妆主卡|4K三区定妆母版|人物白模(?:\(4K三视图\))?|Clay Model(?:\s*\(4K 3-View\))?|场景素描|Scene Sketch)$/i,
           ''
         )
         .trim();
@@ -614,6 +650,15 @@ export function AssetGenerationSidebar({
           portraitSheetPrompts: sheetPrompts,
           title: `${baseTitle} · ${isZh ? '4K三区定妆母版' : '4K 3-Zone Casting Sheet'}`,
           tags: ['定妆母版', '三区4k定妆卡'],
+          ...(derivedFrom
+            ? {
+                conceptMeta: {
+                  derivedFromSha256: derivedFrom.sha256,
+                  derivedFromTitle: derivedFrom.title,
+                  derivedFromRole: derivedFrom.role,
+                },
+              }
+            : {}),
         });
         setHistory((prev) => [result, ...prev.slice(0, 9)]);
         onGenerated(result);
@@ -655,6 +700,24 @@ export function AssetGenerationSidebar({
         references: payloadRefs,
         aspectRatio,
         upscale4k,
+        ...(derivedFrom
+          ? {
+              title: `${deriveBaseActorTitle()} · ${
+                targetCategory === 'blank_scenes'
+                  ? isZh
+                    ? '空白场景'
+                    : 'Blank Scene'
+                  : isZh
+                    ? '派生资产'
+                    : 'Derived Asset'
+              }`,
+              conceptMeta: {
+                derivedFromSha256: derivedFrom.sha256,
+                derivedFromTitle: derivedFrom.title,
+                derivedFromRole: derivedFrom.role,
+              },
+            }
+          : {}),
       });
       setHistory((prev) => [result, ...prev.slice(0, 9)]);
       onGenerated(result);
@@ -709,6 +772,27 @@ export function AssetGenerationSidebar({
         className="flex-1 overflow-y-auto p-3.5 space-y-4"
         onScroll={() => setHoveredRef(null)}
       >
+        {derivedFrom && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-200">
+            <span className="truncate">
+              {derivedFrom.role === 'scene_sketch'
+                ? isZh
+                  ? `源自场景素描：${derivedFrom.title}`
+                  : `Derived from Sketch: ${derivedFrom.title}`
+                : isZh
+                  ? `源自人物白模：${derivedFrom.title}`
+                  : `Derived from Clay: ${derivedFrom.title}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDerivedFrom(undefined)}
+              title={isZh ? '清除派生标记' : 'Clear lineage'}
+              className="shrink-0 rounded p-0.5 text-emerald-300/80 hover:bg-emerald-500/20 hover:text-emerald-100"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
         {/* Workstation selector */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">

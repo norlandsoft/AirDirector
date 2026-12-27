@@ -49,8 +49,8 @@ afterEach(() => {
 });
 
 describe('Unified Prompt Management registry, resolution & persistence', () => {
-  it('registers all 17 work items with valid default templates and required variables', () => {
-    expect(PROMPT_WORK_ITEM_IDS.length).toBe(17);
+  it('registers all 21 work items with valid default templates and required variables', () => {
+    expect(PROMPT_WORK_ITEM_IDS.length).toBe(21);
     for (const id of PROMPT_WORK_ITEM_IDS) {
       const def = PROMPT_WORK_ITEM_CATALOG[id];
       expect(def.id).toBe(id);

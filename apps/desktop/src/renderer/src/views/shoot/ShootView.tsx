@@ -1211,10 +1211,10 @@ export function ShootView(): React.JSX.Element {
                               </div>
                             )}
                           </div>
-                          <span className="absolute top-0.5 left-0.5 rounded bg-black/75 px-1 text-[8px] font-semibold text-blue-300">
+                          <span className="absolute top-0.5 left-0.5 rounded bg-black/75 px-1 text-[8px] font-semibold text-white">
                             {isZh ? `图${idx + 1}` : `#${idx + 1}`}
                           </span>
-                          <div className="truncate bg-black/65 px-1 py-0.5 text-[8px] text-slate-300">
+                          <div className="truncate bg-black/70 px-1 py-0.5 text-[8px] text-white">
                             {ref.title}
                           </div>
                         </div>

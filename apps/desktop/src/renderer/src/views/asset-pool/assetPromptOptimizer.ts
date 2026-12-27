@@ -1,10 +1,14 @@
 import {
+  DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
+  isCharacterPortraitCategory,
   renderPromptTemplate,
   type AssetAspectRatio,
   type PromptAgentScope,
   type PromptTemplateSettings,
   type PromptVideoTypeScope,
 } from '@airdirector/shared';
+
+export { DEFAULT_PORTRAIT_NEGATIVE_PROMPT, isCharacterPortraitCategory };
 
 export interface AssetPromptRenderOptions {
   promptSettings?: PromptTemplateSettings;
@@ -103,6 +107,122 @@ export function buildReferenceReversePromptInstruction(
   );
 }
 
+function formatReverseSection(
+  references: OptimizerReferenceMeta[],
+  reverseItems: ReversePromptItem[]
+): string {
+  return references
+    .map((r, idx) => {
+      const refLabel = `图${idx + 1}`;
+      const matched = reverseItems.find((it) => it.ref === refLabel) ?? reverseItems[idx];
+      if (matched) {
+        return [
+          `### ${refLabel}（${r.title || r.fileName}）`,
+          `- 视觉摘要：${matched.summary}`,
+          `- 反推提示词：${matched.reversePrompt}`,
+        ].join('\n');
+      }
+      return `### ${refLabel}（${r.title || r.fileName}）\n- （未提取到反推详情，请结合原图与文件名理解）`;
+    })
+    .join('\n\n');
+}
+
+/**
+ * Direct casting portrait prompt completion (used automatically when category is `makeup` / `characters`
+ * and the user clicks Generate directly without running AI Enhance first).
+ */
+export function buildPortraitDirectPrompt(params: {
+  rawPrompt: string;
+  aspectRatio: AssetAspectRatio;
+  referenceCount: number;
+  existingNegativePrompt?: string;
+  promptSettings?: PromptTemplateSettings;
+  videoType?: PromptVideoTypeScope;
+}): { prompt: string; negativePrompt: string } {
+  const referencePrefix =
+    params.referenceCount > 0
+      ? params.referenceCount === 1
+        ? '严格保持图1人物五官骨相与核心辨识度，完全舍弃图1原有杂乱背景或多视角分栏，统一重构为单一连续正面视角标准定妆照。'
+        : `严格依据图1至图${params.referenceCount}保持人物身份与指定造型锚点，完全舍弃参考图原有杂乱背景或多视角分栏，统一重构为单一连续正面视角标准定妆照。`
+      : '';
+
+  const prompt = renderPromptTemplate(
+    'asset_portrait_direct',
+    {
+      aspectRatio: params.aspectRatio,
+      referencePrefix,
+      rawPrompt: params.rawPrompt.trim(),
+    },
+    {
+      settings: params.promptSettings,
+      videoType: params.videoType,
+      agentId: 'default',
+    }
+  );
+
+  const negativePrompt = params.existingNegativePrompt?.trim()
+    ? params.existingNegativePrompt.trim()
+    : DEFAULT_PORTRAIT_NEGATIVE_PROMPT;
+
+  return { prompt, negativePrompt };
+}
+
+/**
+ * Casting portrait AI Enhance (no references): builds the Agent CLI instruction for `asset_portrait_text`.
+ */
+export function buildPortraitTextOptimizeInstruction(params: {
+  rawPrompt: string;
+  aspectRatio: AssetAspectRatio;
+  isZh: boolean;
+  promptSettings?: PromptTemplateSettings;
+  videoType?: PromptVideoTypeScope;
+  agentId?: PromptAgentScope;
+}): string {
+  return renderPromptTemplate(
+    'asset_portrait_text',
+    {
+      aspectRatio: params.aspectRatio,
+      rawPrompt: params.rawPrompt.trim(),
+      outputLanguage: params.isZh ? '简体中文' : 'English',
+    },
+    {
+      settings: params.promptSettings,
+      videoType: params.videoType,
+      agentId: params.agentId,
+    }
+  );
+}
+
+/**
+ * Casting portrait AI Enhance (with references): Stage 2 instruction for `asset_portrait_ref`.
+ */
+export function buildPortraitReferenceSynthesisInstruction(params: {
+  rawPrompt: string;
+  references: OptimizerReferenceMeta[];
+  reverseItems: ReversePromptItem[];
+  aspectRatio: AssetAspectRatio;
+  isZh: boolean;
+  promptSettings?: PromptTemplateSettings;
+  videoType?: PromptVideoTypeScope;
+  agentId?: PromptAgentScope;
+}): string {
+  return renderPromptTemplate(
+    'asset_portrait_ref',
+    {
+      aspectRatio: params.aspectRatio,
+      reverseSection: formatReverseSection(params.references, params.reverseItems),
+      rawPrompt: params.rawPrompt.trim(),
+      referenceCount: String(params.references.length),
+      outputLanguage: params.isZh ? '简体中文' : 'English',
+    },
+    {
+      settings: params.promptSettings,
+      videoType: params.videoType,
+      agentId: params.agentId,
+    }
+  );
+}
+
 /**
  * Stage 2 (when references exist): Combine Stage 1 reverse-prompts + user's natural language intent
  * to perform requirement analysis and synthesize a high-craft Qwen-Image 2.1 img2img prompt.
@@ -120,27 +240,12 @@ export function buildReferenceSynthesisInstruction(params: {
 }): string {
   const { rawPrompt, references, reverseItems, aspectRatio, categoryId, isZh } = params;
 
-  const reverseSection = references
-    .map((r, idx) => {
-      const refLabel = `图${idx + 1}`;
-      const matched = reverseItems.find((it) => it.ref === refLabel) ?? reverseItems[idx];
-      if (matched) {
-        return [
-          `### ${refLabel}（${r.title || r.fileName}）`,
-          `- 视觉摘要：${matched.summary}`,
-          `- 反推提示词：${matched.reversePrompt}`,
-        ].join('\n');
-      }
-      return `### ${refLabel}（${r.title || r.fileName}）\n- （未提取到反推详情，请结合原图与文件名理解）`;
-    })
-    .join('\n\n');
-
   return renderPromptTemplate(
     'asset_ref_synthesis',
     {
       aspectRatio,
       categoryHint: getCategoryHint(categoryId, isZh),
-      reverseSection,
+      reverseSection: formatReverseSection(references, reverseItems),
       rawPrompt: rawPrompt.trim(),
       referenceCount: String(references.length),
       outputLanguage: isZh ? '简体中文' : 'English',

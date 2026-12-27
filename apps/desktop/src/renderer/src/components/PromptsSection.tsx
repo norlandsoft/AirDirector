@@ -108,7 +108,7 @@ export function PromptsSection(): React.JSX.Element {
   // Tab 1: Work items state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedWorkItemId, setSelectedWorkItemId] =
-    useState<PromptWorkItemId>('asset_ref_synthesis');
+    useState<PromptWorkItemId>('asset_portrait_direct');
   const [selectedVideoType, setSelectedVideoType] = useState<PromptVideoTypeScope>(
     activeProject?.preset ?? 'default'
   );
@@ -656,6 +656,11 @@ export function PromptsSection(): React.JSX.Element {
                       ? FORMAT_BADGE[currentDef.outputFormat].zh
                       : FORMAT_BADGE[currentDef.outputFormat].en}
                   </span>
+                  {currentDef.skipAgentAdapter && (
+                    <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] text-indigo-300">
+                      {zh ? '直出自动补全（不经智能体）' : 'Direct Completion (No Agent)'}
+                    </span>
+                  )}
                   {currentDef.usesReferenceImages && (
                     <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
                       {zh ? '支持参考图视觉读取' : 'Vision / Refs'}

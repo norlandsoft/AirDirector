@@ -30,9 +30,14 @@ import { toThumbUrl } from '../../utils/mediaUrl';
 import { useAppStore } from '../../stores/useAppStore';
 import type { CategoryOption } from './AssetLibraryBrowser';
 import {
+  DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
+  buildPortraitDirectPrompt,
+  buildPortraitReferenceSynthesisInstruction,
+  buildPortraitTextOptimizeInstruction,
   buildReferenceReversePromptInstruction,
   buildReferenceSynthesisInstruction,
   buildTextOptimizeInstruction,
+  isCharacterPortraitCategory,
   parseOptimizeResult,
   parseReversePromptResult,
   type ReversePromptItem,
@@ -101,10 +106,13 @@ export function AssetGenerationSidebar({
   const [loadingWorkstations, setLoadingWorkstations] = useState(false);
   const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
   const [targetCategory, setTargetCategory] = useState<string>(defaultCategory);
+  const isPortraitCategory = isCharacterPortraitCategory(targetCategory);
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [showNegative, setShowNegative] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
+  const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>(() =>
+    isCharacterPortraitCategory(defaultCategory) ? '9:16' : '16:9'
+  );
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
 
   const globalTasks = useAppStore((s) => s.tasks);
@@ -141,6 +149,9 @@ export function AssetGenerationSidebar({
   const [negativeBeforePolish, setNegativeBeforePolish] = useState<string | null>(null);
   const reversePromptCacheRef = useRef<Map<string, ReversePromptItem[]>>(new Map());
   const polishCancelledRef = useRef(false);
+  /** Tracks whether current prompt text was already expanded by portrait AI Enhance (prevents double wrapping). */
+  const portraitEnhancedRef = useRef(false);
+  const prevPortraitCategoryRef = useRef(isCharacterPortraitCategory(defaultCategory));
 
   // Hover floating preview for reference thumbnails
   const [hoveredRef, setHoveredRef] = useState<{
@@ -159,6 +170,16 @@ export function AssetGenerationSidebar({
       setTargetCategory(defaultCategory);
     }
   }, [defaultCategory, categories]);
+
+  // Auto-switch aspect ratio when entering/leaving casting portrait category (`makeup` / `characters`)
+  useEffect(() => {
+    const prev = prevPortraitCategoryRef.current;
+    if (isPortraitCategory !== prev) {
+      prevPortraitCategoryRef.current = isPortraitCategory;
+      portraitEnhancedRef.current = false;
+      setAspectRatio(isPortraitCategory ? '9:16' : '16:9');
+    }
+  }, [isPortraitCategory]);
 
   // Load enabled workstations
   const loadWorkstations = async (): Promise<void> => {
@@ -367,8 +388,27 @@ export function AssetGenerationSidebar({
             : 'Analyzing & enhancing…'
       );
 
-      const synthInstruction =
-        references.length > 0
+      const synthInstruction = isPortraitCategory
+        ? references.length > 0
+          ? buildPortraitReferenceSynthesisInstruction({
+              rawPrompt: original,
+              references: refMetas,
+              reverseItems,
+              aspectRatio,
+              isZh,
+              promptSettings,
+              videoType: effectiveVideoType,
+              agentId: effectiveAgentId,
+            })
+          : buildPortraitTextOptimizeInstruction({
+              rawPrompt: original,
+              aspectRatio,
+              isZh,
+              promptSettings,
+              videoType: effectiveVideoType,
+              agentId: effectiveAgentId,
+            })
+        : references.length > 0
           ? buildReferenceSynthesisInstruction({
               rawPrompt: original,
               references: refMetas,
@@ -417,8 +457,11 @@ export function AssetGenerationSidebar({
       setPromptBeforePolish(prompt);
       setNegativeBeforePolish(negativePrompt);
       setPrompt(parsed.polishedPrompt);
+      portraitEnhancedRef.current = isPortraitCategory;
       if (parsed.negativePrompt && !negativePrompt.trim()) {
         setNegativePrompt(parsed.negativePrompt);
+      } else if (isPortraitCategory && !negativePrompt.trim()) {
+        setNegativePrompt(DEFAULT_PORTRAIT_NEGATIVE_PROMPT);
       }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
@@ -432,6 +475,7 @@ export function AssetGenerationSidebar({
   const handleUndoPolish = (): void => {
     if (promptBeforePolish === null) return;
     setPrompt(promptBeforePolish);
+    portraitEnhancedRef.current = false;
     if (negativeBeforePolish !== null) {
       setNegativePrompt(negativeBeforePolish);
     }
@@ -516,12 +560,36 @@ export function AssetGenerationSidebar({
     setActiveJobId(jobId);
     setSubmittingLocal(true);
     setErrorText(null);
+
+    const { promptSettings, activeProject } = useAppStore.getState();
+    let effectivePrompt = prompt.trim();
+    let effectiveNegative = negativePrompt.trim();
+
+    if (isPortraitCategory) {
+      if (!portraitEnhancedRef.current) {
+        const completed = buildPortraitDirectPrompt({
+          rawPrompt: effectivePrompt,
+          aspectRatio,
+          referenceCount: payloadRefs.length,
+          existingNegativePrompt: effectiveNegative,
+          promptSettings,
+          videoType: activeProject?.preset ?? 'default',
+        });
+        effectivePrompt = completed.prompt;
+        effectiveNegative = completed.negativePrompt;
+      } else if (!effectiveNegative) {
+        effectiveNegative = DEFAULT_PORTRAIT_NEGATIVE_PROMPT;
+      }
+    }
+
     setProgress({
       jobId,
       stage: 'queued',
       percent: 4,
       message: isZh
-        ? `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
+        ? isPortraitCategory
+          ? `已自动应用定妆照规范，正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
+          : `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
         : 'Preparing generation job…',
     });
 
@@ -531,8 +599,8 @@ export function AssetGenerationSidebar({
         scope,
         workstationId: wsId,
         category: targetCategory,
-        prompt: prompt.trim(),
-        negativePrompt: negativePrompt.trim(),
+        prompt: effectivePrompt,
+        negativePrompt: effectiveNegative,
         references: payloadRefs,
         aspectRatio,
         upscale4k,
@@ -773,6 +841,16 @@ export function AssetGenerationSidebar({
               </button>
             </div>
           </div>
+          {isPortraitCategory && (
+            <div className="flex items-start gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-[10px] leading-relaxed text-blue-200">
+              <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-blue-400" />
+              <span>
+                {isZh
+                  ? '定妆照规范已自动生效：无论是否点击「AI 强化」，均自动补全单人正面竖屏纯灰背景定妆照提示词（可在「设置 → 提示词管理」调整）。'
+                  : 'Casting Portrait preset active: single-view neutral-gray portrait prompt rules apply automatically with or without AI Enhance.'}
+              </span>
+            </div>
+          )}
           {references.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               {references.map((ref, idx) => (
@@ -792,11 +870,20 @@ export function AssetGenerationSidebar({
             ref={promptRef}
             rows={4}
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              if (!e.target.value.trim()) {
+                portraitEnhancedRef.current = false;
+              }
+            }}
             placeholder={
-              isZh
-                ? '描述画面变化与融合方式，例如：保持图1人物面部特征与发型，换上复古黑色风衣，站在雨夜霓虹街头，电影感冷暖光影…'
-                : 'Describe the transformation, e.g. Keep the subject from <image1>, cinematic neon night street lighting...'
+              isPortraitCategory
+                ? isZh
+                  ? '输入人物特征即可，例如：30岁金发职场女性，米白色真丝衬衫、驼色羊毛铅笔裙、金色小腕表…（系统自动补全纯灰背景单人正面高清定妆照规范）'
+                  : 'Describe character appearance & outfit (e.g. 30yo blonde woman in ivory silk shirt and camel pencil skirt)...'
+                : isZh
+                  ? '描述画面变化与融合方式，例如：保持图1人物面部特征与发型，换上复古黑色风衣，站在雨夜霓虹街头，电影感冷暖光影…'
+                  : 'Describe the transformation, e.g. Keep the subject from <image1>, cinematic neon night street lighting...'
             }
             className="w-full resize-none rounded-lg border border-white/10 bg-[#0f131b] px-3 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
           />

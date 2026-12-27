@@ -4,17 +4,24 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_AGENT_ADAPTERS,
+  DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DEFAULT_VIDEO_TYPE_GUIDANCE,
   PROMPT_WORK_ITEM_CATALOG,
   PROMPT_WORK_ITEM_IDS,
   countPromptCustomizations,
   findMissingTemplateVariables,
+  isCharacterPortraitCategory,
   makePromptOverrideKey,
   renderPromptTemplate,
   resolvePromptTemplate,
 } from '@airdirector/shared';
 import { SettingsDB } from '../src/settings-db.js';
-import { buildReferenceSynthesisInstruction } from '../../../apps/desktop/src/renderer/src/views/asset-pool/assetPromptOptimizer';
+import {
+  buildPortraitDirectPrompt,
+  buildPortraitReferenceSynthesisInstruction,
+  buildPortraitTextOptimizeInstruction,
+  buildReferenceSynthesisInstruction,
+} from '../../../apps/desktop/src/renderer/src/views/asset-pool/assetPromptOptimizer';
 import { buildH3OptimizationInstruction } from '../../../apps/desktop/src/renderer/src/views/shot-editor/h3PromptOptimizer';
 
 const tempDirs: string[] = [];
@@ -33,8 +40,8 @@ afterEach(() => {
 });
 
 describe('Unified Prompt Management registry, resolution & persistence', () => {
-  it('registers all 14 work items with valid default templates and required variables', () => {
-    expect(PROMPT_WORK_ITEM_IDS.length).toBe(14);
+  it('registers all 17 work items with valid default templates and required variables', () => {
+    expect(PROMPT_WORK_ITEM_IDS.length).toBe(17);
     for (const id of PROMPT_WORK_ITEM_IDS) {
       const def = PROMPT_WORK_ITEM_CATALOG[id];
       expect(def.id).toBe(id);
@@ -271,5 +278,75 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(missing.map((v) => v.name)).toContain('aspectRatio');
     expect(missing.map((v) => v.name)).toContain('categoryHint');
     expect(missing.map((v) => v.name)).not.toContain('rawPrompt');
+  });
+
+  it('auto-completes casting portrait prompts for both direct generation and AI enhance', async () => {
+    expect(isCharacterPortraitCategory('makeup')).toBe(true);
+    expect(isCharacterPortraitCategory('characters')).toBe(true);
+    expect(isCharacterPortraitCategory('blank_scenes')).toBe(false);
+
+    const dir = createTempDir();
+    const db = new SettingsDB(path.join(dir, 'settings.db'));
+    const settings = await db.updatePromptSettings({
+      action: 'set_agent_adapter',
+      agentId: 'antigravity',
+      adapter: '[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]',
+    });
+
+    // Direct generation (no AI Enhance): completes casting portrait prompt, fills default negative, never leaks agent adapter
+    const direct = buildPortraitDirectPrompt({
+      rawPrompt: '30岁金发职场女性，米白色真丝衬衫，驼色羊毛铅笔裙，金色腕表',
+      aspectRatio: '9:16',
+      referenceCount: 1,
+      promptSettings: settings,
+      videoType: 'film',
+    });
+    expect(direct.prompt).toContain('单人正面高清影视定妆照');
+    expect(direct.prompt).toContain('9:16');
+    expect(direct.prompt).toContain('图1');
+    expect(direct.prompt).toContain('纯色均匀浅中性灰无缝棚拍背景');
+    expect(direct.prompt).toContain('30岁金发职场女性');
+    expect(direct.prompt).toContain(DEFAULT_VIDEO_TYPE_GUIDANCE.film.assetGuidance);
+    expect(direct.prompt).not.toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
+    expect(direct.negativePrompt).toBe(DEFAULT_PORTRAIT_NEGATIVE_PROMPT);
+
+    // Direct generation preserves explicit user negative prompt
+    const directCustomNeg = buildPortraitDirectPrompt({
+      rawPrompt: '中年男侦探，深灰大衣',
+      aspectRatio: '3:4',
+      referenceCount: 0,
+      existingNegativePrompt: 'custom negative',
+      promptSettings: settings,
+    });
+    expect(directCustomNeg.negativePrompt).toBe('custom negative');
+
+    // AI Enhance (text & ref): includes casting portrait rules + agent CLI adapter
+    const textEnhance = buildPortraitTextOptimizeInstruction({
+      rawPrompt: '30岁金发职场女性',
+      aspectRatio: '9:16',
+      isZh: true,
+      promptSettings: settings,
+      videoType: 'ad',
+      agentId: 'antigravity',
+    });
+    expect(textEnhance).toContain('单人正面高清影视定妆照');
+    expect(textEnhance).toContain(DEFAULT_VIDEO_TYPE_GUIDANCE.ad.assetGuidance);
+    expect(textEnhance).toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
+
+    const refEnhance = buildPortraitReferenceSynthesisInstruction({
+      rawPrompt: '换成米白色真丝衬衫和驼色半裙',
+      references: [{ id: 'r1', title: '女主原照', fileName: 'face.jpg' }],
+      reverseItems: [{ ref: '图1', summary: '金发女性正面', reversePrompt: '金发蓝眼女性' }],
+      aspectRatio: '9:16',
+      isZh: true,
+      promptSettings: settings,
+      videoType: 'film',
+      agentId: 'antigravity',
+    });
+    expect(refEnhance).toContain('强制剥离原图杂乱场景与三视图格式');
+    expect(refEnhance).toContain('换成米白色真丝衬衫和驼色半裙');
+    expect(refEnhance).toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
+
+    await db.closeSafely();
   });
 });

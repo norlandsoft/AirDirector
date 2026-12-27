@@ -6,6 +6,9 @@ export const PromptWorkItemGroupSchema = z.enum(['asset', 'video', 'script']);
 export type PromptWorkItemGroup = z.infer<typeof PromptWorkItemGroupSchema>;
 
 export const PromptWorkItemIdSchema = z.enum([
+  'asset_portrait_direct',
+  'asset_portrait_text',
+  'asset_portrait_ref',
   'asset_ref_reverse',
   'asset_ref_synthesis',
   'asset_text_optimize',
@@ -24,6 +27,9 @@ export const PromptWorkItemIdSchema = z.enum([
 export type PromptWorkItemId = z.infer<typeof PromptWorkItemIdSchema>;
 
 export const PROMPT_WORK_ITEM_IDS: readonly PromptWorkItemId[] = [
+  'asset_portrait_direct',
+  'asset_portrait_text',
+  'asset_portrait_ref',
   'asset_ref_reverse',
   'asset_ref_synthesis',
   'asset_text_optimize',
@@ -39,6 +45,13 @@ export const PROMPT_WORK_ITEM_IDS: readonly PromptWorkItemId[] = [
   'script_stress_test',
   'script_storyboard_convert',
 ] as const;
+
+export const DEFAULT_PORTRAIT_NEGATIVE_PROMPT =
+  '三视图, 多视角, 分栏拼图, 拼贴边框, 文字水印, 多余人物, 杂乱背景, 家具背景, 手持杂物, 畸形手指, 多指, 塑料感皮肤, 过度磨皮, 强硬阴影, 过曝高光, 广角畸变, 模糊失焦, multi-view turnaround sheet, split panels, collage, text labels';
+
+export function isCharacterPortraitCategory(categoryId: string): boolean {
+  return categoryId === 'makeup' || categoryId === 'characters';
+}
 
 export const PromptVideoTypeScopeSchema = z.union([z.literal('default'), PresetIdSchema]);
 export type PromptVideoTypeScope = z.infer<typeof PromptVideoTypeScopeSchema>;
@@ -82,6 +95,8 @@ export interface PromptWorkItemDefinition {
   outputFormat: PromptOutputFormat;
   guidanceDomain: 'asset' | 'video' | 'script' | 'none';
   usesReferenceImages: boolean;
+  /** When true, template renders directly to an image/video engine rather than an Agent CLI. */
+  skipAgentAdapter?: boolean;
   variables: readonly PromptTemplateVariableSpec[];
   defaultTemplate: string;
 }
@@ -237,6 +252,128 @@ export const DEFAULT_AGENT_ADAPTERS: Record<AgentCliProvider, string> = {
 };
 
 export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDefinition> = {
+  asset_portrait_direct: {
+    id: 'asset_portrait_direct',
+    group: 'asset',
+    titleZh: '人物定妆照直出补全（免 AI 强化）',
+    titleEn: 'Character Casting Portrait Direct Completion',
+    descZh: '当入库分类为「定妆照 / 演员与角色」且用户直接点击生成（未走 AI 强化）时，自动补全单人正面纯灰背景高清定妆照规范，直接提交给 Qwen-Image 2.1。',
+    descEn: 'Automatically wraps user input into a standardized single-view neutral-gray casting portrait prompt when generating directly without AI enhancement.',
+    outputFormat: 'plain',
+    guidanceDomain: 'asset',
+    usesReferenceImages: true,
+    skipAgentAdapter: true,
+    variables: [
+      { name: 'aspectRatio', descZh: '目标画幅（默认 9:16 竖屏）', descEn: 'Target aspect ratio (default 9:16)', required: true },
+      { name: 'referencePrefix', descZh: '参考图一致性前缀（有参考图时自动填充）', descEn: 'Reference consistency prefix when refs exist' },
+      { name: 'rawPrompt', descZh: '用户输入的人物设定描述', descEn: 'User raw character description', required: true },
+      { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
+    ],
+    defaultTemplate: [
+      '单人正面高清影视定妆照（{{aspectRatio}} 竖屏单视角写实人像，严禁三视图、多视角拼图或分栏边框）。',
+      '{{referencePrefix}}人物与造型设定：{{rawPrompt}}。',
+      '构图与姿态：画面中仅有一名人物居中正面站立、平视直视镜头、神态自然从容，景别为头顶适度留白至大腿中上部的七分半身人像，双臂自然放松垂于身体两侧且双手完全空手，清晰呈现五官特征、发型、上下装面料质感剪裁、自然褶皱与固定配饰。',
+      '背景与布光：纯色均匀浅中性灰无缝棚拍背景，无杂物与强烈阴影；大面积柔和漫射棚拍主光与均匀补光，面部、脸颊至颈部明暗过渡平滑柔和、低反差真实电影动态范围，保留自然毛孔雾面肤质与轻盈自然分缕的细发丝，85mm 电影人像镜头光学质感，无塑料光泽与过度磨皮。',
+      '{{videoTypeGuidance}}',
+    ].join('\n'),
+  },
+
+  asset_portrait_text: {
+    id: 'asset_portrait_text',
+    group: 'asset',
+    titleZh: '人物定妆照提示词重构（文生图 AI 强化）',
+    titleEn: 'Character Casting Portrait Prompt Architect (Text-to-Image)',
+    descZh: '当入库分类为「定妆照 / 演员与角色」且无参考图点击「AI 强化」时自动调用，将简短人物设定重构为标准单人正面高清定妆照提示词。',
+    descEn: 'Rewrites a brief character description into a cinema-grade single-view neutral-gray casting portrait prompt.',
+    outputFormat: 'json',
+    guidanceDomain: 'asset',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'aspectRatio', descZh: '目标画幅（默认 9:16）', descEn: 'Target aspect ratio', required: true },
+      { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
+      { name: 'rawPrompt', descZh: '用户输入的人物设定描述', descEn: 'User raw character description', required: true },
+      { name: 'outputLanguage', descZh: '输出语言（简体中文 / English）', descEn: 'Target output language', required: true },
+    ],
+    defaultTemplate: [
+      '你是资深影视选角摄影指导与 Qwen-Image 2.1 人物定妆照提示词架构师。',
+      '请根据用户提供的人物设定，重构为一张可直接作为后续视频生成（MiniMax-H3）角色身份锚点的【单人正面高清影视定妆照】专业提示词。',
+      '',
+      '目标画幅：{{aspectRatio}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '【用户人物设定】',
+      '{{rawPrompt}}',
+      '',
+      '定妆照核心规范（必须严格遵守）：',
+      '1. 单人单视角构图（严禁三视图）：画面中只能出现一位人物、单一连续正面视角，严禁生成三视图、多视角拼图、分栏线、边框或文字标注。采用竖屏七分半身构图（头顶留白适中，取景至大腿中上部），人物居中正面站立、平视直视镜头、表情平和自然。',
+      '2. 纯净浅灰无缝背景：使用均匀干净的浅中性灰（soft neutral gray）无影棚无缝背景，零家具、零室内场景干扰、零杂乱阴影，确保后续视频生成模型能纯净提取人物身份而不被背景光色污染。',
+      '3. 柔光写实肤质与发丝：采用大面积柔和漫射棚拍主光 + 均匀柔光补光，面部、颧骨、下颌与颈部的明暗过渡平滑柔和、保持低反差电影级动态范围；刻画真实毛孔雾面肤质与自然分缕、轻盈蓬松的细发丝，严禁塑料 CG 光泽、油亮反光、过度磨皮或硬切暗部阴影。',
+      '4. 自然垂手与空手基准：明确描述双臂自然放松垂于身体两侧、双手自然舒展且完全空手（不拿手机/文件/包等杂物，除非用户明确指定），清晰展现手部自然比例与腕表/耳饰等固定小配饰，为后续视频生成提供高质量人体与手部锚点。',
+      '5. 服装质感具象化：细化上装与下装的面料材质（如真丝微光、精纺羊毛、棉麻织纹）、版型剪裁、领口袖口与自然垂坠褶皱，忠实保留用户的年龄、气质、发型、发色与穿搭设定。',
+      '6. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
+      '7. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–260 字；negativePrompt 必须排除三视图、多视角分栏、杂乱背景、塑料肤质与手部畸变（20–70 字）。',
+      '',
+      '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
+      '{',
+      '  "intentAnalysis": "2-3句简明定妆照设计策略（人物特征、造型面料、布光与构图定位）",',
+      '  "referenceBreakdown": [],',
+      '  "polishedPrompt": "最终可直接用于生图的完整单人正面定妆照提示词",',
+      '  "negativePrompt": "精准负向排除词"',
+      '}',
+    ].join('\n'),
+  },
+
+  asset_portrait_ref: {
+    id: 'asset_portrait_ref',
+    group: 'asset',
+    titleZh: '人物定妆照提示词重构（参考图 AI 强化）',
+    titleEn: 'Character Casting Portrait Prompt Architect (Reference-to-Image)',
+    descZh: '当入库分类为「定妆照 / 演员与角色」且附带参考图（如人脸照、服装参考或旧三视图）点击「AI 强化」时自动调用，保持角色一致性并重构为纯灰背景单人正面标准定妆照。',
+    descEn: 'Preserves character identity/wardrobe from attached references while rebuilding a clean single-view neutral-gray casting portrait.',
+    outputFormat: 'json',
+    guidanceDomain: 'asset',
+    usesReferenceImages: true,
+    variables: [
+      { name: 'aspectRatio', descZh: '目标画幅（默认 9:16）', descEn: 'Target aspect ratio', required: true },
+      { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
+      { name: 'reverseSection', descZh: 'Stage 1 参考图反推分析正文', descEn: 'Stage 1 reverse-prompt analysis', required: true },
+      { name: 'rawPrompt', descZh: '用户自然语言定妆照需求', descEn: 'User raw portrait instruction', required: true },
+      { name: 'referenceCount', descZh: '已附加参考图数量', descEn: 'Number of attached references', required: true },
+      { name: 'outputLanguage', descZh: '输出语言（简体中文 / English）', descEn: 'Target output language', required: true },
+    ],
+    defaultTemplate: [
+      '你是资深影视选角摄影指导与 Qwen-Image 2.1 参考图定妆照提示词总架构师（Stage 2：参考图综合重构为标准单人定妆照）。',
+      '请结合下方「参考图反推结果」与「用户的定妆照需求」，保持核心人物身份/指定服装的一致性，并统一重构为可直接用于后续视频生成（MiniMax-H3）的【单人正面高清影视定妆照】。',
+      '',
+      '目标画幅：{{aspectRatio}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '【参考图反推分析】',
+      '{{reverseSection}}',
+      '',
+      '【用户定妆照需求】',
+      '{{rawPrompt}}',
+      '',
+      '参考图定妆照重构铁律（必须严格遵守）：',
+      '1. 必须在 polishedPrompt 中明确使用「图1」至「图{{referenceCount}}」指代对应参考图（如保持图1人物五官骨相与神态，穿着图2服装等），严禁编造不存在的图片编号。',
+      '2. 强制剥离原图杂乱场景与三视图格式：无论参考图原本是生活照、带复杂背景的剧照还是多格三视图，必须明确声明完全舍弃原图背景、强色偏光影与多视角分栏线，仅提取人物身份/指定造型并重构为【单一人物、单一连续正面视角】的标准定妆照。',
+      '3. 标准构图与纯净背景：竖屏七分半身构图（头顶留白适中至大腿中上部），人物居中正面站立直视镜头、表情自然从容，双臂自然放松垂于身体两侧且双手完全空手；背景统一为纯色均匀浅中性灰无影棚无缝背景，零杂物干扰。',
+      '4. 柔光写实肤质与自然发丝：统一重构为大面积柔和漫射棚拍主光与均匀补光，面部至颈部明暗过渡平滑柔和、低反差电影动态范围，保留真实毛孔雾面肤质与自然分缕的细发丝，完整呈现服装面料纹理、剪裁褶皱与固定配饰，杜绝塑料 CG 感与过曝/死黑。',
+      '5. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
+      '6. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–260 字；negativePrompt 必须排除三视图、多视角分栏、杂乱背景、塑料肤质与手部畸变（20–70 字）。',
+      '',
+      '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
+      '{',
+      '  "intentAnalysis": "2-3句简明重构策略（保留哪些参考图身份/服装锚点、如何统一为纯灰背景单人定妆照）",',
+      '  "referenceBreakdown": [',
+      '    { "ref": "图1", "summary": "提取并采纳的核心参考特征（20-45字）" }',
+      '  ],',
+      '  "polishedPrompt": "最终可直接用于生图的完整单人正面定妆照提示词",',
+      '  "negativePrompt": "精准负向排除词"',
+      '}',
+    ].join('\n'),
+  },
+
   asset_ref_reverse: {
     id: 'asset_ref_reverse',
     group: 'asset',
@@ -950,7 +1087,9 @@ export function resolvePromptTemplate(
   }
 
   const agentAdaptation =
-    agentId !== 'default' ? getEffectiveAgentAdapter(settings, agentId).trim() : '';
+    !def.skipAgentAdapter && agentId !== 'default'
+      ? getEffectiveAgentAdapter(settings, agentId).trim()
+      : '';
 
   return {
     workItemId,

@@ -29,6 +29,7 @@ import { FloatingToast } from '../../components/FloatingToast';
 import { ModalDialog } from '../../components/ModalDialog';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
+import { toThumbUrl } from '../../utils/mediaUrl';
 import {
   buildH3OptimizationInstruction,
   cleanH3OptimizerOutput,
@@ -52,10 +53,10 @@ function buildAssetMediaUrl(
 ): string | null {
   if (!relPath) return null;
   if (source === 'global_link') {
-    return `airmedia://library/${encodeRelPath(relPath)}`;
+    return toThumbUrl(`airmedia://library/${encodeRelPath(relPath)}`);
   }
   if (!projectId) return null;
-  return `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`;
+  return toThumbUrl(`airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`);
 }
 
 export function ShotEditorView(): React.JSX.Element {

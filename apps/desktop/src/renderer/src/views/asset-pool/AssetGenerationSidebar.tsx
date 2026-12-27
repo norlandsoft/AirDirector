@@ -26,6 +26,7 @@ import {
 } from '@airdirector/shared';
 import { FloatingToast } from '../../components/FloatingToast';
 import { SelectMenu } from '../../components/SelectMenu';
+import { toThumbUrl } from '../../utils/mediaUrl';
 import { useAppStore } from '../../stores/useAppStore';
 import type { CategoryOption } from './AssetLibraryBrowser';
 import {
@@ -74,10 +75,13 @@ function buildResultMediaUrl(
   activeProjectId: string | null
 ): string | null {
   if (result.scope === 'global') {
-    return `airmedia://library/${encodeRelPath(result.relPath)}`;
+    return toThumbUrl(`airmedia://library/${encodeRelPath(result.relPath)}`, result.sha256);
   }
   if (activeProjectId) {
-    return `airmedia://project/${encodeURIComponent(activeProjectId)}/${encodeRelPath(result.relPath)}`;
+    return toThumbUrl(
+      `airmedia://project/${encodeURIComponent(activeProjectId)}/${encodeRelPath(result.relPath)}`,
+      result.sha256
+    );
   }
   return null;
 }

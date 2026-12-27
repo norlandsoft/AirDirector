@@ -37,6 +37,7 @@ import { ModalDialog } from '../../components/ModalDialog';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
+import { toThumbUrl } from '../../utils/mediaUrl';
 
 type QueueFilter = 'all' | 'pending' | 'review' | 'approved';
 type ShootEngine = 'comfyui' | 'tela';
@@ -78,14 +79,18 @@ function encodeRelPath(relPath: string): string {
 function buildAssetMediaUrl(
   relPath: string | null | undefined,
   source: 'local' | 'global_link' | undefined,
-  projectId: string | null
+  projectId: string | null,
+  sha256?: string | null
 ): string | null {
   if (!relPath) return null;
   if (source === 'global_link') {
-    return `airmedia://library/${encodeRelPath(relPath)}`;
+    return toThumbUrl(`airmedia://library/${encodeRelPath(relPath)}`, sha256);
   }
   if (!projectId) return null;
-  return `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`;
+  return toThumbUrl(
+    `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`,
+    sha256
+  );
 }
 
 export function ShootView(): React.JSX.Element {
@@ -112,6 +117,7 @@ export function ShootView(): React.JSX.Element {
   // Shot video generation & takes state (active progress lives in global useAppStore.tasks)
   const [takes, setTakes] = useState<TakeRecord[]>([]);
   const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
+  const [playingTakeId, setPlayingTakeId] = useState<string | null>(null);
   const [pendingDeleteTake, setPendingDeleteTake] = useState<TakeRecord | null>(null);
   const [deletingTakeId, setDeletingTakeId] = useState<string | null>(null);
   const [submittingShotIds, setSubmittingShotIds] = useState<string[]>([]);
@@ -607,13 +613,36 @@ export function ShootView(): React.JSX.Element {
           >
             {activeTakeVideoUrl && activeTake ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-2">
-                <video
-                  key={activeTakeVideoUrl}
-                  src={activeTakeVideoUrl}
-                  controls
-                  playsInline
-                  className="max-h-[420px] w-full rounded-xl bg-black object-contain shadow-lg"
-                />
+                {playingTakeId === activeTake.id ? (
+                  <video
+                    key={activeTakeVideoUrl}
+                    src={activeTakeVideoUrl}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="max-h-[420px] w-full rounded-xl bg-black object-contain shadow-lg"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPlayingTakeId(activeTake.id)}
+                    className="group relative flex max-h-[420px] w-full items-center justify-center overflow-hidden rounded-xl bg-black shadow-lg"
+                  >
+                    <img
+                      src={toThumbUrl(activeTakeVideoUrl, activeTake.fileSha256) ?? activeTakeVideoUrl}
+                      alt={activeTake.version}
+                      className="max-h-[420px] w-full object-contain transition duration-200 group-hover:scale-[1.01] group-hover:opacity-90"
+                    />
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/25 transition group-hover:bg-black/35">
+                      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/65 text-white shadow-xl backdrop-blur-md transition group-hover:scale-105 group-hover:bg-blue-600">
+                        <Play className="h-6 w-6 translate-x-0.5 fill-current" />
+                      </span>
+                      <span className="rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                        {isZh ? '点击播放完整视频' : 'Click to Play Full Video'}
+                      </span>
+                    </div>
+                  </button>
+                )}
                 <div className="mono flex flex-wrap items-center justify-center gap-2 text-[10px] text-slate-400">
                   <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-blue-300">
                     {activeTake.version}
@@ -678,24 +707,51 @@ export function ShootView(): React.JSX.Element {
                 {takes.map((t) => {
                   const selected = activeTake?.id === t.id;
                   const approved = activeShot?.approvedTakeId === t.id;
+                  const takeThumbUrl = activeProject?.projectId
+                    ? toThumbUrl(
+                        `airmedia://project/${encodeURIComponent(activeProject.projectId)}/${encodeRelPath(t.fileRelPath)}`,
+                        t.fileSha256
+                      )
+                    : null;
                   return (
                     <div
                       key={t.id}
-                      onClick={() => setSelectedTakeId(t.id)}
-                      className={`flex w-52 shrink-0 cursor-pointer flex-col gap-1.5 rounded-xl border p-2.5 transition ${
+                      onClick={() => {
+                        setSelectedTakeId(t.id);
+                        setPlayingTakeId(null);
+                      }}
+                      className={`flex w-52 shrink-0 cursor-pointer flex-col gap-1.5 rounded-xl border p-2 transition ${
                         selected
                           ? 'border-blue-500/60 bg-blue-500/12'
                           : 'border-white/10 bg-[#12161f] hover:border-white/20'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="mono text-xs font-semibold text-slate-100">
-                          {t.version}
-                        </span>
-                        <span className="mono text-[10px] text-slate-400">
-                          {t.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
-                        </span>
-                      </div>
+                      {takeThumbUrl && (
+                        <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black/40">
+                          <img
+                            src={takeThumbUrl}
+                            alt={t.version}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                          <span className="mono absolute top-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur">
+                            {t.version}
+                          </span>
+                          <span className="mono absolute top-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white backdrop-blur">
+                            {t.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
+                          </span>
+                        </div>
+                      )}
+                      {!takeThumbUrl && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="mono text-xs font-semibold text-slate-100">
+                            {t.version}
+                          </span>
+                          <span className="mono text-[10px] text-slate-400">
+                            {t.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
+                          </span>
+                        </div>
+                      )}
                       <div className="mono truncate text-[10px] text-slate-500" title={t.fileRelPath}>
                         {t.fileRelPath.split('/').pop()}
                       </div>

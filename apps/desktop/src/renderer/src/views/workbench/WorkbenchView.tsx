@@ -33,6 +33,7 @@ import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
+import { toThumbUrl } from '../../utils/mediaUrl';
 
 type ProjectsViewMode = 'grid' | 'list';
 const PROJECTS_VIEW_KEY = 'airdirector.homeProjectsView';
@@ -107,10 +108,10 @@ function buildShotAssetUrl(
     .map((seg) => encodeURIComponent(seg))
     .join('/');
   if (source === 'global_link') {
-    return `airmedia://library/${encoded}`;
+    return toThumbUrl(`airmedia://library/${encoded}`);
   }
   if (!projectId) return null;
-  return `airmedia://project/${encodeURIComponent(projectId)}/${encoded}`;
+  return toThumbUrl(`airmedia://project/${encodeURIComponent(projectId)}/${encoded}`);
 }
 
 function formatDisplayGroupCode(index: number, preset: PresetId): string {

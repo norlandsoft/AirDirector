@@ -131,6 +131,7 @@ import {
   writeBootstrapWorkspaceDir,
   writeJsonAtomic,
 } from '@airdirector/core';
+import { ThumbnailService, isThumbnailableMedia } from './thumbnail-service.js';
 
 function resolveAppRoot(): string {
   const candidates = [path.resolve(app.getAppPath(), '../..'), '/opt/AirDirector'];
@@ -559,7 +560,11 @@ async function performWorkstationAction(
   };
 }
 
-function streamFileWithRange(filePath: string, request: Request): Response {
+function streamFileWithRange(
+  filePath: string,
+  request: Request,
+  options?: { immutableCache?: boolean }
+): Response {
   let stat: fs.Stats;
   try {
     stat = fs.statSync(filePath);
@@ -574,6 +579,9 @@ function streamFileWithRange(filePath: string, request: Request): Response {
   const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
   const totalSize = stat.size;
   const rangeHeader = request.headers.get('range');
+  const cacheHeaders: Record<string, string> = options?.immutableCache
+    ? { 'Cache-Control': 'public, max-age=31536000, immutable' }
+    : {};
 
   if (rangeHeader) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
@@ -604,6 +612,7 @@ function streamFileWithRange(filePath: string, request: Request): Response {
         'Content-Length': String(end - start + 1),
         'Content-Range': `bytes ${start}-${end}/${totalSize}`,
         'Accept-Ranges': 'bytes',
+        ...cacheHeaders,
       },
     });
   }
@@ -617,8 +626,54 @@ function streamFileWithRange(filePath: string, request: Request): Response {
       'Content-Type': contentType,
       'Content-Length': String(totalSize),
       'Accept-Ranges': 'bytes',
+      ...cacheHeaders,
     },
   });
+}
+
+const thumbnailService = new ThumbnailService(() => getWorkspaceLayout().cacheDir);
+
+function cleanupThumbnailIfUnreferenced(sha256: string | null | undefined): void {
+  if (!sha256) return;
+  try {
+    if (getLibraryDb().getAsset(sha256)) return;
+  } catch {
+    // ignore if library db not ready
+  }
+  try {
+    if (activeProjectDb?.findProjectAssetBySha256(sha256)) return;
+  } catch {
+    // ignore
+  }
+  thumbnailService.deleteThumbnail(sha256);
+}
+
+async function serveAirMediaFile(
+  resolvedAbs: string,
+  url: URL,
+  request: Request
+): Promise<Response> {
+  const wantsThumb = url.searchParams.get('thumb') === '1';
+  if (!wantsThumb) {
+    return streamFileWithRange(resolvedAbs, request);
+  }
+
+  const shaHint = url.searchParams.get('sha');
+  if (shaHint) {
+    const cached = thumbnailService.getExistingThumbnailPath(shaHint);
+    if (cached) {
+      return streamFileWithRange(cached, request, { immutableCache: true });
+    }
+  }
+
+  if (isThumbnailableMedia(resolvedAbs)) {
+    const thumbPath = await thumbnailService.ensureThumbnail(resolvedAbs, shaHint);
+    if (thumbPath) {
+      return streamFileWithRange(thumbPath, request, { immutableCache: true });
+    }
+  }
+
+  return streamFileWithRange(resolvedAbs, request);
 }
 
 function registerAirMediaProtocol(): void {
@@ -636,7 +691,7 @@ function registerAirMediaProtocol(): void {
           getWorkspaceLayout().libraryDir,
           relPath
         );
-        return streamFileWithRange(resolvedAbs, request);
+        return await serveAirMediaFile(resolvedAbs, url, request);
       } catch {
         return new Response('Forbidden path', { status: 403 });
       }
@@ -655,7 +710,7 @@ function registerAirMediaProtocol(): void {
 
     try {
       const resolvedAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot, relPath);
-      return streamFileWithRange(resolvedAbs, request);
+      return await serveAirMediaFile(resolvedAbs, url, request);
     } catch {
       return new Response('Forbidden path', { status: 403 });
     }
@@ -961,6 +1016,7 @@ function registerIpcHandlers(): void {
       ) {
         return false;
       }
+      const targetTake = activeProjectDb.listTakesByShot(shotId).find((t) => t.id === takeId);
       const res = await activeProjectDb.deleteTake(shotId, takeId);
       if (!res.deleted) return false;
 
@@ -968,6 +1024,9 @@ function registerIpcHandlers(): void {
         const absFile = RelativePathGuard.assertDeletable(activeProjectRoot, res.fileRelPath);
         if (fs.existsSync(absFile)) {
           fs.unlinkSync(absFile);
+        }
+        if (targetTake?.fileSha256) {
+          cleanupThumbnailIfUnreferenced(targetTake.fileSha256);
         }
       }
       if (res.proxyRelPath) {
@@ -1310,7 +1369,20 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.LIBRARY_IMPORT, async (_event, rawInput: unknown) => {
     const input = ImportGlobalAssetsInputSchema.parse(rawInput);
-    return importGlobalAssets(getWorkspaceLayout().libraryDir, getLibraryDb(), input);
+    const libDir = getWorkspaceLayout().libraryDir;
+    const res = await importGlobalAssets(libDir, getLibraryDb(), input);
+    if (res.imported > 0) {
+      thumbnailService.prewarmBatch(
+        getLibraryDb()
+          .listAssets()
+          .filter((a) => a.integrityState === 'ok')
+          .map((a) => ({
+            absPath: RelativePathGuard.resolveInsideProject(libDir, a.relPath),
+            sha256: a.sha256,
+          }))
+      );
+    }
+    return res;
   });
 
   ipcMain.handle(IPC_CHANNELS.LIBRARY_UPDATE, async (_event, rawInput: unknown) => {
@@ -1321,12 +1393,16 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     IPC_CHANNELS.LIBRARY_DELETE,
     async (_event, sha256: string, deleteFile = false) => {
-      return deleteGlobalAsset(
+      const deleted = await deleteGlobalAsset(
         getWorkspaceLayout().libraryDir,
         getLibraryDb(),
         sha256,
         Boolean(deleteFile)
       );
+      if (deleted) {
+        cleanupThumbnailIfUnreferenced(sha256);
+      }
+      return deleted;
     }
   );
 
@@ -1348,14 +1424,43 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.LIBRARY_VERIFY_CHECKSUMS, async () => {
-    return verifyGlobalChecksums(getWorkspaceLayout().libraryDir, getLibraryDb());
+    const libDir = getWorkspaceLayout().libraryDir;
+    const res = await verifyGlobalChecksums(libDir, getLibraryDb());
+    const all = getLibraryDb().listAssets();
+    thumbnailService.prewarmBatch(
+      all
+        .filter((a) => a.integrityState === 'ok')
+        .map((a) => ({
+          absPath: RelativePathGuard.resolveInsideProject(libDir, a.relPath),
+          sha256: a.sha256,
+        }))
+    );
+    for (const a of all) {
+      if (a.integrityState !== 'ok') {
+        thumbnailService.deleteThumbnail(a.sha256);
+      }
+    }
+    return res;
   });
 
   ipcMain.handle(IPC_CHANNELS.LIBRARY_RELINK_OFFLINE, async (_event, rootDir: string) => {
     if (!rootDir || !path.isAbsolute(rootDir)) {
       throw new Error('Invalid relink directory.');
     }
-    return relinkGlobalOffline(getWorkspaceLayout().libraryDir, getLibraryDb(), rootDir);
+    const libDir = getWorkspaceLayout().libraryDir;
+    const res = await relinkGlobalOffline(libDir, getLibraryDb(), rootDir);
+    if (res.relinked > 0) {
+      thumbnailService.prewarmBatch(
+        getLibraryDb()
+          .listAssets()
+          .filter((a) => a.integrityState === 'ok')
+          .map((a) => ({
+            absPath: RelativePathGuard.resolveInsideProject(libDir, a.relPath),
+            sha256: a.sha256,
+          }))
+      );
+    }
+    return res;
   });
 
   ipcMain.handle(IPC_CHANNELS.LIBRARY_REVEAL_FILE, (_event, relPath: string) => {
@@ -1389,6 +1494,18 @@ function registerIpcHandlers(): void {
     }
     const input = ImportProjectAssetsInputSchema.parse(rawInput);
     const result = await importProjectAssets(activeProjectRoot, activeProjectDb, input);
+    if (result.imported > 0) {
+      const projRoot = activeProjectRoot;
+      thumbnailService.prewarmBatch(
+        activeProjectDb
+          .listProjectAssets()
+          .filter((a) => a.integrityState === 'ok')
+          .map((a) => ({
+            absPath: RelativePathGuard.resolveInsideProject(projRoot, a.relPath),
+            sha256: a.sha256,
+          }))
+      );
+    }
     mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
     return result;
   });
@@ -1417,6 +1534,7 @@ function registerIpcHandlers(): void {
       if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
         throw new Error('No active project.');
       }
+      const targetAsset = activeProjectDb.listProjectAssets().find((a) => a.id === id);
       const deleted = await deleteProjectAsset(
         activeProjectRoot,
         activeProjectDb,
@@ -1424,6 +1542,9 @@ function registerIpcHandlers(): void {
         Boolean(deleteFile)
       );
       if (deleted) {
+        if (targetAsset?.sha256) {
+          cleanupThumbnailIfUnreferenced(targetAsset.sha256);
+        }
         mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
       }
       return deleted;
@@ -1469,7 +1590,23 @@ function registerIpcHandlers(): void {
     if (!activeProjectDb || !activeProjectRoot) {
       return { total: 0, ok: 0, missing: 0, corrupted: 0 };
     }
-    return verifyProjectAssetChecksums(activeProjectRoot, activeProjectDb);
+    const projRoot = activeProjectRoot;
+    const res = await verifyProjectAssetChecksums(projRoot, activeProjectDb);
+    const all = activeProjectDb.listProjectAssets();
+    thumbnailService.prewarmBatch(
+      all
+        .filter((a) => a.integrityState === 'ok')
+        .map((a) => ({
+          absPath: RelativePathGuard.resolveInsideProject(projRoot, a.relPath),
+          sha256: a.sha256,
+        }))
+    );
+    for (const a of all) {
+      if (a.integrityState !== 'ok') {
+        cleanupThumbnailIfUnreferenced(a.sha256);
+      }
+    }
+    return res;
   });
 
   ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_RELINK_OFFLINE, async (_event, rootDir: string) => {
@@ -1479,7 +1616,20 @@ function registerIpcHandlers(): void {
     if (!rootDir || !path.isAbsolute(rootDir)) {
       throw new Error('Invalid relink directory.');
     }
-    return relinkProjectAssetsOffline(activeProjectRoot, activeProjectDb, rootDir);
+    const projRoot = activeProjectRoot;
+    const res = await relinkProjectAssetsOffline(projRoot, activeProjectDb, rootDir);
+    if (res.relinked > 0) {
+      thumbnailService.prewarmBatch(
+        activeProjectDb
+          .listProjectAssets()
+          .filter((a) => a.integrityState === 'ok')
+          .map((a) => ({
+            absPath: RelativePathGuard.resolveInsideProject(projRoot, a.relPath),
+            sha256: a.sha256,
+          }))
+      );
+    }
+    return res;
   });
 
   ipcMain.handle(IPC_CHANNELS.PROJECT_ASSETS_REVEAL_FILE, (_event, relPath: string) => {
@@ -2114,6 +2264,13 @@ function registerIpcHandlers(): void {
               costCny,
             });
 
+            void thumbnailService
+              .ensureThumbnail(
+                RelativePathGuard.resolveInsideProject(activeProjectRoot!, fileRelPath),
+                fileSha256
+              )
+              .catch(() => {});
+
             if (shot.status !== 'approved') {
               await activeProjectDb!.setShotStatus(shot.id, 'reviewing');
             }
@@ -2556,6 +2713,15 @@ function registerIpcHandlers(): void {
             if (input.scope === 'project' && activeProjectId) {
               mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
             }
+
+            const savedAbs =
+              input.scope === 'global'
+                ? RelativePathGuard.resolveInsideProject(
+                    getWorkspaceLayout().libraryDir,
+                    saved.relPath
+                  )
+                : RelativePathGuard.resolveInsideProject(activeProjectRoot!, saved.relPath);
+            void thumbnailService.ensureThumbnail(savedAbs, saved.sha256).catch(() => {});
 
             result = {
               jobId,

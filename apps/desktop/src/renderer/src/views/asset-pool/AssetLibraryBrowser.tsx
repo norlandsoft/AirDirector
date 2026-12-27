@@ -60,6 +60,7 @@ import { FloatingToast } from '../../components/FloatingToast';
 import { ModalDialog } from '../../components/ModalDialog';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
+import { toThumbUrl } from '../../utils/mediaUrl';
 import {
   AssetGenerationSidebar,
   type SidebarReferenceItem,
@@ -140,6 +141,10 @@ function buildMediaUrl(asset: NormalizedAsset, activeProjectId: string | null): 
     return `airmedia://project/${encodeURIComponent(activeProjectId)}/${encodeRelPath(asset.relPath)}`;
   }
   return null;
+}
+
+function buildThumbUrl(asset: NormalizedAsset, activeProjectId: string | null): string | null {
+  return toThumbUrl(buildMediaUrl(asset, activeProjectId), asset.sha256);
 }
 
 function parseTagInput(raw: string): string[] {
@@ -319,7 +324,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           relPath: asset.relPath,
           title: asset.title,
           fileName: asset.fileName,
-          thumbUrl: buildMediaUrl(asset, activeProject?.projectId ?? null),
+          thumbUrl: buildThumbUrl(asset, activeProject?.projectId ?? null),
         },
       ];
     });
@@ -1044,8 +1049,9 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
               {visibleAssets.map((asset) => {
-                const mediaUrl = buildMediaUrl(asset, activeProject?.projectId ?? null);
+                const thumbUrl = buildThumbUrl(asset, activeProject?.projectId ?? null);
                 const isImage = asset.mimeType.startsWith('image/');
+                const isVideo = asset.mimeType.startsWith('video/');
                 const alreadyLinkedInActive =
                   scope === 'global' &&
                   Boolean(activeProject) &&
@@ -1057,13 +1063,21 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                     onClick={() => setPreviewAsset(asset)}
                     className="flex cursor-pointer items-center gap-3 px-4 py-2.5 transition hover:bg-white/5"
                   >
-                    <div className="flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#10141c] border border-white/8">
-                      {isImage && mediaUrl ? (
-                        <img
-                          src={mediaUrl}
-                          alt={asset.title}
-                          className="h-full w-full object-cover"
-                        />
+                    <div className="relative flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#10141c] border border-white/8">
+                      {(isImage || isVideo) && thumbUrl ? (
+                        <>
+                          <img
+                            src={thumbUrl}
+                            alt={asset.title}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                          {isVideo && (
+                            <span className="absolute right-0.5 bottom-0.5 rounded bg-black/75 px-1 text-[8px] font-semibold text-white">
+                              VID
+                            </span>
+                          )}
+                        </>
                       ) : (
                         <AssetTypeIcon mimeType={asset.mimeType} fileName={asset.fileName} />
                       )}
@@ -1166,8 +1180,9 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           ) : (
             <div className={gridClassName}>
               {visibleAssets.map((asset) => {
-                const mediaUrl = buildMediaUrl(asset, activeProject?.projectId ?? null);
+                const thumbUrl = buildThumbUrl(asset, activeProject?.projectId ?? null);
                 const isImage = asset.mimeType.startsWith('image/');
+                const isVideo = asset.mimeType.startsWith('video/');
                 const alreadyLinkedInActive =
                   scope === 'global' &&
                   Boolean(activeProject) &&
@@ -1185,13 +1200,21 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   >
                     {/* Preview Area */}
                     <div className="relative aspect-video w-full overflow-hidden bg-[#0e121a]">
-                      {isImage && mediaUrl ? (
-                        <img
-                          src={mediaUrl}
-                          alt={asset.title}
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          loading="lazy"
-                        />
+                      {(isImage || isVideo) && thumbUrl ? (
+                        <>
+                          <img
+                            src={thumbUrl}
+                            alt={asset.title}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                          {isVideo && (
+                            <span className="absolute right-2 bottom-2 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-md">
+                              <Film className="h-3 w-3" />
+                              <span>{isZh ? '视频' : 'Video'}</span>
+                            </span>
+                          )}
+                        </>
                       ) : (
                         <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#141a26] to-[#0d1118] text-slate-400">
                           <AssetTypeIcon mimeType={asset.mimeType} fileName={asset.fileName} large />

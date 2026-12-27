@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ProjectAssetRecord, ShootMode, ShotReferenceAsset } from '@airdirector/shared';
+import { toThumbUrl } from '../utils/mediaUrl';
 
 const MENTION_REGEX = /@\{\{([^|}]+)\|([^}]+)\}\}/g;
 
@@ -63,10 +64,10 @@ function buildMediaUrl(
 ): string | null {
   if (!relPath) return null;
   if (source === 'global_link') {
-    return `airmedia://library/${encodeRelPath(relPath)}`;
+    return toThumbUrl(`airmedia://library/${encodeRelPath(relPath)}`);
   }
   if (!projectId) return null;
-  return `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`;
+  return toThumbUrl(`airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`);
 }
 
 function isImagePath(relPath: string, mimeType?: string): boolean {

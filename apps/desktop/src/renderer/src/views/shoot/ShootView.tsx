@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioWaveform,
   CheckCircle2,
@@ -123,6 +123,51 @@ export function ShootView(): React.JSX.Element {
   const [takes, setTakes] = useState<TakeRecord[]>([]);
   const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
   const [playingTakeId, setPlayingTakeId] = useState<string | null>(null);
+  const takesStripRef = useRef<HTMLDivElement | null>(null);
+  const [takesScrollState, setTakesScrollState] = useState({ canLeft: false, canRight: false });
+
+  const syncTakesScrollState = useCallback(() => {
+    const el = takesStripRef.current;
+    if (!el) {
+      setTakesScrollState({ canLeft: false, canRight: false });
+      return;
+    }
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    setTakesScrollState({
+      canLeft: el.scrollLeft > 2,
+      canRight: el.scrollLeft < maxScroll - 2,
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = takesStripRef.current;
+    if (!el) return;
+    syncTakesScrollState();
+    const onScroll = (): void => syncTakesScrollState();
+    const onWheel = (e: WheelEvent): void => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+        syncTakesScrollState();
+      }
+    };
+    const ro = new ResizeObserver(() => syncTakesScrollState());
+    ro.observe(el);
+    el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [takes.length, syncTakesScrollState]);
+
+  const scrollTakesBy = (deltaPx: number): void => {
+    const el = takesStripRef.current;
+    if (!el) return;
+    el.scrollBy({ left: deltaPx, behavior: 'smooth' });
+  };
   const [pendingDeleteTake, setPendingDeleteTake] = useState<TakeRecord | null>(null);
   const [deletingTakeId, setDeletingTakeId] = useState<string | null>(null);
   const [submittingShotIds, setSubmittingShotIds] = useState<string[]>([]);
@@ -687,13 +732,39 @@ export function ShootView(): React.JSX.Element {
 
           {/* Takes Strip */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold tracking-wider text-slate-400">
                 {isZh ? `已拍镜头素材 (${takes.length})` : `GENERATED TAKES (${takes.length})`}
               </span>
-              <span className="mono text-[10px] text-slate-500">
-                {savingEngine ? (isZh ? '正在保存引擎设置...' : 'Saving engine...') : '02_takes/'}
-              </span>
+              <div className="flex items-center gap-2">
+                {savingEngine && (
+                  <span className="mono text-[10px] text-slate-500">
+                    {isZh ? '正在保存引擎设置...' : 'Saving engine...'}
+                  </span>
+                )}
+                {takes.length > 0 && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={!takesScrollState.canLeft}
+                      onClick={() => scrollTakesBy(-440)}
+                      title={isZh ? '向左滚动' : 'Scroll Left'}
+                      className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[#1d222e] text-slate-300 transition hover:bg-[#242a38] hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!takesScrollState.canRight}
+                      onClick={() => scrollTakesBy(440)}
+                      title={isZh ? '向右滚动' : 'Scroll Right'}
+                      className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-[#1d222e] text-slate-300 transition hover:bg-[#242a38] hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
             {takes.length === 0 ? (
               <div
@@ -708,7 +779,10 @@ export function ShootView(): React.JSX.Element {
                 </span>
               </div>
             ) : (
-              <div className="flex gap-2 overflow-x-auto pb-1">
+              <div
+                ref={takesStripRef}
+                className="flex gap-2.5 overflow-x-auto pb-2.5 pt-0.5"
+              >
                 {takes.map((t) => {
                   const selected = activeTake?.id === t.id;
                   const approved = activeShot?.approvedTakeId === t.id;

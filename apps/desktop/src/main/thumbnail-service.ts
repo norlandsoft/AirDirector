@@ -19,7 +19,8 @@ const IMAGE_THUMB_EXTS = new Set([
 const VIDEO_THUMB_EXTS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v']);
 
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
-const THUMB_MAX_DIM = 480;
+const THUMB_CACHE_VERSION = 'v2';
+const THUMB_MAX_DIM = 1280;
 const MAX_CONCURRENT_VIDEO_THUMBS = 3;
 
 export function isThumbnailableImage(filePath: string): boolean {
@@ -35,9 +36,15 @@ export function isThumbnailableMedia(filePath: string): boolean {
 }
 
 /**
- * Resolves the SHA-256 content-addressed JPEG thumbnail path inside `<cacheDir>/thumbs/<ab>/<sha256>.jpg`.
+ * Resolves the SHA-256 content-addressed JPEG thumbnail path inside `<cacheDir>/thumbs/v2/<ab>/<sha256>.jpg`.
  */
 export function resolveThumbnailPath(cacheDir: string, sha256: string): string | null {
+  const clean = sha256.trim().toLowerCase();
+  if (!SHA256_HEX_RE.test(clean)) return null;
+  return path.join(cacheDir, 'thumbs', THUMB_CACHE_VERSION, clean.slice(0, 2), `${clean}.jpg`);
+}
+
+function resolveLegacyThumbnailPath(cacheDir: string, sha256: string): string | null {
   const clean = sha256.trim().toLowerCase();
   if (!SHA256_HEX_RE.test(clean)) return null;
   return path.join(cacheDir, 'thumbs', clean.slice(0, 2), `${clean}.jpg`);
@@ -118,17 +125,23 @@ export class ThumbnailService {
    * Removes the cached thumbnail for a SHA-256 when its main resource is deleted/orphaned.
    */
   deleteThumbnail(sha256: string): boolean {
-    const thumbPath = resolveThumbnailPath(this.getCacheDir(), sha256);
-    if (!thumbPath) return false;
-    try {
-      if (fs.existsSync(thumbPath)) {
-        fs.unlinkSync(thumbPath);
-        return true;
+    const cacheDir = this.getCacheDir();
+    const candidates = [
+      resolveThumbnailPath(cacheDir, sha256),
+      resolveLegacyThumbnailPath(cacheDir, sha256),
+    ].filter((p): p is string => Boolean(p));
+    let deleted = false;
+    for (const thumbPath of candidates) {
+      try {
+        if (fs.existsSync(thumbPath)) {
+          fs.unlinkSync(thumbPath);
+          deleted = true;
+        }
+      } catch {
+        // Best-effort cleanup
       }
-    } catch {
-      // Best-effort cleanup
     }
-    return false;
+    return deleted;
   }
 
   /**
@@ -161,7 +174,7 @@ export class ThumbnailService {
                 size.width >= size.height ? { width: THUMB_MAX_DIM } : { height: THUMB_MAX_DIM }
               )
             : img;
-        const jpegBuf = resized.toJPEG(82);
+        const jpegBuf = resized.toJPEG(86);
         if (jpegBuf.length === 0) return null;
         fs.writeFileSync(tmpPath, jpegBuf);
         fs.renameSync(tmpPath, thumbPath);
@@ -178,9 +191,9 @@ export class ThumbnailService {
             '-frames:v',
             '1',
             '-vf',
-            `scale=${THUMB_MAX_DIM}:-2:force_original_aspect_ratio=decrease`,
+            `scale='min(${THUMB_MAX_DIM},iw)':'min(${THUMB_MAX_DIM},ih)':force_original_aspect_ratio=decrease`,
             '-q:v',
-            '4',
+            '3',
             tmpPath,
           ];
           const res = await runFfmpegCommand(args, undefined, ffmpegBin);

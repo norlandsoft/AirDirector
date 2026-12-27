@@ -11,14 +11,23 @@ import {
   Film,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
+  Pause,
   Pencil,
   Play,
   RefreshCw,
+  Repeat,
   Server,
+  SkipBack,
+  SkipForward,
   SlidersHorizontal,
   Sparkles,
   Square,
+  StepBack,
+  StepForward,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   resolveShotShootMode,
@@ -122,7 +131,14 @@ export function ShootView(): React.JSX.Element {
   // Shot video generation & takes state (active progress lives in global useAppStore.tasks)
   const [takes, setTakes] = useState<TakeRecord[]>([]);
   const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
-  const [playingTakeId, setPlayingTakeId] = useState<string | null>(null);
+  const [loadedTakeId, setLoadedTakeId] = useState<string | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [videoTimeSec, setVideoTimeSec] = useState(0);
+  const [videoDurationSec, setVideoDurationSec] = useState(0);
+  const [videoLoop, setVideoLoop] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(false);
+  const monitorVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pendingAutoPlayRef = useRef(false);
   const takesStripRef = useRef<HTMLDivElement | null>(null);
   const [takesScrollState, setTakesScrollState] = useState({ canLeft: false, canRight: false });
 
@@ -357,10 +373,74 @@ export function ShootView(): React.JSX.Element {
     [takes, selectedTakeId]
   );
 
+  // Reset player state when active take changes
+  useEffect(() => {
+    setIsPlaying(false);
+    setVideoTimeSec(0);
+    setVideoDurationSec(0);
+    pendingAutoPlayRef.current = false;
+  }, [activeTake?.id]);
+
   const activeTakeVideoUrl =
     activeTake && activeProject?.projectId
       ? buildAssetMediaUrl(activeTake.fileRelPath, 'local', activeProject.projectId)
       : null;
+
+  const activeTakeLoaded = Boolean(activeTake && loadedTakeId === activeTake.id);
+
+  const handleToggleMonitorPlay = (): void => {
+    if (!activeTake || !activeTakeVideoUrl) return;
+    if (!activeTakeLoaded) {
+      pendingAutoPlayRef.current = true;
+      setLoadedTakeId(activeTake.id);
+      return;
+    }
+    const vid = monitorVideoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      void vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  };
+
+  const handleMonitorSeek = (targetSec: number): void => {
+    if (!activeTake || !activeTakeVideoUrl) return;
+    if (!activeTakeLoaded) {
+      setLoadedTakeId(activeTake.id);
+      return;
+    }
+    const vid = monitorVideoRef.current;
+    if (!vid) return;
+    const dur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : videoDurationSec;
+    const clamped = Math.max(0, Math.min(dur || 0, targetSec));
+    vid.currentTime = clamped;
+    setVideoTimeSec(clamped);
+  };
+
+  const handleMonitorFullscreen = (): void => {
+    if (!activeTake || !activeTakeVideoUrl) return;
+    if (!activeTakeLoaded) {
+      pendingAutoPlayRef.current = true;
+      setLoadedTakeId(activeTake.id);
+      return;
+    }
+    const vid = monitorVideoRef.current;
+    if (!vid) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    } else {
+      void vid.requestFullscreen?.().catch(() => {});
+    }
+  };
+
+  const formatSec = (sec: number): string => {
+    const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
+    const mins = Math.floor(safe / 60);
+    const secs = Math.floor(safe % 60);
+    const tenths = Math.floor((safe - Math.floor(safe)) * 10);
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+  };
 
   const activeIndex = activeShot ? shots.findIndex((s) => s.id === activeShot.id) : -1;
   const prevShot = activeIndex > 0 ? shots[activeIndex - 1] : null;
@@ -656,61 +736,186 @@ export function ShootView(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Generation Viewport */}
+          {/* Generation Viewport (Clean Monitor + Bottom Transport Control Bar) */}
           <div
-            className="flex min-h-[260px] flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl border p-4 text-center"
+            className="flex min-h-[280px] flex-1 flex-col overflow-hidden rounded-2xl border"
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
             {activeTakeVideoUrl && activeTake ? (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-2">
-                {playingTakeId === activeTake.id ? (
-                  <video
-                    key={activeTakeVideoUrl}
-                    src={activeTakeVideoUrl}
-                    controls
-                    autoPlay
-                    playsInline
-                    className="max-h-[420px] w-full rounded-xl bg-black object-contain shadow-lg"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setPlayingTakeId(activeTake.id)}
-                    className="group relative flex max-h-[420px] w-full items-center justify-center overflow-hidden rounded-xl bg-black shadow-lg"
-                  >
+              <>
+                {/* Pure Video / Thumbnail Frame (zero overlay controls) */}
+                <div
+                  onClick={handleToggleMonitorPlay}
+                  className="relative flex min-h-0 flex-1 cursor-pointer items-center justify-center overflow-hidden bg-black"
+                >
+                  {activeTakeLoaded ? (
+                    <video
+                      ref={monitorVideoRef}
+                      key={activeTakeVideoUrl}
+                      src={activeTakeVideoUrl}
+                      playsInline
+                      loop={videoLoop}
+                      muted={videoMuted}
+                      onLoadedMetadata={(e) => {
+                        const v = e.currentTarget;
+                        if (Number.isFinite(v.duration)) {
+                          setVideoDurationSec(v.duration);
+                        }
+                        if (pendingAutoPlayRef.current) {
+                          pendingAutoPlayRef.current = false;
+                          void v.play().catch(() => {});
+                        }
+                      }}
+                      onTimeUpdate={(e) => setVideoTimeSec(e.currentTarget.currentTime)}
+                      onPlay={() => setIsPlaying(true)}
+                      onPause={() => setIsPlaying(false)}
+                      onEnded={() => setIsPlaying(false)}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
                     <img
                       src={toThumbUrl(activeTakeVideoUrl, activeTake.fileSha256) ?? activeTakeVideoUrl}
                       alt={activeTake.version}
-                      className="max-h-[420px] w-full object-contain transition duration-200 group-hover:scale-[1.01] group-hover:opacity-90"
+                      className="max-h-full max-w-full object-contain"
                     />
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/25 transition group-hover:bg-black/35">
-                      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/65 text-white shadow-xl backdrop-blur-md transition group-hover:scale-105 group-hover:bg-blue-600">
-                        <Play className="h-6 w-6 translate-x-0.5 fill-current" />
-                      </span>
-                      <span className="rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
-                        {isZh ? '点击播放完整视频' : 'Click to Play Full Video'}
-                      </span>
-                    </div>
-                  </button>
-                )}
-                <div className="mono flex flex-wrap items-center justify-center gap-2 text-[10px] text-slate-400">
-                  <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-blue-300">
-                    {activeTake.version}
-                  </span>
-                  <span>
-                    {activeTake.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
-                  </span>
-                  <span>·</span>
-                  <span>{activeTake.fileRelPath}</span>
-                  {activeShot?.approvedTakeId === activeTake.id && (
-                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
-                      {isZh ? '已锁定采用' : 'Approved'}
-                    </span>
                   )}
                 </div>
-              </div>
+
+                {/* Slim Interactive Scrub Bar */}
+                <div
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    const dur = videoDurationSec || durationSec;
+                    handleMonitorSeek(ratio * dur);
+                  }}
+                  className="group relative h-1.5 w-full shrink-0 cursor-pointer bg-white/10 transition-all hover:h-2"
+                >
+                  <div
+                    className="h-full bg-blue-500 transition-[width] duration-75"
+                    style={{
+                      width: `${
+                        videoDurationSec > 0
+                          ? Math.min(100, (videoTimeSec / videoDurationSec) * 100)
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+
+                {/* Bottom Transport Control Bar (matches Assembly ProgramMonitor) */}
+                <div
+                  className="grid h-10 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t px-3"
+                  style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                >
+                  {/* Left: Version + Timecode */}
+                  <div className="mono flex min-w-0 items-center gap-2 text-[11px] tabular-nums">
+                    <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
+                      {activeTake.version}
+                    </span>
+                    <span className="hidden text-[10px] text-slate-400 sm:inline">
+                      {activeTake.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
+                    </span>
+                    <span className="text-slate-200">{formatSec(videoTimeSec)}</span>
+                    <span className="text-slate-500">
+                      / {formatSec(videoDurationSec || durationSec)}
+                    </span>
+                    {activeShot?.approvedTakeId === activeTake.id && (
+                      <span className="hidden rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300 lg:inline">
+                        {isZh ? '已锁定' : 'Approved'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Center: Transport Cluster */}
+                  <div className="flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleMonitorSeek(0)}
+                      title={isZh ? '跳至开头' : 'Start'}
+                      className="rounded p-1.5 text-slate-300 transition hover:bg-white/5"
+                    >
+                      <SkipBack className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMonitorSeek(Math.max(0, videoTimeSec - 1 / 24))}
+                      title={isZh ? '上一帧' : 'Prev Frame'}
+                      className="rounded p-1.5 text-slate-300 transition hover:bg-white/5"
+                    >
+                      <StepBack className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleMonitorPlay}
+                      title={isZh ? '播放 / 暂停' : 'Play / Pause'}
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-white shadow transition hover:bg-blue-500"
+                    >
+                      {isPlaying ? (
+                        <Pause className="h-3.5 w-3.5" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 translate-x-[1px]" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleMonitorSeek(
+                          Math.min(videoDurationSec || durationSec, videoTimeSec + 1 / 24)
+                        )
+                      }
+                      title={isZh ? '下一帧' : 'Next Frame'}
+                      className="rounded p-1.5 text-slate-300 transition hover:bg-white/5"
+                    >
+                      <StepForward className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMonitorSeek(videoDurationSec || durationSec)}
+                      title={isZh ? '跳至末尾' : 'End'}
+                      className="rounded p-1.5 text-slate-300 transition hover:bg-white/5"
+                    >
+                      <SkipForward className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVideoLoop((v) => !v)}
+                      title={isZh ? '循环播放' : 'Loop'}
+                      className={`rounded p-1.5 transition ${
+                        videoLoop ? 'bg-blue-500/15 text-blue-400' : 'text-slate-400 hover:bg-white/5'
+                      }`}
+                    >
+                      <Repeat className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Right: Mute + Fullscreen */}
+                  <div className="flex min-w-0 items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setVideoMuted((m) => !m)}
+                      title={videoMuted ? (isZh ? '取消静音' : 'Unmute') : isZh ? '静音' : 'Mute'}
+                      className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+                    >
+                      {videoMuted ? (
+                        <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                      ) : (
+                        <Volume2 className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleMonitorFullscreen}
+                      title={isZh ? '全屏播放' : 'Fullscreen'}
+                      className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </>
             ) : (
-              <>
+              <div className="flex flex-1 flex-col items-center justify-center p-4 text-center">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300">
                   <Play className="h-5 w-5 translate-x-0.5" />
                 </div>
@@ -726,7 +931,7 @@ export function ShootView(): React.JSX.Element {
                       ? `已承接分镜设置的首尾帧模式（${durationSec}s），在右侧选择生成引擎后即可开始拍摄。`
                       : `Using Storyboard frames setup (${durationSec}s). Pick an engine on the right to shoot.`}
                 </p>
-              </>
+              </div>
             )}
           </div>
 
@@ -797,7 +1002,6 @@ export function ShootView(): React.JSX.Element {
                       key={t.id}
                       onClick={() => {
                         setSelectedTakeId(t.id);
-                        setPlayingTakeId(null);
                       }}
                       className={`flex w-52 shrink-0 cursor-pointer flex-col gap-1.5 rounded-xl border p-2 transition ${
                         selected

@@ -705,8 +705,8 @@
       },
       "widgets_values": [
         "sol-attn",
-        1.3,
-        0.2,
+        1.2,
+        0.35,
         1,
         "",
         12288,
@@ -714,7 +714,7 @@
         "exact_kv_and_rows",
         false
       ],
-      "title": "稀疏注意力（sol-attn tau 1.3）"
+      "title": "稀疏注意力（sol-attn tau 1.2 / warmup 0.35）"
     },
     {
       "id": 177,

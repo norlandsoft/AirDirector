@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { EXPORT_PROFILES, type ExportProfileId } from '@airdirector/shared';
 
@@ -18,6 +19,19 @@ export interface FfmpegConcatOptions {
   concatListAbsPath: string;
   outputAbsPath: string;
 }
+
+export interface FfmpegAudioBalanceOptions {
+  inputAbsPath: string;
+  outputAbsPath: string;
+}
+
+/**
+ * Default H3 take audio filter chain:
+ * Gently tames sudden high vocal peaks (above -22 dB) without lifting low-level
+ * room tone / silent-shot noise floors (makeup=1, no loudnorm gain-up).
+ */
+export const DEFAULT_TAKE_AUDIO_BALANCE_FILTER =
+  'acompressor=threshold=-22dB:ratio=2.5:attack=15:release=180:knee=6:makeup=1,alimiter=limit=-8dB:attack=5:release=80:level=disabled';
 
 /**
  * Builds parameter-array args for 720p H.264 proxy generation (4 Mbps, short GOP -g 15).
@@ -101,6 +115,76 @@ export function buildConcatArgs(opts: FfmpegConcatOptions): string[] {
     'copy',
     opts.outputAbsPath,
   ];
+}
+
+/**
+ * Builds parameter-array args for lossless-video (`-c:v copy`) audio dynamic peak-taming
+ * while preserving MP4 custom metadata tags (including ComfyUI workflow/prompt metadata).
+ */
+export function buildTakeAudioBalanceArgs(opts: FfmpegAudioBalanceOptions): string[] {
+  return [
+    '-y',
+    '-i',
+    opts.inputAbsPath,
+    '-map',
+    '0:v:0',
+    '-map',
+    '0:a:0',
+    '-map_metadata',
+    '0',
+    '-c:v',
+    'copy',
+    '-af',
+    DEFAULT_TAKE_AUDIO_BALANCE_FILTER,
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-movflags',
+    '+use_metadata_tags+faststart',
+    opts.outputAbsPath,
+  ];
+}
+
+/**
+ * Applies gentle audio peak-taming in place on a freshly saved MP4 take using a sibling temp file.
+ * Video stream and embedded MP4 tags are preserved losslessly; if ffmpeg is unavailable or the clip
+ * has no audio stream, falls back cleanly without modifying the original file.
+ */
+export async function balanceTakeAudioFile(
+  fileAbsPath: string,
+  signal?: AbortSignal,
+  executable = 'ffmpeg'
+): Promise<{ balanced: boolean; reason?: string }> {
+  if (!fileAbsPath.toLowerCase().endsWith('.mp4')) {
+    return { balanced: false, reason: 'non-mp4' };
+  }
+  const tmpOut = `${fileAbsPath}.bal_${Date.now()}.mp4`;
+  try {
+    const args = buildTakeAudioBalanceArgs({
+      inputAbsPath: fileAbsPath,
+      outputAbsPath: tmpOut,
+    });
+    const res = await runFfmpegCommand(args, signal, executable);
+    if (res.exitCode === 0 && fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) {
+      fs.renameSync(tmpOut, fileAbsPath);
+      return { balanced: true };
+    }
+    return { balanced: false, reason: `ffmpeg exit ${res.exitCode}` };
+  } catch (err) {
+    return {
+      balanced: false,
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    try {
+      if (fs.existsSync(tmpOut)) {
+        fs.rmSync(tmpOut, { force: true });
+      }
+    } catch {
+      // ignore temp cleanup failure
+    }
+  }
 }
 
 export interface RunFfmpegResult {

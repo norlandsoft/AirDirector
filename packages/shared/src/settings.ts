@@ -620,7 +620,7 @@ export const AgentCliRunRequestSchema = z.object({
   prompt: z.string().trim().min(1, '任务指令不能为空').max(64000),
   cwd: z.string().trim().min(1).max(1024).optional(),
   timeoutSec: z.number().int().min(5).max(1800).optional(),
-  referenceFiles: z.array(AgentCliReferenceFileSchema).max(6).optional(),
+  referenceFiles: z.array(AgentCliReferenceFileSchema).max(9).optional(),
 });
 
 export type AgentCliRunRequest = z.input<typeof AgentCliRunRequestSchema>;

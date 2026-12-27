@@ -46,6 +46,9 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
     assert.equal(built.workflow['276'], undefined);
     assert.equal(built.workflow['901']?.class_type, 'MiniMaxChunkFeedForward');
     assert.equal(built.workflow['253'].inputs.filename_prefix, 'ad_v78_test');
+    assert.equal(built.workflow['229'].inputs.strength_model, 0.88);
+    assert.equal(built.workflow['168'].inputs['selection.tau'], 1.2);
+    assert.equal(built.workflow['168'].inputs.start_percent, 0.35);
 
     // Verify no dangling links to deleted nodes
     for (const node of Object.values(built.workflow)) {

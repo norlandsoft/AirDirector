@@ -79,6 +79,7 @@ import {
   GlobalTaskRegistry,
   GpuJobScheduler,
   TelaEngineAdapter,
+  balanceTakeAudioFile,
   buildA02Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
   buildShotVideoWorkflow,
@@ -2261,15 +2262,13 @@ function registerIpcHandlers(): void {
               };
             }
 
-            const fileSha256 = crypto.createHash('sha256').update(videoBuffer).digest('hex');
-
             emitShootProgress({
               jobId,
               shotId: shot.id,
               workflowId,
               stage: 'saving',
               percent: 94,
-              message: '正在落盘至 02_takes 并登记版本…',
+              message: '正在落盘至 02_takes、均衡音轨并登记版本…',
             });
 
             const existingTakes = activeProjectDb!.listTakesByShot(shot.id);
@@ -2284,6 +2283,15 @@ function registerIpcHandlers(): void {
             const absOut = RelativePathGuard.resolveInsideProject(activeProjectRoot!, fileRelPath);
             fs.mkdirSync(path.dirname(absOut), { recursive: true });
             fs.writeFileSync(absOut, videoBuffer);
+
+            const audioBalance = await balanceTakeAudioFile(absOut, controller.signal).catch(
+              () => ({ balanced: false })
+            );
+            if (audioBalance.balanced) {
+              paramsMeta.audioBalanced = true;
+            }
+            const finalBuffer = audioBalance.balanced ? fs.readFileSync(absOut) : videoBuffer;
+            const fileSha256 = crypto.createHash('sha256').update(finalBuffer).digest('hex');
 
             const recipeHash = crypto
               .createHash('sha256')
@@ -3459,7 +3467,7 @@ end tell`;
           req.prompt,
           '',
           '[ATTACHED_REFERENCE_IMAGE_FILES]',
-          '请优先读取以下本地参考图文件以获取真实视觉内容（若当前工具支持读取图片）：',
+          '请务必先实际读取以下本地参考图文件以获取真实视觉内容（包括真实色温/光照方向、人物外貌服装与配饰、家具与空间地标、是否三视图等）；若当前工具支持看图，必须以图片真实视觉为准，避免盲猜导致图文光色或布局冲突：',
           ...resolvedLines,
         ].join('\n');
       }

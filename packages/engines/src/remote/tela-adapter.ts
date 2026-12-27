@@ -96,7 +96,7 @@ export interface BuildTelaShotVideoRequestOptions {
   loras?: string[];
   /** Enable Spark sparse attention (default `'on'`). */
   spark?: 'on' | 'off';
-  /** Dense-attention warmup fraction before Spark kicks in (default `0.2`, matching V78/V80). */
+  /** Dense-attention warmup fraction before Spark kicks in (default `0.35`, matching V78/V80). */
   sparkWarmup?: number;
   /** Optional Spectral Tracing acceleration (`'off' | 'on' | 'speed'`; disabled when split latent-upscaler is active). */
   spectral?: 'off' | 'on' | 'speed';
@@ -152,7 +152,7 @@ interface TelaTurboLoraRecipe {
 const REF2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
   {
     file: 'minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
-    strength: 1.0,
+    strength: 0.88,
     sampler: 'euler',
     steps: 8,
     shift: '6/3',
@@ -418,7 +418,7 @@ export function buildTelaShotVideoRequest(
     options.loras
   );
   const spark = options.spark ?? 'on';
-  const sparkWarmup = options.sparkWarmup ?? 0.2;
+  const sparkWarmup = options.sparkWarmup ?? 0.35;
   const crf = options.crf ?? 12;
 
   // Resolve 2-stage 3D latent upscaler (V78/V80 1080p parity: 960x544 -> 1920x1088)

@@ -4,6 +4,7 @@ import {
   buildChapterSegmentArgs,
   buildConcatArgs,
   buildProxyArgs,
+  buildTakeAudioBalanceArgs,
 } from '../dist/index.js';
 
 describe('FFmpeg parameter-array builders', () => {
@@ -54,5 +55,20 @@ describe('FFmpeg parameter-array builders', () => {
       'copy',
       '/tmp/out.mp4',
     ]);
+  });
+
+  it('builds lossless-video audio peak-taming args preserving MP4 metadata tags', () => {
+    const args = buildTakeAudioBalanceArgs({
+      inputAbsPath: '/tmp/take.mp4',
+      outputAbsPath: '/tmp/take_bal.mp4',
+    });
+    assert.ok(args.includes('-c:v'));
+    assert.equal(args[args.indexOf('-c:v') + 1], 'copy');
+    assert.ok(args.includes('-map_metadata'));
+    assert.equal(args[args.indexOf('-movflags') + 1], '+use_metadata_tags+faststart');
+    const af = args[args.indexOf('-af') + 1];
+    assert.ok(af.includes('acompressor='));
+    assert.ok(af.includes('alimiter='));
+    assert.equal(args.at(-1), '/tmp/take_bal.mp4');
   });
 });

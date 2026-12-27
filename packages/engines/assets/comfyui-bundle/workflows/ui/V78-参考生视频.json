@@ -644,8 +644,8 @@
       },
       "widgets_values": [
         "sol-attn",
-        1.3,
-        0.2,
+        1.2,
+        0.35,
         1,
         "",
         12288,
@@ -653,7 +653,7 @@
         "exact_kv_and_rows",
         false
       ],
-      "title": "稀疏注意力（sol-attn tau 1.3）"
+      "title": "稀疏注意力（sol-attn tau 1.2 / warmup 0.35）"
     },
     {
       "id": 207,
@@ -825,9 +825,9 @@
       },
       "widgets_values": [
         "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
-        1
+        0.88
       ],
-      "title": "LoRA · Ref2V Turbo 8step 768p（1.0）"
+      "title": "LoRA · Ref2V Turbo 8step 768p（0.88）"
     },
     {
       "id": 235,

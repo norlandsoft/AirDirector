@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   AudioWaveform,
   Check,
@@ -9,10 +10,12 @@ import {
   FileText,
   FolderOpen,
   ImagePlus,
+  Info,
   Loader2,
   Save,
   Search,
   Sliders,
+  Sparkles,
   Square,
   Undo2,
   Wand2,
@@ -31,8 +34,10 @@ import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
 import { toThumbUrl } from '../../utils/mediaUrl';
 import {
+  analyzeShotReferences,
   buildH3OptimizationInstruction,
   cleanH3OptimizerOutput,
+  collectOptimizationReferenceFiles,
   hydrateH3PromptChips,
   validateH3PromptStructure,
 } from './h3PromptOptimizer';
@@ -113,6 +118,7 @@ export function ShotEditorView(): React.JSX.Element {
   const [optimizing, setOptimizing] = useState(false);
   const [optimizeRunId, setOptimizeRunId] = useState<string | null>(null);
   const [originalPrompt, setOriginalPrompt] = useState<string | null>(null);
+  const [extraDirection, setExtraDirection] = useState('');
   const [optimizeFeedback, setOptimizeFeedback] = useState<{
     tone: 'ok' | 'warn' | 'error';
     text: string;
@@ -149,6 +155,7 @@ export function ShotEditorView(): React.JSX.Element {
     setEndFrameSource(b.endFrameSource ?? 'local');
     setReferenceAssets(b.referenceAssets ?? []);
     setOriginalPrompt(typeof b.originalPrompt === 'string' ? b.originalPrompt : null);
+    setExtraDirection('');
     setDirty(false);
     setSaveNotice(null);
     setOptimizeFeedback(null);
@@ -411,6 +418,14 @@ export function ShotEditorView(): React.JSX.Element {
 
     try {
       const scriptExcerpt = await loadScriptExcerptForChapter();
+      const referenceFiles = collectOptimizationReferenceFiles({
+        shootMode,
+        referenceAssets,
+        startFrameRelPath,
+        startFrameSource,
+        endFrameRelPath,
+        endFrameSource,
+      });
       const instruction = buildH3OptimizationInstruction({
         project: activeProject,
         chapter: activeChapter,
@@ -425,7 +440,10 @@ export function ShotEditorView(): React.JSX.Element {
         referenceAssets,
         projectAssets: allProjectAssets,
         startFrameRelPath,
+        startFrameSource,
         endFrameRelPath,
+        endFrameSource,
+        extraDirection: extraDirection.trim() || undefined,
         isZh,
       });
 
@@ -433,6 +451,7 @@ export function ShotEditorView(): React.JSX.Element {
         runId,
         prompt: instruction,
         timeoutSec: 120,
+        ...(referenceFiles.length > 0 ? { referenceFiles } : {}),
       });
 
       if (res.cancelled) return;
@@ -451,7 +470,9 @@ export function ShotEditorView(): React.JSX.Element {
         throw new Error(isZh ? '智能体未返回有效提示词内容。' : 'Agent returned empty output.');
       }
 
-      const validation = validateH3PromptStructure(cleaned, shootMode);
+      const validation = validateH3PromptStructure(cleaned, shootMode, {
+        boundImageCount: referenceFiles.length,
+      });
       const hydrated = hydrateH3PromptChips(cleaned, shootMode, referenceAssets, isZh);
 
       // Preserve the very first hand-written prompt across repeated AI optimizations & saves
@@ -463,8 +484,8 @@ export function ShotEditorView(): React.JSX.Element {
         setOptimizeFeedback({
           tone: 'ok',
           text: isZh
-            ? `已按 MiniMax-H3 影视级规范优化（含 ${durationSec}s 逐秒时间轴、运镜、光影与声景设计），请检查后点击「保存」。`
-            : `Optimized to MiniMax-H3 cinematic format with ${durationSec}s timeline. Review and click Save.`,
+            ? `已结合 ${referenceFiles.length} 张参考图视觉内容按影视级规范优化（含 ${durationSec}s 逐秒时间轴与防穿帮约束），请检查后点击「保存」。`
+            : `Optimized with ${referenceFiles.length} visual reference(s) and ${durationSec}s timeline. Review and click Save.`,
         });
       } else {
         const notes: string[] = [];
@@ -473,6 +494,13 @@ export function ShotEditorView(): React.JSX.Element {
             isZh
               ? `缺少段：${validation.missingSections.join(', ')}`
               : `Missing: ${validation.missingSections.join(', ')}`
+          );
+        }
+        if (validation.outOfRangePictureTags.length > 0) {
+          notes.push(
+            isZh
+              ? `存在未绑定的图片引用：${validation.outOfRangePictureTags.map((n) => `图片${n}`).join('、')}`
+              : `Unbound picture refs: ${validation.outOfRangePictureTags.map((n) => `Picture ${n}`).join(', ')}`
           );
         }
         if (!validation.hasTimeline) {
@@ -506,6 +534,14 @@ export function ShotEditorView(): React.JSX.Element {
     });
     setDirty(true);
   };
+
+  const referenceDiagnostics = analyzeShotReferences({
+    shootMode,
+    referenceAssets,
+    projectAssets: allProjectAssets,
+    chapterContinuityNote: activeChapter?.continuityNote,
+    shotLightingNote: shot?.brief?.lighting,
+  });
 
   const startPreviewUrl = buildAssetMediaUrl(
     startFrameRelPath,
@@ -872,6 +908,69 @@ export function ShotEditorView(): React.JSX.Element {
               </div>
             </div>
           </div>
+
+          {/* AI Prompt Optimization Refinement Note */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400">
+              <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+              <span>{isZh ? 'AI 优化定向微调（可选）' : 'AI OPTIMIZE DIRECTION'}</span>
+            </div>
+            <div
+              className="space-y-2 rounded-xl border p-3"
+              style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+            >
+              <textarea
+                rows={3}
+                value={extraDirection}
+                onChange={(e) => setExtraDirection(e.target.value)}
+                placeholder={
+                  isZh
+                    ? '例如：更靠左侧蓝抱枕坐下、保持客厅原有暖光、双手空持不拿物件、前 3 秒完成落座…'
+                    : 'e.g., Sit clearly on screen-left near the blue pillow, preserve warm room light, empty hands, finish sitting by 3s...'
+                }
+                className="w-full resize-none rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-2 text-[11px] leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
+              />
+              <p className="text-[10px] leading-relaxed text-slate-500">
+                {isZh
+                  ? '点击「AI 优化提示词」时会自动附带已绑定的参考图文件供智能体看图对齐光影、站位与防穿帮约束。'
+                  : 'Attached reference images are automatically inspected during AI prompt optimization to align lighting, blocking, and hand-artifact guardrails.'}
+              </p>
+            </div>
+          </div>
+
+          {/* Reference Image Pre-flight Diagnostics */}
+          {referenceDiagnostics.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400">
+                <Info className="h-3.5 w-3.5 text-sky-400" />
+                <span>{isZh ? '参考图质量提示' : 'REFERENCE PRE-FLIGHT'}</span>
+              </div>
+              <div className="space-y-2">
+                {referenceDiagnostics.map((item) => (
+                  <div
+                    key={item.code}
+                    className={`rounded-xl border p-3 text-[11px] leading-relaxed ${
+                      item.severity === 'warn'
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                        : 'border-sky-500/25 bg-sky-500/8 text-slate-200'
+                    }`}
+                  >
+                    <div className="mb-1 flex items-center gap-1.5 font-medium">
+                      {item.severity === 'warn' ? (
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      ) : (
+                        <Info className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                      )}
+                      <span>{isZh ? item.titleZh : item.titleEn}</span>
+                    </div>
+                    <p className="text-[10px] opacity-85">
+                      {isZh ? item.detailZh : item.detailEn}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </aside>
       </div>
 

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clapperboard,
   Cpu,
+  Download,
   FileText,
   Film,
   Image as ImageIcon,
@@ -197,6 +198,10 @@ export function ShootView(): React.JSX.Element {
   };
   const [pendingDeleteTake, setPendingDeleteTake] = useState<TakeRecord | null>(null);
   const [deletingTakeId, setDeletingTakeId] = useState<string | null>(null);
+  const [downloadingTake, setDownloadingTake] = useState(false);
+  const [downloadToast, setDownloadToast] = useState<{ tone: 'ok' | 'err'; text: string } | null>(
+    null
+  );
   const [submittingShotIds, setSubmittingShotIds] = useState<string[]>([]);
   const [shootErrorByShotId, setShootErrorByShotId] = useState<Record<string, string>>({});
 
@@ -438,6 +443,30 @@ export function ShootView(): React.JSX.Element {
     const target = monitorContainerRef.current ?? monitorVideoRef.current;
     if (target?.requestFullscreen) {
       void target.requestFullscreen().catch(() => {});
+    }
+  };
+
+  const handleDownloadActiveTake = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !activeShot || !activeTake || downloadingTake) return;
+    setDownloadingTake(true);
+    try {
+      const res = await bridge.downloadTake(activeShot.id, activeTake.id);
+      if (res.saved) {
+        setDownloadToast({
+          tone: 'ok',
+          text: isZh ? '视频已保存到本地' : 'Video saved locally',
+        });
+      } else if (res.error) {
+        setDownloadToast({ tone: 'err', text: res.error });
+      }
+    } catch (err) {
+      setDownloadToast({
+        tone: 'err',
+        text: err instanceof Error ? err.message : isZh ? '保存失败' : 'Download failed',
+      });
+    } finally {
+      setDownloadingTake(false);
     }
   };
 
@@ -908,8 +937,17 @@ export function ShootView(): React.JSX.Element {
                     </button>
                   </div>
 
-                  {/* Right: Mute + Fullscreen */}
+                  {/* Right: Download + Mute + Fullscreen */}
                   <div className="flex min-w-0 items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      disabled={downloadingTake}
+                      onClick={() => void handleDownloadActiveTake()}
+                      title={isZh ? '下载视频到本地' : 'Download Video'}
+                      className="rounded p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-slate-200 disabled:opacity-40"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => setVideoMuted((m) => !m)}
@@ -1395,8 +1433,14 @@ export function ShootView(): React.JSX.Element {
 
           <div className="mt-auto space-y-2 pt-1">
             <FloatingToast
-              message={shootError ? { tone: 'err', text: shootError } : null}
+              message={
+                downloadToast ?? (shootError ? { tone: 'err', text: shootError } : null)
+              }
               onDismiss={() => {
+                if (downloadToast) {
+                  setDownloadToast(null);
+                  return;
+                }
                 if (!activeShotId) return;
                 setShootErrorByShotId((prev) => {
                   const next = { ...prev };

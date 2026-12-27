@@ -36,6 +36,8 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.TAKE_APPROVE, shotId, takeId),
   deleteTake: (shotId, takeId) =>
     ipcRenderer.invoke(IPC_CHANNELS.TAKE_DELETE, shotId, takeId),
+  downloadTake: (shotId, takeId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TAKE_DOWNLOAD, shotId, takeId),
   generateShotVideo: (input) => ipcRenderer.invoke(IPC_CHANNELS.SHOOT_GENERATE_SHOT, input),
   cancelShotGeneration: (jobId) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHOOT_CANCEL_GENERATION, jobId),

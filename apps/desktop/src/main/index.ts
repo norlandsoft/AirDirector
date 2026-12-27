@@ -1047,6 +1047,62 @@ function registerIpcHandlers(): void {
     }
   );
 
+  ipcMain.handle(
+    IPC_CHANNELS.TAKE_DOWNLOAD,
+    async (_e, shotId: unknown, takeId: unknown) => {
+      if (
+        !activeProjectDb ||
+        !activeProjectRoot ||
+        typeof shotId !== 'string' ||
+        typeof takeId !== 'string'
+      ) {
+        return { saved: false, error: '当前没有打开的项目或参数无效' };
+      }
+      const targetTake = activeProjectDb.listTakesByShot(shotId).find((t) => t.id === takeId);
+      if (!targetTake) {
+        return { saved: false, error: '未找到对应的视频片段' };
+      }
+      let absFile: string;
+      try {
+        absFile = RelativePathGuard.resolveInsideProject(
+          activeProjectRoot,
+          targetTake.fileRelPath
+        );
+      } catch {
+        return { saved: false, error: '视频文件路径不合法' };
+      }
+      if (!fs.existsSync(absFile)) {
+        return { saved: false, error: '本地视频文件不存在' };
+      }
+      const baseName = path.basename(absFile);
+      const ext = path.extname(baseName).replace(/^\./, '').toLowerCase() || 'mp4';
+      const defaultDir = app.getPath('downloads');
+      const saveOptions: Electron.SaveDialogOptions = {
+        title: '保存视频到本地',
+        defaultPath: path.join(defaultDir, baseName),
+        filters: [
+          { name: 'Video', extensions: [ext, 'mp4', 'mov', 'webm'] },
+          { name: 'All Files', extensions: ['*'] },
+        ],
+      };
+      const saveRes = mainWindow
+        ? await dialog.showSaveDialog(mainWindow, saveOptions)
+        : await dialog.showSaveDialog(saveOptions);
+      if (saveRes.canceled || !saveRes.filePath) {
+        return { saved: false };
+      }
+      try {
+        await fs.promises.copyFile(absFile, saveRes.filePath);
+        return { saved: true, filePath: saveRes.filePath };
+      } catch (err) {
+        return {
+          saved: false,
+          error: err instanceof Error ? err.message : '保存视频失败',
+        };
+      }
+    }
+  );
+
   ipcMain.handle(IPC_CHANNELS.EDIT_TIMELINE_GET, () => {
     if (!activeProjectRoot) return null;
     try {

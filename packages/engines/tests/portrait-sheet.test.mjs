@@ -6,6 +6,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   detectPortraitSheetLayout,
+  measureStudioSubjectBounds,
   planPortraitSheetExpansion,
   rewriteH3PromptForExpandedSheets,
   shiftImageReferenceTokens,
@@ -25,6 +26,70 @@ function makeSolidPng(color, w, h) {
       'lavfi',
       '-i',
       `color=c=${color}:s=${w}x${h}`,
+      '-frames:v',
+      '1',
+      file,
+    ]);
+    return fs.readFileSync(file);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Generates a synthetic studio full-body figure on `#dcdcdc` backdrop spanning exact `[topY..bottomY]`
+ * with high-contrast alternating bars in both the face region (top ~7% of body height) and the torso
+ * region (middle of body) so tests can verify uniform height alignment AND selective face Gaussian blur.
+ */
+function makeSyntheticStudioFigurePng(w, h, topY, bottomY, options = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-test-fig-'));
+  const file = path.join(dir, 'fig.png');
+  const bodyH = bottomY - topY;
+  const cx = Math.round(w * (options.centerXRatio ?? 0.5));
+  const headH = Math.round(bodyH * 0.14);
+  const headW = Math.round(bodyH * 0.09);
+  const torsoW = Math.round(bodyH * 0.22);
+  const legsW = Math.round(bodyH * 0.14);
+  const torsoTop = topY + headH;
+  const torsoH = Math.round(bodyH * 0.42);
+  const legsTop = torsoTop + torsoH;
+  const legsH = bottomY - legsTop;
+
+  const draws = [
+    // Head / face base silhouette
+    `drawbox=x=${cx - Math.round(headW / 2)}:y=${topY}:w=${headW}:h=${headH}:color=0x303030:t=fill`,
+    // Torso silhouette
+    `drawbox=x=${cx - Math.round(torsoW / 2)}:y=${torsoTop}:w=${torsoW}:h=${torsoH}:color=0x222222:t=fill`,
+    // Legs + shoes silhouette down to bottomY
+    `drawbox=x=${cx - Math.round(legsW / 2)}:y=${legsTop}:w=${legsW}:h=${legsH}:color=0x3a3a3a:t=fill`,
+  ];
+
+  if (options.stripedFaceAndTorso) {
+    // High-contrast vertical stripes inside the face region (should be blurred out!)
+    const faceY = topY + Math.round(bodyH * 0.035);
+    const faceH = Math.round(bodyH * 0.075);
+    for (let sx = -32; sx <= 28; sx += 12) {
+      draws.push(`drawbox=x=${cx + sx}:y=${faceY}:w=6:h=${faceH}:color=0xf8f8f8:t=fill`);
+    }
+    // High-contrast vertical stripes inside the torso region (must remain razor-sharp!)
+    const stripeY = torsoTop + Math.round(torsoH * 0.25);
+    const stripeH = Math.round(torsoH * 0.4);
+    for (let sx = -60; sx <= 54; sx += 12) {
+      draws.push(`drawbox=x=${cx + sx}:y=${stripeY}:w=6:h=${stripeH}:color=0xf8f8f8:t=fill`);
+    }
+  }
+
+  try {
+    execFileSync('/opt/homebrew/bin/ffmpeg', [
+      '-y',
+      '-loglevel',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=0xdcdcdc:s=${w}x${h}`,
+      '-vf',
+      draws.join(','),
       '-frames:v',
       '1',
       file,
@@ -82,7 +147,38 @@ function samplePixelRgb(buf, x, y) {
   }
 }
 
-describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, splitting & H3 prompt rewriting', () => {
+function measureLumaRange(buf, x, y, w, h) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-rng-'));
+  const file = path.join(dir, 'in.jpg');
+  try {
+    fs.writeFileSync(file, buf);
+    const raw = execFileSync('/opt/homebrew/bin/ffmpeg', [
+      '-v',
+      'error',
+      '-i',
+      file,
+      '-vf',
+      `crop=${w}:${h}:${x}:${y}`,
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'gray',
+      '-',
+    ]);
+    let min = 255;
+    let max = 0;
+    for (let i = 0; i < raw.length; i += 1) {
+      const v = raw[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    return max - min;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, alignment, face blur, splitting & H3 rewriting', () => {
   it('shifts user reference tokens accurately when prepending generated anchors', () => {
     const raw = '保持图1人脸与发型，身穿图2米白衬衫，佩戴图片3金色腕表与<image4>耳坠';
     assert.equal(
@@ -135,7 +231,7 @@ describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, splitting & H3 prompt rewr
   it('rewrites zone-aware H3 prompts cleanly for expanded 4:3:3 3-zone and 2-zone slots', () => {
     const prompt = [
       'subject_definitions:',
-      '<Subject 1>: Woman from <Picture 1>. LEFT ZONE of <Picture 1> chest-up; CENTER ZONE of <Picture 1> headless front; RIGHT ZONE of <Picture 1> full back.',
+      '<Subject 1>: Woman from <Picture 1>. LEFT ZONE of <Picture 1> chest-up; CENTER ZONE of <Picture 1> masked front; RIGHT ZONE of <Picture 1> full back.',
       '<Subject 2>: Office from <Picture 2>.',
       'retention_analysis:',
       '<Picture 1>: fully_preserved',
@@ -145,7 +241,7 @@ describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, splitting & H3 prompt rewr
     const planAll3 = planPortraitSheetExpansion([true, false]);
     const rewrittenAll3 = rewriteH3PromptForExpandedSheets(prompt, planAll3);
     assert.match(rewrittenAll3, /<Picture 1> \(front chest-up close-up\)/);
-    assert.match(rewrittenAll3, /<Picture 2> \(full-body front, neck down\)/);
+    assert.match(rewrittenAll3, /<Picture 2> \(full-body front outfit, face masked\)/);
     assert.match(rewrittenAll3, /<Picture 3> \(full-body back\)/);
     assert.match(rewrittenAll3, /Office from <Picture 4>/);
     assert.match(
@@ -156,7 +252,7 @@ describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, splitting & H3 prompt rewr
     const planPair2 = planPortraitSheetExpansion([true, true, false]);
     const rewrittenPair2 = rewriteH3PromptForExpandedSheets(prompt, planPair2);
     assert.match(rewrittenPair2, /<Picture 1> \(front chest-up close-up\)/);
-    assert.match(rewrittenPair2, /<Picture 2> \(full-body front, neck down\)/);
+    assert.match(rewrittenPair2, /<Picture 2> \(full-body front outfit, face masked\)/);
     assert.match(rewrittenPair2, /<Picture 1> and <Picture 2> full back/);
   });
 
@@ -186,17 +282,17 @@ describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, splitting & H3 prompt rewr
     const all3 = await splitPortraitSheet4kZones(sheet, 'all3');
     assert.equal(all3.length, 3);
     assert.equal(all3[0].role, 'chest_closeup');
-    assert.equal(all3[1].role, 'full_body_front_headless');
+    assert.equal(all3[1].role, 'full_body_front_masked');
     assert.equal(all3[2].role, 'full_body_back');
     assert.deepEqual(probeSize(all3[0].data), { w: 1216, h: 1712 });
     assert.deepEqual(probeSize(all3[1].data), { w: 1024, h: 1920 });
     assert.deepEqual(probeSize(all3[2].data), { w: 1024, h: 1920 });
 
-    // Golden Pair (pair2) selects Left Chest-Up + Center Headless Full-Body Front
+    // Golden Pair (pair2) selects Left Chest-Up + Center Full-Body Front (face masked)
     const pair2 = await splitPortraitSheet4kZones(sheet, 'pair2');
     assert.equal(pair2.length, 2);
     assert.equal(pair2[0].role, 'chest_closeup');
-    assert.equal(pair2[1].role, 'full_body_front_headless');
+    assert.equal(pair2[1].role, 'full_body_front_masked');
     assert.deepEqual(probeSize(pair2[0].data), { w: 1216, h: 1712 });
     assert.deepEqual(probeSize(pair2[1].data), { w: 1024, h: 1920 });
 
@@ -211,5 +307,66 @@ describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, splitting & H3 prompt rewr
     assert.deepEqual(probeSize(legacyAll3[0].data), { w: 1152, h: 1728 });
     assert.deepEqual(probeSize(legacyAll3[1].data), { w: 1080, h: 1920 });
     assert.deepEqual(probeSize(legacyAll3[2].data), { w: 1080, h: 1920 });
+  });
+
+  it('aligns front & back full-body panels to uniform height and applies selective Gaussian blur mask to front face', async () => {
+    const left = makeSolidPng('0xdcdcdc', 1248, 1664);
+    // Front figure taller & higher (y=90..1830, h=1740), Back figure shorter & lower (y=360..1620, h=1260)
+    const frontFig = makeSyntheticStudioFigurePng(1080, 1920, 90, 1830, {
+      stripedFaceAndTorso: true,
+    });
+    const backFig = makeSyntheticStudioFigurePng(1080, 1920, 360, 1620, {
+      centerXRatio: 0.56,
+    });
+
+    const sheet = await stitchPortraitSheet4k({
+      leftCloseup: left,
+      centerFullFront: frontFig,
+      rightFullBack: backFig,
+    });
+    assert.deepEqual(probeSize(sheet), { w: 3840, h: 2160 });
+
+    // Split back into panels and verify BOTH front & back subjects now share uniform vertical bounds
+    const panels = await splitPortraitSheet4kZones(sheet, 'all3');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-align-check-'));
+    try {
+      const centerFile = path.join(dir, 'center.jpg');
+      const rightFile = path.join(dir, 'right.jpg');
+      fs.writeFileSync(centerFile, panels[1].data);
+      fs.writeFileSync(rightFile, panels[2].data);
+
+      const centerBounds = await measureStudioSubjectBounds(centerFile);
+      const rightBounds = await measureStudioSubjectBounds(rightFile);
+      assert.ok(centerBounds, 'Expected center figure bounds');
+      assert.ok(rightBounds, 'Expected right figure bounds');
+
+      // Both head top and shoe bottom must align closely (originally differed by 270px and 210px!)
+      assert.ok(
+        Math.abs(centerBounds.topY - rightBounds.topY) <= 24,
+        `Front topY (${centerBounds.topY}) and Back topY (${rightBounds.topY}) should match closely`
+      );
+      assert.ok(
+        Math.abs(centerBounds.bottomY - rightBounds.bottomY) <= 24,
+        `Front bottomY (${centerBounds.bottomY}) and Back bottomY (${rightBounds.bottomY}) should match closely`
+      );
+      // Both figures horizontally centered around 512px (1024 / 2)
+      assert.ok(Math.abs(centerBounds.centerX - 512) <= 24);
+      assert.ok(Math.abs(rightBounds.centerX - 512) <= 24);
+
+      // Verify face region on Center panel (x=1536..2688, center x=2112, face y~240..320) is Gaussian blurred
+      // while torso stripe region (y~620..920) stays high-contrast & crisp
+      const faceRange = measureLumaRange(sheet, 2075, 240, 74, 80);
+      const torsoRange = measureLumaRange(sheet, 2040, 660, 144, 140);
+      assert.ok(
+        faceRange < 60,
+        `Expected Center face region to be heavily Gaussian blurred (low luma range), got ${faceRange}`
+      );
+      assert.ok(
+        torsoRange > 160,
+        `Expected Center torso outfit region to remain crisp & unblurred (high luma range), got ${torsoRange}`
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -340,7 +340,7 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
       'full_back',
       'side_45',
     ]);
-    expect(DRAMA_DERIVE_VIEW_IDS).toEqual(['closeup', 'full_front_headless', 'full_back']);
+    expect(DRAMA_DERIVE_VIEW_IDS).toEqual(['closeup', 'full_front', 'full_back']);
 
     const derivedCloseup = buildPortraitDirectPrompt({
       rawPrompt: '',
@@ -411,23 +411,22 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(panelPrompts.negativeCloseup).not.toContain('裁切脚部');
     expect(panelPrompts.negativeCloseup).not.toContain('cropped feet');
 
-    // Center Zone (30%, Headless Full-Body Front): +1 ref shift, keeps shirt/skirt/heels/watch/necklace, strips face/head/hair, forbids head/face while keeping feet-crop guard and omitting cropped-head negative
-    expect(panelPrompts.fullFront).toContain('去掉头部显示');
+    // Center Zone (30%, Uniform-Height Full-Body Front; face is Gaussian-blurred at stitch time): +1 ref shift, keeps complete head-to-toe prompt & both cropped-head and cropped-feet guards
+    expect(panelPrompts.fullFront).toContain('标准等高正面全身');
+    expect(panelPrompts.fullFront).toContain('保持图2人脸与发型');
     expect(panelPrompts.fullFront).toContain('身穿图3米白真丝衬衫');
     expect(panelPrompts.fullFront).toContain('束入驼色铅笔裙');
     expect(panelPrompts.fullFront).toContain('配裸驼色尖头中跟鞋');
     expect(panelPrompts.fullFront).toContain('佩戴图4金色腕表');
     expect(panelPrompts.fullFront).toContain('锁骨处佩戴细链钻石项链');
-    expect(panelPrompts.fullFront).not.toContain('保持图2人脸与发型');
-    expect(panelPrompts.negativeFullFront).toContain('头部');
-    expect(panelPrompts.negativeFullFront).toContain('visible head');
+    expect(panelPrompts.negativeFullFront).toContain('裁切头部');
+    expect(panelPrompts.negativeFullFront).toContain('cropped head');
     expect(panelPrompts.negativeFullFront).toContain('裁切脚部');
     expect(panelPrompts.negativeFullFront).toContain('cropped feet');
-    expect(panelPrompts.negativeFullFront).not.toContain('裁切头部');
-    expect(panelPrompts.negativeFullFront).not.toContain('cropped head');
 
-    // Right Zone (30%, Full-Body Back): +2 ref shift, keeps hair/shirt/skirt/heels/watch, strips face & front collarbone necklace, forbids front view & looking over shoulder
+    // Right Zone (30%, Uniform-Height Full-Body Back): +2 ref shift, keeps hair/shirt/skirt/heels/watch, strips face & front collarbone necklace, forbids front view & looking over shoulder
     expect(panelPrompts.fullBack).toContain('纯背面 180°');
+    expect(panelPrompts.fullBack).toContain('完全等高对齐');
     expect(panelPrompts.fullBack).toContain('身穿图4米白真丝衬衫');
     expect(panelPrompts.fullBack).toContain('配裸驼色尖头中跟鞋');
     expect(panelPrompts.fullBack).toContain('佩戴图5金色腕表');

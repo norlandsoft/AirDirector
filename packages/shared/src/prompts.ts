@@ -162,22 +162,22 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
   },
   full_front: {
     id: 'full_front',
-    labelZh: '正面全身照',
+    labelZh: '全身正面照',
     labelEn: 'Full-Body Front',
-    shortTagZh: '全身',
-    shortTagEn: 'Full',
-    roleHintZh: '锁定身高头身比、裙长/裤型与鞋履，与特写组成主角「黄金双图」',
-    roleHintEn: 'Locks full body proportions, hemline, and footwear; pairs with close-up',
+    shortTagZh: '全身正面',
+    shortTagEn: 'Full Front',
+    roleHintZh: '4:3:3 定妆母版中区（30%）：与背面全身照统一等高，完整呈现全身正面穿搭、体态与鞋履（成图自动对面部施加高斯模糊遮罩）',
+    roleHintEn: '4:3:3 sheet Center Zone (30%): height-matched with full-body back to lock front outfit & footwear (face is Gaussian-blurred during stitching)',
     recommendedAspectRatio: '9:16',
     assetTag: '正面全身',
     framingRuleZh:
-      '正面全身高清定妆照（头顶与脚底均留白完整入画，严禁裁切鞋履或头部）：单一人物自然优雅直立、正面平视镜头、表情平和自然闭唇，体态挺拔舒展不僵硬（沉肩开背、颈线修长、约 7.2–7.5 写实黄金头身比、双腿笔直匀称且不交叉遮挡、重心自然微落呈轻松站姿）；双臂自然松弛垂落于身侧且双手完全空手，手型纤细修长、五指根根分明自然微曲、指节比例精准、指甲洁净、手腕线条柔和；双脚微距分开自然平稳踩地并带柔和地面接触阴影（严禁悬空、歪斜或双腿交叉），脚踝纤细笔直、足弓与脚背线条流畅，鞋履左右对称版型端正（若为凉鞋或赤足，则双足洁净修长、五趾分明比例精准且指甲干净自然），完整呈现上下装版型长度、腿部比例与鞋履款式。',
+      '【标准等高正面全身高清定妆照】头顶留白约 6–7%、脚底留白约 6% 完整入画（严禁裁切头部或鞋履，确保人物全身占画面高度约 87%，与背面全身照保持完全统一的站立高度与比例）：单一人物居中自然优雅直立、正面平视镜头、表情平和自然闭唇，体态挺拔舒展不僵硬（沉肩开背、颈线修长、约 7.2–7.5 写实黄金头身比、双腿笔直匀称且不交叉遮挡、重心自然微落呈轻松站姿）；双臂自然松弛垂落于身侧且双手完全空手，手型纤细修长、五指根根分明自然微曲、指节比例精准、指甲洁净、手腕线条柔和；双脚微距分开自然平稳踩地并带柔和地面接触阴影（严禁悬空、歪斜或双腿交叉），脚踝纤细笔直、足弓与脚背线条流畅，鞋履左右对称版型端正（若为凉鞋或赤足，则双足洁净修长、五趾分明比例精准且指甲干净自然），完整呈现上下装版型长度、腿部比例与鞋履款式。',
     framingRuleEn:
-      'Full-body front standing portrait (clean headroom and full footwear visible with floor margin, never cropping feet): single person standing with graceful, poised, relaxed upright posture (dropped shoulders, elongated neck, balanced ~7.2–7.5 head-to-body proportions, straight uncrossed legs with natural relaxed weight distribution), facing camera with calm closed-lip expression; arms relaxed at sides with empty slender anatomically accurate hands, five distinct gently curved fingers, clean nails, and smooth wrists; feet slightly apart and grounded firmly on the studio floor with subtle contact shadows (never floating, twisted, or crossed), slender straight ankles, symmetrical well-fitted footwear (or clean slender feet with five well-proportioned toes and neat nails if wearing sandals or barefoot), clearly showing complete outfit and silhouette.',
+      '[Uniform-Height Full-Body Front Standing Portrait] Clean ~6–7% headroom and ~6% floor margin so the standing figure occupies ~87% of frame height (never cropping head or feet, matching the exact height and scale of the full-body back view): single centered person standing with graceful, poised, relaxed upright posture (dropped shoulders, elongated neck, balanced ~7.2–7.5 head-to-body proportions, straight uncrossed legs with natural relaxed weight distribution), facing camera with calm closed-lip expression; arms relaxed at sides with empty slender anatomically accurate hands, five distinct gently curved fingers, clean nails, and smooth wrists; feet slightly apart and grounded firmly on the studio floor with subtle contact shadows (never floating, twisted, or crossed), slender straight ankles, symmetrical well-fitted footwear (or clean slender feet with five well-proportioned toes and neat nails if wearing sandals or barefoot), clearly showing complete outfit and silhouette.',
     defaultDeriveInstructionZh:
-      '严格保持图1人物五官、发型、上装、下装与腕表耳饰完全一致，延展为体态舒展优雅、手足结构精准、头脚完整入画的正面全身定妆照，搭配协调简约鞋履',
+      '严格保持图1人物五官、发型、上装、下装与腕表耳饰完全一致，延展为体态舒展优雅、手足结构精准、头脚留白标准且与背面等高对齐的正面全身定妆照，搭配协调简约鞋履',
     defaultDeriveInstructionEn:
-      'Preserve the exact face, hair, top, bottom, and accessories from image 1 and extend into a poised full head-to-toe front standing portrait with graceful posture, accurate slender hands and grounded feet, and matching footwear',
+      'Preserve the exact face, hair, top, bottom, and accessories from image 1 and extend into a poised uniform-height head-to-toe front standing portrait with graceful posture, accurate slender hands and grounded feet, and matching footwear',
     extraNegative: '面部特写, 大头照, 半身照, 裁切脚部, 裁切头部, 脚底悬空, 鞋尖被切, 双腿交叉, close-up, headshot, half body, cropped feet, cut off shoes, cropped head, floating above floor, crossed legs',
   },
   full_front_headless: {
@@ -212,9 +212,9 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
     recommendedAspectRatio: '9:16',
     assetTag: '全身背面',
     framingRuleZh:
-      '【纯背面 180° 全身站立高清定妆照】头顶留白至脚底鞋履完整入画（严禁裁切头部或鞋履）：单一人物居中完全背对镜头自然优雅直立（180° 纯背面朝向镜头，严禁回头、转头、斜侧身或露出任何正脸/侧脸五官），体态挺拔舒展不僵硬（双肩水平放松下沉、脊背自然挺直、约 7.2–7.5 写实黄金头身比、双腿笔直匀称不交叉、重心自然平稳）；清晰呈现后脑与背部的完整发型发长/发色/自然垂坠分缕层次；双臂自然松弛垂落于身侧且双手完全空手，手型纤细修长、五指根根分明自然微曲、手腕线条柔和；双脚微距分开自然平稳踩地并带柔和地面接触阴影（严禁悬空、歪斜或双腿交叉），脚踝纤细笔直，鞋履左右对称且鞋跟/后帮结构端正清晰，完整呈现背部上装剪裁、腰线收省、下装背面版型长度与鞋履背面细节。',
+      '【标准等高纯背面 180° 全身站立高清定妆照】头顶留白约 6–7%、脚底留白约 6% 完整入画（严禁裁切头部或鞋履，人物全身占画面高度约 87%，与正面全身照保持完全一致的站立高度、肩线、腰线、裙裤长度与脚底基准线）：单一人物居中完全背对镜头自然优雅直立（180° 纯背面朝向镜头，严禁回头、转头、斜侧身或露出任何正脸/侧脸五官），体态挺拔舒展不僵硬（双肩水平放松下沉、脊背自然挺直、约 7.2–7.5 写实黄金头身比、双腿笔直匀称不交叉、重心自然平稳）；清晰呈现后脑与背部的完整发型发长/发色/自然垂坠分缕层次；双臂自然松弛垂落于身侧且双手完全空手，手型纤细修长、五指根根分明自然微曲、手腕线条柔和；双脚微距分开自然平稳踩地并带柔和地面接触阴影（严禁悬空、歪斜或双腿交叉），脚踝纤细笔直，鞋履左右对称且鞋跟/后帮结构端正清晰，完整呈现背部上装剪裁、腰线收省、下装背面版型长度与鞋履背面细节。',
     framingRuleEn:
-      '[Strict 180° Full-Body Rear View Standing Portrait] Clean headroom and full footwear visible with floor margin (never cropping head or shoes): single centered person standing completely facing away from the camera (pure 180° back view; never turn head, look over shoulder, or reveal any front or side facial features), poised relaxed upright posture (level dropped shoulders, straight back, balanced ~7.2–7.5 head-to-body proportions, straight uncrossed legs), clearly showing the back of the head and full rear hair length, color, and natural separated drape; arms relaxed naturally at sides with empty slender anatomically accurate hands and five distinct gently curved fingers; feet slightly apart grounded firmly on the studio floor with subtle contact shadows (never floating, twisted, or crossed), slender straight ankles, symmetrical well-fitted footwear with clear heel/back counter structure, clearly showing complete rear garment tailoring, seams, hemline, and shoes.',
+      '[Uniform-Height Strict 180° Full-Body Rear View Standing Portrait] Clean ~6–7% headroom and ~6% floor margin so the standing figure occupies ~87% of frame height (never cropping head or shoes, strictly matching the vertical height, shoulder line, hemline, and shoe baseline of the full-body front view): single centered person standing completely facing away from the camera (pure 180° back view; never turn head, look over shoulder, or reveal any front or side facial features), poised relaxed upright posture (level dropped shoulders, straight back, balanced ~7.2–7.5 head-to-body proportions, straight uncrossed legs), clearly showing the back of the head and full rear hair length, color, and natural separated drape; arms relaxed naturally at sides with empty slender anatomically accurate hands and five distinct gently curved fingers; feet slightly apart grounded firmly on the studio floor with subtle contact shadows (never floating, twisted, or crossed), slender straight ankles, symmetrical well-fitted footwear with clear heel/back counter structure, clearly showing complete rear garment tailoring, seams, hemline, and shoes.',
     defaultDeriveInstructionZh:
       '严格保持图1发色发型与图2完整上下装及鞋履完全一致，生成头脚完整入画的180°纯背面全身站立定妆照（人物完全背对镜头，严禁回头露脸）',
     defaultDeriveInstructionEn:
@@ -265,15 +265,15 @@ export const PORTRAIT_SHEET_4K_SPEC = {
       labelEn: 'LEFT ZONE · Front Chest-Up Close-Up',
     },
     center: {
-      role: 'full_body_front_headless' as const,
+      role: 'full_body_front_masked' as const,
       x: 1536,
       y: 0,
       width: 1152,
       height: 2160,
       ratioPercent: '40–70%',
       widthRatio: 3,
-      labelZh: '中区 · 全身正面（去头）',
-      labelEn: 'CENTER ZONE · Full-Body Front (No Head)',
+      labelZh: '中区 · 全身正面（面部模糊遮罩）',
+      labelEn: 'CENTER ZONE · Full-Body Front (Face Blurred)',
     },
     right: {
       role: 'full_body_back' as const,
@@ -291,7 +291,7 @@ export const PORTRAIT_SHEET_4K_SPEC = {
 
 export const DRAMA_DERIVE_VIEW_IDS: readonly PortraitViewPresetId[] = [
   'closeup',
-  'full_front_headless',
+  'full_front',
   'full_back',
 ] as const;
 
@@ -503,14 +503,14 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     group: 'asset',
     titleZh: '4K 三区定妆母版 · 面板直出补全',
     titleEn: '4K 3-Zone Casting Sheet · Panel Direct Completion',
-    descZh: '一键生成 4K 16:9 三区定妆母版（4:3:3 分区：左 40% 正面胸部以上特写 / 中 30% 全身正面去头 / 右 30% 全身背面）时，为每个独立视角面板自动补全单视角纯灰背景、服装与饰品规范，最终自动拼接为单张 3840×2160 4K 16:9 定妆卡。',
-    descEn: 'Completes each individual high-res panel (4:3:3 layout: Left 40% Front Chest-Up Close-Up, Center 30% Headless Full-Body Front, Right 30% Full-Body Back) before stitching into a strict 3-zone 4K 16:9 casting sheet.',
+    descZh: '一键生成 4K 16:9 三区定妆母版（4:3:3 分区：左 40% 正面胸部以上特写 / 中 30% 全身正面·面部高斯模糊遮罩 / 右 30% 全身背面，正背全身统一等高）时，为每个独立视角面板自动补全单视角纯灰背景、服装与饰品规范，最终自动对齐拼接为单张 3840×2160 4K 16:9 定妆卡。',
+    descEn: 'Completes each individual high-res panel (4:3:3 layout: Left 40% Front Chest-Up Close-Up, Center 30% Uniform-Height Full-Body Front with Gaussian-blurred face mask, Right 30% Uniform-Height Full-Body Back) before aligning and stitching into a strict 3-zone 4K 16:9 casting sheet.',
     outputFormat: 'plain',
     guidanceDomain: 'asset',
     usesReferenceImages: true,
     skipAgentAdapter: true,
     variables: [
-      { name: 'aspectRatio', descZh: '当前面板目标画幅（左区特写 3:4，中区去头全身正面/右区全身背面 9:16）', descEn: 'Panel target aspect ratio', required: true },
+      { name: 'aspectRatio', descZh: '当前面板目标画幅（左区特写 3:4，中区全身正面/右区全身背面 9:16）', descEn: 'Panel target aspect ratio', required: true },
       { name: 'viewFramingRule', descZh: '当前分区视角构图与姿态规范', descEn: 'Zone framing & pose rule', required: true },
       { name: 'referencePrefix', descZh: '参考图一致性前缀（人物脸部/服装/饰品参考）', descEn: 'Reference consistency prefix for face/wardrobe/accessories' },
       { name: 'rawPrompt', descZh: '用户输入的人物、服装与饰品设定', descEn: 'User character, wardrobe & accessory description', required: true },
@@ -543,8 +543,8 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     ],
     defaultTemplate: [
       '你是资深影视选角与造型总监（负责为 4K 16:9 三区人物定妆母版编写统一的角色与服化道设定描述）。',
-      '系统随后将根据你输出的 polishedPrompt 自动分别生成「左区(40%)正面胸部以上特写」「中区(30%)全身正面照（去掉头部显示）」「右区(30%)全身背面照」三个高清视角并按 4:3:3 严格分区拼接为单张 4K 16:9 定妆母版。',
-      '因此，你输出的 polishedPrompt 必须是一段**不写死单一景别或单张构图、可在正面胸部特写/去头全身正面/全身背面三视角间高度一致复用**的完整人物+服装+饰品定妆设定。',
+      '系统随后将根据你输出的 polishedPrompt 自动分别生成「左区(40%)正面胸部以上特写」「中区(30%)全身正面照（成图自动对面部施加高斯模糊遮罩）」「右区(30%)全身背面照」三个高清视角，统一正背面全身高度并按 4:3:3 严格分区拼接为单张 4K 16:9 定妆母版。',
+      '因此，你输出的 polishedPrompt 必须是一段**不写死单一景别或单张构图、可在正面胸部特写/全身正面/全身背面三视角间高度一致复用**的完整人物+服装+饰品定妆设定。',
       '',
       '母版规格：{{aspectRatio}}（{{viewFramingRule}}）',
       '{{videoTypeGuidance}}',
@@ -592,7 +592,7 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
     ],
     defaultTemplate: [
       '你是资深影视选角与服化道总监（Stage 2：多参考图融合为 4K 16:9 三区人物定妆母版统一设定）。',
-      '系统随后将基于你的 polishedPrompt 与参考图，自动依次生成「左区(40%)正面胸部以上特写」「中区(30%)全身正面照（去掉头部显示）」「右区(30%)全身背面照」三个独立视角并按 4:3:3 严格分区拼接为单张 4K 16:9 定妆母版。',
+      '系统随后将基于你的 polishedPrompt 与参考图，自动依次生成「左区(40%)正面胸部以上特写」「中区(30%)全身正面照（成图自动对面部施加高斯模糊遮罩）」「右区(30%)全身背面照」三个独立视角，统一正背面全身高度并按 4:3:3 严格分区拼接为单张 4K 16:9 定妆母版。',
       '',
       '母版规格：{{aspectRatio}}（{{viewFramingRule}}）',
       '{{videoTypeGuidance}}',
@@ -606,7 +606,7 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       '融合重构铁律（必须严格遵守）：',
       '1. 必须在 polishedPrompt 中明确使用「图1」至「图{{referenceCount}}」指代对应参考图职责（例如：保持图1人物五官骨相与发型，身穿图2大衣/衬衫，佩戴图3耳饰/腕表/眼镜），严禁编造不存在的图片编号。',
       '2. 明确拆解四大维度并补齐缺失细节：① 人物身份与发型妆容（含头发长度与背面垂坠形态）；② 舒展挺拔的自然体态与匀称修长的身形比例（沉肩开背、手型纤细五指分明、脚踝修长稳实）；③ 完整上下装前后剪裁、面料色彩与协调鞋履（鞋型端正贴合脚型，若凉鞋/赤足则强调双足洁净美观五趾自然）；④ 耳饰、项链、腕表、眼镜、腰带等固定饰品及佩戴位置。',
-      '3. 强制声明舍弃参考图原有杂乱场景背景、强环境色偏与多格三视图布局，但不要在 polishedPrompt 中写死单一景别（如“仅特写”或“仅背面”），以便后续三区视角引擎稳定生成正面胸部特写、去头全身正面与全身背面。',
+      '3. 强制声明舍弃参考图原有杂乱场景背景、强环境色偏与多格三视图布局，但不要在 polishedPrompt 中写死单一景别（如“仅特写”或“仅背面”），以便后续三区视角引擎稳定生成正面胸部特写、全身正面与全身背面。',
       '4. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清”等无效标签词。',
       '5. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 100–250 字；negativePrompt 必须精准排除三视图分栏、杂乱背景、塑料肤质、手持杂物、僵硬体态、比例失调、畸形手掌/多指粘连与畸形脚掌/多趾/脚踝扭曲（30–90 字）。',
       '',

@@ -992,8 +992,8 @@ export function AssetGenerationSidebar({
               </div>
               <p className="text-[10px] leading-relaxed text-slate-300">
                 {isZh
-                  ? '自动依次生成「左(40%)：正面胸部以上特写 · 中(30%)：全身正面（去头）· 右(30%)：全身背面」并按 4:3:3 严格分区拼接为单张 4K 母版；可在上方添加人物/服装/饰品参考图并在提示词中指定穿搭与配饰。'
-                  : 'Automatically generates Left (40%) Front Chest-Up Close-Up, Center (30%) Full-Body Front (No Head), and Right (30%) Full-Body Back panels and stitches them at 4:3:3 into one 4K 16:9 sheet. Attach face/wardrobe/accessory references above as needed.'}
+                  ? '自动依次生成「左(40%)：正面胸部以上特写 · 中(30%)：全身正面（面部模糊遮罩）· 右(30%)：全身背面」，自动统一正背面全身高度并按 4:3:3 严格分区拼接为单张 4K 母版；可在上方添加人物/服装/饰品参考图并在提示词中指定穿搭与配饰。'
+                  : 'Automatically generates Left (40%) Front Chest-Up Close-Up, Center (30%) Full-Body Front (Gaussian-blurred face mask), and Right (30%) Full-Body Back panels, aligns front/back heights, and stitches at 4:3:3 into one 4K 16:9 sheet.'}
               </p>
             </div>
           )}

@@ -379,7 +379,7 @@ function formatReferenceCatalog(
       const flags = is3ZoneSheet
         ? sheetLayout === 'legacy_375'
           ? ' [4K 3-ZONE CHARACTER CASTING SHEET: LEFT ZONE (0-37.5%) = front face close-up & earrings/collar; CENTER ZONE (37.5-68.75%) = 45-degree side profile, jawline & hair drape; RIGHT ZONE (68.75-100%) = full-body front proportions, complete wardrobe, wrist accessories & footwear — discard composite layout and render ONE continuous living person]'
-          : ' [4K 3-ZONE CHARACTER CASTING SHEET (4:3:3): LEFT ZONE (0-40%) = front chest-up close-up (face, hair, earrings, necklace, collar & upper chest); CENTER ZONE (40-70%) = headless neck-down full-body front (complete front wardrobe, arms/hands, wrist accessories, leg proportions & front footwear); RIGHT ZONE (70-100%) = full-body back (back hairstyle drape, rear garment tailoring & rear footwear) — discard composite layout and render ONE continuous living person]'
+          : ' [4K 3-ZONE CHARACTER CASTING SHEET (4:3:3): LEFT ZONE (0-40%) = front chest-up close-up (sole crisp face identity anchor, hair, earrings, necklace, collar & upper chest); CENTER ZONE (40-70%) = uniform-height full-body front with Gaussian-blurred face mask (complete front wardrobe, arms/hands, wrist accessories, leg proportions & front footwear — ignore face blur); RIGHT ZONE (70-100%) = uniform-height full-body back (back hairstyle drape, rear garment tailoring & rear footwear) — discard composite layout and render ONE continuous living person]'
         : isTurnaround
           ? ' [MULTI-VIEW TURNAROUND SHEET: discard split lines/panels, render ONE continuous person]'
           : '';
@@ -539,7 +539,7 @@ export function buildH3OptimizationInstruction(ctx: H3OptimizeContext): string {
         [
           `   - STRICT 3-ZONE 4K CHARACTER SHEET MAPPING (${v2SheetTags}, 4:3:3): In \`subject_definitions:\`, explicitly extract character features by zone and discard the composite layout/divider lines so ONLY ONE continuous living person appears:`,
           `       • LEFT ZONE of ${v2SheetTags} (0-40%, Front Chest-Up Close-Up): extract exact front facial bone structure, eyes, brows, nose, lips, natural matte skin texture, front hairstyle, earrings, necklace, collar, and upper chest tailoring.`,
-          `       • CENTER ZONE of ${v2SheetTags} (40-70%, Headless Full-Body Front): extract exact neck-down front proportions, complete upper/lower front wardrobe, sleeves, wrist accessories/watch, and front footwear (head is intentionally omitted in this panel so face identity stays exclusively locked to LEFT ZONE).`,
+          `       • CENTER ZONE of ${v2SheetTags} (40-70%, Full-Body Front with Blurred Face Mask): extract exact head-to-toe body proportions, complete upper/lower front wardrobe, sleeves, wrist accessories/watch, and front footwear (face is intentionally Gaussian-blurred in this panel so face identity stays exclusively locked to LEFT ZONE — never render any blur on the living character).`,
           `       • RIGHT ZONE of ${v2SheetTags} (70-100%, Full-Body Back): extract exact back-of-head hairstyle drape, rear garment tailoring/cut, back silhouette, and rear footwear.`,
         ].join('\n')
       );

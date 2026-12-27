@@ -195,7 +195,7 @@ describe('H3 prompt optimizer & reference pre-flight diagnostics', () => {
     expect(sheetInstruction).toContain('STRICT 3-ZONE 4K CHARACTER SHEET MAPPING');
     expect(sheetInstruction).toContain('4:3:3');
     expect(sheetInstruction).toContain('LEFT ZONE of <Picture 1> (0-40%, Front Chest-Up Close-Up)');
-    expect(sheetInstruction).toContain('CENTER ZONE of <Picture 1> (40-70%, Headless Full-Body Front)');
+    expect(sheetInstruction).toContain('CENTER ZONE of <Picture 1> (40-70%, Full-Body Front with Blurred Face Mask)');
     expect(sheetInstruction).toContain('RIGHT ZONE of <Picture 1> (70-100%, Full-Body Back)');
   });
 

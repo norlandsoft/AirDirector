@@ -207,8 +207,6 @@ const FOOT_OR_CROP_NEG_TERM_RE =
 const HAND_NEG_TERM_RE =
   /(?:畸形手|手掌|手指|多指|缺指|粘连手指|粗短手指|手腕|摊手|deformed hands|malformed fingers|extra fingers|missing fingers|fused fingers|twisted wrists)/i;
 
-const HEAD_CROP_NEG_TERM_RE = /(?:裁切头部|cropped head)/i;
-
 function filterNegativePromptTerms(
   neg: string,
   predicate: (term: string) => boolean
@@ -361,8 +359,8 @@ export function scopePromptForPortraitPanel(
 /**
  * Builds the synchronized 3-panel prompts for 1-click 4K 16:9 strict 4:3:3 3-zone casting sheet generation:
  * - Panel 1 (`closeup`, 3:4, Left 40%): Front Chest-Up Close-Up — uses original user refs `[userRef1..k]` directly
- * - Panel 2 (`fullFront`, 9:16, Center 30%): Headless Full-Body Front (neck down to shoes) — prepends `[panel1_closeup]` as `图1`, shifts user refs by +1
- * - Panel 3 (`fullBack`, 9:16, Right 30%): Full-Body Back (180° head-to-toe rear view) — prepends `[panel1_closeup, panel2_fullFront]` as `图1, 图2`, shifts user refs by +2
+ * - Panel 2 (`fullFront`, 9:16, Center 30%): Uniform-Height Full-Body Front (head-to-toe; face is Gaussian-blurred at stitch time) — prepends `[panel1_closeup]` as `图1`, shifts user refs by +1
+ * - Panel 3 (`fullBack`, 9:16, Right 30%): Uniform-Height Full-Body Back (180° head-to-toe rear view matching Center height) — prepends `[panel1_closeup, panel2_fullFront]` as `图1, 图2`, shifts user refs by +2
  */
 export function buildPortraitSheetPanelPrompts(params: {
   rawPrompt: string;
@@ -383,7 +381,6 @@ export function buildPortraitSheetPanelPrompts(params: {
       : '');
 
   const scopedCloseupDesc = scopePromptForPortraitPanel(baseUserDesc, 'closeup');
-  const scopedFullFrontDesc = scopePromptForPortraitPanel(baseUserDesc, 'full_front_headless');
   const scopedFullBackDesc = scopePromptForPortraitPanel(baseUserDesc, 'full_back');
 
   // Panel 1 (Left Zone · 40% · Front Chest-Up Close-Up, 3:4) — uses user refs 1..k as-is
@@ -406,29 +403,29 @@ export function buildPortraitSheetPanelPrompts(params: {
     { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
   );
 
-  // Panel 2 (Center Zone · 30% · Full-Body Front without Head, 9:16) — 图1 is Chest-Up Close-Up; user refs shift +1
+  // Panel 2 (Center Zone · 30% · Uniform-Height Full-Body Front, 9:16; face is Gaussian-blurred at stitch time) — 图1 is Chest-Up Close-Up; user refs shift +1
   const fullFrontRefPrefix =
     params.referenceCount > 0
-      ? `仅参考图1（正面胸部以上特写）中的颈部肤色、上衣领口与胸部面料剪裁及锁骨项链（严禁复刻或画出图1的头部、脸部与五官，头部必须完全裁切在画面上沿之外），同时严格承接图2至图${Math.min(6, params.referenceCount + 1)}中的完整上下装版型、腕表配饰与鞋履定义，构图为去掉头部显示的颈部以下正面全身站立照；`
-      : '仅参考图1（正面胸部以上特写）中的颈部肤色、上衣领口与胸部面料剪裁及锁骨项链（严禁复刻或画出图1的头部、脸部与五官，头部必须完全裁切在画面上沿之外），完整延展为去掉头部显示的颈部以下正面全身站立定妆照；';
+      ? `严格锁定图1（正面胸部以上特写基准）的人物五官、发型、耳饰、项链与上衣领口胸部造型完全一致，同时严格承接图2至图${Math.min(6, params.referenceCount + 1)}中的完整上下装版型、腕表配饰与鞋履定义，延展为头顶留白约6-7%、脚底留白约6%、人物占画高约87%的标准等高正面全身站立照；`
+      : '严格锁定图1（正面胸部以上特写基准）的人物五官、发型、耳饰、项链与上衣领口胸部造型完全一致，延展为头顶留白约6-7%、脚底留白约6%、人物占画高约87%的标准等高正面全身站立定妆照；';
   const fullFront = renderPromptTemplate(
     'asset_portrait_direct',
     {
       aspectRatio: '9:16',
       viewFramingRule: isZh
-        ? PORTRAIT_VIEW_PRESETS.full_front_headless.framingRuleZh
-        : PORTRAIT_VIEW_PRESETS.full_front_headless.framingRuleEn,
+        ? PORTRAIT_VIEW_PRESETS.full_front.framingRuleZh
+        : PORTRAIT_VIEW_PRESETS.full_front.framingRuleEn,
       referencePrefix: fullFrontRefPrefix,
-      rawPrompt: shiftUserRefTokens(scopedFullFrontDesc, 1),
+      rawPrompt: shiftUserRefTokens(baseUserDesc, 1),
     },
     { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
   );
 
-  // Panel 3 (Right Zone · 30% · Full-Body Back, 9:16) — 图1 is Chest-Up Close-Up (hair/collar), 图2 is Headless Full-Body Front (complete outfit/shoes); user refs shift +2
+  // Panel 3 (Right Zone · 30% · Uniform-Height Full-Body Back, 9:16) — 图1 is Chest-Up Close-Up (hair/collar), 图2 is Full-Body Front (exact height, outfit & shoes); user refs shift +2
   const fullBackRefPrefix =
     params.referenceCount > 0
-      ? `严格锁定图1（正面胸部以上特写）的发色、发质、发型长度与上衣领口肩部，以及图2（去头全身正面）的完整上下装色彩面料、袖长、裙裤长度、身材比例与鞋履款式（同时尊重图3至图${Math.min(6, params.referenceCount + 2)}的造型细节），完全转向 180° 纯背面，重构为头顶留白至脚底完整入画的全身背面站立照（严禁回头或露出正脸/侧脸）；`
-      : '严格锁定图1（正面胸部以上特写）的发色、发质、发型长度与上衣肩领，以及图2（去头全身正面）的完整上下装色彩面料、裙裤长度、身材比例与鞋履款式，完全转向 180° 纯背面，重构为头顶留白至脚底完整入画的全身背面站立定妆照（严禁回头或露出正脸/侧脸）；';
+      ? `严格锁定图1（正面胸部以上特写）的发色、发质与发型长度，以及图2（正面全身）的站立身高比例、头顶与脚底留白高度、完整上下装色彩面料、袖长、裙裤长度与鞋履款式（同时尊重图3至图${Math.min(6, params.referenceCount + 2)}的造型细节），完全转向 180° 纯背面，重构为与图2完全等高对齐、头脚完整入画的全身背面站立照（严禁回头或露出正脸/侧脸）；`
+      : '严格锁定图1（正面胸部以上特写）的发色、发质与发型长度，以及图2（正面全身）的站立身高比例、头顶与脚底留白高度、完整上下装色彩面料、袖长、裙裤长度与鞋履款式，完全转向 180° 纯背面，重构为与图2完全等高对齐、头脚完整入画的全身背面站立定妆照（严禁回头或露出正脸/侧脸）；';
   const fullBack = renderPromptTemplate(
     'asset_portrait_direct',
     {
@@ -445,15 +442,14 @@ export function buildPortraitSheetPanelPrompts(params: {
   const userNeg = params.existingNegativePrompt?.trim() ?? '';
   const userNegNoFoot = filterNegativePromptTerms(userNeg, (t) => !FOOT_OR_CROP_NEG_TERM_RE.test(t));
   const userNegCloseup = filterNegativePromptTerms(userNegNoFoot, (t) => !HAND_NEG_TERM_RE.test(t));
-  const userNegHeadless = filterNegativePromptTerms(userNeg, (t) => !HEAD_CROP_NEG_TERM_RE.test(t));
 
   const negativeCloseup = mergeNegativePrompts(
     userNegCloseup,
     `${DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT}, 耸肩缩颈, 驼背, hunched shoulders, ${PORTRAIT_VIEW_PRESETS.closeup.extraNegative ?? ''}`
   );
   const negativeFullFront = mergeNegativePrompts(
-    userNegHeadless,
-    `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.full_front_headless.extraNegative ?? ''}`
+    userNeg,
+    `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.full_front.extraNegative ?? ''}`
   );
   const negativeFullBack = mergeNegativePrompts(
     userNeg,
@@ -533,9 +529,9 @@ export function buildPortraitDirectPrompt(params: {
 }
 
 const SHEET_3ZONE_FRAMING_RULE_ZH =
-  '4:3:3 比例 4K 16:9 三区定妆母版：左区(40%)正面胸部以上特写 + 中区(30%)全身正面照（去掉头部显示） + 右区(30%)全身背面照';
+  '4:3:3 比例 4K 16:9 三区定妆母版：左区(40%)正面胸部以上特写 + 中区(30%)全身正面照（与背面等高，面部高斯模糊遮罩） + 右区(30%)全身背面照（与正面等高）';
 const SHEET_3ZONE_FRAMING_RULE_EN =
-  '4:3:3 4K 16:9 3-zone casting sheet: Left (40%) Front Chest-Up Close-Up + Center (30%) Headless Full-Body Front + Right (30%) Full-Body Back';
+  '4:3:3 4K 16:9 3-zone casting sheet: Left (40%) Front Chest-Up Close-Up + Center (30%) Uniform-Height Full-Body Front (Gaussian-blurred face mask) + Right (30%) Uniform-Height Full-Body Back';
 
 /**
  * Casting portrait AI Enhance (no references): builds the Agent CLI instruction for `asset_portrait_text`.

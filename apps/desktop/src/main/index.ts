@@ -2850,10 +2850,10 @@ function registerIpcHandlers(): void {
                 controller.signal
               );
 
-              // 2/3: Center Zone (30% · Full-Body Front without Head, 9:16) anchored on chest-up + user wardrobe/accessory refs
+              // 2/3: Center Zone (30% · Uniform-Height Full-Body Front, 9:16; face Gaussian-blurred at stitch time for casting sheets)
               const centerFullFront = await runSinglePanel({
                 stageIndex: 2,
-                stageLabel: isClaySheetJob ? '中区·全身正面（去头）白模' : '中区·全身正面（去头）',
+                stageLabel: isClaySheetJob ? '中区·全身正面（去头）白模' : '中区·全身正面照',
                 aspectRatio: '9:16',
                 promptText: sheetPrompts.fullFront,
                 negativePrompt: sheetPrompts.negativeFullFront ?? sheetPrompts.negative,
@@ -2869,7 +2869,7 @@ function registerIpcHandlers(): void {
                 controller.signal
               );
 
-              // 3/3: Right Zone (30% · Full-Body Back, 9:16) anchored on chest-up (hair/collar) + headless full-front (complete outfit/shoes) + user refs
+              // 3/3: Right Zone (30% · Uniform-Height Full-Body Back, 9:16) anchored on chest-up (hair) + full-front (exact height, outfit & shoes) + user refs
               const rightFullBack = await runSinglePanel({
                 stageIndex: 3,
                 stageLabel: isClaySheetJob ? '右区·全身背面白模' : '右区·全身背面照',
@@ -2888,14 +2888,20 @@ function registerIpcHandlers(): void {
                 percent: 94,
                 message: isClaySheetJob
                   ? '正在按 4:3:3 严格分区拼接 4K 16:9（3840×2160）三视图人物白模…'
-                  : '正在按 4:3:3 严格分区拼接 4K 16:9（3840×2160）三区定妆母版…',
+                  : '正在统一正背面全身高度、对正面面部施加高斯模糊遮罩并按 4:3:3 拼接 4K 定妆母版…',
               });
 
-              finalBuffer = await stitchPortraitSheet4k({
-                leftCloseup,
-                centerFullFront,
-                rightFullBack,
-              });
+              finalBuffer = await stitchPortraitSheet4k(
+                {
+                  leftCloseup,
+                  centerFullFront,
+                  rightFullBack,
+                },
+                {
+                  alignFullBodyHeight: !isClaySheetJob,
+                  blurCenterFace: !isClaySheetJob,
+                }
+              );
               finalFileName = isClaySheetJob
                 ? `clay_3zone_4k_${jobId.slice(-6)}.jpg`
                 : `portrait_3zone_4k_${jobId.slice(-6)}.jpg`;

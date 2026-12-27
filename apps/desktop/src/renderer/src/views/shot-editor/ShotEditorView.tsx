@@ -969,19 +969,14 @@ export function ShotEditorView(): React.JSX.Element {
                         style={{ background: 'var(--bg-card)' }}
                       >
                         <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-black/30">
-                          {url && asset.mimeType.startsWith('image/') ? (
+                          {url &&
+                          (asset.mimeType.startsWith('image/') ||
+                            asset.mimeType.startsWith('video/')) ? (
                             <img
                               src={url}
                               alt={asset.title}
+                              loading="lazy"
                               className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
-                            />
-                          ) : url && asset.mimeType.startsWith('video/') ? (
-                            <video
-                              src={url}
-                              muted
-                              playsInline
-                              preload="metadata"
-                              className="h-full w-full object-cover"
                             />
                           ) : asset.mimeType.startsWith('audio/') ? (
                             <AudioWaveform className="h-7 w-7 text-emerald-400" />

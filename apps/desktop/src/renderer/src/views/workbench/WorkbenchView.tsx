@@ -1214,25 +1214,17 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                               ref.source,
                               activeProject.projectId
                             );
-                            const isVid = /\.(mp4|mov|mkv|webm|avi)$/i.test(ref.relPath);
                             const isAud = /\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(ref.relPath);
                             return (
                               <div
                                 key={`${ref.sha256}-${idx}`}
                                 className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#11141b]"
                               >
-                                {refUrl && isVid ? (
-                                  <video
-                                    src={refUrl}
-                                    muted
-                                    playsInline
-                                    preload="metadata"
-                                    className="h-full w-full object-cover"
-                                  />
-                                ) : refUrl && !isAud ? (
+                                {refUrl && !isAud ? (
                                   <img
                                     src={refUrl}
                                     alt={ref.title}
+                                    loading="lazy"
                                     className="h-full w-full object-cover"
                                   />
                                 ) : isAud ? (

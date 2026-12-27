@@ -79,18 +79,23 @@ function encodeRelPath(relPath: string): string {
 function buildAssetMediaUrl(
   relPath: string | null | undefined,
   source: 'local' | 'global_link' | undefined,
-  projectId: string | null,
-  sha256?: string | null
+  projectId: string | null
 ): string | null {
   if (!relPath) return null;
   if (source === 'global_link') {
-    return toThumbUrl(`airmedia://library/${encodeRelPath(relPath)}`, sha256);
+    return `airmedia://library/${encodeRelPath(relPath)}`;
   }
   if (!projectId) return null;
-  return toThumbUrl(
-    `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`,
-    sha256
-  );
+  return `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`;
+}
+
+function buildAssetThumbUrl(
+  relPath: string | null | undefined,
+  source: 'local' | 'global_link' | undefined,
+  projectId: string | null,
+  sha256?: string | null
+): string | null {
+  return toThumbUrl(buildAssetMediaUrl(relPath, source, projectId), sha256);
 }
 
 export function ShootView(): React.JSX.Element {
@@ -394,12 +399,12 @@ export function ShootView(): React.JSX.Element {
       ? '尚未选择镜头'
       : 'No shot selected';
 
-  const startPreviewUrl = buildAssetMediaUrl(
+  const startPreviewUrl = buildAssetThumbUrl(
     startFrameRelPath,
     startFrameSource,
     activeProject?.projectId ?? null
   );
-  const endPreviewUrl = buildAssetMediaUrl(
+  const endPreviewUrl = buildAssetThumbUrl(
     endFrameRelPath,
     endFrameSource,
     activeProject?.projectId ?? null
@@ -864,10 +869,11 @@ export function ShootView(): React.JSX.Element {
                 ) : (
                   <div className="grid grid-cols-4 gap-1.5">
                     {referenceAssets.map((ref, idx) => {
-                      const url = buildAssetMediaUrl(
+                      const url = buildAssetThumbUrl(
                         ref.relPath,
                         ref.source,
-                        activeProject?.projectId ?? null
+                        activeProject?.projectId ?? null,
+                        ref.sha256
                       );
                       const isImg = IMAGE_EXT_REGEX.test(ref.relPath);
                       const isVid = VIDEO_EXT_REGEX.test(ref.relPath);

@@ -760,18 +760,11 @@ export function PromptAssetEditor({
                   }
                   className="flex h-full w-full items-center justify-center"
                 >
-                  {item.thumbUrl && item.isImg ? (
+                  {item.thumbUrl && (item.isImg || item.isVid) ? (
                     <img
                       src={item.thumbUrl}
                       alt={item.ref.title}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : item.thumbUrl && item.isVid ? (
-                    <video
-                      src={item.thumbUrl}
-                      muted
-                      playsInline
-                      preload="metadata"
+                      loading="lazy"
                       className="h-full w-full object-cover"
                     />
                   ) : item.isAud ? (
@@ -920,18 +913,11 @@ export function PromptAssetEditor({
                     }}
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2">
-                      {thumbUrl && isImg ? (
+                      {thumbUrl && (isImg || isVid) ? (
                         <img
                           src={thumbUrl}
                           alt={cand.title}
-                          className="h-6 w-6 shrink-0 rounded object-cover"
-                        />
-                      ) : thumbUrl && isVid ? (
-                        <video
-                          src={thumbUrl}
-                          muted
-                          playsInline
-                          preload="metadata"
+                          loading="lazy"
                           className="h-6 w-6 shrink-0 rounded object-cover"
                         />
                       ) : isVid ? (
@@ -970,22 +956,13 @@ export function PromptAssetEditor({
             }}
             className="pointer-events-none z-[120] overflow-hidden rounded-xl border backdrop-blur-md"
           >
-            {hoverPreview.thumbUrl && isImagePath(hoverPreview.relPath, hoverPreview.mimeType) ? (
+            {hoverPreview.thumbUrl &&
+            (isImagePath(hoverPreview.relPath, hoverPreview.mimeType) ||
+              isVideoPath(hoverPreview.relPath, hoverPreview.mimeType)) ? (
               <div className="aspect-video w-full bg-black/40">
                 <img
                   src={hoverPreview.thumbUrl}
                   alt={hoverPreview.title}
-                  className="h-full w-full object-contain"
-                />
-              </div>
-            ) : hoverPreview.thumbUrl && isVideoPath(hoverPreview.relPath, hoverPreview.mimeType) ? (
-              <div className="aspect-video w-full bg-black/40">
-                <video
-                  src={hoverPreview.thumbUrl}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
                   className="h-full w-full object-contain"
                 />
               </div>

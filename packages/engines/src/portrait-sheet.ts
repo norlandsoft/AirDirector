@@ -58,6 +58,45 @@ function run(argv) {
 }
 `;
 
+const VISION_BODY_POSE_JXA = `
+function run(argv) {
+  ObjC.import("Foundation");
+  ObjC.import("Vision");
+  var url = $.NSURL.fileURLWithPath(argv[0]);
+  var req = $.VNDetectHumanBodyPoseRequest.alloc.init;
+  var handler = $.VNImageRequestHandler.alloc.initWithURLOptions(url, $.NSDictionary.dictionary);
+  var ok = handler.performRequestsError($.NSArray.arrayWithObject(req), null);
+  var out = {};
+  if (ok && req.results && req.results.count > 0) {
+    var obs = req.results.objectAtIndex(0);
+    var joints = obs.availableJointNames;
+    for (var i = 0; i < joints.count; i++) {
+      var j = joints.objectAtIndex(i);
+      var p = obs.recognizedPointForJointNameError(j, null);
+      if (p && p.confidence > 0.2) {
+        out[ObjC.unwrap(j)] = {
+          x: p.location.x,
+          yTop: 1 - p.location.y,
+          conf: p.confidence
+        };
+      }
+    }
+  }
+  return JSON.stringify(out);
+}
+`;
+
+export interface BodyPoseLandmarks {
+  srcW: number;
+  srcH: number;
+  shoulderY: number;
+  ankleY: number;
+  hipY: number | null;
+  kneeY: number | null;
+  headY: number | null;
+  centerX: number;
+}
+
 export interface StudioSubjectBounds {
   srcW: number;
   srcH: number;
@@ -73,6 +112,73 @@ export interface FaceBlurEllipse {
   rx: number;
   ry: number;
   source: 'vision' | 'subject_heuristic' | 'default_heuristic';
+}
+
+/**
+ * Detects anatomical body pose landmarks (shoulders, hips/waist, knees, ankles, body center X)
+ * on a full-body front or back panel using macOS Vision (`VNDetectHumanBodyPoseRequest`).
+ */
+export async function detectBodyPoseLandmarks(
+  imagePath: string,
+  options?: { ffmpegPath?: string }
+): Promise<BodyPoseLandmarks | null> {
+  if (process.platform !== 'darwin') return null;
+  const ffprobe = resolveFfprobeBin(options?.ffmpegPath);
+  const dims = await probeImageDimensions(imagePath, ffprobe);
+  if (!dims) return null;
+
+  try {
+    const { stdout } = await execFileAsync(
+      'osascript',
+      ['-l', 'JavaScript', '-e', VISION_BODY_POSE_JXA, imagePath],
+      { timeout: 12_000 }
+    );
+    const joints = JSON.parse(stdout.trim()) as Record<
+      string,
+      { x: number; yTop: number; conf: number }
+    >;
+    if (!joints || typeof joints !== 'object') return null;
+
+    const avg = (keys: string[], field: 'x' | 'yTop'): number | null => {
+      const pts = keys.map((k) => joints[k]).filter((v): v is { x: number; yTop: number; conf: number } => Boolean(v));
+      if (pts.length === 0) return null;
+      return pts.reduce((sum, p) => sum + p[field], 0) / pts.length;
+    };
+
+    const shoulderNorm = avg(['left_shoulder_1_joint', 'right_shoulder_1_joint', 'neck_1_joint'], 'yTop');
+    const ankleNorm = avg(['left_foot_joint', 'right_foot_joint'], 'yTop');
+    if (shoulderNorm === null || ankleNorm === null) return null;
+    if (ankleNorm - shoulderNorm < 0.25) return null;
+
+    const hipNorm = avg(['root', 'left_upLeg_joint', 'right_upLeg_joint'], 'yTop');
+    const kneeNorm = avg(['left_leg_joint', 'right_leg_joint'], 'yTop');
+    const headNorm = avg(['head_joint', 'left_eye_joint', 'right_eye_joint', 'left_ear_joint', 'right_ear_joint'], 'yTop');
+    const centerXNorm =
+      avg(
+        [
+          'neck_1_joint',
+          'root',
+          'left_shoulder_1_joint',
+          'right_shoulder_1_joint',
+          'left_foot_joint',
+          'right_foot_joint',
+        ],
+        'x'
+      ) ?? 0.5;
+
+    return {
+      srcW: dims.width,
+      srcH: dims.height,
+      shoulderY: shoulderNorm * dims.height,
+      ankleY: ankleNorm * dims.height,
+      hipY: hipNorm !== null ? hipNorm * dims.height : null,
+      kneeY: kneeNorm !== null ? kneeNorm * dims.height : null,
+      headY: headNorm !== null ? headNorm * dims.height : null,
+      centerX: centerXNorm * dims.width,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function medianNumber(values: number[]): number {
@@ -163,45 +269,37 @@ export async function measureStudioSubjectBounds(
     return null;
   }
 
-  // Sample top & bottom corner patches to model any subtle vertical studio lighting gradient
-  const topR: number[] = [];
-  const topG: number[] = [];
-  const topB: number[] = [];
-  const botR: number[] = [];
-  const botG: number[] = [];
-  const botB: number[] = [];
-
-  const cornerSize = 12;
-  for (let y = 0; y < cornerSize; y += 1) {
-    for (let x = 0; x < cornerSize; x += 1) {
-      for (const sx of [x, scanW - 1 - x]) {
-        const ti = (y * scanW + sx) * 3;
-        topR.push(raw[ti]!);
-        topG.push(raw[ti + 1]!);
-        topB.push(raw[ti + 2]!);
-
-        const bi = ((scanH - 1 - y) * scanW + sx) * 3;
-        botR.push(raw[bi]!);
-        botG.push(raw[bi + 1]!);
-        botB.push(raw[bi + 2]!);
-      }
-    }
-  }
-
-  const bgTop = [medianNumber(topR), medianNumber(topG), medianNumber(topB)] as const;
-  const bgBot = [medianNumber(botR), medianNumber(botG), medianNumber(botB)] as const;
-
-  const xMin = Math.round(scanW * 0.08);
-  const xMax = Math.round(scanW * 0.92);
+  // Sample left/right border pixels of EACH row to tolerate vertical lighting gradients & radial studio vignette
+  const edgeWidth = 10;
+  const xMin = Math.round(scanW * 0.1);
+  const xMax = Math.round(scanW * 0.9);
   const rowHasFg = new Uint8Array(scanH);
   const rowMeanX = new Float32Array(scanH);
   const rowFgCount = new Uint16Array(scanH);
+  const bgAllR: number[] = [];
+  const bgAllG: number[] = [];
+  const bgAllB: number[] = [];
 
   for (let y = 0; y < scanH; y += 1) {
-    const t = y / (scanH - 1);
-    const br = bgTop[0] + (bgBot[0] - bgTop[0]) * t;
-    const bg = bgTop[1] + (bgBot[1] - bgTop[1]) * t;
-    const bb = bgTop[2] + (bgBot[2] - bgTop[2]) * t;
+    const edgeR: number[] = [];
+    const edgeG: number[] = [];
+    const edgeB: number[] = [];
+    for (let x = 0; x < edgeWidth; x += 1) {
+      for (const sx of [x, scanW - 1 - x]) {
+        const ei = (y * scanW + sx) * 3;
+        edgeR.push(raw[ei]!);
+        edgeG.push(raw[ei + 1]!);
+        edgeB.push(raw[ei + 2]!);
+      }
+    }
+    const br = medianNumber(edgeR);
+    const bg = medianNumber(edgeG);
+    const bb = medianNumber(edgeB);
+    if (y % 16 === 0) {
+      bgAllR.push(br);
+      bgAllG.push(bg);
+      bgAllB.push(bb);
+    }
 
     let count = 0;
     let sumX = 0;
@@ -209,7 +307,7 @@ export async function measureStudioSubjectBounds(
       const idx = (y * scanW + x) * 3;
       const dist =
         Math.abs(raw[idx]! - br) + Math.abs(raw[idx + 1]! - bg) + Math.abs(raw[idx + 2]! - bb);
-      if (dist > 34) {
+      if (dist > 38) {
         count += 1;
         sumX += x;
       }
@@ -273,9 +371,9 @@ export async function measureStudioSubjectBounds(
   }
   const centerXScan = totalW > 0 ? weightedX / totalW : scanW / 2;
 
-  const avgR = (bgTop[0] + bgBot[0]) / 2;
-  const avgG = (bgTop[1] + bgBot[1]) / 2;
-  const avgB = (bgTop[2] + bgBot[2]) / 2;
+  const avgR = medianNumber(bgAllR);
+  const avgG = medianNumber(bgAllG);
+  const avgB = medianNumber(bgAllB);
 
   return {
     srcW: dims.width,
@@ -288,63 +386,31 @@ export async function measureStudioSubjectBounds(
 }
 
 /**
- * Normalizes a full-body studio portrait into exact `targetW x targetH` with uniform standing
- * height (`topY = 6.5%`, `bottomY = 94%`, subject height = `87.5%`) and seamless smeared studio margins.
+ * Warps a single panel into `targetW x targetH` with exact isotropic `scaleFactor` and `(offsetX, offsetY)`
+ * placement, seamlessly smearing studio backdrop edges when padding is needed.
  */
-async function alignFullBodyPanelToUniformHeight(
+async function renderAlignedPanel(
   inputPath: string,
   outputPath: string,
+  srcW: number,
+  srcH: number,
   targetW: number,
   targetH: number,
+  scaleFactor: number,
+  desiredOffsetX: number,
+  desiredOffsetY: number,
+  bgHex: string,
   ffmpeg: string
-): Promise<{ topY: number; bottomY: number; centerX: number } | null> {
-  const bounds = await measureStudioSubjectBounds(inputPath, { ffmpegPath: ffmpeg });
-  if (!bounds) {
-    await execFileAsync(
-      ffmpeg,
-      [
-        '-y',
-        '-loglevel',
-        'error',
-        '-i',
-        inputPath,
-        '-vf',
-        `scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH}`,
-        '-frames:v',
-        '1',
-        outputPath,
-      ],
-      { timeout: 30_000 }
-    );
-    return null;
-  }
-
-  const targetTopY = Math.round(targetH * 0.065);
-  const targetBottomY = Math.round(targetH * 0.94);
-  const targetSubjectH = targetBottomY - targetTopY;
-  const srcSubjectH = Math.max(1, bounds.bottomY - bounds.topY);
-  const baseScale = targetH / bounds.srcH;
-  const rawScale = targetSubjectH / srcSubjectH;
-  const scaleFactor = Math.max(baseScale * 0.72, Math.min(baseScale * 1.48, rawScale));
-
-  const scaledW = Math.max(16, Math.round(bounds.srcW * scaleFactor));
-  const scaledH = Math.max(16, Math.round(bounds.srcH * scaleFactor));
-
-  const desiredOffsetY = targetTopY - Math.round(bounds.topY * scaleFactor);
-  const desiredOffsetX = Math.round(targetW / 2 - bounds.centerX * scaleFactor);
+): Promise<{ offsetX: number; offsetY: number; scaleFactor: number }> {
+  const scaledW = Math.max(16, Math.round(srcW * scaleFactor));
+  const scaledH = Math.max(16, Math.round(srcH * scaleFactor));
 
   // Clamp padding strictly below half-dimension so fillborders=mode=smear is always valid
   const maxPadX = Math.floor(targetW / 2) - 4;
   const maxPadY = Math.floor(targetH / 2) - 4;
 
-  const offsetX = Math.max(
-    targetW - scaledW - maxPadX,
-    Math.min(maxPadX, desiredOffsetX)
-  );
-  const offsetY = Math.max(
-    targetH - scaledH - maxPadY,
-    Math.min(maxPadY, desiredOffsetY)
-  );
+  const offsetX = Math.max(targetW - scaledW - maxPadX, Math.min(maxPadX, Math.round(desiredOffsetX)));
+  const offsetY = Math.max(targetH - scaledH - maxPadY, Math.min(maxPadY, Math.round(desiredOffsetY)));
 
   const cropX = Math.max(0, -offsetX);
   const cropY = Math.max(0, -offsetY);
@@ -360,7 +426,7 @@ async function alignFullBodyPanelToUniformHeight(
     `crop=${visW}:${visH}:${cropX}:${cropY}`,
   ];
   if (padLeft > 0 || padRight > 0 || padTop > 0 || padBottom > 0) {
-    filters.push(`pad=${targetW}:${targetH}:${padLeft}:${padTop}:color=0x${bounds.bgHex}`);
+    filters.push(`pad=${targetW}:${targetH}:${padLeft}:${padTop}:color=0x${bgHex}`);
     const fbL = Math.min(padLeft, maxPadX);
     const fbR = Math.min(padRight, maxPadX);
     const fbT = Math.min(padTop, maxPadY);
@@ -387,11 +453,189 @@ async function alignFullBodyPanelToUniformHeight(
     { timeout: 30_000 }
   );
 
-  return {
-    topY: Math.round(bounds.topY * scaleFactor + offsetY),
-    bottomY: Math.round(bounds.bottomY * scaleFactor + offsetY),
-    centerX: Math.round(bounds.centerX * scaleFactor + offsetX),
+  return { offsetX, offsetY, scaleFactor };
+}
+
+/**
+ * Pairwise anatomical alignment for Front (Center) and Back (Right) full-body panels:
+ * 1. Primary (macOS Vision `VNDetectHumanBodyPoseRequest`): locks BOTH figures' shoulders & ankles
+ *    onto the exact same horizontal lines (`shoulderY = 23.2%`, `ankleY = 85.2%`) with isotropic
+ *    scaling and shared headroom/floor-margin safety so head, shoulders, waist, knees & ankles align.
+ * 2. Fallback (non-macOS or synthetic figures): aligns foreground studio bounds `[topY..bottomY]`
+ *    to identical `[6.5%..94%]` height.
+ */
+async function alignFrontAndBackFullBodyPanels(
+  frontInputPath: string,
+  frontOutputPath: string,
+  backInputPath: string,
+  backOutputPath: string,
+  targetW: number,
+  targetH: number,
+  ffmpeg: string
+): Promise<{
+  frontSubject: { topY: number; bottomY: number; centerX: number; headY?: number } | null;
+}> {
+  const [frontPose, backPose, frontBounds, backBounds] = await Promise.all([
+    detectBodyPoseLandmarks(frontInputPath, { ffmpegPath: ffmpeg }),
+    detectBodyPoseLandmarks(backInputPath, { ffmpegPath: ffmpeg }),
+    measureStudioSubjectBounds(frontInputPath, { ffmpegPath: ffmpeg }),
+    measureStudioSubjectBounds(backInputPath, { ffmpegPath: ffmpeg }),
+  ]);
+
+  if (frontPose && backPose) {
+    // Shared canonical shoulder & ankle horizontal lines (leaves ~6-7% headroom & ~5-7% floor margin)
+    let targetShoulderY = targetH * 0.232;
+    let targetAnkleY = targetH * 0.852;
+
+    const computeScale = (pose: BodyPoseLandmarks, tShoulder: number, tAnkle: number): number => {
+      const span = Math.max(1, pose.ankleY - pose.shoulderY);
+      const baseScale = targetH / pose.srcH;
+      const rawScale = (tAnkle - tShoulder) / span;
+      return Math.max(baseScale * 0.65, Math.min(baseScale * 1.55, rawScale));
+    };
+
+    // Guard against tall hairstyles/hats or very tall boots clipping out of frame — adjust BOTH
+    // targets together so Front and Back remain 100% equal height
+    const checkClip = (
+      pose: BodyPoseLandmarks,
+      bounds: StudioSubjectBounds | null,
+      tShoulder: number,
+      tAnkle: number
+    ): { topMargin: number; bottomMargin: number } => {
+      const s = computeScale(pose, tShoulder, tAnkle);
+      const oy = tShoulder - pose.shoulderY * s;
+      const topY = bounds ? bounds.topY * s + oy : tShoulder - (tAnkle - tShoulder) * 0.27;
+      const botY = bounds ? bounds.bottomY * s + oy : tAnkle + (tAnkle - tShoulder) * 0.14;
+      return { topMargin: topY, bottomMargin: targetH - botY };
+    };
+
+    const fClip = checkClip(frontPose, frontBounds, targetShoulderY, targetAnkleY);
+    const bClip = checkClip(backPose, backBounds, targetShoulderY, targetAnkleY);
+    const minTop = Math.min(fClip.topMargin, bClip.topMargin);
+    const minBot = Math.min(fClip.bottomMargin, bClip.bottomMargin);
+    if (minTop < 28 || minBot < 28) {
+      const shrinkTop = minTop < 28 ? 28 - minTop : 0;
+      const shrinkBot = minBot < 28 ? 28 - minBot : 0;
+      targetShoulderY += Math.min(targetH * 0.05, shrinkTop);
+      targetAnkleY -= Math.min(targetH * 0.05, shrinkBot);
+    }
+
+    const frontScale = computeScale(frontPose, targetShoulderY, targetAnkleY);
+    const frontOffsetY = targetShoulderY - frontPose.shoulderY * frontScale;
+    const frontOffsetX = targetW / 2 - frontPose.centerX * frontScale;
+
+    const backScale = computeScale(backPose, targetShoulderY, targetAnkleY);
+    const backOffsetY = targetShoulderY - backPose.shoulderY * backScale;
+    const backOffsetX = targetW / 2 - backPose.centerX * backScale;
+
+    const [fApplied] = await Promise.all([
+      renderAlignedPanel(
+        frontInputPath,
+        frontOutputPath,
+        frontPose.srcW,
+        frontPose.srcH,
+        targetW,
+        targetH,
+        frontScale,
+        frontOffsetX,
+        frontOffsetY,
+        frontBounds?.bgHex ?? 'd0d0d0',
+        ffmpeg
+      ),
+      renderAlignedPanel(
+        backInputPath,
+        backOutputPath,
+        backPose.srcW,
+        backPose.srcH,
+        targetW,
+        targetH,
+        backScale,
+        backOffsetX,
+        backOffsetY,
+        backBounds?.bgHex ?? 'd0d0d0',
+        ffmpeg
+      ),
+    ]);
+
+    const alignedSpan = (frontPose.ankleY - frontPose.shoulderY) * fApplied.scaleFactor;
+    const alignedShoulderY = frontPose.shoulderY * fApplied.scaleFactor + fApplied.offsetY;
+    const alignedAnkleY = frontPose.ankleY * fApplied.scaleFactor + fApplied.offsetY;
+    const alignedHeadY =
+      frontPose.headY !== null
+        ? frontPose.headY * fApplied.scaleFactor + fApplied.offsetY
+        : undefined;
+
+    return {
+      frontSubject: {
+        topY: Math.round(alignedShoulderY - alignedSpan * 0.27),
+        bottomY: Math.round(alignedAnkleY + alignedSpan * 0.14),
+        centerX: Math.round(frontPose.centerX * fApplied.scaleFactor + fApplied.offsetX),
+        ...(alignedHeadY !== undefined ? { headY: Math.round(alignedHeadY) } : {}),
+      },
+    };
+  }
+
+  // Fallback when Vision Body Pose is unavailable (non-macOS or synthetic test images)
+  const alignSingleByBounds = async (
+    inPath: string,
+    outPath: string,
+    bounds: StudioSubjectBounds | null
+  ): Promise<{ topY: number; bottomY: number; centerX: number } | null> => {
+    if (!bounds) {
+      await execFileAsync(
+        ffmpeg,
+        [
+          '-y',
+          '-loglevel',
+          'error',
+          '-i',
+          inPath,
+          '-vf',
+          `scale=${targetW}:${targetH}:force_original_aspect_ratio=increase,crop=${targetW}:${targetH}`,
+          '-frames:v',
+          '1',
+          outPath,
+        ],
+        { timeout: 30_000 }
+      );
+      return null;
+    }
+
+    const targetTopY = Math.round(targetH * 0.065);
+    const targetBottomY = Math.round(targetH * 0.94);
+    const targetSubjectH = targetBottomY - targetTopY;
+    const srcSubjectH = Math.max(1, bounds.bottomY - bounds.topY);
+    const baseScale = targetH / bounds.srcH;
+    const scaleFactor = Math.max(
+      baseScale * 0.72,
+      Math.min(baseScale * 1.48, targetSubjectH / srcSubjectH)
+    );
+    const applied = await renderAlignedPanel(
+      inPath,
+      outPath,
+      bounds.srcW,
+      bounds.srcH,
+      targetW,
+      targetH,
+      scaleFactor,
+      targetW / 2 - bounds.centerX * scaleFactor,
+      targetTopY - bounds.topY * scaleFactor,
+      bounds.bgHex,
+      ffmpeg
+    );
+    return {
+      topY: Math.round(bounds.topY * applied.scaleFactor + applied.offsetY),
+      bottomY: Math.round(bounds.bottomY * applied.scaleFactor + applied.offsetY),
+      centerX: Math.round(bounds.centerX * applied.scaleFactor + applied.offsetX),
+    };
   };
+
+  const [frontSubject] = await Promise.all([
+    alignSingleByBounds(frontInputPath, frontOutputPath, frontBounds),
+    alignSingleByBounds(backInputPath, backOutputPath, backBounds),
+  ]);
+
+  return { frontSubject };
 }
 
 /**
@@ -403,7 +647,7 @@ export async function detectFaceEllipseOnPanel(
   panelPath: string,
   width: number,
   height: number,
-  alignedSubject?: { topY: number; bottomY: number; centerX: number } | null
+  alignedSubject?: { topY: number; bottomY: number; centerX: number; headY?: number } | null
 ): Promise<FaceBlurEllipse> {
   if (process.platform === 'darwin') {
     try {
@@ -452,7 +696,7 @@ export async function detectFaceEllipseOnPanel(
     const subjH = Math.max(200, alignedSubject.bottomY - alignedSubject.topY);
     return {
       cx: Math.round(alignedSubject.centerX),
-      cy: Math.round(alignedSubject.topY + subjH * 0.072),
+      cy: Math.round(alignedSubject.headY ?? alignedSubject.topY + subjH * 0.072),
       rx: Math.max(36, Math.round(subjH * 0.038)),
       ry: Math.max(44, Math.round(subjH * 0.05)),
       source: 'subject_heuristic',
@@ -588,29 +832,28 @@ export async function stitchPortraitSheet4k(
 
     const { left, center, right } = PORTRAIT_SHEET_4K_SPEC.zones;
 
-    // Normalize both full-body front (Center) & back (Right) to exact uniform standing height
+    // Normalize both full-body front (Center) & back (Right) so shoulders, waist, knees & ankles
+    // sit on the exact same horizontal lines
     let centerInputPath = centerRawPath;
     let rightInputPath = rightRawPath;
-    let centerAlignedSubject: { topY: number; bottomY: number; centerX: number } | null = null;
+    let centerAlignedSubject: {
+      topY: number;
+      bottomY: number;
+      centerX: number;
+      headY?: number;
+    } | null = null;
 
     if (options?.alignFullBodyHeight !== false) {
-      const [cSubj] = await Promise.all([
-        alignFullBodyPanelToUniformHeight(
-          centerRawPath,
-          centerAlignedPath,
-          center.width,
-          center.height,
-          ffmpeg
-        ),
-        alignFullBodyPanelToUniformHeight(
-          rightRawPath,
-          rightAlignedPath,
-          right.width,
-          right.height,
-          ffmpeg
-        ),
-      ]);
-      centerAlignedSubject = cSubj;
+      const aligned = await alignFrontAndBackFullBodyPanels(
+        centerRawPath,
+        centerAlignedPath,
+        rightRawPath,
+        rightAlignedPath,
+        center.width,
+        center.height,
+        ffmpeg
+      );
+      centerAlignedSubject = aligned.frontSubject;
       centerInputPath = centerAlignedPath;
       rightInputPath = rightAlignedPath;
     }

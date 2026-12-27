@@ -319,6 +319,32 @@ describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, alignment, face blur, spli
       centerXRatio: 0.56,
     });
 
+    // Also verify per-row background sampling handles a strong vertical studio lighting gradient
+    const gradDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-grad-fig-'));
+    try {
+      const gradFile = path.join(gradDir, 'grad_front.png');
+      execFileSync('/opt/homebrew/bin/ffmpeg', [
+        '-y',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0xdcdcdc:s=540x960',
+        '-vf',
+        "geq=r='clip(165+65*Y/H,0,255)':g='clip(165+65*Y/H,0,255)':b='clip(165+65*Y/H,0,255)',drawbox=x=210:y=80:w=120:h=810:color=0x303030:t=fill",
+        '-frames:v',
+        '1',
+        gradFile,
+      ]);
+      const gradBounds = await measureStudioSubjectBounds(gradFile);
+      assert.ok(gradBounds, 'Expected studio bounds to succeed even with strong vertical backdrop gradient');
+      assert.ok(Math.abs(gradBounds.topY - 80) <= 12, `Expected topY ~80, got ${gradBounds.topY}`);
+      assert.ok(Math.abs(gradBounds.bottomY - 890) <= 12, `Expected bottomY ~890, got ${gradBounds.bottomY}`);
+    } finally {
+      fs.rmSync(gradDir, { recursive: true, force: true });
+    }
+
     const sheet = await stitchPortraitSheet4k({
       leftCloseup: left,
       centerFullFront: frontFig,

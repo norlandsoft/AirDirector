@@ -47,10 +47,18 @@ export const PROMPT_WORK_ITEM_IDS: readonly PromptWorkItemId[] = [
   'script_storyboard_convert',
 ] as const;
 
-export const DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT =
-  '僵硬站姿, 驼背含胸, 耸肩缩颈, 比例失调, 大头短身, 畸形手掌, 畸形手指, 多指, 缺指, 粘连手指, 粗短手指, 扭曲手腕, 僵硬摊手, 畸形脚掌, 畸形脚趾, 多趾, 粘连脚趾, 脚踝扭曲, 悬空脚部, 鞋子变形, 左右鞋不对称, stiff awkward posture, hunched shoulders, bad anatomy, disproportionate limbs, deformed hands, malformed fingers, extra fingers, missing fingers, fused fingers, twisted wrists, deformed feet, malformed toes, extra toes, fused toes, twisted ankles, floating feet, mismatched shoes';
+export const DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT =
+  '三视图, 多视角, 分栏拼图, 拼贴边框, 文字水印, 多余人物, 杂乱背景, 家具背景, 手持杂物, 塑料感皮肤, 过度磨皮, 强硬阴影, 过曝高光, 广角畸变, 模糊失焦, multi-view turnaround sheet, split panels, collage, text labels';
 
-export const DEFAULT_PORTRAIT_NEGATIVE_PROMPT = `三视图, 多视角, 分栏拼图, 拼贴边框, 文字水印, 多余人物, 杂乱背景, 家具背景, 手持杂物, 塑料感皮肤, 过度磨皮, 强硬阴影, 过曝高光, 广角畸变, 模糊失焦, multi-view turnaround sheet, split panels, collage, text labels, ${DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT}`;
+export const DEFAULT_HAND_POSTURE_NEGATIVE_PROMPT =
+  '僵硬站姿, 驼背含胸, 耸肩缩颈, 比例失调, 大头短身, 畸形手掌, 畸形手指, 多指, 缺指, 粘连手指, 粗短手指, 扭曲手腕, 僵硬摊手, stiff awkward posture, hunched shoulders, bad anatomy, disproportionate limbs, deformed hands, malformed fingers, extra fingers, missing fingers, fused fingers, twisted wrists';
+
+export const DEFAULT_FOOT_NEGATIVE_PROMPT =
+  '畸形脚掌, 畸形脚趾, 多趾, 粘连脚趾, 脚踝扭曲, 悬空脚部, 鞋子变形, 左右鞋不对称, deformed feet, malformed toes, extra toes, fused toes, twisted ankles, floating feet, mismatched shoes';
+
+export const DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT = `${DEFAULT_HAND_POSTURE_NEGATIVE_PROMPT}, ${DEFAULT_FOOT_NEGATIVE_PROMPT}`;
+
+export const DEFAULT_PORTRAIT_NEGATIVE_PROMPT = `${DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT}, ${DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT}`;
 
 export const PortraitViewPresetIdSchema = z.enum([
   'half_front',
@@ -124,13 +132,15 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
     recommendedAspectRatio: '3:4',
     assetTag: '面部特写',
     framingRuleZh:
-      '正面高清面部特写定妆照（头顶适度留白至锁骨与肩部）：单一人物居中正面平视直视镜头、表情平和自然闭唇，头肩体态舒展挺拔、双肩柔和下沉不耸肩、颈部修长线条利落，高分辨率清晰刻画五官骨相、瞳色与眉眼细节、真实毛孔雾面肤质、发际线与自然分缕发丝、耳饰及领口剪裁。',
+      '【紧构图正面头肩面部特写定妆照】画面严格裁切为头顶适度留白至锁骨与肩部上沿（面部占画面主体，严禁出现腰部以下、手臂、双手、裙裤、腿部或鞋履）：单一人物居中正面平视直视镜头、表情平和自然闭唇，头肩体态舒展挺拔、双肩柔和下沉不耸肩、颈部修长线条利落，高分辨率清晰刻画五官骨相、瞳色与眉眼细节、真实毛孔雾面肤质、发际线与自然分缕发丝、耳饰、项链及上衣领口剪裁。',
     framingRuleEn:
-      'Front-facing high-detail facial close-up (moderate headroom to collarbone and shoulders): single centered person with poised upright head-and-shoulder posture, relaxed dropped shoulders, and clean elongated neckline, looking straight at camera at eye level with calm closed-lip expression, crisp facial structure, iris detail, natural matte skin pores, hairline and separated strands, earrings, and collar detail.',
+      '[Tight Front Head-and-Shoulders Close-Up] Strictly framed from moderate headroom down to collarbone and upper shoulders only (face fills the portrait frame; never show waist, arms, hands, skirt, pants, legs, or shoes): single centered person with poised upright head-and-shoulder posture, relaxed dropped shoulders, and clean elongated neckline, looking straight at camera at eye level with calm closed-lip expression, crisp facial structure, iris detail, natural matte skin pores, hairline and separated strands, earrings, necklace, and upper collar detail.',
     defaultDeriveInstructionZh:
       '严格保持图1人物完全一致的五官骨相、瞳色、眉形、唇形、发型、耳饰与领口细节，生成高清正面面部特写定妆照',
     defaultDeriveInstructionEn:
       'Preserve the exact facial structure, eyes, brows, lips, hair, earrings, and collar from image 1 in a tight front facial close-up',
+    extraNegative:
+      '全身照, 半身照, 腰部以下, 腿部, 膝盖, 脚踝, 脚部, 鞋子, 高跟鞋, 裙子下摆, 裤子, 手部, 手臂, 远景, full body, half body, waist down, legs, knees, ankles, feet, shoes, heels, hands, arms, wide shot',
   },
   full_front: {
     id: 'full_front',
@@ -150,7 +160,7 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
       '严格保持图1人物五官、发型、上装、下装与腕表耳饰完全一致，延展为体态舒展优雅、手足结构精准、头脚完整入画的正面全身定妆照，搭配协调简约鞋履',
     defaultDeriveInstructionEn:
       'Preserve the exact face, hair, top, bottom, and accessories from image 1 and extend into a poised full head-to-toe front standing portrait with graceful posture, accurate slender hands and grounded feet, and matching footwear',
-    extraNegative: '裁切脚部, 裁切头部, 脚底悬空, 鞋尖被切, cropped feet, cut off shoes, cropped head, floating above floor',
+    extraNegative: '面部特写, 大头照, 半身照, 裁切脚部, 裁切头部, 脚底悬空, 鞋尖被切, 双腿交叉, close-up, headshot, half body, cropped feet, cut off shoes, cropped head, floating above floor, crossed legs',
   },
   side_45: {
     id: 'side_45',
@@ -163,13 +173,15 @@ export const PORTRAIT_VIEW_PRESETS: Record<PortraitViewPresetId, PortraitViewPre
     recommendedAspectRatio: '9:16',
     assetTag: '斜侧半身',
     framingRuleZh:
-      '45° 至 60° 斜侧半身高清定妆照（头顶适度留白至大腿中上部）：单一人物身体与头部自然向一侧转约 50°，体态优雅挺拔、沉肩开背不驼背含胸、颈肩与脊背线条修长舒展，展现清晰侧脸鼻梁、颧骨、下颌轮廓线与侧后方发型垂坠层次，表情平和自然闭唇，双臂随侧身自然松弛垂落于身侧且双手完全空手，可见手部结构精准、手型纤细修长、五指分明且自然微曲、指节与手腕线条干净流畅，清晰呈现侧身服装剪裁与袖口腕表细节。',
+      '【50°–60° 三分之四斜侧半身中近景定妆照】画面严格裁切为头顶适度留白至大腿中上部/胯部（严禁全身入画，严禁拍到膝盖以下、脚踝或鞋履；严禁正面平拍）：单一人物身体与头部明显向画面右侧转身约 55°，呈现清晰立体侧颜轮廓（鼻梁高度、颧骨、下颌线、耳部耳饰与侧后方发型垂坠层次分明），表情平和自然闭唇，视线随头部自然望向画面右前方；体态优雅挺拔、沉肩开背不驼背含胸、颈肩与脊背线条修长舒展，双臂随侧身自然松弛垂落于身侧且双手完全空手，可见手部结构精准、手型纤细修长、五指分明且自然微曲、指节与手腕线条干净流畅，清晰呈现侧身服装剪裁与袖口腕表细节。',
     framingRuleEn:
-      '45°–60° three-quarter side profile portrait (headroom to mid-thigh): single person turned ~50° obliquely with poised upright posture (relaxed dropped shoulders, open chest, elongated neck and back line, never hunched), showing clear nose bridge, cheekbone, jawline contour, and flowing hair drape, calm closed-lip expression, arms hanging naturally at sides with empty slender anatomically accurate hands, five distinct gently curved fingers and clean wrists, showing side garment fit and cuff/watch details.',
+      '[50°–60° Three-Quarter Side Profile Medium Half-Body] Strictly framed from moderate headroom down to hip/upper-thigh only (never full body, never show knees, ankles, feet, or shoes; never straight front-facing): single person with both body and head turned ~55° toward frame-right, revealing a crisp three-quarter side facial profile (nose bridge, cheekbone, jawline contour, earring, and side/back hair drape), calm closed-lip expression with gaze naturally following the turned head toward frame-right; poised upright posture (relaxed dropped shoulders, open chest, elongated neck and back, never hunched), arms relaxed at sides with empty slender anatomically accurate hands, five distinct gently curved fingers and clean wrists, clearly showing side garment tailoring and cuff/watch details.',
     defaultDeriveInstructionZh:
-      '严格保持图1人物五官脸型、发型发色、耳饰、上装、下装与腕表完全一致，拍摄向右侧身约50°的清晰斜侧半身定妆照',
+      '严格保持图1人物五官脸型、发型发色、耳饰、上装、下装与腕表完全一致，拍摄向右侧身约55°的清晰斜侧半身定妆照',
     defaultDeriveInstructionEn:
-      'Preserve the exact identity, hair, outfit, and accessories from image 1 in a crisp 50° three-quarter side profile portrait',
+      'Preserve the exact identity, hair, outfit, and accessories from image 1 in a crisp 55° three-quarter side profile half-body portrait',
+    extraNegative:
+      '全身照, 膝盖以下, 小腿, 脚踝, 脚部, 鞋子, 高跟鞋, 正面平拍, 正面直视对称站立, full body, knees, calves, ankles, feet, shoes, heels, straight front-facing symmetrical pose, looking straight at camera, wide shot',
   },
 };
 
@@ -440,11 +452,9 @@ export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDe
       { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
     ],
     defaultTemplate: [
-      '单人高清影视定妆照（{{aspectRatio}} 竖屏单视角写实人像，严禁在单张画面内生成三视图、多视角拼图或分栏边框）。',
-      '{{referencePrefix}}人物、服装与饰品设定：{{rawPrompt}}。',
-      '视角与构图规范：{{viewFramingRule}}',
-      '体态与手足解剖品质：呈现自然舒展、优雅松弛的影视演员仪态（沉肩挺背、颈肩线条修长、头身与肢体比例真实协调，避免僵硬军姿或含胸驼背）；凡画面中出现的手部均须手型纤细美观、五指根根分明且自然微曲、指节比例精准、指甲洁净自然、手腕线条柔和顺滑；凡画面中出现的腿部、脚踝与脚部/鞋履均须重心稳实踩地并带柔和地面接触影、脚踝纤细笔直、足背线条流畅、鞋履左右对称端正（若为凉鞋或赤足则双足洁净修长、五趾分明比例精准）。',
-      '背景与布光：纯色均匀浅中性灰无缝棚拍背景，无杂物与强烈阴影；大面积柔和漫射棚拍主光与均匀补光，面部、脸颊至颈部明暗过渡平滑柔和、低反差真实电影动态范围，保留自然毛孔雾面肤质与轻盈自然分缕的细发丝，清晰还原服装面料纹理、剪裁褶皱与耳饰/项链/腕表/眼镜等固定饰品细节，85mm 电影人像镜头光学质感，无塑料光泽与过度磨皮。',
+      '视角与构图强制锁定（{{aspectRatio}} 单人单视角竖屏写实定妆照，严禁在单张画面内生成三视图、多视角拼图或分栏边框）：{{viewFramingRule}}',
+      '{{referencePrefix}}人物与造型设定：{{rawPrompt}}。',
+      '背景与布光：纯色均匀浅中性灰无缝棚拍背景，无杂物与强烈阴影；大面积柔和漫射棚拍主光与均匀补光，面部、脸颊至颈部明暗过渡平滑柔和、低反差真实电影动态范围，保留自然毛孔雾面肤质与轻盈自然分缕的细发丝，清晰还原服装面料纹理、剪裁褶皱与固定饰品细节，85mm 电影人像镜头光学质感，无塑料光泽与过度磨皮。',
       '{{videoTypeGuidance}}',
     ].join('\n'),
   },

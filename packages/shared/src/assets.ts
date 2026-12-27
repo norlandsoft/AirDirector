@@ -261,6 +261,9 @@ export const PortraitSheetPanelPromptsSchema = z.object({
   full: z.string().trim().min(1).max(8000),
   side: z.string().trim().min(1).max(8000),
   negative: z.string().trim().max(4000).optional().default(''),
+  negativeCloseup: z.string().trim().max(4000).optional(),
+  negativeFull: z.string().trim().max(4000).optional(),
+  negativeSide: z.string().trim().max(4000).optional(),
 });
 export type PortraitSheetPanelPrompts = z.infer<typeof PortraitSheetPanelPromptsSchema>;
 

@@ -28,6 +28,7 @@ import {
   buildReferenceSynthesisInstruction,
   buildTextOptimizeInstruction,
   mergeNegativePrompts,
+  scopePromptForPortraitPanel,
 } from '../../../apps/desktop/src/renderer/src/views/asset-pool/assetPromptOptimizer';
 import { buildH3OptimizationInstruction } from '../../../apps/desktop/src/renderer/src/views/shot-editor/h3PromptOptimizer';
 
@@ -308,7 +309,7 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
       promptSettings: settings,
       videoType: 'film',
     });
-    expect(direct.prompt).toContain('单人高清影视定妆照');
+    expect(direct.prompt).toContain('单人单视角竖屏写实定妆照');
     expect(direct.prompt).toContain('9:16');
     expect(direct.prompt).toContain('图1');
     expect(direct.prompt).toContain('纯色均匀浅中性灰无缝棚拍背景');
@@ -364,17 +365,64 @@ describe('Unified Prompt Management registry, resolution & persistence', () => {
     expect(textEnhance).toContain(DEFAULT_VIDEO_TYPE_GUIDANCE.ad.assetGuidance);
     expect(textEnhance).toContain('[AGY_ADAPTER_SHOULD_NOT_LEAK_TO_DIRECT]');
 
-    // Synchronized 3-panel builder shifts user refs (+1 in Full, +2 in Side) so face/outfit/accessories stay exact
+    // Synchronized 3-panel builder shifts user refs (+1 in Full, +2 in Side) AND scopes lower-body/shoes/watch out of close-up/side
     const panelPrompts = buildPortraitSheetPanelPrompts({
-      rawPrompt: '保持图1人脸与发型，身穿图2米白真丝衬衫，佩戴图3金色腕表',
+      rawPrompt:
+        '保持图1人脸与发型，身穿图2米白真丝衬衫，束入驼色铅笔裙，配裸驼色尖头中跟鞋，佩戴图3金色腕表，锁骨处佩戴细链钻石项链',
       referenceCount: 3,
+      existingNegativePrompt: '杂乱背景, 裁切脚部, 畸形脚掌, cropped feet',
       promptSettings: settings,
       videoType: 'film',
     });
-    expect(panelPrompts.closeup).toContain('保持图1人脸与发型，身穿图2米白真丝衬衫，佩戴图3金色腕表');
-    expect(panelPrompts.full).toContain('保持图2人脸与发型，身穿图3米白真丝衬衫，佩戴图4金色腕表');
-    expect(panelPrompts.side).toContain('保持图3人脸与发型，身穿图4米白真丝衬衫，佩戴图5金色腕表');
+    // Left Zone (Close-Up): keeps face, hair, silk shirt, diamond necklace; strips skirt, heels, watch; NEVER gets cropped-feet negative
+    expect(panelPrompts.closeup).toContain('保持图1人脸与发型');
+    expect(panelPrompts.closeup).toContain('身穿图2米白真丝衬衫');
+    expect(panelPrompts.closeup).toContain('锁骨处佩戴细链钻石项链');
+    expect(panelPrompts.closeup).not.toContain('尖头中跟鞋');
+    expect(panelPrompts.closeup).not.toContain('驼色铅笔裙');
+    expect(panelPrompts.closeup).not.toContain('金色腕表');
+    expect(panelPrompts.negativeCloseup).toContain('全身照');
+    expect(panelPrompts.negativeCloseup).toContain('full body');
+    expect(panelPrompts.negativeCloseup).not.toContain('裁切脚部');
+    expect(panelPrompts.negativeCloseup).not.toContain('cropped feet');
+
+    // Right Zone (Full-Body): keeps EVERYTHING with +1 ref shift and includes feet-crop guard
+    expect(panelPrompts.full).toContain('保持图2人脸与发型');
+    expect(panelPrompts.full).toContain('身穿图3米白真丝衬衫');
+    expect(panelPrompts.full).toContain('配裸驼色尖头中跟鞋');
+    expect(panelPrompts.full).toContain('佩戴图4金色腕表');
+    expect(panelPrompts.negativeFull).toContain('裁切脚部');
+    expect(panelPrompts.negativeFull).toContain('cropped feet');
     expect(panelPrompts.negative).toContain('裁切脚部');
+
+    // Center Zone (45° Side Profile): keeps face, shirt, skirt, watch, necklace with +2 ref shift; strips heels; excludes front-facing & full-body
+    expect(panelPrompts.side).toContain('保持图3人脸与发型');
+    expect(panelPrompts.side).toContain('身穿图4米白真丝衬衫');
+    expect(panelPrompts.side).toContain('佩戴图5金色腕表');
+    expect(panelPrompts.side).not.toContain('尖头中跟鞋');
+    expect(panelPrompts.negativeSide).toContain('全身照');
+    expect(panelPrompts.negativeSide).toContain('正面平拍');
+    expect(panelPrompts.negativeSide).not.toContain('裁切脚部');
+    expect(panelPrompts.negativeSide).not.toContain('cropped feet');
+
+    // Direct test on real AI-enhanced full-body prompt scoping
+    const realAiPrompt =
+      '保持图1的30余岁欧美女性鹅蛋脸骨相、浅蓝灰眼眸与侧分金色波浪长发。双臂自然垂落空手，脚踝修长稳实。身穿图1象牙白真丝长袖衬衫，束入驼色高腰及膝铅笔裙，配裸驼色皮质尖头中跟鞋。保留图1双耳金珠耳坠与左手细金带白盘腕表，锁骨处新增佩戴精致细链钻石项链。';
+    const scopedClose = scopePromptForPortraitPanel(realAiPrompt, 'closeup');
+    expect(scopedClose).toContain('鹅蛋脸骨相');
+    expect(scopedClose).toContain('象牙白真丝长袖衬衫');
+    expect(scopedClose).toContain('双耳金珠耳坠');
+    expect(scopedClose).toContain('细链钻石项链');
+    expect(scopedClose).not.toContain('尖头中跟鞋');
+    expect(scopedClose).not.toContain('脚踝修长稳实');
+    expect(scopedClose).not.toContain('铅笔裙');
+    expect(scopedClose).not.toContain('腕表');
+
+    const scopedSide = scopePromptForPortraitPanel(realAiPrompt, 'side');
+    expect(scopedSide).toContain('象牙白真丝长袖衬衫');
+    expect(scopedSide).toContain('腕表');
+    expect(scopedSide).not.toContain('尖头中跟鞋');
+    expect(scopedSide).not.toContain('脚踝修长稳实');
 
     const refEnhance = buildPortraitReferenceSynthesisInstruction({
       rawPrompt: '换成米白色真丝衬衫和驼色半裙',

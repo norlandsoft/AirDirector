@@ -1,5 +1,7 @@
 import {
+  DEFAULT_HAND_POSTURE_NEGATIVE_PROMPT,
   DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT,
+  DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT,
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DRAMA_DERIVE_VIEW_IDS,
   PORTRAIT_SHEET_4K_SPEC,
@@ -16,7 +18,9 @@ import {
 } from '@airdirector/shared';
 
 export {
+  DEFAULT_HAND_POSTURE_NEGATIVE_PROMPT,
   DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT,
+  DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT,
   DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
   DRAMA_DERIVE_VIEW_IDS,
   PORTRAIT_SHEET_4K_SPEC,
@@ -172,11 +176,107 @@ function shiftUserRefTokens(text: string, offset: number): string {
     .replace(/图\s*([1-9]\d*)/g, (_m, n: string) => `图${Number(n) + offset}`);
 }
 
+const CLOSEUP_EXCLUDE_CLAUSE_RE =
+  /(?:双臂|手臂|手型|手指|五指|双手|左手|右手|腕表|手表|手链|手镯|戒指|腰部|高腰|束入|腰带|铅笔裙|半身裙|长裙|短裙|裙摆|裙子|长裤|短裤|牛仔裤|西装裤|下装|裤型|裤子|腿部|双腿|小腿|大腿|膝盖|及膝|过膝|脚踝|脚背|足弓|脚掌|脚趾|五趾|双足|赤足|鞋履|高跟鞋|中跟鞋|低跟鞋|单鞋|皮鞋|凉鞋|靴子|运动鞋|休闲鞋|平底鞋|鞋型|身形匀称|全身|full[\s-]?body|head[\s-]?to[\s-]?toe|arms?\b|hands?\b|fingers?\b|wrist|watch\b|waist\b|skirt|trousers|pants|jeans|legs?\b|knees?\b|ankles?\b|feet\b|foot\b|toes?\b|shoes?\b|heels?\b|boots?\b|sandals?\b|footwear)/i;
+
+const CLOSEUP_KEEP_CLAUSE_RE =
+  /(?:脸|五官|眉|眼|瞳|鼻|唇|妆|肤|发|耳|项链|锁骨|颈|肩|领口|衬衫|上衣|西装外套|外套|针织|毛衣|风衣|大衣|眼镜|面容|神情|表情|背景|棚拍|光比|质感|face|facial|eyes?\b|hair|earring|necklace|collar|blouse|shirt|makeup|skin)/i;
+
+const SIDE_EXCLUDE_CLAUSE_RE =
+  /(?:小腿|膝盖|及膝|过膝|脚踝|脚背|足弓|脚掌|脚趾|五趾|双足|赤足|鞋履|高跟鞋|中跟鞋|低跟鞋|单鞋|皮鞋|凉鞋|靴子|运动鞋|休闲鞋|平底鞋|鞋型|踩地|地面接触|全身照|calves?\b|knees?\b|ankles?\b|feet\b|foot\b|toes?\b|shoes?\b|heels?\b|boots?\b|sandals?\b|footwear|floor shadow|head[\s-]?to[\s-]?toe)/i;
+
+const FOOT_OR_CROP_NEG_TERM_RE =
+  /(?:裁切脚部|脚底悬空|鞋尖|畸形脚|脚掌|脚趾|多趾|粘连脚趾|脚踝|悬空脚|鞋|双腿交叉|cropped feet|cut off shoes|deformed feet|malformed toes|extra toes|fused toes|twisted ankles|floating feet|floating above floor|mismatched shoes|crossed legs)/i;
+
+const HAND_NEG_TERM_RE =
+  /(?:畸形手|手掌|手指|多指|缺指|粘连手指|粗短手指|手腕|摊手|deformed hands|malformed fingers|extra fingers|missing fingers|fused fingers|twisted wrists)/i;
+
+function filterNegativePromptTerms(
+  neg: string,
+  predicate: (term: string) => boolean
+): string {
+  return neg
+    .split(/[,，\n]/)
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0 && predicate(t))
+    .join(', ');
+}
+
+/**
+ * Scopes a unified full-character description so lower-body / footwear / hand tokens
+ * never force Qwen-Image 2.1 to zoom out on tight close-up or 45° half-body panels.
+ */
+export function scopePromptForPortraitPanel(
+  rawPrompt: string,
+  panel: 'closeup' | 'side' | 'full'
+): string {
+  const trimmed = rawPrompt.trim();
+  if (!trimmed || panel === 'full') return trimmed;
+
+  const sentences = trimmed
+    .split(/([。；;！？!\n]+)/)
+    .filter((s) => s.length > 0);
+  const keptSentences: string[] = [];
+
+  for (let i = 0; i < sentences.length; i += 2) {
+    const sentence = sentences[i] ?? '';
+    const sep = sentences[i + 1] ?? '';
+    const clauses = sentence
+      .split(/([，,])/)
+      .filter((c) => c.length > 0);
+    const keptClauses: string[] = [];
+
+    for (let j = 0; j < clauses.length; j += 2) {
+      const clause = (clauses[j] ?? '').trim();
+      if (!clause) continue;
+      if (panel === 'closeup') {
+        const hasExcluded = CLOSEUP_EXCLUDE_CLAUSE_RE.test(clause);
+        if (hasExcluded) {
+          // If a mixed clause mentions both top/necklace/earrings AND watch/skirt/shoes, trim only the lower-body/hand tail when safe
+          if (CLOSEUP_KEEP_CLAUSE_RE.test(clause)) {
+            const stripped = clause
+              .replace(/[与和及、]\s*(?:左手|右手)?[^，。；]*?(?:腕表|手表|手链|手镯|铅笔裙|半身裙|长裙|短裙|长裤|短裤|鞋履|高跟鞋|中跟鞋|低跟鞋|单鞋|凉鞋|靴子)[^，。；]*/g, '')
+              .replace(/配[^，。；]*?(?:鞋|靴|凉鞋|高跟鞋|中跟鞋|单鞋)[^，。；]*/g, '')
+              .replace(/束入[^，。；]*?(?:裙|裤)[^，。；]*/g, '')
+              .trim();
+            if (stripped && !CLOSEUP_EXCLUDE_CLAUSE_RE.test(stripped)) {
+              keptClauses.push(stripped);
+            }
+          }
+          continue;
+        }
+        keptClauses.push(clause);
+      } else {
+        // panel === 'side' (head to upper-thigh: keep top, waist/skirt, arms, hands, watch; strip ankles/feet/shoes)
+        if (SIDE_EXCLUDE_CLAUSE_RE.test(clause)) {
+          const stripped = clause
+            .replace(/[，,、与和及]?\s*配[^，。；]*?(?:鞋|靴|凉鞋|高跟鞋|中跟鞋|低跟鞋|单鞋)[^，。；]*/g, '')
+            .replace(/[，,、与和及]?\s*脚穿[^，。；]*/g, '')
+            .trim();
+          if (stripped && !SIDE_EXCLUDE_CLAUSE_RE.test(stripped)) {
+            keptClauses.push(stripped);
+          }
+          continue;
+        }
+        keptClauses.push(clause);
+      }
+    }
+
+    if (keptClauses.length > 0) {
+      const joiner = /[a-zA-Z]/.test(keptClauses[0]) && !/[\u4e00-\u9fff]/.test(keptClauses[0]) ? ', ' : '，';
+      keptSentences.push(`${keptClauses.join(joiner)}${sep || '。'}`);
+    }
+  }
+
+  const scoped = keptSentences.join('').replace(/[，,]+([。；;！？!])/g, '$1').trim();
+  return scoped.length >= 12 ? scoped : trimmed;
+}
+
 /**
  * Builds the synchronized 3-panel prompts for 1-click 4K 16:9 strict-zone casting sheet generation:
- * - Panel 1 (`closeup`, 2:3): uses original user refs `[userRef1..k]` directly
- * - Panel 2 (`full`, 9:16): prepends `[panel1_closeup]` as `图1`, shifts user refs by +1
- * - Panel 3 (`side`, 9:16): prepends `[panel1_closeup, panel2_full]` as `图1, 图2`, shifts user refs by +2
+ * - Panel 1 (`closeup`, 2:3): uses original user refs `[userRef1..k]` directly, scoped to head/neck/shoulders/collar
+ * - Panel 2 (`full`, 9:16): prepends `[panel1_closeup]` as `图1`, shifts user refs by +1, full head-to-toe prompt
+ * - Panel 3 (`side`, 9:16): prepends `[panel1_closeup, panel2_full]` as `图1, 图2`, shifts user refs by +2, 55° half-body
  */
 export function buildPortraitSheetPanelPrompts(params: {
   rawPrompt: string;
@@ -196,12 +296,15 @@ export function buildPortraitSheetPanelPrompts(params: {
         : 'Preserve exact character facial identity, hair, wardrobe, and accessories from the references'
       : '');
 
+  const scopedCloseupDesc = scopePromptForPortraitPanel(baseUserDesc, 'closeup');
+  const scopedSideDesc = scopePromptForPortraitPanel(baseUserDesc, 'side');
+
   // Panel 1 (Left Zone · Front Face Close-Up, 2:3) — uses user refs 1..k as-is
   const closeupRefPrefix =
     params.referenceCount > 0
       ? params.referenceCount === 1
-        ? '严格保持图1人物五官骨相、发型、妆容与领口耳饰等细节，完全舍弃原图杂乱背景或多视角分栏，'
-        : `严格综合图1至图${params.referenceCount}中定义的人物身份、服装领口与饰品锚点，完全舍弃原图杂乱背景或多视角分栏，`
+        ? '仅继承图1人物的五官骨相、瞳色、发型、妆容、耳饰、项链与上衣领口，完全舍弃图1原有构图景别、全身布局、杂乱背景或多视角分栏，严格重构为单人头肩面部特写；'
+        : `仅继承图1至图${params.referenceCount}中定义的人物面部五官、发型、耳饰、项链与上衣领口，完全舍弃原图全身布局、杂乱背景或多视角分栏，严格重构为单人头肩面部特写；`
       : '';
   const closeup = renderPromptTemplate(
     'asset_portrait_direct',
@@ -211,7 +314,7 @@ export function buildPortraitSheetPanelPrompts(params: {
         ? PORTRAIT_VIEW_PRESETS.closeup.framingRuleZh
         : PORTRAIT_VIEW_PRESETS.closeup.framingRuleEn,
       referencePrefix: closeupRefPrefix,
-      rawPrompt: baseUserDesc,
+      rawPrompt: scopedCloseupDesc,
     },
     { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
   );
@@ -219,8 +322,8 @@ export function buildPortraitSheetPanelPrompts(params: {
   // Panel 2 (Right Zone · Full-Body Front, 9:16) — 图1 is freshly locked Close-up anchor; user refs shift +1
   const fullRefPrefix =
     params.referenceCount > 0
-      ? `严格锁定图1（正面面部特写基准）的五官、瞳色、发型与耳饰完全一致，同时严格承接图2至图${Math.min(6, params.referenceCount + 1)}中的服装剪裁、鞋履与腕表/饰品定义，`
-      : '严格锁定图1（正面面部特写基准）的五官、瞳色、发型、耳饰与领口完全一致，完整延展为头脚完整入画的正面全身定妆照，';
+      ? `严格锁定图1（正面面部特写基准）的五官、瞳色、发型、耳饰、项链与领口完全一致，同时严格承接图2至图${Math.min(6, params.referenceCount + 1)}中的完整上下装剪裁、腕表饰品与鞋履定义，延展为头脚完整入画的正面全身站立照；`
+      : '严格锁定图1（正面面部特写基准）的五官、瞳色、发型、耳饰、项链与领口完全一致，完整延展为头脚完整入画的正面全身站立定妆照；';
   const full = renderPromptTemplate(
     'asset_portrait_direct',
     {
@@ -237,8 +340,8 @@ export function buildPortraitSheetPanelPrompts(params: {
   // Panel 3 (Center Zone · 45° Side Profile, 9:16) — 图1 is Close-up, 图2 is Full-Body; user refs shift +2
   const sideRefPrefix =
     params.referenceCount > 0
-      ? `严格锁定图1（正面面部特写）的五官与发型、图2（正面全身）的完整上下装剪裁面料与腕表饰品，同时尊重图3至图${Math.min(6, params.referenceCount + 2)}的造型细节，`
-      : '严格锁定图1（正面面部特写）的五官、发型与耳饰，以及图2（正面全身）的完整上装、下装与腕表配饰，';
+      ? `严格锁定图1（正面面部特写）的五官与发型、图2（正面全身）的上衣与下装材质剪裁及腕表饰品（同时尊重图3至图${Math.min(6, params.referenceCount + 2)}的造型细节），完全脱离正面全身机位，重新构图为身体与头部向画面右侧转约55°的清晰三分之四侧颜半身照（仅拍到头顶至大腿中上部）；`
+      : '严格锁定图1（正面面部特写）的五官、发型、耳饰与项链，以及图2（正面全身）的完整上装、腰部下装与腕表配饰，完全脱离正面全身机位，重新构图为身体与头部向画面右侧转约55°的清晰三分之四侧颜半身照（仅拍到头顶至大腿中上部）；';
   const side = renderPromptTemplate(
     'asset_portrait_direct',
     {
@@ -247,18 +350,37 @@ export function buildPortraitSheetPanelPrompts(params: {
         ? PORTRAIT_VIEW_PRESETS.side_45.framingRuleZh
         : PORTRAIT_VIEW_PRESETS.side_45.framingRuleEn,
       referencePrefix: sideRefPrefix,
-      rawPrompt: shiftUserRefTokens(baseUserDesc, 2),
+      rawPrompt: shiftUserRefTokens(scopedSideDesc, 2),
     },
     { settings: params.promptSettings, videoType: params.videoType, agentId: 'default' }
   );
 
-  const defaultNeg = `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.full_front.extraNegative ?? ''}`
-    .replace(/,\s*$/, '');
-  const negative = params.existingNegativePrompt?.trim()
-    ? params.existingNegativePrompt.trim()
-    : defaultNeg;
+  const userNeg = params.existingNegativePrompt?.trim() ?? '';
+  const userNegNoFoot = filterNegativePromptTerms(userNeg, (t) => !FOOT_OR_CROP_NEG_TERM_RE.test(t));
+  const userNegCloseup = filterNegativePromptTerms(userNegNoFoot, (t) => !HAND_NEG_TERM_RE.test(t));
 
-  return { closeup, full, side, negative };
+  const negativeCloseup = mergeNegativePrompts(
+    userNegCloseup,
+    `${DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT}, 耸肩缩颈, 驼背, hunched shoulders, ${PORTRAIT_VIEW_PRESETS.closeup.extraNegative ?? ''}`
+  );
+  const negativeSide = mergeNegativePrompts(
+    userNegNoFoot,
+    `${DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT}, ${DEFAULT_HAND_POSTURE_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.side_45.extraNegative ?? ''}`
+  );
+  const negativeFull = mergeNegativePrompts(
+    userNeg,
+    `${DEFAULT_PORTRAIT_NEGATIVE_PROMPT}, ${PORTRAIT_VIEW_PRESETS.full_front.extraNegative ?? ''}`
+  );
+
+  return {
+    closeup,
+    full,
+    side,
+    negative: negativeFull,
+    negativeCloseup,
+    negativeFull,
+    negativeSide,
+  };
 }
 
 /**

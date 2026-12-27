@@ -1435,7 +1435,7 @@ export function AssemblyView(): React.JSX.Element {
                 selectedTransitionClipId={selectedTransitionClipId}
                 activeClip={activeClip}
                 chapterCodeById={chapterCodeById}
-                onSelectShot={(shotId, jumpToStartSec) => {
+                onSelectShot={(shotId) => {
                   setSelectedShotId(shotId);
                   setSelectedTransitionClipId(null);
                   setSelectedAudioClipId(null);
@@ -1444,9 +1444,6 @@ export function AssemblyView(): React.JSX.Element {
                   const match = renderedClips.find((c) => c.clip.shotId === shotId);
                   if (match) {
                     setSelectedClipId(match.clip.id);
-                    setPlayheadSec(
-                      typeof jumpToStartSec === 'number' ? jumpToStartSec : match.startSec
-                    );
                     setScrollToClipSeq((s) => s + 1);
                   } else {
                     setSelectedClipId(null);

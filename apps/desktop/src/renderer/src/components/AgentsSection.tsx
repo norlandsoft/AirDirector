@@ -137,6 +137,7 @@ function toDraft(profile: AgentCliProfile): ProfileDraft {
 export function AgentsSection(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
+  const setDefaultAgentId = useAppStore((s) => s.setDefaultAgentId);
   const zh = language === 'zh';
 
   const [settings, setSettings] = useState<AgentCliSettings>(() =>
@@ -234,6 +235,7 @@ export function AgentsSection(): React.JSX.Element {
       const next = await bridge.setAgentCliSettings({ defaultAgentId: agentId });
       setSettings(next);
       setSelectedAgentId(next.defaultAgentId);
+      setDefaultAgentId(next.defaultAgentId);
       setFeedback({
         type: 'ok',
         text: zh

@@ -8,6 +8,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { ModalDialog } from '../../components/ModalDialog';
+import { useAppStore } from '../../stores/useAppStore';
 import {
   SCRIPT_PRESET_PROFILES,
   StoryboardImportPayloadSchema,
@@ -110,7 +111,11 @@ export function ConvertStoryboardModal({
     try {
       await onBeforeImport();
       const items = await collectTargetItems();
-      const prompt = buildAiStoryboardPrompt(index, items, preset);
+      const prompt = buildAiStoryboardPrompt(index, items, preset, {
+        promptSettings: useAppStore.getState().promptSettings,
+        videoType: preset,
+        agentId: selectedAgentId,
+      });
       const res = await bridge.runAgentCliTask({
         runId,
         agentId: selectedAgentId,

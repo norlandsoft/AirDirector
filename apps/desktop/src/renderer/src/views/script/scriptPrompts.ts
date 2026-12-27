@@ -3,15 +3,25 @@ import {
   SCRIPT_PRESET_PROFILES,
   StoryboardImportPayloadSchema,
   formatScriptBibleDocument,
+  renderPromptTemplate,
   type ExpansionDimension,
   type ExpansionIntensity,
   type PresetId,
   type ProjectScriptIndexV2,
+  type PromptAgentScope,
+  type PromptTemplateSettings,
+  type PromptVideoTypeScope,
   type ScreenplayVoiceoverPolicy,
   type ScriptBible,
   type ScriptUnitMeta,
   type StoryboardImportPayload,
 } from '@airdirector/shared';
+
+export interface ScriptPromptRenderOptions {
+  promptSettings?: PromptTemplateSettings;
+  videoType?: PromptVideoTypeScope;
+  agentId?: PromptAgentScope;
+}
 
 function formatBiblePromptBlock(bible: ScriptBible): string {
   const doc = formatScriptBibleDocument(bible).trim();
@@ -91,43 +101,49 @@ export function extractJsonFromAgentOutput(raw: string): unknown {
 export function buildStoryBibleExtractPrompt(
   projectTitle: string,
   preset: PresetId,
-  excerptText: string
+  excerptText: string,
+  options?: ScriptPromptRenderOptions
 ): string {
   const presetMeta = GENRE_PRESETS[preset];
   const clipped = excerptText.slice(0, 12000);
-  return [
-    '你是专业影视策划与剧本统筹。请阅读以下小说/文本节选，提炼出结构化的「故事圣经」。',
-    `项目标题：${projectTitle || '未命名'}`,
-    `视频类型：${presetMeta.label}`,
-    `原文节选：\n${clipped}`,
-    '---',
-    '请严格只输出一个合法 JSON 对象（不要输出任何解释文字），格式如下：',
-    `{
-  "logline": "1-2句话概括核心冲突与主线",
-  "styleNotes": "推荐的视觉基调、色调光影与叙事氛围关键词",
-  "charactersNote": "主要角色清单（姓名、身份、性格、外形特征，每行一个）",
-  "worldNotes": "核心场景、时代背景或关键设定"
-}`,
-  ].join('\n\n');
+  return renderPromptTemplate(
+    'script_story_bible',
+    {
+      projectTitle: projectTitle || '未命名',
+      videoTypeLabel: presetMeta.label,
+      excerptText: clipped,
+    },
+    {
+      settings: options?.promptSettings,
+      videoType: options?.videoType ?? preset,
+      agentId: options?.agentId,
+    }
+  );
 }
 
-export function buildAiChapterSplitPrompt(rawText: string): string {
+export function buildAiChapterSplitPrompt(
+  rawText: string,
+  options?: ScriptPromptRenderOptions
+): string {
   const clipped = rawText.slice(0, 24000);
-  return [
-    '你是专业文学编辑。以下是一篇没有明确章节标题的小说或长文，请根据时间推移、场景变化或情节转折，将其合理切分为若干章节，并保持原文内容完整不被改写。',
-    `原文：\n${clipped}`,
-    '---',
-    '请严格只输出一个合法 JSON 对象（不要输出多余解释）：',
-    `{
-  "chapters": [
-    { "title": "第一章 恰当的章节标题", "text": "该章节完整的原文段落..." }
-  ]
-}`,
-    '要求：切分 2–12 章为宜，严禁遗漏或改写原文。',
-  ].join('\n\n');
+  return renderPromptTemplate(
+    'script_chapter_split',
+    {
+      rawText: clipped,
+    },
+    {
+      settings: options?.promptSettings,
+      videoType: options?.videoType,
+      agentId: options?.agentId,
+    }
+  );
 }
 
-export function buildSmartSegmentPrompt(paragraphs: string[], projectTitle: string): string {
+export function buildSmartSegmentPrompt(
+  paragraphs: string[],
+  projectTitle: string,
+  options?: ScriptPromptRenderOptions
+): string {
   const totalChars = paragraphs.reduce((sum, p) => sum + p.length, 0);
   const perParaLimit = totalChars > 24000 ? Math.max(120, Math.floor(24000 / Math.max(1, paragraphs.length))) : 2000;
   const numbered = paragraphs
@@ -140,26 +156,19 @@ export function buildSmartSegmentPrompt(paragraphs: string[], projectTitle: stri
     })
     .join('\n\n');
 
-  return [
-    '你是专业影视文学策划与结构编辑。请通读以下按自然段编号（[P1] 至 [P' +
-      paragraphs.length +
-      ']）的完整故事内容，根据时间推移、场景切换、情节起承转合将其智能划分为若干结构清晰的段落单元，并为每一段提炼一个精炼、准确、有画面感的标题。',
-    projectTitle.trim() ? `项目名称：${projectTitle.trim()}` : '',
-    `待分段正文（共 ${paragraphs.length} 个自然段）：\n${numbered}`,
-    '---',
-    '请严格只输出一个合法 JSON 对象（不要输出任何解释或正文复述）：',
-    `{
-  "segments": [
-    { "title": "精炼段落标题（不含序号）", "startParagraph": 1, "endParagraph": 5 }
-  ]
-}`,
-    `要求：
-1. startParagraph 与 endParagraph 为 1 到 ${paragraphs.length} 的整数，必须首尾相接、完整覆盖 1..${paragraphs.length}，不遗漏也不重叠；
-2. 标题简练有力（4–14字），不要包含「第1段」「第一章」「01」等序号前缀；
-3. 根据篇幅与叙事节奏合理划分为 2–15 段（若全文极短可为 1–2 段）。`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return renderPromptTemplate(
+    'script_smart_segment',
+    {
+      paragraphCount: String(paragraphs.length),
+      projectLine: projectTitle.trim() ? `\n项目名称：${projectTitle.trim()}` : '',
+      numberedParagraphs: numbered,
+    },
+    {
+      settings: options?.promptSettings,
+      videoType: options?.videoType,
+      agentId: options?.agentId,
+    }
+  );
 }
 
 export function resolveSmartSegments(
@@ -231,6 +240,8 @@ export interface ChapterExpandPromptInput {
   intensity: ExpansionIntensity;
   faithfulToSource: boolean;
   customInstruction: string;
+  promptSettings?: PromptTemplateSettings;
+  agentId?: PromptAgentScope;
 }
 
 export function buildChapterExpandPrompt(input: ChapterExpandPromptInput): string {
@@ -250,9 +261,7 @@ export function buildChapterExpandPrompt(input: ChapterExpandPromptInput): strin
     .filter((s) => s.summary.trim())
     .map((s) => `- ${s.code}《${s.title}》：${s.summary.trim()}`);
 
-  return [
-    `你是专业影视小说作家与故事扩写师。当前任务是对「${profile.unitLabelZh}：${input.unit.code} ${input.unit.title}」进行深度扩写。`,
-    `项目名称：${input.index.title || '未命名'} · 题材：${presetMeta.label}`,
+  const contextBlocks = [
     formatBiblePromptBlock(input.index.bible),
     rollingLines.length > 0 ? `前情提要（保持人设与伏笔连贯）：\n${rollingLines.join('\n')}` : '',
     input.prevTailText.trim()
@@ -261,19 +270,36 @@ export function buildChapterExpandPrompt(input: ChapterExpandPromptInput): strin
     input.nextPreview.trim()
       ? `下一章开头预告（避免抢跑或写重后续剧情）：\n${input.nextPreview.slice(0, 200)}`
       : '',
-    `待扩写的本章正文：\n${input.currentText}`,
-    '---',
-    '扩写要求：',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const requirementsBlock = [
     `1. 扩写幅度：${intensityGuide[input.intensity]}。`,
     dimLines.length > 0 ? `2. 重点强化以下维度：\n${dimLines.join('\n')}` : '',
     input.faithfulToSource
       ? '3. 忠实度铁律：严格忠于原著核心情节走向、人物关系与结局，严禁擅自删改关键事件或凭空引入未设定的重要角色。'
       : '3. 允许在保持主题一致的前提下适度补充过渡桥段以增强戏剧张力。',
     input.customInstruction.trim() ? `4. 导演特别指令：${input.customInstruction.trim()}` : '',
-    '5. 请直接输出扩写后的完整本章正文（纯 Markdown/文学段落），不要输出任何开场白、解释或元评论。',
   ]
     .filter(Boolean)
-    .join('\n\n');
+    .join('\n');
+
+  return renderPromptTemplate(
+    'script_chapter_expand',
+    {
+      unitHeader: `${profile.unitLabelZh}：${input.unit.code} ${input.unit.title}`,
+      projectHeader: `项目名称：${input.index.title || '未命名'} · 题材：${presetMeta.label}`,
+      contextBlocks,
+      currentText: input.currentText,
+      requirementsBlock,
+    },
+    {
+      settings: input.promptSettings,
+      videoType: input.preset,
+      agentId: input.agentId,
+    }
+  );
 }
 
 export function buildSelectionExpandPrompt(input: {
@@ -283,23 +309,31 @@ export function buildSelectionExpandPrompt(input: {
   selectedText: string;
   dimensions: ExpansionDimension[];
   customInstruction: string;
+  preset?: PresetId;
+  promptSettings?: PromptTemplateSettings;
+  agentId?: PromptAgentScope;
 }): string {
   const dimLines = input.dimensions.map(
     (d) => `- ${EXPANSION_DIMENSION_LABELS[d].zh}：${EXPANSION_DIMENSION_LABELS[d].promptHint}`
   );
-  return [
-    `你是专业影视小说作家。请仅针对「${input.unit.code} ${input.unit.title}」中导演选中的片段进行精细扩写，使之无缝衔接上下文。`,
-    formatBiblePromptBlock(input.index.bible),
-    `所属章节上下文参考：\n${input.fullText.slice(0, 4000)}`,
-    `需要局部扩写的选中片段：\n"""\n${input.selectedText}\n"""`,
-    '---',
-    '扩写重点：',
-    dimLines.join('\n'),
-    input.customInstruction.trim() ? `补充指令：${input.customInstruction.trim()}` : '',
-    '请只输出替换该选中片段的扩写正文，不要输出前后已有内容，不要输出多余说明。',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return renderPromptTemplate(
+    'script_selection_expand',
+    {
+      unitTitle: `${input.unit.code} ${input.unit.title}`,
+      bibleBlock: formatBiblePromptBlock(input.index.bible),
+      fullTextPreview: input.fullText.slice(0, 4000),
+      selectedText: input.selectedText,
+      dimLines: dimLines.join('\n'),
+      customInstructionLine: input.customInstruction.trim()
+        ? `补充指令：${input.customInstruction.trim()}`
+        : '',
+    },
+    {
+      settings: input.promptSettings,
+      videoType: input.preset ?? 'default',
+      agentId: input.agentId,
+    }
+  );
 }
 
 export function buildScreenplayConvertPrompt(input: {
@@ -310,6 +344,8 @@ export function buildScreenplayConvertPrompt(input: {
   prevSummaries: Array<{ code: string; title: string; summary: string }>;
   voiceoverPolicy: ScreenplayVoiceoverPolicy;
   customInstruction: string;
+  promptSettings?: PromptTemplateSettings;
+  agentId?: PromptAgentScope;
 }): string {
   const presetMeta = GENRE_PRESETS[input.preset];
   const rollingLines = input.prevSummaries
@@ -350,19 +386,31 @@ export function buildScreenplayConvertPrompt(input: {
     ].join('\n'),
   };
 
-  return [
-    `你是 AirDirector 专业影视编剧兼导演。请将「${input.unit.code} ${input.unit.title}」的小说/素材正文，改编为可直接用于分镜与拍摄的专业脚本。`,
-    `项目名称：${input.index.title || '未命名'} · 题材：${presetMeta.label}（${presetMeta.aspectRatio}，${presetMeta.fps}fps）`,
+  const contextBlocks = [
     formatBiblePromptBlock(input.index.bible),
     rollingLines.length > 0 ? `前情提要：\n${rollingLines.join('\n')}` : '',
-    `本章小说/素材正文：\n${input.storyText}`,
-    '---',
-    presetFormatGuide[input.preset],
-    input.customInstruction.trim() ? `导演补充要求：${input.customInstruction.trim()}` : '',
-    '请直接输出完整的脚本正文（Markdown 格式），不要输出寒暄或解释。',
   ]
     .filter(Boolean)
     .join('\n\n');
+
+  return renderPromptTemplate(
+    'script_screenplay_convert',
+    {
+      unitTitle: `${input.unit.code} ${input.unit.title}`,
+      projectHeader: `项目名称：${input.index.title || '未命名'} · 题材：${presetMeta.label}（${presetMeta.aspectRatio}，${presetMeta.fps}fps）`,
+      contextBlocks,
+      storyText: input.storyText,
+      presetFormatGuide: presetFormatGuide[input.preset],
+      customInstructionLine: input.customInstruction.trim()
+        ? `导演补充要求：${input.customInstruction.trim()}`
+        : '',
+    },
+    {
+      settings: input.promptSettings,
+      videoType: input.preset,
+      agentId: input.agentId,
+    }
+  );
 }
 
 export function buildScriptPolishPrompt(input: {
@@ -370,16 +418,26 @@ export function buildScriptPolishPrompt(input: {
   unit: ScriptUnitMeta;
   scriptText: string;
   customInstruction: string;
+  preset?: PresetId;
+  promptSettings?: PromptTemplateSettings;
+  agentId?: PromptAgentScope;
 }): string {
-  return [
-    `你是资深影视编剧。请润色优化「${input.unit.code} ${input.unit.title}」的剧本正文：增强镜头画面感、压缩冗余说明与水词、打磨对白潜台词与场次节奏，保留原有场次结构。`,
-    formatBiblePromptBlock(input.index.bible),
-    `当前剧本正文：\n${input.scriptText}`,
-    input.customInstruction.trim() ? `导演补充要求：${input.customInstruction.trim()}` : '',
-    '直接输出润色后的完整本章剧本，不要输出解释。',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return renderPromptTemplate(
+    'script_polish',
+    {
+      unitTitle: `${input.unit.code} ${input.unit.title}`,
+      bibleBlock: formatBiblePromptBlock(input.index.bible),
+      scriptText: input.scriptText,
+      customInstructionLine: input.customInstruction.trim()
+        ? `导演补充要求：${input.customInstruction.trim()}`
+        : '',
+    },
+    {
+      settings: input.promptSettings,
+      videoType: input.preset ?? 'default',
+      agentId: input.agentId,
+    }
+  );
 }
 
 export function buildScriptStressTestPrompt(input: {
@@ -387,16 +445,25 @@ export function buildScriptStressTestPrompt(input: {
   unit: ScriptUnitMeta;
   storyText: string;
   scriptText: string;
+  preset?: PresetId;
+  promptSettings?: PromptTemplateSettings;
+  agentId?: PromptAgentScope;
 }): string {
-  return [
-    `你是 AirDirector 剧本监制。请对「${input.unit.code} ${input.unit.title}」执行【剧本体检（只检不改）】，仅输出诊断报告，严禁直接重写剧本：`,
-    '检查维度：1) 视觉可拍性（是否残留无法拍摄的抽象心理描写）；2) 场次连贯性与时空逻辑；3) 人物动机与台词自然度；4) 节奏与预估时长是否失衡；5) 与原著故事相比有无遗漏关键伏笔。',
-    input.storyText.trim() ? `对照原著故事：\n${input.storyText.slice(0, 6000)}` : '',
-    `待体检剧本：\n${input.scriptText}`,
-    '请输出清晰、分条列出的中文诊断报告与可执行修改建议。',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return renderPromptTemplate(
+    'script_stress_test',
+    {
+      unitTitle: `${input.unit.code} ${input.unit.title}`,
+      storyCompareBlock: input.storyText.trim()
+        ? `对照原著故事：\n${input.storyText.slice(0, 6000)}`
+        : '',
+      scriptText: input.scriptText,
+    },
+    {
+      settings: input.promptSettings,
+      videoType: input.preset ?? 'default',
+      agentId: input.agentId,
+    }
+  );
 }
 
 export function buildSummarySnippet(text: string): string {
@@ -528,7 +595,8 @@ export function buildLocalStoryboardFromUnits(
 export function buildAiStoryboardPrompt(
   index: ProjectScriptIndexV2,
   items: UnitForStoryboard[],
-  preset: PresetId
+  preset: PresetId,
+  options?: ScriptPromptRenderOptions
 ): string {
   const prefix = preset === 'film' ? 'SC' : SCRIPT_PRESET_PROFILES[preset].codePrefix;
   const combined = items
@@ -538,39 +606,18 @@ export function buildAiStoryboardPrompt(
     })
     .join('\n\n');
 
-  return [
-    '你是 AirDirector 专业分镜导演，请将以下剧本内容拆解为可直接拍摄的标准分镜 JSON。',
-    `项目名称：${index.title || '未命名'} · 题材：${GENRE_PRESETS[preset].label}`,
-    formatBiblePromptBlock(index.bible),
-    `剧本内容：\n${combined}`,
-    '---',
-    '请严格只输出一个合法 JSON 对象（不要任何解释或多余文字），结构必须完全符合以下 Schema：',
-    `{
-  "chapters": [
+  return renderPromptTemplate(
+    'script_storyboard_convert',
     {
-      "code": "${prefix}01",
-      "title": "简练的自然语言场景名称（6-16字，如：低温故障的智能书房、门廊黑玻璃前的对峙）",
-      "continuityNote": "本场光线、色调、连戏说明",
-      "shots": [
-        {
-          "shotNo": 1,
-          "title": "镜头简短标题",
-          "framing": "WS | MS | CU | ECU | OTS",
-          "cameraMove": "固定 | 缓慢推进 | 摇镜 | 跟拍",
-          "durationSec": 5,
-          "dialogue": "可选对白",
-          "characterNames": ["角色名"],
-          "locationName": "场景名称",
-          "prompt": "面向视频生成模型的精简高画面感中文提示词（含主体、动作、景别、光影、氛围）",
-          "shootMode": "ingredients | frames",
-          "motionStrength": 0.5
-        }
-      ]
+      projectHeader: `项目名称：${index.title || '未命名'} · 题材：${GENRE_PRESETS[preset].label}`,
+      bibleBlock: formatBiblePromptBlock(index.bible),
+      combinedScript: combined,
+      codePrefix: prefix,
+    },
+    {
+      settings: options?.promptSettings,
+      videoType: options?.videoType ?? preset,
+      agentId: options?.agentId,
     }
-  ]
-}`,
-    '要求：code 仅包含字母数字下划线或短横线；chapters[].title 必须使用简练的自然语言概括该场核心地点或事件（6–16字），严禁出现「· 日 · 内」「· 夜 · 外」「INT.」「EXT.」等传统剧本场次头标记；每场至少 2 个镜头；shotNo 从 1 递增；durationSec 为 3-10 的整数；shootMode 按镜头需求二选一：以角色/场景/道具参考图驱动的镜头填 "ingredients"，需要明确起止画面过渡或连戏锚点的镜头填 "frames"。',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  );
 }

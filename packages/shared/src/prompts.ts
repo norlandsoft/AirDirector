@@ -1,0 +1,1047 @@
+import { z } from 'zod';
+import { PresetIdSchema, type PresetId } from './presets.js';
+import { AgentCliProviderSchema, type AgentCliProvider } from './settings.js';
+
+export const PromptWorkItemGroupSchema = z.enum(['asset', 'video', 'script']);
+export type PromptWorkItemGroup = z.infer<typeof PromptWorkItemGroupSchema>;
+
+export const PromptWorkItemIdSchema = z.enum([
+  'asset_ref_reverse',
+  'asset_ref_synthesis',
+  'asset_text_optimize',
+  'video_h3_ingredients',
+  'video_h3_frames',
+  'script_story_bible',
+  'script_chapter_split',
+  'script_smart_segment',
+  'script_chapter_expand',
+  'script_selection_expand',
+  'script_screenplay_convert',
+  'script_polish',
+  'script_stress_test',
+  'script_storyboard_convert',
+]);
+export type PromptWorkItemId = z.infer<typeof PromptWorkItemIdSchema>;
+
+export const PROMPT_WORK_ITEM_IDS: readonly PromptWorkItemId[] = [
+  'asset_ref_reverse',
+  'asset_ref_synthesis',
+  'asset_text_optimize',
+  'video_h3_ingredients',
+  'video_h3_frames',
+  'script_story_bible',
+  'script_chapter_split',
+  'script_smart_segment',
+  'script_chapter_expand',
+  'script_selection_expand',
+  'script_screenplay_convert',
+  'script_polish',
+  'script_stress_test',
+  'script_storyboard_convert',
+] as const;
+
+export const PromptVideoTypeScopeSchema = z.union([z.literal('default'), PresetIdSchema]);
+export type PromptVideoTypeScope = z.infer<typeof PromptVideoTypeScopeSchema>;
+
+export const PROMPT_VIDEO_TYPE_SCOPES: readonly PromptVideoTypeScope[] = [
+  'default',
+  'film',
+  'nature',
+  'podcast',
+  'vlog',
+  'tutorial',
+  'ad',
+] as const;
+
+export const PromptAgentScopeSchema = z.union([z.literal('default'), AgentCliProviderSchema]);
+export type PromptAgentScope = z.infer<typeof PromptAgentScopeSchema>;
+
+export const PROMPT_AGENT_SCOPES: readonly PromptAgentScope[] = [
+  'default',
+  'dsh',
+  'antigravity',
+  'codex',
+] as const;
+
+export type PromptOutputFormat = 'json' | 'h3_sections' | 'markdown' | 'plain';
+
+export interface PromptTemplateVariableSpec {
+  name: string;
+  descZh: string;
+  descEn: string;
+  required?: boolean;
+}
+
+export interface PromptWorkItemDefinition {
+  id: PromptWorkItemId;
+  group: PromptWorkItemGroup;
+  titleZh: string;
+  titleEn: string;
+  descZh: string;
+  descEn: string;
+  outputFormat: PromptOutputFormat;
+  guidanceDomain: 'asset' | 'video' | 'script' | 'none';
+  usesReferenceImages: boolean;
+  variables: readonly PromptTemplateVariableSpec[];
+  defaultTemplate: string;
+}
+
+export const VideoTypePromptGuidanceSchema = z.object({
+  assetGuidance: z.string().max(8000).default(''),
+  videoGuidance: z.string().max(8000).default(''),
+  scriptGuidance: z.string().max(8000).default(''),
+});
+export type VideoTypePromptGuidance = z.infer<typeof VideoTypePromptGuidanceSchema>;
+
+export const PromptTemplateOverrideSchema = z.object({
+  workItemId: PromptWorkItemIdSchema,
+  videoType: PromptVideoTypeScopeSchema,
+  agentId: PromptAgentScopeSchema,
+  template: z.string().min(1).max(60000),
+  updatedAt: z.string(),
+});
+export type PromptTemplateOverride = z.infer<typeof PromptTemplateOverrideSchema>;
+
+export const PromptTemplateSettingsSchema = z.object({
+  version: z.number().int().min(1).default(1),
+  overrides: z.record(z.string(), PromptTemplateOverrideSchema).default({}),
+  videoTypeGuidance: z
+    .record(PresetIdSchema, VideoTypePromptGuidanceSchema.partial())
+    .default({}),
+  agentAdapters: z.record(AgentCliProviderSchema, z.string().max(8000)).default({}),
+});
+export type PromptTemplateSettings = z.infer<typeof PromptTemplateSettingsSchema>;
+
+export const PromptSettingsActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('set_override'),
+    workItemId: PromptWorkItemIdSchema,
+    videoType: PromptVideoTypeScopeSchema.default('default'),
+    agentId: PromptAgentScopeSchema.default('default'),
+    template: z.string().trim().min(1, '提示词内容不能为空').max(60000),
+  }),
+  z.object({
+    action: z.literal('delete_override'),
+    workItemId: PromptWorkItemIdSchema,
+    videoType: PromptVideoTypeScopeSchema.default('default'),
+    agentId: PromptAgentScopeSchema.default('default'),
+  }),
+  z.object({
+    action: z.literal('set_video_type_guidance'),
+    videoType: PresetIdSchema,
+    patch: VideoTypePromptGuidanceSchema.partial(),
+  }),
+  z.object({
+    action: z.literal('reset_video_type_guidance'),
+    videoType: PresetIdSchema,
+  }),
+  z.object({
+    action: z.literal('set_agent_adapter'),
+    agentId: AgentCliProviderSchema,
+    adapter: z.string().max(8000),
+  }),
+  z.object({
+    action: z.literal('reset_agent_adapter'),
+    agentId: AgentCliProviderSchema,
+  }),
+  z.object({
+    action: z.literal('reset_all'),
+  }),
+]);
+export type PromptSettingsAction = z.input<typeof PromptSettingsActionSchema>;
+
+export function makePromptOverrideKey(
+  workItemId: PromptWorkItemId,
+  videoType: PromptVideoTypeScope = 'default',
+  agentId: PromptAgentScope = 'default'
+): string {
+  return `${workItemId}::${videoType}::${agentId}`;
+}
+
+export function createDefaultPromptSettings(): PromptTemplateSettings {
+  return {
+    version: 1,
+    overrides: {},
+    videoTypeGuidance: {},
+    agentAdapters: {},
+  };
+}
+
+export const DEFAULT_VIDEO_TYPE_GUIDANCE: Record<PresetId, VideoTypePromptGuidance> = {
+  film: {
+    assetGuidance:
+      '影视短剧风格适配：强调自然真实的胶片/美剧质感、可跨镜头复用的角色五官与服饰细节、3:1 立体光比与克制写实的皮肤纹理，避免网红滤镜或过度磨皮。',
+    videoGuidance:
+      'Genre Adaptation (Narrative Film / Drama): Prioritize cinematic blocking, motivated camera movement, subtle micro-expressions, natural skin/fabric texture, and restrained diegetic soundscape suitable for multi-shot narrative continuity.',
+    scriptGuidance:
+      '影视短剧适配：注重戏剧冲突、潜台词、可视化表演（Show, Don\'t Tell）与严谨的时空连戏逻辑。',
+  },
+  nature: {
+    assetGuidance:
+      '风光影像风格适配：强调自然光真实色温、大景深空间透视、气象层次（云雾/水汽/晨昏光影）与原生材质质感，严禁人工棚拍感或过度饱和 HDR。',
+    videoGuidance:
+      'Genre Adaptation (4K60 Nature / Scenic Documentary): Prioritize ultra-smooth, unhurried aerial/gimbal/time-lapse camera glides, authentic weather and atmospheric depth, zero fabricated characters or dialogue, and rich pure natural environmental soundscapes.',
+    scriptGuidance:
+      '风光影像适配：突出地理环境、时间与光比变化、运镜轨迹与留白节奏，减少冗余旁白，聚焦高规格视觉奇观。',
+  },
+  podcast: {
+    assetGuidance:
+      '播客访谈风格适配：突出自然亲和的演播室/书房人像质感、真实话筒与桌面道具细节、柔和暖调实用灯光与干净不抢戏的景深背景。',
+    videoGuidance:
+      'Genre Adaptation (Video Podcast / Interview): Keep camera framing steady and conversational (static tripod or ultra-subtle push), natural relaxed hand/shoulder posture while speaking, crisp vocal clarity with warm studio room tone, and N/A for non-diegetic music.',
+    scriptGuidance:
+      '播客访谈适配：突出话题递进、主持人与嘉宾的真实互动语气、自然停顿与适合穿插 B-Roll 空镜的视觉锚点。',
+  },
+  vlog: {
+    assetGuidance:
+      '视频记录 (Vlog) 风格适配：强调真实生活化光影、随性自然的穿搭与日常街景/室内氛围、轻快通透的现代数码摄影色彩，避免过于刻板的棚拍感。',
+    videoGuidance:
+      'Genre Adaptation (YouTube / Vlog): Favor authentic handheld or smooth gimbal motion, candid natural expressions, lively everyday ambient soundscape, and crisp contemporary daylight/practical lighting.',
+    scriptGuidance:
+      'Vlog 适配：突出第一人称临场感、轻快叙事节奏、真实生活细节、转场钩子与口播/空镜交替。',
+  },
+  tutorial: {
+    assetGuidance:
+      '知识教程风格适配：强调主体清晰可读、干净整洁的桌面/演示背景、均匀明亮的自然布光与专业克制的视觉层次，避免杂乱干扰元素。',
+    videoGuidance:
+      'Genre Adaptation (Educational / Tutorial): Maintain stable, distraction-free framing, clear deliberate demonstration gestures, even well-lit exposure, and clean studio ambience prioritizing instructional clarity.',
+    scriptGuidance:
+      '知识教程适配：强调知识点结构清晰、由浅入深、具体案例类比，并明确标注口播旁白与屏幕/图示画面对应关系。',
+  },
+  ad: {
+    assetGuidance:
+      '广告创意风格适配：强化商业摄影级高光反射、精致产品/人物材质肌理、高辨识度主视觉构图与干净高级的色彩对比，兼顾 16:9 与 9:16 视觉焦点。',
+    videoGuidance:
+      'Genre Adaptation (Commercial / Brand Ad): Deliver an immediate visual hook within the first 1–2 seconds, crisp commercial lighting with clean specular highlights, decisive stylized camera choreography, and polished tactile foley.',
+    scriptGuidance:
+      '广告创意适配：紧扣黄金 3 秒 Hook、痛点共鸣、核心卖点视觉化高光与明确结尾 CTA，节奏紧凑有力。',
+  },
+};
+
+export const DEFAULT_AGENT_ADAPTERS: Record<AgentCliProvider, string> = {
+  dsh: [
+    '[Agent CLI Adaptation · DeepSeek (dsh)]',
+    '- 输出要求：仅直接输出任务要求的最终内容（JSON / H3 分段 / 正文），严禁输出思考过程、开场白、解释说明或多余的 Markdown 代码块围栏。',
+    '- 参考图处理：如文末附带 [ATTACHED_REFERENCE_IMAGE_FILES]，请务必在支持读取文件/看图时先逐张查看真实画面细节；若当前环境无法直接读图，请严格依据文本描述与元信息作答，切勿编造未提供的图片编号或画面元素。',
+  ].join('\n'),
+  antigravity: [
+    '[Agent CLI Adaptation · Antigravity (agy)]',
+    '- 视觉核验：当消息包含 [ATTACHED_REFERENCE_IMAGE_FILES] 时，请务必先直接读取并检查每一张本地参考图片（核实真实光影色温、人物外貌服饰、场景地标与是否三视图），以图片真实内容为最高事实依据。',
+    '- 纯净输出：在最终回复中仅输出任务要求的标准结果正文，不要附加工具执行过程说明、寒暄语或额外的 Markdown 围栏。',
+  ].join('\n'),
+  codex: [
+    '[Agent CLI Adaptation · Codex (codex)]',
+    '- 执行约束：以单轮非交互模式直接产出最终结果，不要询问用户澄清，也不要在输出前后添加解释性注释或代码块围栏。',
+    '- 参考图处理：如附带 [ATTACHED_REFERENCE_IMAGE_FILES]，优先读取参考图片核实视觉细节，并严格遵循输出 Schema 与标签编号约束。',
+  ].join('\n'),
+};
+
+export const PROMPT_WORK_ITEM_CATALOG: Record<PromptWorkItemId, PromptWorkItemDefinition> = {
+  asset_ref_reverse: {
+    id: 'asset_ref_reverse',
+    group: 'asset',
+    titleZh: '参考图视觉反推（Stage 1）',
+    titleEn: 'Reference Image Reverse-Prompt (Stage 1)',
+    descZh: '在资产/人物参考图生成优化的第一阶段，读取已附加的本地参考图并提取结构化视觉特征与反推描述。',
+    descEn: 'Stage 1 of asset prompt optimization: inspects attached reference images and extracts structured visual reverse-prompts.',
+    outputFormat: 'json',
+    guidanceDomain: 'none',
+    usesReferenceImages: true,
+    variables: [
+      { name: 'refList', descZh: '参考图编号与文件名清单', descEn: 'Numbered reference image list', required: true },
+      { name: 'outputLanguage', descZh: '输出语言（简体中文 / English）', descEn: 'Target output language', required: true },
+    ],
+    defaultTemplate: [
+      '你是资深影视视觉总监与图像反推提示词专家（Stage 1：参考图视觉反推）。',
+      '请先读取文末 [ATTACHED_REFERENCE_IMAGE_FILES] 中列出的本地参考图文件，对每一张参考图进行精确的视觉反推分析。',
+      '',
+      '参考图清单：',
+      '{{refList}}',
+      '',
+      '请对每张图提取以下信息：',
+      '1. 主体外观与关键特征（人物五官/年龄/发型/服饰材质配色，或场景建筑/道具结构）',
+      '2. 景别、机位角度与空间构图',
+      '3. 主光方向、色温、影调对比与整体色彩基调',
+      '4. 一段精炼、可直接复用的画面反推提示词（reversePrompt）',
+      '',
+      '输出语言：{{outputLanguage}}。',
+      '请严格输出一个合法 JSON 对象（不要输出任何额外解释或 Markdown 围栏），结构如下：',
+      '{',
+      '  "items": [',
+      '    {',
+      '      "ref": "图1",',
+      '      "summary": "25-60字核心视觉特征摘要",',
+      '      "reversePrompt": "60-150字精准画面反推描述"',
+      '    }',
+      '  ]',
+      '}',
+    ].join('\n'),
+  },
+
+  asset_ref_synthesis: {
+    id: 'asset_ref_synthesis',
+    group: 'asset',
+    titleZh: '参考图生图提示词重构（Stage 2）',
+    titleEn: 'Reference Image-to-Image Prompt Synthesis (Stage 2)',
+    descZh: '用于人物参考图、定妆照、场景与道具参考生图（Qwen-Image 2.1）：综合参考图反推结果与用户需求，输出防贴片、控光影的高质量提示词。',
+    descEn: 'Synthesizes reference reverse-prompts and user intent into a production-ready Qwen-Image 2.1 reference image prompt.',
+    outputFormat: 'json',
+    guidanceDomain: 'asset',
+    usesReferenceImages: true,
+    variables: [
+      { name: 'aspectRatio', descZh: '目标画幅（如 16:9 / 9:16）', descEn: 'Target aspect ratio', required: true },
+      { name: 'categoryHint', descZh: '资产分类要求（人物/定妆/服装/道具/场景等）', descEn: 'Asset category guidance', required: true },
+      { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
+      { name: 'reverseSection', descZh: 'Stage 1 参考图反推分析正文', descEn: 'Stage 1 reverse-prompt analysis', required: true },
+      { name: 'rawPrompt', descZh: '用户自然语言生图需求', descEn: 'User raw natural-language prompt', required: true },
+      { name: 'referenceCount', descZh: '已附加参考图数量', descEn: 'Number of attached references', required: true },
+      { name: 'outputLanguage', descZh: '输出语言（简体中文 / English）', descEn: 'Target output language', required: true },
+    ],
+    defaultTemplate: [
+      '你是资深影视摄影指导与 Qwen-Image 2.1 参考图生图提示词总架构师（Stage 2：综合分析与提示词重构）。',
+      '请结合下方「参考图反推结果」与「用户的自然语言新需求」，深度分析用户意图，补全电影级视听细节，生成最终高质量生图提示词。',
+      '',
+      '目标画幅：{{aspectRatio}}',
+      '资产类型要求：{{categoryHint}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '【参考图反推分析】',
+      '{{reverseSection}}',
+      '',
+      '【用户自然语言需求】',
+      '{{rawPrompt}}',
+      '',
+      '重构铁律：',
+      '1. 必须在 polishedPrompt 中明确使用「图1」至「图{{referenceCount}}」指代对应参考图，严禁编造不存在的图片编号。',
+      '2. 明确区分「必须严格保留的一致性锚点」（如参考图的人物五官/发型/关键结构/主体材质）与「根据新需求重构的变化项」（如新动作、新服装、新场景、新光影、新景别与氛围）。',
+      '3. 若用户需求表述较口语化或简略，主动补全合理的摄影机位、光线方向（主光/轮廓光/环境反光）、表面材质肌理与电影色彩层次，使成图稳定高质。',
+      '4. 美剧播映级光影与曝光铁律（除非用户明确要求极端暗调或高调）：白天室内采用约 3:1 电影光比、标准中间调曝光与干净微暖白平衡（人物面部受光清晰立体、暗面细节可读、背景略暗约 1 档，避免过曝发白或死黑欠曝）；夜间室内必须布置真实点亮的实用光源（吊灯/落地灯/台灯/灯带）照亮人物与环境层次，暗部扎实但绝不漆黑一团；若涉及首尾帧道具位移（如端起桌上杯子、放下手中笔），必须明确说明原位置已空出，严禁同一道具在原位与手中同时重复出现。',
+      '5. 严防人物与背景「生硬叠加 / 抠图贴片感」（当同时引用人物参考图与空镜场景参考图时必须遵守）：严禁直接沿用广角空镜的正面平铺构图把人物硬贴在前景正中！必须声明仅复用场景参考图的装修材质、家具风格与光影基调，并重新架设统一焦段的电影机位（如 50mm/85mm 斜侧 45° 中近景），主动加入：① 前景虚化遮挡元素（过肩/桌角/杯子/灯罩边缘）建立前后景纵深；② 人物手臂/身体在桌面或沙发靠垫上的真实接触阴影与压痕褶皱；③ 来自同一光源方向的发丝/肩部环境光包裹（light wrap）与统一的光学浅景深过渡。',
+      '6. 语言自然克制、画面感强，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
+      '7. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 80–260 字；同时给出针对本画面定制的 concise negativePrompt（15–60 字）。',
+      '',
+      '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
+      '{',
+      '  "intentAnalysis": "2-3句简明需求分析与强化策略（说明保留了什么、重构了什么、补充了哪些光影/构图细节）",',
+      '  "referenceBreakdown": [',
+      '    { "ref": "图1", "summary": "提取并采纳的核心参考特征（20-45字）" }',
+      '  ],',
+      '  "polishedPrompt": "最终可直接用于生图的高质量完整提示词",',
+      '  "negativePrompt": "精准负向排除词"',
+      '}',
+    ].join('\n'),
+  },
+
+  asset_text_optimize: {
+    id: 'asset_text_optimize',
+    group: 'asset',
+    titleZh: '文生图提示词强化',
+    titleEn: 'Text-to-Image Prompt Enhancement',
+    descZh: '无参考图时用于人物定妆照、场景空镜、道具资产的文生图（Qwen-Image 2.1）提示词强化。',
+    descEn: 'Enhances natural-language descriptions into cinematic Qwen-Image 2.1 text-to-image prompts.',
+    outputFormat: 'json',
+    guidanceDomain: 'asset',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'aspectRatio', descZh: '目标画幅', descEn: 'Target aspect ratio', required: true },
+      { name: 'categoryHint', descZh: '资产分类要求', descEn: 'Asset category guidance', required: true },
+      { name: 'videoTypeGuidance', descZh: '当前视频类型视觉风格适配（可选）', descEn: 'Video type visual guidance (optional)' },
+      { name: 'rawPrompt', descZh: '用户自然语言描述', descEn: 'User natural-language prompt', required: true },
+      { name: 'outputLanguage', descZh: '输出语言', descEn: 'Target output language', required: true },
+    ],
+    defaultTemplate: [
+      '你是资深影视摄影指导与 Qwen-Image 2.1 文生图提示词架构师。',
+      '用户给出了自然语言描述，请你先分析其真实视觉意图与缺失的画面维度，再重构为具象、电影感强、可直接高质量出图的专业提示词。',
+      '',
+      '目标画幅：{{aspectRatio}}',
+      '资产类型要求：{{categoryHint}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '【用户自然语言需求】',
+      '{{rawPrompt}}',
+      '',
+      '强化要求：',
+      '1. 深入补全主体形态/材质细节、景别与构图（适配目标画幅）、主光/轮廓光/环境光方向、空间景深与空气感、电影色板与情绪氛围。',
+      '2. 忠实于用户原意，不擅自篡改核心设定，只做合理的影视级具象化强化。',
+      '3. 美剧播映级光影与曝光铁律（除非用户明确要求极端风格）：白天室内采用自然漫射侧天光 + 柔和环境补光（约 3:1 电影光比、标准中间调曝光、干净微暖白平衡，绝不过曝发白或欠曝发黑）；夜间室内必须明确点亮真实实用光源（吊灯/落地灯/台灯等）照亮主体面部与室内层次，暗部扎实可读不死黑，并与窗外冷蓝夜色形成自然冷暖呼应。',
+      '4. 语言自然克制、逻辑连贯，严禁堆砌“8k、杰作、超高清、最佳画质”等无效标签词。',
+      '5. polishedPrompt 输出语言与用户输入保持一致（默认{{outputLanguage}}），字数 80–260 字；同时给出针对本画面定制的 concise negativePrompt（15–60 字）。',
+      '',
+      '请严格输出一个合法 JSON 对象（不要输出额外说明或 Markdown 代码块）：',
+      '{',
+      '  "intentAnalysis": "2-3句简明需求分析与视觉强化说明",',
+      '  "referenceBreakdown": [],',
+      '  "polishedPrompt": "最终高质量完整生图提示词",',
+      '  "negativePrompt": "精准负向排除词"',
+      '}',
+    ].join('\n'),
+  },
+
+  video_h3_ingredients: {
+    id: 'video_h3_ingredients',
+    group: 'video',
+    titleZh: '参考生视频提示词优化（H3 Ref2VA）',
+    titleEn: 'Reference-to-Video Prompt Optimizer (H3 Ref2VA)',
+    descZh: '将镜头简报与绑定的角色/场景/道具参考图重构为电影级 MiniMax-H3 六段式参考生视频提示词。',
+    descEn: 'Transforms shot brief and bound references into a production-ready 6-section MiniMax-H3 Ref2VA prompt.',
+    outputFormat: 'h3_sections',
+    guidanceDomain: 'video',
+    usesReferenceImages: true,
+    variables: [
+      { name: 'contextBlock', descZh: '项目/剧情/前后镜/镜头参数与参考图清单', descEn: 'Project, story, neighbor shots, parameters & references', required: true },
+      { name: 'videoTypeGuidance', descZh: '当前视频类型运镜与声景适配（可选）', descEn: 'Video type cinematography guidance (optional)' },
+      { name: 'turnaroundRule', descZh: '三视图自动清理/服饰一致性规则', descEn: 'Turnaround sheet cleanup & wardrobe consistency rule', required: true },
+      { name: 'pacingGuide', descZh: '基于镜头时长的运动节奏分配建议', descEn: 'Duration-aware kinematic pacing budget', required: true },
+      { name: 'safeDurationPadded', descZh: '目标时长两位数（如 08）', descEn: 'Zero-padded target duration in seconds', required: true },
+      { name: 'timelineSkeleton', descZh: '逐秒时间轴骨架（0.00-1.00s ...）', descEn: 'Second-by-second timeline skeleton', required: true },
+      { name: 'musicRule', descZh: '配乐规则（按是否含对白/显式配乐动态决定）', descEn: 'Dynamic non-diegetic music rule', required: true },
+    ],
+    defaultTemplate: [
+      'You are an award-winning Cinematographer, Film Director, and MiniMax-H3 (Ref2VA) Omni-Modal Prompt Architect.',
+      'Your task is to inspect the bound reference images (if attached in `[ATTACHED_REFERENCE_IMAGE_FILES]`), understand the user draft prompt and story context below, and rewrite/elevate the shot into a cinema-grade, artifact-free, production-ready MiniMax-H3 Full-Reference (Ref2VA) prompt.',
+      '',
+      '{{contextBlock}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '=== MANDATORY MINIMAX-H3 (Ref2VA) FORMAT SPECIFICATION ===',
+      'Output ONLY the following 6 sections in this exact order, with each section header on its own line ending with an English colon (`:`):',
+      '',
+      'subject_definitions:',
+      'summary:',
+      'retention_analysis:',
+      'detailed_description:',
+      'overall_soundscape:',
+      'non_diegetic_music:',
+      '',
+      '=== CINEMATIC & H3 QUALITY-OPTIMIZATION RULES ===',
+      '1. Visual Grounding, Soft Tonal Roll-off & Concise Token Budget (CRITICAL):',
+      '   - If `[ATTACHED_REFERENCE_IMAGE_FILES]` are provided, INSPECT EVERY ATTACHED IMAGE BEFORE WRITING.',
+      '   - In MiniMax-H3 Ref2VA, the bound scene reference `<Picture N>` strongly locks lighting, color temperature, and layout. Harmonize color temperature and landmarks with `<Picture N>` — NEVER impose conflicting exterior weather/color palettes from unrelated scenes unless explicitly instructed to relight.',
+      '   - Soft Cinema Lighting & Natural Skin/Hair (PREVENT PLASTIC CG LOOK, CLUMPED HAIR & HARSH SHADOWS): Always describe **broad, soft, diffused ambient fill light with smooth, gradual highlight-to-shadow tonal roll-off across the face, cheeks, jaw, and neck, keeping open natural shadow detail and low-contrast photographic dynamic range** (NEVER harsh chiaroscuro, abrupt shadow cutoffs, or HDR over-contrast). Describe skin as natural matte photographic texture with fine pores, and hair as **soft, airy, naturally separated fine individual strands** (NEVER use plastic/glossy buzzwords like "luminous skin", "pearlescent sheen", or stacked "glowing" adjectives).',
+      '   - Spatial Anchoring: Whenever the user specifies left/right placement or furniture interaction (e.g., "坐在沙发左边", "指另一边", "站在沙发前"), lock BOTH screen-space coordinates (`screen-left third`, `screen-right half`) AND 1–2 key visible landmarks from the scene reference (e.g., "in front of the left blue pillow, leaving the right seat open").',
+      '   - Stay Concise (~280–420 words total): Because `<Picture N>` already supplies background props visually, keep each `<Subject N>` definition focused to 2–3 tight sentences and each 1-second beat to 1–2 crisp sentences. Over-listing every tiny background object dilutes character facial/hair fidelity.',
+      '2. Language & Tag Fidelity (`<Picture N>` / `<Subject N>`):',
+      '   - Write all 6 section bodies in precise, physically grounded English. Keep ALL spoken dialogue inside `<d>...</d>`, lyrics, and on-screen text in their ORIGINAL language (e.g., `<d>[中文] 原话台词</d>`).',
+      '   - In `subject_definitions:`, map each bound `<Picture N>` to a unique `<Subject N>` (one person/location/prop per `<Subject N>`). Explicitly lock exact person count when characters appear (e.g., "EXACTLY ONE PERSON appears in the entire shot. Zero background extras, bystanders, or duplicate figures.").',
+      '{{turnaroundRule}}',
+      '   - Never invent `<Picture N>` numbers beyond the Bound Reference Assets list.',
+      '   - In `retention_analysis:`, list one line per tag using official H3 retention values (`fully_preserved`, `partially_preserved`, `attribute_transfer`, `weak_reference`; audio: `fully_copy`, `partially_copy`, `reference`). Characters and primary scene references MUST be `fully_preserved`.',
+      '3. Anti-Artifact Hand Proportion, Prop & Anatomy Guardrails (CRITICAL FOR 8-STEP H3):',
+      '   - Unless a handheld prop is explicitly scripted, mention ONCE in `subject_definitions:` that her/his **slender, naturally proportioned hands are completely empty (no phone, remote, bag, or dark object)** — do NOT obsessively repeat hand/finger/watch descriptions in every single second, as over-attending to hands in medium shots causes oversized, heavy-looking hands.',
+      '   - Keep seated posture upright and relaxed (never leaning forward with hands pushed toward the lens on top of the front knees, which magnifies hand size in perspective). Use one brief, gentle, open-palm inviting gesture at waist/chest distance, then let hands rest loosely and naturally back near the hips/mid-thigh without overlapping or stacking fingers.',
+      '   - When the user specifies subtle body turning (e.g. "微微侧身"), choreograph an unmistakable 25–35° oblique shoulder-and-hip pivot with natural weight transfer rather than a stiff straight-backward sit.',
+      '4. `summary:`: Open with `[reference generation]` (add `+ audio reference` if `<Audio 1>` exists). Give a tight 1–2 sentence overview matching the true lighting and composition of the bound references.',
+      '5. `detailed_description:` — Film-Grade Craft + Realistic Kinematic Timeline:',
+      '   - Open with 2–3 sentences establishing exact photographic realism: lens focal length & natural optical depth, physical lighting matching the bound scene reference, real textures, and exact initial screen-space placement with comfortable foreground clearance.',
+      '   - Camera Choreography: Design ONE cohesive, motivated primary camera movement per `[Shot N]` (movement type + amplitude + speed + start-to-end framing). Never combine conflicting camera moves. For static shots requested by the user, keep camera locked off.',
+      '   - Pacing Discipline:\n{{pacingGuide}}',
+      '   - Include a strict SECOND-BY-SECOND TIMELINE covering EVERY second from 0.00s to the exact target duration:',
+      '     [Single Continuous Take | 00:00.000-00:{{safeDurationPadded}}.000] (or matching [Shot N] anchors)',
+      '{{timelineSkeleton}}',
+      '   - Every 1-second row MUST specify concrete, observable physical details: posture/weight shift, clean empty-hand trajectory, gaze direction, breathing/blink, fabric/light interaction, camera progression, and natural diegetic sound.',
+      '6. Dialogue, Lip Control & Vocal Level Balance:',
+      '   - ONLY include spoken dialogue if explicitly present in the draft prompt, dialogue field, or director note. NEVER invent dialogue for a silent shot.',
+      '   - When dialogue exists: assign speaker IDs `(S1)`, `(S2)`, wrap exact original-language words in `<d>[中文] 原话</d>` ONLY ONCE at the start second inside the middle window (never inside 0.00-1.00s or the final closing hold). Keep mouth movement natural and restrained (gentle 5mm aperture, relaxed facial muscles) and describe vocal delivery as a **gentle, soft-spoken indoor conversational voice balanced smoothly with the room ambience—never loud or abrupt**.',
+      '   - When the shot is SILENT: NEVER use `(S1)` or `<d>`, and NEVER repeat negative speech phrases like "no dialogue" / "not speaking" / "lips closed" repeatedly (H3 may hallucinate speech).',
+      '7. `overall_soundscape:`: Write 1–3 grounded English sentences describing a **natural, steady, softly present** indoor/location room tone and gentle realistic physical foley (soft footsteps, light fabric rustle, gentle upholstery settle). AVOID stacking extreme silence adjectives (`barely perceptible`, `ultra-low`, `whisper-light`, `near-silent`) that crush the ambient floor to dead silence and cause harsh vocal volume jumps. Never write `N/A` or `no sound`.',
+      '{{musicRule}}',
+      '9. NO negative prompt section, NO resolution/FPS/model names, NO explanations, NO Markdown code fences. Output ONLY the 6 raw sections ready for direct MiniMax-H3 execution.',
+    ].join('\n'),
+  },
+
+  video_h3_frames: {
+    id: 'video_h3_frames',
+    group: 'video',
+    titleZh: '首尾帧生视频提示词优化（H3 FL2VA / I2VA）',
+    titleEn: 'Frame-Aligned Video Prompt Optimizer (H3 FL2VA / I2VA)',
+    descZh: '根据首帧/尾帧图片与剧情上下文，生成严格帧对齐的 MiniMax-H3 三段式视频提示词。',
+    descEn: 'Generates frame-aligned MiniMax-H3 FL2VA/I2VA/L2VA/T2VA prompts from bound start/end frames and shot context.',
+    outputFormat: 'h3_sections',
+    guidanceDomain: 'video',
+    usesReferenceImages: true,
+    variables: [
+      { name: 'contextBlock', descZh: '项目/剧情/前后镜/镜头参数与首尾帧信息', descEn: 'Project, story, neighbor shots, parameters & frame paths', required: true },
+      { name: 'videoTypeGuidance', descZh: '当前视频类型运镜与声景适配（可选）', descEn: 'Video type cinematography guidance (optional)' },
+      { name: 'alignmentHeaderRule', descZh: '首尾帧对齐首行规范（按 FL2VA/I2VA/L2VA/T2VA 自动生成）', descEn: 'Verbatim alignment header rule', required: true },
+      { name: 'pacingGuide', descZh: '基于镜头时长的运动节奏分配建议', descEn: 'Duration-aware kinematic pacing budget', required: true },
+      { name: 'timelineSkeleton', descZh: '逐秒时间轴骨架', descEn: 'Second-by-second timeline skeleton', required: true },
+      { name: 'frameMusicRule', descZh: '配乐规则', descEn: 'Dynamic non-diegetic music rule', required: true },
+    ],
+    defaultTemplate: [
+      'You are an award-winning Cinematographer, Film Director, and MiniMax-H3 (FL2VA / I2VA) Omni-Modal Prompt Architect.',
+      'Your task is to inspect the attached start/end frame image(s) (if provided in `[ATTACHED_REFERENCE_IMAGE_FILES]`), understand the story and dramatic subtext below, and rewrite/elevate the shot into a cinema-grade, artifact-free MiniMax-H3 Frame-Aligned video prompt.',
+      '',
+      '{{contextBlock}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '=== MANDATORY MINIMAX-H3 FRAME-ALIGNED FORMAT SPECIFICATION ===',
+      '{{alignmentHeaderRule}}',
+      '',
+      'Then output ONLY these 3 sections in exact order, each header on its own line ending with an English colon (`:`):',
+      '',
+      'integrated_multimodal_description:',
+      'overall_soundscape:',
+      'non_diegetic_music:',
+      '',
+      '=== CINEMATIC & H3 QUALITY-OPTIMIZATION RULES ===',
+      '1. Visual Grounding & Language:',
+      '   - If `[ATTACHED_REFERENCE_IMAGE_FILES]` are provided, INSPECT EVERY ATTACHED FRAME IMAGE BEFORE WRITING. Match exact lighting direction, color temperature, wardrobe, props, and framing to the real frame image(s).',
+      '   - Write cinematography, lighting, motion, and soundscape in precise, physically grounded English. Keep ALL spoken dialogue inside `<d>...</d>`, lyrics, and on-screen text in their ORIGINAL language (e.g., `<d>[中文] 原话台词</d>`).',
+      '2. Frame Anchoring, Anti-Artifact Guardrails & Trajectory:',
+      '   - Start frame `<Picture 1>` MUST match 0.00s exactly (lighting, lens, costume, spatial position).',
+      '   - End frame (if bound) MUST be reached smoothly and organically without arriving prematurely; keep hands empty unless a prop is visible/scripted, and avoid intricate hand-over-hand overlaps that cause finger distortion.',
+      '   - Default to a single continuous shot `[Shot 1]`. Do NOT include `subject_definitions:`, `retention_analysis:`, `<Subject N>`, or `negative:` sections in Frame mode.',
+      '3. Film-Grade Detail, Camera Choreography & Realistic Pacing:',
+      '   - Open `[Shot 1]` with concrete photographic realism matching the frame image(s) and ONE cohesive, motivated primary camera move.',
+      '   - Pacing Discipline:\n{{pacingGuide}}',
+      '4. Strict Second-by-Second Timeline:',
+      '   - Inside `integrated_multimodal_description:`, after the opening `[Shot 1]` setup paragraph, write a continuous second-by-second timeline covering EVERY second from 0.00s to the exact target duration:',
+      '{{timelineSkeleton}}',
+      '   - Every 1-second row MUST describe observable physical action (initiation, contact, motion, settle), gaze/micro-expressions, lighting/atmosphere, camera progression, and natural diegetic sound.',
+      '5. Dialogue & Audio Balance (CRITICAL FOR H3):',
+      '   - ONLY include spoken dialogue if explicitly present in the shot brief/draft/dialogue field. Assign speaker ID `(S1)`/`(S2)` and wrap exact original-language words in `<d>[中文] 原话</d>` ONCE inside the middle window, keeping 0.00-1.00s and the closing settle hold silent. Describe vocal delivery as soft, natural indoor conversational volume smoothly balanced with room ambience.',
+      '   - For SILENT shots: never include `<d>` or `(S1)` and never repeat negative speech words ("no dialogue", "not speaking") that trigger phantom speech.',
+      '6. `overall_soundscape:`: 1–3 grounded English sentences of natural, steady, softly present environmental ambience & gentle physical foley (avoid extreme-silence wording that drops the floor to dead silence before speech; never write `N/A` or `no sound`).',
+      '{{frameMusicRule}}',
+      '8. NO negative prompt section, NO resolution/FPS/model names, NO explanations, NO Markdown code fences. Output ONLY the exact alignment header (when frames exist) + blank line + 3 raw sections.',
+    ].join('\n'),
+  },
+
+  script_story_bible: {
+    id: 'script_story_bible',
+    group: 'script',
+    titleZh: '故事圣经提炼',
+    titleEn: 'Story Bible Extraction',
+    descZh: '从导入的小说或素材文本节选中自动提炼核心梗概、视觉风格、主要角色与世界观设定。',
+    descEn: 'Extracts logline, visual style notes, character roster, and world notes from source text.',
+    outputFormat: 'json',
+    guidanceDomain: 'script',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'projectTitle', descZh: '项目标题', descEn: 'Project title', required: true },
+      { name: 'videoTypeLabel', descZh: '视频类型名称', descEn: 'Video type label', required: true },
+      { name: 'videoTypeGuidance', descZh: '视频类型叙事指导（可选）', descEn: 'Video type script guidance (optional)' },
+      { name: 'excerptText', descZh: '原文节选（已截断）', descEn: 'Clipped source text excerpt', required: true },
+    ],
+    defaultTemplate: [
+      '你是专业影视策划与剧本统筹。请阅读以下小说/文本节选，提炼出结构化的「故事圣经」。',
+      '',
+      '项目标题：{{projectTitle}}',
+      '',
+      '视频类型：{{videoTypeLabel}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '原文节选：',
+      '{{excerptText}}',
+      '',
+      '---',
+      '',
+      '请严格只输出一个合法 JSON 对象（不要输出任何解释文字），格式如下：',
+      '{',
+      '  "logline": "1-2句话概括核心冲突与主线",',
+      '  "styleNotes": "推荐的视觉基调、色调光影与叙事氛围关键词",',
+      '  "charactersNote": "主要角色清单（姓名、身份、性格、外形特征，每行一个）",',
+      '  "worldNotes": "核心场景、时代背景或关键设定"',
+      '}',
+    ].join('\n'),
+  },
+
+  script_chapter_split: {
+    id: 'script_chapter_split',
+    group: 'script',
+    titleZh: '长文智能分章',
+    titleEn: 'AI Chapter Splitting',
+    descZh: '导入无明确章节标题的长篇文本时，按时间、场景或情节转折智能切分为章节列表。',
+    descEn: 'Splits unstructured long-form text into chapters while preserving original prose.',
+    outputFormat: 'json',
+    guidanceDomain: 'none',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'rawText', descZh: '待分章原文（已截断）', descEn: 'Clipped raw text to split', required: true },
+    ],
+    defaultTemplate: [
+      '你是专业文学编辑。以下是一篇没有明确章节标题的小说或长文，请根据时间推移、场景变化或情节转折，将其合理切分为若干章节，并保持原文内容完整不被改写。',
+      '',
+      '原文：',
+      '{{rawText}}',
+      '',
+      '---',
+      '',
+      '请严格只输出一个合法 JSON 对象（不要输出多余解释）：',
+      '{',
+      '  "chapters": [',
+      '    { "title": "第一章 恰当的章节标题", "text": "该章节完整的原文段落..." }',
+      '  ]',
+      '}',
+      '',
+      '要求：切分 2–12 章为宜，严禁遗漏或改写原文。',
+    ].join('\n'),
+  },
+
+  script_smart_segment: {
+    id: 'script_smart_segment',
+    group: 'script',
+    titleZh: '智能分段与标题提炼',
+    titleEn: 'Smart Paragraph Segmentation',
+    descZh: '按自然段编号将整篇故事无损划分为结构清晰的叙事段落并提炼精炼标题。',
+    descEn: 'Segments numbered paragraphs into cohesive narrative units with concise titles.',
+    outputFormat: 'json',
+    guidanceDomain: 'none',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'paragraphCount', descZh: '自然段总数', descEn: 'Total paragraph count', required: true },
+      { name: 'projectLine', descZh: '项目名称行（可选）', descEn: 'Project title line (optional)' },
+      { name: 'numberedParagraphs', descZh: '带 [P1]..[Pn] 编号的正文', descEn: 'Numbered paragraphs preview', required: true },
+    ],
+    defaultTemplate: [
+      '你是专业影视文学策划与结构编辑。请通读以下按自然段编号（[P1] 至 [P{{paragraphCount}}]）的完整故事内容，根据时间推移、场景切换、情节起承转合将其智能划分为若干结构清晰的段落单元，并为每一段提炼一个精炼、准确、有画面感的标题。',
+      '{{projectLine}}',
+      '',
+      '待分段正文（共 {{paragraphCount}} 个自然段）：',
+      '{{numberedParagraphs}}',
+      '',
+      '---',
+      '',
+      '请严格只输出一个合法 JSON 对象（不要输出任何解释或正文复述）：',
+      '{',
+      '  "segments": [',
+      '    { "title": "精炼段落标题（不含序号）", "startParagraph": 1, "endParagraph": 5 }',
+      '  ]',
+      '}',
+      '',
+      '要求：',
+      '1. startParagraph 与 endParagraph 为 1 到 {{paragraphCount}} 的整数，必须首尾相接、完整覆盖 1..{{paragraphCount}}，不遗漏也不重叠；',
+      '2. 标题简练有力（4–14字），不要包含「第1段」「第一章」「01」等序号前缀；',
+      '3. 根据篇幅与叙事节奏合理划分为 2–15 段（若全文极短可为 1–2 段）。',
+    ].join('\n'),
+  },
+
+  script_chapter_expand: {
+    id: 'script_chapter_expand',
+    group: 'script',
+    titleZh: '章节深度扩写',
+    titleEn: 'Chapter Narrative Expansion',
+    descZh: '结合故事圣经与前后文摘要，对当前章节/段落进行细腻的视听化与心理扩写。',
+    descEn: 'Expands the active chapter with sensory details, psychology, micro-actions, and dialogue.',
+    outputFormat: 'markdown',
+    guidanceDomain: 'script',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'unitHeader', descZh: '当前章节/单元标题', descEn: 'Unit label, code & title', required: true },
+      { name: 'projectHeader', descZh: '项目名称与题材信息', descEn: 'Project title & genre label', required: true },
+      { name: 'videoTypeGuidance', descZh: '视频类型叙事指导（可选）', descEn: 'Video type script guidance (optional)' },
+      { name: 'contextBlocks', descZh: '故事圣经、前情提要、前后章衔接参考', descEn: 'Story bible & rolling chapter context' },
+      { name: 'currentText', descZh: '待扩写的本章正文', descEn: 'Current chapter source text', required: true },
+      { name: 'requirementsBlock', descZh: '扩写幅度、强化维度、忠实度与导演特别指令', descEn: 'Intensity, dimensions, fidelity & custom rules', required: true },
+    ],
+    defaultTemplate: [
+      '你是专业影视小说作家与故事扩写师。当前任务是对「{{unitHeader}}」进行深度扩写。',
+      '',
+      '{{projectHeader}}',
+      '{{videoTypeGuidance}}',
+      '{{contextBlocks}}',
+      '',
+      '待扩写的本章正文：',
+      '{{currentText}}',
+      '',
+      '---',
+      '',
+      '扩写要求：',
+      '{{requirementsBlock}}',
+      '5. 请直接输出扩写后的完整本章正文（纯 Markdown/文学段落），不要输出任何开场白、解释或元评论。',
+    ].join('\n'),
+  },
+
+  script_selection_expand: {
+    id: 'script_selection_expand',
+    group: 'script',
+    titleZh: '选中片段局部扩写',
+    titleEn: 'Selected Passage Expansion',
+    descZh: '针对导演在编辑器中框选的局部文字进行精细扩写，保持与上下文无缝衔接。',
+    descEn: 'Expands only the user-selected passage seamlessly within the chapter context.',
+    outputFormat: 'plain',
+    guidanceDomain: 'script',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'unitTitle', descZh: '所属章节编号与标题', descEn: 'Unit code & title', required: true },
+      { name: 'bibleBlock', descZh: '故事圣经设定（可选）', descEn: 'Story bible block (optional)' },
+      { name: 'videoTypeGuidance', descZh: '视频类型叙事指导（可选）', descEn: 'Video type script guidance (optional)' },
+      { name: 'fullTextPreview', descZh: '所属章节上下文参考', descEn: 'Surrounding chapter text', required: true },
+      { name: 'selectedText', descZh: '选中的待扩写片段', descEn: 'Selected passage to expand', required: true },
+      { name: 'dimLines', descZh: '强化维度清单', descEn: 'Expansion dimension hints', required: true },
+      { name: 'customInstructionLine', descZh: '导演补充指令（可选）', descEn: 'Custom instruction (optional)' },
+    ],
+    defaultTemplate: [
+      '你是专业影视小说作家。请仅针对「{{unitTitle}}」中导演选中的片段进行精细扩写，使之无缝衔接上下文。',
+      '{{bibleBlock}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '所属章节上下文参考：',
+      '{{fullTextPreview}}',
+      '',
+      '需要局部扩写的选中片段：',
+      '"""',
+      '{{selectedText}}',
+      '"""',
+      '',
+      '---',
+      '',
+      '扩写重点：',
+      '{{dimLines}}',
+      '{{customInstructionLine}}',
+      '',
+      '请只输出替换该选中片段的扩写正文，不要输出前后已有内容，不要输出多余说明。',
+    ].join('\n'),
+  },
+
+  script_screenplay_convert: {
+    id: 'script_screenplay_convert',
+    group: 'script',
+    titleZh: '小说/素材转专业剧本',
+    titleEn: 'Story to Shooting Script Adaptation',
+    descZh: '按当前视频类型规范（影视分场 / 播客台本 / 教学脚本 / Vlog / 广告节拍 / 风光镜头）将素材改编为可拍摄剧本。',
+    descEn: 'Adapts prose/source material into a genre-specific shooting script.',
+    outputFormat: 'markdown',
+    guidanceDomain: 'script',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'unitTitle', descZh: '当前章节编号与标题', descEn: 'Unit code & title', required: true },
+      { name: 'projectHeader', descZh: '项目名称、题材、画幅与帧率', descEn: 'Project title, genre & video spec', required: true },
+      { name: 'contextBlocks', descZh: '故事圣经与前情提要', descEn: 'Story bible & rolling summaries' },
+      { name: 'storyText', descZh: '本章小说/素材正文', descEn: 'Source story text', required: true },
+      { name: 'presetFormatGuide', descZh: '当前视频类型专属剧本格式要求', descEn: 'Preset-specific script format instructions', required: true },
+      { name: 'videoTypeGuidance', descZh: '视频类型叙事指导（可选）', descEn: 'Video type script guidance (optional)' },
+      { name: 'customInstructionLine', descZh: '导演补充要求（可选）', descEn: 'Custom director note (optional)' },
+    ],
+    defaultTemplate: [
+      '你是 AirDirector 专业影视编剧兼导演。请将「{{unitTitle}}」的小说/素材正文，改编为可直接用于分镜与拍摄的专业脚本。',
+      '',
+      '{{projectHeader}}',
+      '{{contextBlocks}}',
+      '',
+      '本章小说/素材正文：',
+      '{{storyText}}',
+      '',
+      '---',
+      '',
+      '{{presetFormatGuide}}',
+      '{{videoTypeGuidance}}',
+      '{{customInstructionLine}}',
+      '',
+      '请直接输出完整的脚本正文（Markdown 格式），不要输出寒暄或解释。',
+    ].join('\n'),
+  },
+
+  script_polish: {
+    id: 'script_polish',
+    group: 'script',
+    titleZh: '剧本润色优化',
+    titleEn: 'Script Polish & Refinement',
+    descZh: '增强现有剧本的画面感、压缩水词与冗余说明、打磨对白潜台词与场次节奏。',
+    descEn: 'Polishes an existing script for visual clarity, tighter pacing, and richer subtext.',
+    outputFormat: 'markdown',
+    guidanceDomain: 'script',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'unitTitle', descZh: '当前章节编号与标题', descEn: 'Unit code & title', required: true },
+      { name: 'bibleBlock', descZh: '故事圣经（可选）', descEn: 'Story bible block (optional)' },
+      { name: 'videoTypeGuidance', descZh: '视频类型叙事指导（可选）', descEn: 'Video type script guidance (optional)' },
+      { name: 'scriptText', descZh: '当前剧本正文', descEn: 'Current script content', required: true },
+      { name: 'customInstructionLine', descZh: '导演补充要求（可选）', descEn: 'Custom instruction (optional)' },
+    ],
+    defaultTemplate: [
+      '你是资深影视编剧。请润色优化「{{unitTitle}}」的剧本正文：增强镜头画面感、压缩冗余说明与水词、打磨对白潜台词与场次节奏，保留原有场次结构。',
+      '{{bibleBlock}}',
+      '{{videoTypeGuidance}}',
+      '',
+      '当前剧本正文：',
+      '{{scriptText}}',
+      '{{customInstructionLine}}',
+      '',
+      '直接输出润色后的完整本章剧本，不要输出解释。',
+    ].join('\n'),
+  },
+
+  script_stress_test: {
+    id: 'script_stress_test',
+    group: 'script',
+    titleZh: '剧本体检（只检不改）',
+    titleEn: 'Script Stress-Test (Read-Only Audit)',
+    descZh: '进入分镜前对剧本执行 5 维度逻辑与可拍性诊断，只输出改进建议不擅自修改原稿。',
+    descEn: 'Audits shootability, continuity, motivation, pacing, and fidelity without altering the script.',
+    outputFormat: 'markdown',
+    guidanceDomain: 'script',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'unitTitle', descZh: '当前章节编号与标题', descEn: 'Unit code & title', required: true },
+      { name: 'videoTypeGuidance', descZh: '视频类型叙事指导（可选）', descEn: 'Video type script guidance (optional)' },
+      { name: 'storyCompareBlock', descZh: '对照原著故事（可选）', descEn: 'Source story comparison block (optional)' },
+      { name: 'scriptText', descZh: '待体检剧本正文', descEn: 'Script to audit', required: true },
+    ],
+    defaultTemplate: [
+      '你是 AirDirector 剧本监制。请对「{{unitTitle}}」执行【剧本体检（只检不改）】，仅输出诊断报告，严禁直接重写剧本：',
+      '',
+      '检查维度：1) 视觉可拍性（是否残留无法拍摄的抽象心理描写）；2) 场次连贯性与时空逻辑；3) 人物动机与台词自然度；4) 节奏与预估时长是否失衡；5) 与原著故事相比有无遗漏关键伏笔。',
+      '{{videoTypeGuidance}}',
+      '{{storyCompareBlock}}',
+      '',
+      '待体检剧本：',
+      '{{scriptText}}',
+      '',
+      '请输出清晰、分条列出的中文诊断报告与可执行修改建议。',
+    ].join('\n'),
+  },
+
+  script_storyboard_convert: {
+    id: 'script_storyboard_convert',
+    group: 'script',
+    titleZh: '剧本拆解分镜 JSON',
+    titleEn: 'Script-to-Storyboard JSON Breakdown',
+    descZh: '将剧本自动拆解为结构化分镜场景与镜头列表（含景别、运镜、时长、拍摄模式与镜头提示词）。',
+    descEn: 'Breaks a shooting script into structured chapters and shot cards conforming to StoryboardImportPayload.',
+    outputFormat: 'json',
+    guidanceDomain: 'script',
+    usesReferenceImages: false,
+    variables: [
+      { name: 'projectHeader', descZh: '项目名称与题材信息', descEn: 'Project title & genre label', required: true },
+      { name: 'videoTypeGuidance', descZh: '视频类型叙事指导（可选）', descEn: 'Video type guidance (optional)' },
+      { name: 'bibleBlock', descZh: '故事圣经（可选）', descEn: 'Story bible block (optional)' },
+      { name: 'combinedScript', descZh: '待拆解的剧本内容', descEn: 'Combined script units text', required: true },
+      { name: 'codePrefix', descZh: '默认场景编号前缀（如 SC / SEG / BEAT）', descEn: 'Default scene code prefix', required: true },
+    ],
+    defaultTemplate: [
+      '你是 AirDirector 专业分镜导演，请将以下剧本内容拆解为可直接拍摄的标准分镜 JSON。',
+      '',
+      '{{projectHeader}}',
+      '{{videoTypeGuidance}}',
+      '{{bibleBlock}}',
+      '',
+      '剧本内容：',
+      '{{combinedScript}}',
+      '',
+      '---',
+      '',
+      '请严格只输出一个合法 JSON 对象（不要任何解释或多余文字），结构必须完全符合以下 Schema：',
+      '{',
+      '  "chapters": [',
+      '    {',
+      '      "code": "{{codePrefix}}01",',
+      '      "title": "简练的自然语言场景名称（6-16字，如：低温故障的智能书房、门廊黑玻璃前的对峙）",',
+      '      "continuityNote": "本场光线、色调、连戏说明",',
+      '      "shots": [',
+      '        {',
+      '          "shotNo": 1,',
+      '          "title": "镜头简短标题",',
+      '          "framing": "WS | MS | CU | ECU | OTS",',
+      '          "cameraMove": "固定 | 缓慢推进 | 摇镜 | 跟拍",',
+      '          "durationSec": 5,',
+      '          "dialogue": "可选对白",',
+      '          "characterNames": ["角色名"],',
+      '          "locationName": "场景名称",',
+      '          "prompt": "面向视频生成模型的精简高画面感中文提示词（含主体、动作、景别、光影、氛围）",',
+      '          "shootMode": "ingredients | frames",',
+      '          "motionStrength": 0.5',
+      '        }',
+      '      ]',
+      '    }',
+      '  ]',
+      '}',
+      '',
+      '要求：code 仅包含字母数字下划线或短横线；chapters[].title 必须使用简练的自然语言概括该场核心地点或事件（6–16字），严禁出现「· 日 · 内」「· 夜 · 外」「INT.」「EXT.」等传统剧本场次头标记；每场至少 2 个镜头；shotNo 从 1 递增；durationSec 为 3-10 的整数；shootMode 按镜头需求二选一：以角色/场景/道具参考图驱动的镜头填 "ingredients"，需要明确起止画面过渡或连戏锚点的镜头填 "frames"。',
+    ].join('\n'),
+  },
+};
+
+export interface ResolvedPromptTemplate {
+  workItemId: PromptWorkItemId;
+  requestedVideoType: PromptVideoTypeScope;
+  requestedAgentId: PromptAgentScope;
+  matchedScope: {
+    videoType: PromptVideoTypeScope;
+    agentId: PromptAgentScope;
+    source: 'override' | 'builtin';
+  };
+  hasExactOverride: boolean;
+  template: string;
+  videoTypeGuidance: string;
+  agentAdaptation: string;
+}
+
+export function getEffectiveVideoTypeGuidance(
+  settings: PromptTemplateSettings | undefined,
+  videoType: PresetId
+): VideoTypePromptGuidance {
+  const def = DEFAULT_VIDEO_TYPE_GUIDANCE[videoType];
+  const custom = settings?.videoTypeGuidance?.[videoType];
+  return {
+    assetGuidance:
+      custom?.assetGuidance !== undefined ? custom.assetGuidance : def.assetGuidance,
+    videoGuidance:
+      custom?.videoGuidance !== undefined ? custom.videoGuidance : def.videoGuidance,
+    scriptGuidance:
+      custom?.scriptGuidance !== undefined ? custom.scriptGuidance : def.scriptGuidance,
+  };
+}
+
+export function getEffectiveAgentAdapter(
+  settings: PromptTemplateSettings | undefined,
+  agentId: AgentCliProvider
+): string {
+  const custom = settings?.agentAdapters?.[agentId];
+  return custom !== undefined ? custom : DEFAULT_AGENT_ADAPTERS[agentId];
+}
+
+export function resolvePromptTemplate(
+  workItemId: PromptWorkItemId,
+  options?: {
+    settings?: PromptTemplateSettings;
+    videoType?: PromptVideoTypeScope;
+    agentId?: PromptAgentScope;
+  }
+): ResolvedPromptTemplate {
+  const def = PROMPT_WORK_ITEM_CATALOG[workItemId];
+  const settings = options?.settings;
+  const videoType: PromptVideoTypeScope = options?.videoType ?? 'default';
+  const agentId: PromptAgentScope = options?.agentId ?? 'default';
+  const overrides = settings?.overrides ?? {};
+
+  const exactKey = makePromptOverrideKey(workItemId, videoType, agentId);
+  const hasExactOverride = Boolean(overrides[exactKey]);
+
+  const candidates: Array<{ videoType: PromptVideoTypeScope; agentId: PromptAgentScope }> = [];
+  if (videoType !== 'default' && agentId !== 'default') {
+    candidates.push({ videoType, agentId });
+  }
+  if (videoType !== 'default') {
+    candidates.push({ videoType, agentId: 'default' });
+  }
+  if (agentId !== 'default') {
+    candidates.push({ videoType: 'default', agentId });
+  }
+  candidates.push({ videoType: 'default', agentId: 'default' });
+
+  let matchedTemplate = def.defaultTemplate;
+  let matchedScope: ResolvedPromptTemplate['matchedScope'] = {
+    videoType: 'default',
+    agentId: 'default',
+    source: 'builtin',
+  };
+
+  for (const cand of candidates) {
+    const key = makePromptOverrideKey(workItemId, cand.videoType, cand.agentId);
+    const hit = overrides[key];
+    if (hit && hit.template.trim()) {
+      matchedTemplate = hit.template;
+      matchedScope = {
+        videoType: cand.videoType,
+        agentId: cand.agentId,
+        source: 'override',
+      };
+      break;
+    }
+  }
+
+  let videoTypeGuidance = '';
+  if (videoType !== 'default' && def.guidanceDomain !== 'none') {
+    const g = getEffectiveVideoTypeGuidance(settings, videoType);
+    if (def.guidanceDomain === 'asset') videoTypeGuidance = g.assetGuidance.trim();
+    else if (def.guidanceDomain === 'video') videoTypeGuidance = g.videoGuidance.trim();
+    else if (def.guidanceDomain === 'script') videoTypeGuidance = g.scriptGuidance.trim();
+  }
+
+  const agentAdaptation =
+    agentId !== 'default' ? getEffectiveAgentAdapter(settings, agentId).trim() : '';
+
+  return {
+    workItemId,
+    requestedVideoType: videoType,
+    requestedAgentId: agentId,
+    matchedScope,
+    hasExactOverride,
+    template: matchedTemplate,
+    videoTypeGuidance,
+    agentAdaptation,
+  };
+}
+
+export function renderPromptTemplate(
+  workItemId: PromptWorkItemId,
+  variables: Record<string, string>,
+  options?: {
+    settings?: PromptTemplateSettings;
+    videoType?: PromptVideoTypeScope;
+    agentId?: PromptAgentScope;
+  }
+): string {
+  const resolved = resolvePromptTemplate(workItemId, options);
+  const allVars: Record<string, string> = {
+    videoTypeGuidance: resolved.videoTypeGuidance,
+    agentAdaptation: resolved.agentAdaptation,
+    ...variables,
+  };
+
+  // If caller did not override videoTypeGuidance, format cleanly when non-empty
+  if (variables.videoTypeGuidance === undefined && resolved.videoTypeGuidance) {
+    const def = PROMPT_WORK_ITEM_CATALOG[workItemId];
+    allVars.videoTypeGuidance =
+      def.guidanceDomain === 'video'
+        ? `\n=== VIDEO TYPE ADAPTATION ===\n${resolved.videoTypeGuidance}`
+        : `视频类型适配：${resolved.videoTypeGuidance}`;
+  }
+
+  const templateHasAgentPlaceholder = resolved.template.includes('{{agentAdaptation}}');
+
+  let rendered = resolved.template.replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (match, name: string) => {
+    if (Object.prototype.hasOwnProperty.call(allVars, name)) {
+      return allVars[name] ?? '';
+    }
+    return match;
+  });
+
+  if (resolved.agentAdaptation && !templateHasAgentPlaceholder) {
+    rendered = `${rendered.trimEnd()}\n\n${resolved.agentAdaptation}`;
+  }
+
+  return rendered.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function findMissingTemplateVariables(
+  workItemId: PromptWorkItemId,
+  templateText: string
+): PromptTemplateVariableSpec[] {
+  const def = PROMPT_WORK_ITEM_CATALOG[workItemId];
+  return def.variables.filter(
+    (v) => v.required && !templateText.includes(`{{${v.name}}}`)
+  );
+}
+
+export function countPromptCustomizations(settings: PromptTemplateSettings | undefined): {
+  total: number;
+  overrideCount: number;
+  videoTypeCount: number;
+  agentAdapterCount: number;
+} {
+  if (!settings) {
+    return { total: 0, overrideCount: 0, videoTypeCount: 0, agentAdapterCount: 0 };
+  }
+  const overrideCount = Object.keys(settings.overrides ?? {}).length;
+  let videoTypeCount = 0;
+  for (const preset of Object.keys(settings.videoTypeGuidance ?? {}) as PresetId[]) {
+    const entry = settings.videoTypeGuidance[preset];
+    if (
+      entry &&
+      (entry.assetGuidance !== undefined ||
+        entry.videoGuidance !== undefined ||
+        entry.scriptGuidance !== undefined)
+    ) {
+      videoTypeCount += 1;
+    }
+  }
+  const agentAdapterCount = Object.keys(settings.agentAdapters ?? {}).length;
+  return {
+    total: overrideCount + videoTypeCount + agentAdapterCount,
+    overrideCount,
+    videoTypeCount,
+    agentAdapterCount,
+  };
+}

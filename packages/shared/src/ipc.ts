@@ -56,6 +56,10 @@ import type {
   TakeRecord,
 } from './project.js';
 import type {
+  PromptSettingsAction,
+  PromptTemplateSettings,
+} from './prompts.js';
+import type {
   AgentCliAuthStatus,
   AgentCliInstallResult,
   AgentCliProbeResult,
@@ -197,6 +201,8 @@ export const IPC_CHANNELS = {
   AGENTS_OPEN_LOGIN: 'agents:openLogin',
   AGENTS_RUN_TASK: 'agents:runTask',
   AGENTS_CANCEL_RUN: 'agents:cancelRun',
+  PROMPTS_GET_SETTINGS: 'prompts:getSettings',
+  PROMPTS_UPDATE_SETTINGS: 'prompts:updateSettings',
   WINDOW_IS_FULLSCREEN: 'window:isFullScreen',
   WINDOW_FULLSCREEN_CHANGED: 'window:fullScreenChanged',
 } as const;
@@ -340,6 +346,8 @@ export interface AirDirectorBridgeApi {
   openAgentCliLogin(agentId: AgentCliProvider): Promise<{ ok: boolean; message: string }>;
   runAgentCliTask(request: AgentCliRunRequest): Promise<AgentCliRunResult>;
   cancelAgentCliRun(runId: string): Promise<boolean>;
+  getPromptSettings(): Promise<PromptTemplateSettings>;
+  updatePromptSettings(action: PromptSettingsAction): Promise<PromptTemplateSettings>;
   onEngineHealth(cb: (statuses: EngineHealthStatus[]) => void): () => void;
   onTaskProgress(cb: (task: TaskProgress) => void): () => void;
   onProjectMutated(cb: (projectId: string) => void): () => void;

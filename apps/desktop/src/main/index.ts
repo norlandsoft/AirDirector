@@ -3499,6 +3499,14 @@ end tell`;
     return agentCliRunner.cancel(runId.trim());
   });
 
+  ipcMain.handle(IPC_CHANNELS.PROMPTS_GET_SETTINGS, () => {
+    return getSettingsDb().getPromptSettings();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PROMPTS_UPDATE_SETTINGS, async (_event, rawAction: unknown) => {
+    return getSettingsDb().updatePromptSettings(rawAction as never);
+  });
+
   ipcMain.handle(IPC_CHANNELS.WINDOW_IS_FULLSCREEN, () => {
     return Boolean(mainWindow?.isFullScreen());
   });

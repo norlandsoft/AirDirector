@@ -164,6 +164,9 @@ const api: AirDirectorBridgeApi = {
   openAgentCliLogin: (agentId) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_OPEN_LOGIN, agentId),
   runAgentCliTask: (request) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_RUN_TASK, request),
   cancelAgentCliRun: (runId) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_CANCEL_RUN, runId),
+  getPromptSettings: () => ipcRenderer.invoke(IPC_CHANNELS.PROMPTS_GET_SETTINGS),
+  updatePromptSettings: (action) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PROMPTS_UPDATE_SETTINGS, action),
   onEngineHealth: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, statuses: EngineHealthStatus[]) => cb(statuses);
     ipcRenderer.on(IPC_CHANNELS.ENGINE_HEALTH_STREAM, listener);

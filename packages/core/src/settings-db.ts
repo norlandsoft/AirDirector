@@ -5,13 +5,22 @@ import {
   AGENT_CLI_PROVIDERS,
   AgentCliSettingsPatchSchema,
   AgentCliSettingsSchema,
+  DEFAULT_AGENT_ADAPTERS,
+  DEFAULT_VIDEO_TYPE_GUIDANCE,
   DisplaySettingsSchema,
+  PROMPT_WORK_ITEM_CATALOG,
+  PromptSettingsActionSchema,
+  PromptTemplateSettingsSchema,
   WorkstationInputSchema,
   createDefaultAgentCliSettings,
+  createDefaultPromptSettings,
   inferWorkstationProvider,
+  makePromptOverrideKey,
   type AgentCliSettings,
   type AgentCliSettingsPatch,
   type DisplaySettings,
+  type PromptSettingsAction,
+  type PromptTemplateSettings,
   type TaskKind,
   type TaskPriority,
   type TaskProgress,
@@ -117,6 +126,7 @@ const LEGACY_AGENT_CLI_NAMES: Record<(typeof AGENT_CLI_PROVIDERS)[number], reado
 };
 
 const AGENT_CLI_SETTINGS_KEY = 'agent_cli';
+const PROMPT_TEMPLATES_SETTINGS_KEY = 'prompt_templates';
 
 const SELECT_WORKSTATION_COLUMNS = `
   id, name, provider, service_type, base_url, agent_url, tela_url, tela_mode,
@@ -262,6 +272,131 @@ export class SettingsDB {
         )
         .run(AGENT_CLI_SETTINGS_KEY, JSON.stringify(next), now);
       return next;
+    });
+  }
+
+  getPromptSettings(): PromptTemplateSettings {
+    const defaults = createDefaultPromptSettings();
+    const row = this.db
+      .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+      .get(PROMPT_TEMPLATES_SETTINGS_KEY) as { value_json: string } | undefined;
+    if (!row) {
+      return defaults;
+    }
+    try {
+      return PromptTemplateSettingsSchema.parse(JSON.parse(row.value_json));
+    } catch {
+      return defaults;
+    }
+  }
+
+  async updatePromptSettings(rawAction: PromptSettingsAction): Promise<PromptTemplateSettings> {
+    const action = PromptSettingsActionSchema.parse(rawAction);
+    return this.writeQueue.enqueue(() => {
+      const current = this.getPromptSettings();
+      const now = new Date().toISOString();
+      let next: PromptTemplateSettings = {
+        version: current.version,
+        overrides: { ...current.overrides },
+        videoTypeGuidance: { ...current.videoTypeGuidance },
+        agentAdapters: { ...current.agentAdapters },
+      };
+
+      switch (action.action) {
+        case 'set_override': {
+          const key = makePromptOverrideKey(
+            action.workItemId,
+            action.videoType,
+            action.agentId
+          );
+          const isBuiltInDefaultScope =
+            action.videoType === 'default' &&
+            action.agentId === 'default' &&
+            action.template === PROMPT_WORK_ITEM_CATALOG[action.workItemId].defaultTemplate;
+          if (isBuiltInDefaultScope) {
+            delete next.overrides[key];
+          } else {
+            next.overrides[key] = {
+              workItemId: action.workItemId,
+              videoType: action.videoType,
+              agentId: action.agentId,
+              template: action.template,
+              updatedAt: now,
+            };
+          }
+          break;
+        }
+        case 'delete_override': {
+          const key = makePromptOverrideKey(
+            action.workItemId,
+            action.videoType,
+            action.agentId
+          );
+          delete next.overrides[key];
+          break;
+        }
+        case 'set_video_type_guidance': {
+          const def = DEFAULT_VIDEO_TYPE_GUIDANCE[action.videoType];
+          const existing = next.videoTypeGuidance[action.videoType] ?? {};
+          const merged = { ...existing, ...action.patch };
+          const cleaned: Partial<typeof def> = {};
+          if (
+            merged.assetGuidance !== undefined &&
+            merged.assetGuidance.trim() !== def.assetGuidance.trim()
+          ) {
+            cleaned.assetGuidance = merged.assetGuidance;
+          }
+          if (
+            merged.videoGuidance !== undefined &&
+            merged.videoGuidance.trim() !== def.videoGuidance.trim()
+          ) {
+            cleaned.videoGuidance = merged.videoGuidance;
+          }
+          if (
+            merged.scriptGuidance !== undefined &&
+            merged.scriptGuidance.trim() !== def.scriptGuidance.trim()
+          ) {
+            cleaned.scriptGuidance = merged.scriptGuidance;
+          }
+          if (Object.keys(cleaned).length === 0) {
+            delete next.videoTypeGuidance[action.videoType];
+          } else {
+            next.videoTypeGuidance[action.videoType] = cleaned;
+          }
+          break;
+        }
+        case 'reset_video_type_guidance': {
+          delete next.videoTypeGuidance[action.videoType];
+          break;
+        }
+        case 'set_agent_adapter': {
+          const def = DEFAULT_AGENT_ADAPTERS[action.agentId];
+          if (action.adapter.trim() === def.trim()) {
+            delete next.agentAdapters[action.agentId];
+          } else {
+            next.agentAdapters[action.agentId] = action.adapter;
+          }
+          break;
+        }
+        case 'reset_agent_adapter': {
+          delete next.agentAdapters[action.agentId];
+          break;
+        }
+        case 'reset_all': {
+          next = createDefaultPromptSettings();
+          break;
+        }
+      }
+
+      const validated = PromptTemplateSettingsSchema.parse(next);
+      this.db
+        .prepare(
+          `INSERT INTO app_settings (key, value_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+        )
+        .run(PROMPT_TEMPLATES_SETTINGS_KEY, JSON.stringify(validated), now);
+      return validated;
     });
   }
 

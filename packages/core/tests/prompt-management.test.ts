@@ -1,0 +1,275 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  DEFAULT_AGENT_ADAPTERS,
+  DEFAULT_VIDEO_TYPE_GUIDANCE,
+  PROMPT_WORK_ITEM_CATALOG,
+  PROMPT_WORK_ITEM_IDS,
+  countPromptCustomizations,
+  findMissingTemplateVariables,
+  makePromptOverrideKey,
+  renderPromptTemplate,
+  resolvePromptTemplate,
+} from '@airdirector/shared';
+import { SettingsDB } from '../src/settings-db.js';
+import { buildReferenceSynthesisInstruction } from '../../../apps/desktop/src/renderer/src/views/asset-pool/assetPromptOptimizer';
+import { buildH3OptimizationInstruction } from '../../../apps/desktop/src/renderer/src/views/shot-editor/h3PromptOptimizer';
+
+const tempDirs: string[] = [];
+
+function createTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'airdirector-prompts-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('Unified Prompt Management registry, resolution & persistence', () => {
+  it('registers all 14 work items with valid default templates and required variables', () => {
+    expect(PROMPT_WORK_ITEM_IDS.length).toBe(14);
+    for (const id of PROMPT_WORK_ITEM_IDS) {
+      const def = PROMPT_WORK_ITEM_CATALOG[id];
+      expect(def.id).toBe(id);
+      expect(def.defaultTemplate.trim().length).toBeGreaterThan(20);
+      expect(findMissingTemplateVariables(id, def.defaultTemplate)).toEqual([]);
+    }
+  });
+
+  it('resolves overrides with exact > videoType > agent > default > builtin precedence', async () => {
+    const dir = createTempDir();
+    const db = new SettingsDB(path.join(dir, 'settings.db'));
+
+    await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'asset_ref_synthesis',
+      videoType: 'default',
+      agentId: 'default',
+      template: 'GLOBAL_DEFAULT {{rawPrompt}}',
+    });
+    await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'asset_ref_synthesis',
+      videoType: 'default',
+      agentId: 'antigravity',
+      template: 'AGENT_ONLY {{rawPrompt}}',
+    });
+    await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'asset_ref_synthesis',
+      videoType: 'ad',
+      agentId: 'default',
+      template: 'VIDEOTYPE_ONLY {{rawPrompt}}',
+    });
+    const settings = await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'asset_ref_synthesis',
+      videoType: 'ad',
+      agentId: 'antigravity',
+      template: 'EXACT_AD_AGY {{rawPrompt}}',
+    });
+
+    const rExact = resolvePromptTemplate('asset_ref_synthesis', {
+      settings,
+      videoType: 'ad',
+      agentId: 'antigravity',
+    });
+    expect(rExact.template).toBe('EXACT_AD_AGY {{rawPrompt}}');
+    expect(rExact.hasExactOverride).toBe(true);
+    expect(rExact.matchedScope).toEqual({
+      videoType: 'ad',
+      agentId: 'antigravity',
+      source: 'override',
+    });
+
+    const rVideoType = resolvePromptTemplate('asset_ref_synthesis', {
+      settings,
+      videoType: 'ad',
+      agentId: 'dsh',
+    });
+    expect(rVideoType.template).toBe('VIDEOTYPE_ONLY {{rawPrompt}}');
+    expect(rVideoType.hasExactOverride).toBe(false);
+    expect(rVideoType.matchedScope).toEqual({
+      videoType: 'ad',
+      agentId: 'default',
+      source: 'override',
+    });
+
+    const rAgent = resolvePromptTemplate('asset_ref_synthesis', {
+      settings,
+      videoType: 'film',
+      agentId: 'antigravity',
+    });
+    expect(rAgent.template).toBe('AGENT_ONLY {{rawPrompt}}');
+    expect(rAgent.matchedScope).toEqual({
+      videoType: 'default',
+      agentId: 'antigravity',
+      source: 'override',
+    });
+
+    const rGlobal = resolvePromptTemplate('asset_ref_synthesis', {
+      settings,
+      videoType: 'film',
+      agentId: 'codex',
+    });
+    expect(rGlobal.template).toBe('GLOBAL_DEFAULT {{rawPrompt}}');
+    expect(rGlobal.matchedScope).toEqual({
+      videoType: 'default',
+      agentId: 'default',
+      source: 'override',
+    });
+
+    await db.closeSafely();
+  });
+
+  it('persists overrides, video type guidance, and agent CLI adapters across SettingsDB reopen', async () => {
+    const dir = createTempDir();
+    const dbPath = path.join(dir, 'settings.db');
+    const db = new SettingsDB(dbPath);
+
+    await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'video_h3_ingredients',
+      videoType: 'nature',
+      agentId: 'default',
+      template: 'CUSTOM_NATURE_H3 {{contextBlock}} {{videoTypeGuidance}}',
+    });
+    await db.updatePromptSettings({
+      action: 'set_video_type_guidance',
+      videoType: 'nature',
+      patch: { videoGuidance: 'CUSTOM_NATURE_GUIDANCE_60FPS' },
+    });
+    await db.updatePromptSettings({
+      action: 'set_agent_adapter',
+      agentId: 'codex',
+      adapter: '[CUSTOM_CODEX_ADAPTER]',
+    });
+
+    await db.closeSafely();
+
+    const reopened = new SettingsDB(dbPath);
+    const loaded = reopened.getPromptSettings();
+    expect(
+      loaded.overrides[makePromptOverrideKey('video_h3_ingredients', 'nature', 'default')]?.template
+    ).toBe('CUSTOM_NATURE_H3 {{contextBlock}} {{videoTypeGuidance}}');
+    expect(loaded.videoTypeGuidance.nature?.videoGuidance).toBe('CUSTOM_NATURE_GUIDANCE_60FPS');
+    expect(loaded.agentAdapters.codex).toBe('[CUSTOM_CODEX_ADAPTER]');
+    expect(countPromptCustomizations(loaded)).toEqual({
+      total: 3,
+      overrideCount: 1,
+      videoTypeCount: 1,
+      agentAdapterCount: 1,
+    });
+
+    const rendered = renderPromptTemplate(
+      'video_h3_ingredients',
+      { contextBlock: 'CTX_BODY' },
+      { settings: loaded, videoType: 'nature', agentId: 'codex' }
+    );
+    expect(rendered).toContain('CUSTOM_NATURE_H3 CTX_BODY');
+    expect(rendered).toContain('CUSTOM_NATURE_GUIDANCE_60FPS');
+    expect(rendered).toContain('[CUSTOM_CODEX_ADAPTER]');
+
+    // Saving back identical default removes delta automatically
+    const afterDefaultAgent = await reopened.updatePromptSettings({
+      action: 'set_agent_adapter',
+      agentId: 'codex',
+      adapter: DEFAULT_AGENT_ADAPTERS.codex,
+    });
+    expect(afterDefaultAgent.agentAdapters.codex).toBeUndefined();
+
+    // Reset all clears everything cleanly
+    const reset = await reopened.updatePromptSettings({ action: 'reset_all' });
+    expect(countPromptCustomizations(reset).total).toBe(0);
+
+    await reopened.closeSafely();
+  });
+
+  it('wires asset & H3 prompt builders to video type guidance and agent CLI adaptation', async () => {
+    const dir = createTempDir();
+    const db = new SettingsDB(path.join(dir, 'settings.db'));
+    const settings = await db.updatePromptSettings({
+      action: 'set_agent_adapter',
+      agentId: 'antigravity',
+      adapter: '[AGY_SPECIAL_VISION_RULE]',
+    });
+
+    const assetInstruction = buildReferenceSynthesisInstruction({
+      rawPrompt: '人物站在咖啡馆窗边微笑',
+      references: [{ id: 'r1', title: '女主定妆照', fileName: 'hero.jpg' }],
+      reverseItems: [{ ref: '图1', summary: '长发女生', reversePrompt: '自然光女生正面' }],
+      aspectRatio: '16:9',
+      categoryId: 'characters',
+      isZh: true,
+      promptSettings: settings,
+      videoType: 'ad',
+      agentId: 'antigravity',
+    });
+
+    expect(assetInstruction).toContain(DEFAULT_VIDEO_TYPE_GUIDANCE.ad.assetGuidance);
+    expect(assetInstruction).toContain('[AGY_SPECIAL_VISION_RULE]');
+    expect(assetInstruction).toContain('人物站在咖啡馆窗边微笑');
+
+    const h3Instruction = buildH3OptimizationInstruction({
+      project: {
+        projectId: 'nature-01',
+        title: '雪山清晨',
+        preset: 'nature',
+        rootPath: '/tmp/nature-01',
+        createdAt: '',
+        updatedAt: '',
+        videoSpec: { aspectRatio: '16:9', width: 3840, height: 2160, fps: 60, proxyEnabled: true },
+        budget: { dailyLimitCny: 50, sessionLimitCny: 30, totalSpentCny: 0 },
+      },
+      chapter: null,
+      shot: {
+        id: 's1',
+        chapterId: 'c1',
+        shotNo: 1,
+        title: '日照金山',
+        status: 'pending',
+        approvedTakeId: null,
+        inMs: 0,
+        outMs: null,
+        asrStartMs: null,
+        asrEndMs: null,
+        failStreak: 0,
+        sortOrder: 1,
+        updatedAt: '',
+      },
+      prevShot: null,
+      nextShot: null,
+      scriptExcerpt: '',
+      title: '日照金山',
+      draftPrompt: '无人机缓慢掠过雪山山脊',
+      durationSec: 6,
+      shootMode: 'ingredients',
+      referenceAssets: [],
+      projectAssets: [],
+      startFrameRelPath: null,
+      endFrameRelPath: null,
+      isZh: true,
+      promptSettings: settings,
+      agentId: 'antigravity',
+    });
+
+    expect(h3Instruction).toContain(DEFAULT_VIDEO_TYPE_GUIDANCE.nature.videoGuidance);
+    expect(h3Instruction).toContain('[AGY_SPECIAL_VISION_RULE]');
+
+    await db.closeSafely();
+  });
+
+  it('detects missing required template variables safely', () => {
+    const missing = findMissingTemplateVariables('asset_text_optimize', '仅保留 {{rawPrompt}}');
+    expect(missing.map((v) => v.name)).toContain('aspectRatio');
+    expect(missing.map((v) => v.name)).toContain('categoryHint');
+    expect(missing.map((v) => v.name)).not.toContain('rawPrompt');
+  });
+});

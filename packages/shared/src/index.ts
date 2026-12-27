@@ -5,4 +5,5 @@ export * from './timeline.js';
 export * from './assets.js';
 export * from './engine.js';
 export * from './settings.js';
+export * from './prompts.js';
 export * from './ipc.js';

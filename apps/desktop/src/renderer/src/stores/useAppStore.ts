@@ -1,9 +1,12 @@
 import { create } from 'zustand';
-import type {
-  ChapterRecord,
-  ProjectSummary,
-  ShotRecord,
-  TaskProgress,
+import {
+  createDefaultPromptSettings,
+  type AgentCliProvider,
+  type ChapterRecord,
+  type ProjectSummary,
+  type PromptTemplateSettings,
+  type ShotRecord,
+  type TaskProgress,
 } from '@airdirector/shared';
 import type { AppLanguage } from '../i18n';
 
@@ -92,6 +95,8 @@ interface AppState {
   activeAiTask: { runId: string; label: string; scope: 'global' | 'copilot' } | null;
   tasks: TaskProgress[];
   globalToast: { tone: 'ok' | 'err'; text: string } | null;
+  promptSettings: PromptTemplateSettings;
+  defaultAgentId: AgentCliProvider;
   hydrateDisplaySettings: (settings: {
     themeMode: AppThemeMode;
     language: AppLanguage;
@@ -116,6 +121,8 @@ interface AppState {
   setTasks: (tasks: TaskProgress[]) => void;
   upsertTask: (task: TaskProgress) => void;
   setGlobalToast: (toast: { tone: 'ok' | 'err'; text: string } | null) => void;
+  setPromptSettings: (settings: PromptTemplateSettings) => void;
+  setDefaultAgentId: (agentId: AgentCliProvider) => void;
   resetProjectState: () => void;
 }
 
@@ -136,6 +143,8 @@ export const useAppStore = create<AppState>((set) => ({
   activeAiTask: null,
   tasks: [],
   globalToast: null,
+  promptSettings: createDefaultPromptSettings(),
+  defaultAgentId: 'dsh',
   setActiveRoute: (activeRoute) =>
     set((state) => ({
       activeRoute,
@@ -241,6 +250,8 @@ export const useAppStore = create<AppState>((set) => ({
       return { tasks: [...active, ...finished] };
     }),
   setGlobalToast: (globalToast) => set({ globalToast }),
+  setPromptSettings: (promptSettings) => set({ promptSettings }),
+  setDefaultAgentId: (defaultAgentId) => set({ defaultAgentId }),
   resetProjectState: () =>
     set({
       activeProject: null,

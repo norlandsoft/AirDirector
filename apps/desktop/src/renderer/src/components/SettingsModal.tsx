@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Bot,
   Database,
+  FileText,
   HardDrive,
   Info,
   Keyboard,
@@ -18,6 +19,7 @@ import { UI_MESSAGES, type AppLanguage } from '../i18n';
 import { AgentsSection } from './AgentsSection';
 import { ModalDialog, useModalDragHandle } from './ModalDialog';
 import { ModelStorageSection } from './ModelStorageSection';
+import { PromptsSection } from './PromptsSection';
 import { SelectMenu } from './SelectMenu';
 import { StorageSection } from './StorageSection';
 import { WorkstationsSection } from './WorkstationsSection';
@@ -32,6 +34,7 @@ type SettingsSection =
   | 'general'
   | 'workstations'
   | 'engines'
+  | 'prompts'
   | 'modelStorage'
   | 'storage'
   | 'shortcuts'
@@ -134,6 +137,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
         items: [
           { id: 'workstations' as const, label: t.sections.workstations, icon: Server },
           { id: 'engines' as const, label: t.sections.engines, icon: Bot },
+          { id: 'prompts' as const, label: t.sections.prompts, icon: FileText },
           { id: 'modelStorage' as const, label: t.sections.modelStorage, icon: Database },
           { id: 'storage' as const, label: t.sections.storage, icon: HardDrive },
           { id: 'about' as const, label: t.sections.about, icon: Info },
@@ -168,11 +172,13 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
       ? t.display.subtitle
       : activeSection === 'engines'
         ? t.agents.subtitle
-        : activeSection === 'modelStorage'
-          ? t.modelStorage.subtitle
-          : activeSection === 'storage'
-            ? t.storage.subtitle
-            : undefined;
+        : activeSection === 'prompts'
+          ? t.prompts.subtitle
+          : activeSection === 'modelStorage'
+            ? t.modelStorage.subtitle
+            : activeSection === 'storage'
+              ? t.storage.subtitle
+              : undefined;
 
   return (
     <ModalDialog
@@ -409,6 +415,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               <WorkstationsSection />
             ) : activeSection === 'engines' ? (
               <AgentsSection />
+            ) : activeSection === 'prompts' ? (
+              <PromptsSection />
             ) : activeSection === 'modelStorage' ? (
               <ModelStorageSection />
             ) : activeSection === 'storage' ? (

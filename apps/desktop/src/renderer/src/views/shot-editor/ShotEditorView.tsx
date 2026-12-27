@@ -426,6 +426,7 @@ export function ShotEditorView(): React.JSX.Element {
         endFrameRelPath,
         endFrameSource,
       });
+      const { promptSettings, defaultAgentId } = useAppStore.getState();
       const instruction = buildH3OptimizationInstruction({
         project: activeProject,
         chapter: activeChapter,
@@ -445,10 +446,13 @@ export function ShotEditorView(): React.JSX.Element {
         endFrameSource,
         extraDirection: extraDirection.trim() || undefined,
         isZh,
+        promptSettings,
+        agentId: defaultAgentId,
       });
 
       const res = await bridge.runAgentCliTask({
         runId,
+        agentId: defaultAgentId,
         prompt: instruction,
         timeoutSec: 120,
         ...(referenceFiles.length > 0 ? { referenceFiles } : {}),

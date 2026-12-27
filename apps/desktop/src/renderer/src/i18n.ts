@@ -31,12 +31,16 @@ export interface UiMessages {
       general: string;
       workstations: string;
       engines: string;
+      prompts: string;
       modelStorage: string;
       storage: string;
       shortcuts: string;
       about: string;
     };
     agents: {
+      subtitle: string;
+    };
+    prompts: {
       subtitle: string;
     };
     modelStorage: {
@@ -143,6 +147,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         general: '通用设置',
         workstations: '工作站',
         engines: '智能体设置',
+        prompts: '提示词管理',
         modelStorage: '模型存储',
         storage: '存储与路径',
         shortcuts: '快捷键',
@@ -150,6 +155,10 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
       },
       agents: {
         subtitle: '配置 DeepSeek、Antigravity 与 Codex 智能体，并直接调用执行智能任务。',
+      },
+      prompts: {
+        subtitle:
+          '统一查看与微调人物参考图、视频生成、剧本分镜等各工作项提示词，并按视频类型与智能体 CLI 分别适配。',
       },
       modelStorage: {
         subtitle: '通过远程工作站 Agent 查看服务器端模型目录结构、磁盘余量与权重文件。',
@@ -269,6 +278,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
         general: 'General',
         workstations: 'Workstations',
         engines: 'AI Agents',
+        prompts: 'Prompt Management',
         modelStorage: 'Model Storage',
         storage: 'Storage & Paths',
         shortcuts: 'Keyboard Shortcuts',
@@ -276,6 +286,10 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
       },
       agents: {
         subtitle: 'Configure DeepSeek, Antigravity, and Codex agents and run intelligent tasks.',
+      },
+      prompts: {
+        subtitle:
+          'Inspect and fine-tune prompts across asset, video, and script workflows by video type and Agent CLI.',
       },
       modelStorage: {
         subtitle: 'Inspect remote workstation model folders, disk usage, and weight files via Agent.',

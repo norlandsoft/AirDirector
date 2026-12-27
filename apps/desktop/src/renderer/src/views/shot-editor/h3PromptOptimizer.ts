@@ -1,11 +1,14 @@
-import type {
-  AgentCliReferenceFile,
-  ChapterRecord,
-  ProjectAssetRecord,
-  ProjectSummary,
-  ShootMode,
-  ShotRecord,
-  ShotReferenceAsset,
+import {
+  renderPromptTemplate,
+  type AgentCliReferenceFile,
+  type ChapterRecord,
+  type ProjectAssetRecord,
+  type ProjectSummary,
+  type PromptAgentScope,
+  type PromptTemplateSettings,
+  type ShootMode,
+  type ShotRecord,
+  type ShotReferenceAsset,
 } from '@airdirector/shared';
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
@@ -42,6 +45,9 @@ export interface H3OptimizeContext {
   /** Optional extra director note for this optimization pass. */
   extraDirection?: string;
   isZh: boolean;
+  /** Optional unified prompt settings & executing agent CLI for adaptation. */
+  promptSettings?: PromptTemplateSettings;
+  agentId?: PromptAgentScope;
 }
 
 export interface ShotReferenceDiagnostic {
@@ -443,6 +449,7 @@ export function buildH3OptimizationInstruction(ctx: H3OptimizeContext): string {
   }
 
   const timelineSkeleton = buildSecondTimelineTemplate(safeDuration);
+  const videoType = ctx.project?.preset ?? 'default';
 
   if (ctx.shootMode === 'ingredients') {
     const turnaroundRule = refCatalog.hasTurnaroundSheet
@@ -455,56 +462,22 @@ export function buildH3OptimizationInstruction(ctx: H3OptimizeContext): string {
         ? '8. `non_diegetic_music:`: Output `N/A` (pure diegetic audio is strongly preferred on single dialogue/acting shots so speech clarity stays clean and background score can be unified across cuts in editing).'
         : '8. `non_diegetic_music:`: Output `N/A` unless cinematic underscore clearly enhances this silent establishing/atmospheric shot (if included, keep instrumentation concise and clearly audible).';
 
-    return [
-      'You are an award-winning Cinematographer, Film Director, and MiniMax-H3 (Ref2VA) Omni-Modal Prompt Architect.',
-      'Your task is to inspect the bound reference images (if attached in `[ATTACHED_REFERENCE_IMAGE_FILES]`), understand the user draft prompt and story context below, and rewrite/elevate the shot into a cinema-grade, artifact-free, production-ready MiniMax-H3 Full-Reference (Ref2VA) prompt.',
-      '',
-      ...contextBlock,
-      '',
-      '=== MANDATORY MINIMAX-H3 (Ref2VA) FORMAT SPECIFICATION ===',
-      'Output ONLY the following 6 sections in this exact order, with each section header on its own line ending with an English colon (`:`):',
-      '',
-      'subject_definitions:',
-      'summary:',
-      'retention_analysis:',
-      'detailed_description:',
-      'overall_soundscape:',
-      'non_diegetic_music:',
-      '',
-      '=== CINEMATIC & H3 QUALITY-OPTIMIZATION RULES ===',
-      '1. Visual Grounding, Soft Tonal Roll-off & Concise Token Budget (CRITICAL):',
-      '   - If `[ATTACHED_REFERENCE_IMAGE_FILES]` are provided, INSPECT EVERY ATTACHED IMAGE BEFORE WRITING.',
-      '   - In MiniMax-H3 Ref2VA, the bound scene reference `<Picture N>` strongly locks lighting, color temperature, and layout. Harmonize color temperature and landmarks with `<Picture N>` — NEVER impose conflicting exterior weather/color palettes from unrelated scenes unless explicitly instructed to relight.',
-      '   - Soft Cinema Lighting & Natural Skin/Hair (PREVENT PLASTIC CG LOOK, CLUMPED HAIR & HARSH SHADOWS): Always describe **broad, soft, diffused ambient fill light with smooth, gradual highlight-to-shadow tonal roll-off across the face, cheeks, jaw, and neck, keeping open natural shadow detail and low-contrast photographic dynamic range** (NEVER harsh chiaroscuro, abrupt shadow cutoffs, or HDR over-contrast). Describe skin as natural matte photographic texture with fine pores, and hair as **soft, airy, naturally separated fine individual strands** (NEVER use plastic/glossy buzzwords like "luminous skin", "pearlescent sheen", or stacked "glowing" adjectives).',
-      '   - Spatial Anchoring: Whenever the user specifies left/right placement or furniture interaction (e.g., "坐在沙发左边", "指另一边", "站在沙发前"), lock BOTH screen-space coordinates (`screen-left third`, `screen-right half`) AND 1–2 key visible landmarks from the scene reference (e.g., "in front of the left blue pillow, leaving the right seat open").',
-      '   - Stay Concise (~280–420 words total): Because `<Picture N>` already supplies background props visually, keep each `<Subject N>` definition focused to 2–3 tight sentences and each 1-second beat to 1–2 crisp sentences. Over-listing every tiny background object dilutes character facial/hair fidelity.',
-      '2. Language & Tag Fidelity (`<Picture N>` / `<Subject N>`):',
-      '   - Write all 6 section bodies in precise, physically grounded English. Keep ALL spoken dialogue inside `<d>...</d>`, lyrics, and on-screen text in their ORIGINAL language (e.g., `<d>[中文] 原话台词</d>`).',
-      '   - In `subject_definitions:`, map each bound `<Picture N>` to a unique `<Subject N>` (one person/location/prop per `<Subject N>`). Explicitly lock exact person count when characters appear (e.g., "EXACTLY ONE PERSON appears in the entire shot. Zero background extras, bystanders, or duplicate figures.").',
-      turnaroundRule,
-      '   - Never invent `<Picture N>` numbers beyond the Bound Reference Assets list.',
-      '   - In `retention_analysis:`, list one line per tag using official H3 retention values (`fully_preserved`, `partially_preserved`, `attribute_transfer`, `weak_reference`; audio: `fully_copy`, `partially_copy`, `reference`). Characters and primary scene references MUST be `fully_preserved`.',
-      '3. Anti-Artifact Hand Proportion, Prop & Anatomy Guardrails (CRITICAL FOR 8-STEP H3):',
-      '   - Unless a handheld prop is explicitly scripted, mention ONCE in `subject_definitions:` that her/his **slender, naturally proportioned hands are completely empty (no phone, remote, bag, or dark object)** — do NOT obsessively repeat hand/finger/watch descriptions in every single second, as over-attending to hands in medium shots causes oversized, heavy-looking hands.',
-      '   - Keep seated posture upright and relaxed (never leaning forward with hands pushed toward the lens on top of the front knees, which magnifies hand size in perspective). Use one brief, gentle, open-palm inviting gesture at waist/chest distance, then let hands rest loosely and naturally back near the hips/mid-thigh without overlapping or stacking fingers.',
-      '   - When the user specifies subtle body turning (e.g. "微微侧身"), choreograph an unmistakable 25–35° oblique shoulder-and-hip pivot with natural weight transfer rather than a stiff straight-backward sit.',
-      '4. `summary:`: Open with `[reference generation]` (add `+ audio reference` if `<Audio 1>` exists). Give a tight 1–2 sentence overview matching the true lighting and composition of the bound references.',
-      '5. `detailed_description:` — Film-Grade Craft + Realistic Kinematic Timeline:',
-      '   - Open with 2–3 sentences establishing exact photographic realism: lens focal length & natural optical depth, physical lighting matching the bound scene reference, real textures, and exact initial screen-space placement with comfortable foreground clearance.',
-      '   - Camera Choreography: Design ONE cohesive, motivated primary camera movement per `[Shot N]` (movement type + amplitude + speed + start-to-end framing). Never combine conflicting camera moves. For static shots requested by the user, keep camera locked off.',
-      `   - Pacing Discipline:\n${pacingGuide}`,
-      '   - Include a strict SECOND-BY-SECOND TIMELINE covering EVERY second from 0.00s to the exact target duration:',
-      `     [Single Continuous Take | 00:00.000-00:${String(safeDuration).padStart(2, '0')}.000] (or matching [Shot N] anchors)`,
-      timelineSkeleton,
-      '   - Every 1-second row MUST specify concrete, observable physical details: posture/weight shift, clean empty-hand trajectory, gaze direction, breathing/blink, fabric/light interaction, camera progression, and natural diegetic sound.',
-      '6. Dialogue, Lip Control & Vocal Level Balance:',
-      '   - ONLY include spoken dialogue if explicitly present in the draft prompt, dialogue field, or director note. NEVER invent dialogue for a silent shot.',
-      '   - When dialogue exists: assign speaker IDs `(S1)`, `(S2)`, wrap exact original-language words in `<d>[中文] 原话</d>` ONLY ONCE at the start second inside the middle window (never inside 0.00-1.00s or the final closing hold). Keep mouth movement natural and restrained (gentle 5mm aperture, relaxed facial muscles) and describe vocal delivery as a **gentle, soft-spoken indoor conversational voice balanced smoothly with the room ambience—never loud or abrupt**.',
-      '   - When the shot is SILENT: NEVER use `(S1)` or `<d>`, and NEVER repeat negative speech phrases like "no dialogue" / "not speaking" / "lips closed" repeatedly (H3 may hallucinate speech).',
-      '7. `overall_soundscape:`: Write 1–3 grounded English sentences describing a **natural, steady, softly present** indoor/location room tone and gentle realistic physical foley (soft footsteps, light fabric rustle, gentle upholstery settle). AVOID stacking extreme silence adjectives (`barely perceptible`, `ultra-low`, `whisper-light`, `near-silent`) that crush the ambient floor to dead silence and cause harsh vocal volume jumps. Never write `N/A` or `no sound`.',
-      musicRule,
-      '9. NO negative prompt section, NO resolution/FPS/model names, NO explanations, NO Markdown code fences. Output ONLY the 6 raw sections ready for direct MiniMax-H3 execution.',
-    ].join('\n');
+    return renderPromptTemplate(
+      'video_h3_ingredients',
+      {
+        contextBlock: contextBlock.join('\n'),
+        turnaroundRule,
+        pacingGuide,
+        safeDurationPadded: String(safeDuration).padStart(2, '0'),
+        timelineSkeleton,
+        musicRule,
+      },
+      {
+        settings: ctx.promptSettings,
+        videoType,
+        agentId: ctx.agentId,
+      }
+    );
   }
 
   // Frames mode: FL2VA / I2VA / L2VA / T2VA
@@ -534,43 +507,21 @@ export function buildH3OptimizationInstruction(ctx: H3OptimizeContext): string {
       ? '7. `non_diegetic_music:`: Output `N/A` so dialogue stays clean and score can be unified across cuts in editing.'
       : '7. `non_diegetic_music:`: Output `N/A` unless score clearly elevates this silent shot.';
 
-  return [
-    'You are an award-winning Cinematographer, Film Director, and MiniMax-H3 (FL2VA / I2VA) Omni-Modal Prompt Architect.',
-    'Your task is to inspect the attached start/end frame image(s) (if provided in `[ATTACHED_REFERENCE_IMAGE_FILES]`), understand the story and dramatic subtext below, and rewrite/elevate the shot into a cinema-grade, artifact-free MiniMax-H3 Frame-Aligned video prompt.',
-    '',
-    ...contextBlock,
-    '',
-    '=== MANDATORY MINIMAX-H3 FRAME-ALIGNED FORMAT SPECIFICATION ===',
-    alignmentHeaderRule,
-    '',
-    'Then output ONLY these 3 sections in exact order, each header on its own line ending with an English colon (`:`):',
-    '',
-    'integrated_multimodal_description:',
-    'overall_soundscape:',
-    'non_diegetic_music:',
-    '',
-    '=== CINEMATIC & H3 QUALITY-OPTIMIZATION RULES ===',
-    '1. Visual Grounding & Language:',
-    '   - If `[ATTACHED_REFERENCE_IMAGE_FILES]` are provided, INSPECT EVERY ATTACHED FRAME IMAGE BEFORE WRITING. Match exact lighting direction, color temperature, wardrobe, props, and framing to the real frame image(s).',
-    '   - Write cinematography, lighting, motion, and soundscape in precise, physically grounded English. Keep ALL spoken dialogue inside `<d>...</d>`, lyrics, and on-screen text in their ORIGINAL language (e.g., `<d>[中文] 原话台词</d>`).',
-    '2. Frame Anchoring, Anti-Artifact Guardrails & Trajectory:',
-    '   - Start frame `<Picture 1>` MUST match 0.00s exactly (lighting, lens, costume, spatial position).',
-    '   - End frame (if bound) MUST be reached smoothly and organically without arriving prematurely; keep hands empty unless a prop is visible/scripted, and avoid intricate hand-over-hand overlaps that cause finger distortion.',
-    '   - Default to a single continuous shot `[Shot 1]`. Do NOT include `subject_definitions:`, `retention_analysis:`, `<Subject N>`, or `negative:` sections in Frame mode.',
-    '3. Film-Grade Detail, Camera Choreography & Realistic Pacing:',
-    '   - Open `[Shot 1]` with concrete photographic realism matching the frame image(s) and ONE cohesive, motivated primary camera move.',
-    `   - Pacing Discipline:\n${pacingGuide}`,
-    '4. Strict Second-by-Second Timeline:',
-    '   - Inside `integrated_multimodal_description:`, after the opening `[Shot 1]` setup paragraph, write a continuous second-by-second timeline covering EVERY second from 0.00s to the exact target duration:',
-    timelineSkeleton,
-    '   - Every 1-second row MUST describe observable physical action (initiation, contact, motion, settle), gaze/micro-expressions, lighting/atmosphere, camera progression, and natural diegetic sound.',
-    '5. Dialogue & Audio Balance (CRITICAL FOR H3):',
-    '   - ONLY include spoken dialogue if explicitly present in the shot brief/draft/dialogue field. Assign speaker ID `(S1)`/`(S2)` and wrap exact original-language words in `<d>[中文] 原话</d>` ONCE inside the middle window, keeping 0.00-1.00s and the closing settle hold silent. Describe vocal delivery as soft, natural indoor conversational volume smoothly balanced with room ambience.',
-    '   - For SILENT shots: never include `<d>` or `(S1)` and never repeat negative speech words ("no dialogue", "not speaking") that trigger phantom speech.',
-    '6. `overall_soundscape:`: 1–3 grounded English sentences of natural, steady, softly present environmental ambience & gentle physical foley (avoid extreme-silence wording that drops the floor to dead silence before speech; never write `N/A` or `no sound`).',
-    frameMusicRule,
-    '8. NO negative prompt section, NO resolution/FPS/model names, NO explanations, NO Markdown code fences. Output ONLY the exact alignment header (when frames exist) + blank line + 3 raw sections.',
-  ].join('\n');
+  return renderPromptTemplate(
+    'video_h3_frames',
+    {
+      contextBlock: contextBlock.join('\n'),
+      alignmentHeaderRule,
+      pacingGuide,
+      timelineSkeleton,
+      frameMusicRule,
+    },
+    {
+      settings: ctx.promptSettings,
+      videoType,
+      agentId: ctx.agentId,
+    }
+  );
 }
 
 /**

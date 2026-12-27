@@ -305,12 +305,16 @@ export function AssetGenerationSidebar({
       fileName: r.fileName,
     }));
 
+    const { promptSettings, defaultAgentId, activeProject } = useAppStore.getState();
+    const effectiveVideoType = activeProject?.preset ?? 'default';
+    const effectiveAgentId = defaultAgentId;
+
     try {
       let reverseItems: ReversePromptItem[] = [];
 
       // Stage 1: When reference images are attached, reverse-prompt them first (cached per reference set)
       if (references.length > 0) {
-        const cacheKey = `${isZh ? 'zh' : 'en'}:${references.map((r) => r.id).join('|')}`;
+        const cacheKey = `${isZh ? 'zh' : 'en'}:${effectiveAgentId}:${references.map((r) => r.id).join('|')}`;
         const cached = reversePromptCacheRef.current.get(cacheKey);
         if (cached && cached.length > 0) {
           reverseItems = cached;
@@ -319,9 +323,14 @@ export function AssetGenerationSidebar({
           setPolishRunId(stage1RunId);
           setPolishStageText(isZh ? '反推参考图 (1/2)…' : 'Analyzing refs (1/2)…');
 
-          const revInstruction = buildReferenceReversePromptInstruction(refMetas, isZh);
+          const revInstruction = buildReferenceReversePromptInstruction(refMetas, isZh, {
+            promptSettings,
+            videoType: effectiveVideoType,
+            agentId: effectiveAgentId,
+          });
           const revRes = await bridge.runAgentCliTask({
             runId: stage1RunId,
+            agentId: effectiveAgentId,
             prompt: revInstruction,
             referenceFiles: refFiles,
             timeoutSec: 90,
@@ -367,16 +376,23 @@ export function AssetGenerationSidebar({
               aspectRatio,
               categoryId: targetCategory,
               isZh,
+              promptSettings,
+              videoType: effectiveVideoType,
+              agentId: effectiveAgentId,
             })
           : buildTextOptimizeInstruction({
               rawPrompt: original,
               aspectRatio,
               categoryId: targetCategory,
               isZh,
+              promptSettings,
+              videoType: effectiveVideoType,
+              agentId: effectiveAgentId,
             });
 
       const res = await bridge.runAgentCliTask({
         runId: stage2RunId,
+        agentId: effectiveAgentId,
         prompt: synthInstruction,
         referenceFiles: references.length > 0 ? refFiles : undefined,
         timeoutSec: 90,

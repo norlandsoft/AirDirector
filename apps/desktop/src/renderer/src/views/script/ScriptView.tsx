@@ -689,7 +689,11 @@ export function ScriptView(): React.JSX.Element {
         return;
       }
 
-      const prompt = buildSmartSegmentPrompt(paragraphs, latest.title);
+      const prompt = buildSmartSegmentPrompt(paragraphs, latest.title, {
+        promptSettings: useAppStore.getState().promptSettings,
+        videoType: preset,
+        agentId: defaultAgent,
+      });
       const res = await bridge.runAgentCliTask({
         runId,
         agentId: defaultAgent,
@@ -771,7 +775,11 @@ export function ScriptView(): React.JSX.Element {
         setFeedback({ type: 'err', text: zh ? '请先导入或输入故事内容后再提取。' : 'Import story first.' });
         return;
       }
-      const prompt = buildStoryBibleExtractPrompt(latest.title, preset, sampleParts.join('\n\n'));
+      const prompt = buildStoryBibleExtractPrompt(latest.title, preset, sampleParts.join('\n\n'), {
+        promptSettings: useAppStore.getState().promptSettings,
+        videoType: preset,
+        agentId: selectedAgentId,
+      });
       const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
       if (!res.ok) {
         setFeedback({ type: 'err', text: res.error || res.stderr.trim() || '提取失败' });
@@ -840,6 +848,8 @@ export function ScriptView(): React.JSX.Element {
         intensity: 'standard',
         faithfulToSource,
         customInstruction: aiInstruction,
+        promptSettings: useAppStore.getState().promptSettings,
+        agentId: selectedAgentId,
       });
 
       const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
@@ -881,6 +891,9 @@ export function ScriptView(): React.JSX.Element {
         selectedText: sel.text,
         dimensions: profile.defaultDimensions,
         customInstruction: aiInstruction,
+        preset,
+        promptSettings: useAppStore.getState().promptSettings,
+        agentId: selectedAgentId,
       });
       const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
       if (res.ok && res.stdout.trim()) {
@@ -962,6 +975,7 @@ export function ScriptView(): React.JSX.Element {
       }
 
       const rolling = await buildRollingContextForIndex(latest, Math.max(0, unitIdx));
+      const targetAgent = agentSettings?.defaultAgentId ?? selectedAgentId;
       const prompt = buildScreenplayConvertPrompt({
         index: latest,
         preset,
@@ -970,11 +984,13 @@ export function ScriptView(): React.JSX.Element {
         prevSummaries: rolling.prevSummaries,
         voiceoverPolicy,
         customInstruction: aiInstruction,
+        promptSettings: useAppStore.getState().promptSettings,
+        agentId: targetAgent,
       });
 
       const res = await bridge.runAgentCliTask({
         runId,
-        agentId: agentSettings?.defaultAgentId ?? selectedAgentId,
+        agentId: targetAgent,
         prompt,
       });
       if (!res.ok || !res.stdout.trim()) {
@@ -1034,14 +1050,20 @@ export function ScriptView(): React.JSX.Element {
         return;
       }
 
+      const targetAgent = agentSettings?.defaultAgentId ?? selectedAgentId;
       const prompt = buildAiStoryboardPrompt(
         latest,
         [{ unit, storyText, scriptText }],
-        preset
+        preset,
+        {
+          promptSettings: useAppStore.getState().promptSettings,
+          videoType: preset,
+          agentId: targetAgent,
+        }
       );
       const res = await bridge.runAgentCliTask({
         runId,
-        agentId: agentSettings?.defaultAgentId ?? selectedAgentId,
+        agentId: targetAgent,
         prompt,
       });
       if (!res.ok || !res.stdout.trim()) {
@@ -1161,6 +1183,8 @@ export function ScriptView(): React.JSX.Element {
         prevSummaries: rolling.prevSummaries,
         voiceoverPolicy,
         customInstruction: aiInstruction,
+        promptSettings: useAppStore.getState().promptSettings,
+        agentId: selectedAgentId,
       });
 
       const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
@@ -1200,6 +1224,7 @@ export function ScriptView(): React.JSX.Element {
     setFeedback(null);
 
     try {
+      const promptSettings = useAppStore.getState().promptSettings;
       const prompt =
         mode === 'polish_script'
           ? buildScriptPolishPrompt({
@@ -1207,12 +1232,18 @@ export function ScriptView(): React.JSX.Element {
               unit: activeUnit,
               scriptText: scriptDraft,
               customInstruction: aiInstruction,
+              preset,
+              promptSettings,
+              agentId: selectedAgentId,
             })
           : buildScriptStressTestPrompt({
               index,
               unit: activeUnit,
               storyText: expandedDraft.trim(),
               scriptText: scriptDraft,
+              preset,
+              promptSettings,
+              agentId: selectedAgentId,
             });
       const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
       if (res.ok && res.stdout.trim()) {

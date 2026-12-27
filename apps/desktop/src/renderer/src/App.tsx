@@ -43,6 +43,8 @@ export function App(): React.JSX.Element {
   const globalToast = useAppStore((s) => s.globalToast);
   const setGlobalToast = useAppStore((s) => s.setGlobalToast);
   const hydrateDisplaySettings = useAppStore((s) => s.hydrateDisplaySettings);
+  const setPromptSettings = useAppStore((s) => s.setPromptSettings);
+  const setDefaultAgentId = useAppStore((s) => s.setDefaultAgentId);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: light)');
@@ -71,18 +73,23 @@ export function App(): React.JSX.Element {
     if (!bridge) return;
 
     const refresh = async (): Promise<void> => {
-      const [projects, active, chapters, shots, displaySettings] = await Promise.all([
-        bridge.listProjects(),
-        bridge.getActiveProject(),
-        bridge.listChapters(),
-        bridge.listAllShots(),
-        bridge.getDisplaySettings(),
-      ]);
+      const [projects, active, chapters, shots, displaySettings, promptSettings, agentSettings] =
+        await Promise.all([
+          bridge.listProjects(),
+          bridge.getActiveProject(),
+          bridge.listChapters(),
+          bridge.listAllShots(),
+          bridge.getDisplaySettings(),
+          bridge.getPromptSettings(),
+          bridge.getAgentCliSettings(),
+        ]);
       setProjects(projects);
       setActiveProject(active);
       setChapters(chapters);
       setShots(shots);
       hydrateDisplaySettings(displaySettings);
+      setPromptSettings(promptSettings);
+      setDefaultAgentId(agentSettings.defaultAgentId);
     };
 
     void refresh();
@@ -90,7 +97,15 @@ export function App(): React.JSX.Element {
       void refresh();
     });
     return unsub;
-  }, [setProjects, setActiveProject, setChapters, setShots, hydrateDisplaySettings]);
+  }, [
+    setProjects,
+    setActiveProject,
+    setChapters,
+    setShots,
+    hydrateDisplaySettings,
+    setPromptSettings,
+    setDefaultAgentId,
+  ]);
 
   // Global background task hydration & real-time subscription (persists across all routes)
   useEffect(() => {

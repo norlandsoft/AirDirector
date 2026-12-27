@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ModalDialog } from '../../components/ModalDialog';
+import { useAppStore } from '../../stores/useAppStore';
 import {
   countNonWhitespaceChars,
   splitTextIntoChapters,
@@ -125,10 +126,15 @@ export function ImportNovelModal({
     setAiSplitting(true);
     setError(null);
     try {
+      const { promptSettings, activeProject } = useAppStore.getState();
       const res = await bridge.runAgentCliTask({
         runId: `split-novel-${Date.now().toString(36)}`,
         agentId: selectedAgentId,
-        prompt: buildAiChapterSplitPrompt(raw),
+        prompt: buildAiChapterSplitPrompt(raw, {
+          promptSettings,
+          videoType: activeProject?.preset ?? 'default',
+          agentId: selectedAgentId,
+        }),
       });
       if (!res.ok) {
         setError(res.error || res.stderr.trim() || 'AI 智能分章失败');

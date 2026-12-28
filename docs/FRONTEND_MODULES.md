@@ -11,7 +11,7 @@
 
 ## 1. 前端总体模块划分（5 大模块 · 17 个子功能）
 
-前端工程（`apps/desktop/src/renderer/`）按业务域拆分为 **5 大一级功能模块** 与 **17 个独立子功能单元**。每个子功能均配有独立可运行的 HTML/CSS 高保真交互原型（位于 `docs/UI/prototypes/`），统一使用 `tokens.css` 深色影视工作台设计系统，并已全面同步 **PRD v2.4（3 档导演掌控模式、节点连线参考画布与独立窗口、10 分类资产库/名导色卡/Skills 零拷贝挂载、按影响补齐提示条、DaVinci Resolve 工程交接）** 与 **ENGINE_DESIGN v1.1（AutoDL RTX 5090 32GB ComfyUI + Tela 独立服务双引擎遥测、Tela 三档质量预设/RelayVSR 4K 开关与实时去噪预览）**。
+前端工程（`apps/desktop/src/renderer/`）按业务域拆分为 **5 大一级功能模块** 与 **17 个独立子功能单元**。每个子功能均配有独立可运行的 HTML/CSS 高保真交互原型（位于 `docs/UI/prototypes/`），统一使用 `tokens.css` 深色影视工作台设计系统，并已全面同步 **PRD v2.4（3 档导演掌控模式、节点连线参考画布与独立窗口、10 分类资产库/名导色卡/Skills 零拷贝挂载、按影响补齐提示条、DaVinci Resolve 工程交接）** 与 **ENGINE_DESIGN v1.1（AutoDL RTX 5090 32GB ComfyUI + Tela 独立服务双引擎遥测、Tela 极速/1080p 两档预设与实时去噪预览）**。
 
 ```mermaid
 flowchart TB
@@ -74,7 +74,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **M2.1** | 50/50 帧级同步分屏对比视口与机位 HUD | [m2-1-split-previz-viewport.html](UI/prototypes/m2-1-split-previz-viewport.html) | `useShotStudioStore` | `airmedia://project/...` (Range 206), `take:getPrevizMeta` |
 | **M2.2** | 底部微时间线与双轨审片控制条 | [m2-2-micro-timeline-review.html](UI/prototypes/m2-2-micro-timeline-review.html) | `useShotStudioStore` | `media:getWaveformPeaks`, `media:getFilmstrip`, `shot:updateInOut` |
-| **M2.3** | 右侧参数检查器、版本树 Diff、Tela 三档质量预设（Draft / Standard / Master）+ RelayVSR 4K 开关 + 实时去噪预览与锁定决策 | [m2-3-inspector-version-tree.html](UI/prototypes/m2-3-inspector-version-tree.html) | `useShotStudioStore` | `take:listByShot`, `shoot:generateShot`, `shoot:generationProgress`, `shot:approveTake`, `take:markRejected` |
+| **M2.3** | 右侧参数检查器、版本树 Diff、Tela 极速 / 1080p 两档预设与实时去噪预览、锁定决策 | [m2-3-inspector-version-tree.html](UI/prototypes/m2-3-inspector-version-tree.html) | `useShotStudioStore` | `take:listByShot`, `shoot:generateShot`, `shoot:generationProgress`, `shot:approveTake`, `take:markRejected` |
 
 ### M3：全局公共素材库与 Power Bins（`views/asset-pool/`）
 

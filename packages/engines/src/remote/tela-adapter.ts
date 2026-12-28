@@ -115,10 +115,8 @@ export interface BuildTelaShotVideoRequestOptions {
   prompt: string;
   durationSec: number;
   seed: number;
-  /** Quality preset (`draft` fast 1-stage, `standard` balanced 1080p, `master` V78/V80 Beta-knots parity). Default `'standard'`. */
+  /** Quality preset (`draft` fast 1-stage, `1080p` highest-quality V78/V80 Beta-knots parity). Default `'1080p'`. */
   quality?: TelaQualityPreset;
-  /** Chain native RelayVSR 4K pixel upscaler when supported. */
-  enable4kUpscale?: boolean;
   /** Ordered reference images for `ingredients` (Ref2VA) mode. */
   refImages?: TelaMediaBuffer[];
   /** Optional pre-encoded `.refmod` module paths/names. */
@@ -162,7 +160,6 @@ export interface BuildTelaShotVideoRequestOptions {
 export interface BuiltTelaShotVideoRequest {
   workflowId: 'V78' | 'V80';
   quality: TelaQualityPreset;
-  wants4kUpscale: boolean;
   model: string;
   loras: string[];
   sampler: string;
@@ -480,7 +477,7 @@ export function resolveTelaSamplingRecipe(
   model: string,
   availableLoras: readonly string[] = [],
   explicitLoras?: readonly string[],
-  quality: TelaQualityPreset = 'standard'
+  quality: TelaQualityPreset = '1080p'
 ): {
   loras: string[];
   sampler: string;
@@ -629,18 +626,18 @@ function parseShiftVideo(shiftSpec: string): number {
 
 /**
  * Builds a `POST /v1/videos` payload for `tela serve` / `libtela.so` bridge aligned with
- * ComfyUI V78/V80 quality recipes and 3-tier director presets (`draft` / `standard` / `master`):
+ * ComfyUI V78/V80 quality recipes and 2-tier director presets (`draft` / `1080p`):
+ * - `draft`: fast 1-stage `960x544 -> 960x540` blocking/motion preview.
+ * - `1080p` (default): highest-quality 2-stage `1024x576` exact-16:9 + ComfyUI Beta sigma `knots`
+ *   -> `1920x1088` (or `1536x864` for >10s / FL2VA) -> exact `1920x1080` output.
  * - Always prepends `lora=none` before per-request LoRAs (preventing cross-shot LoRA bleed).
- * - Auto-scales long clips (>10s) & FL2VA Stage 2 to `1536x864` (matching V78 >10s / V80)
- *   and normalizes final MP4 output to exact `1920x1080` (`output-size`).
- * - Supports remote SHA-256 cached file paths (`remotePath`), `promptOnly` style refs,
- *   `refmods`, native `relayvsr` 4K upscaler, and ComfyUI-aligned Beta sigma `knots` in `master`.
+ * - Supports remote SHA-256 cached file paths (`remotePath`), `promptOnly` style refs, and `refmods`.
  */
 export function buildTelaShotVideoRequest(
   options: BuildTelaShotVideoRequestOptions
 ): BuiltTelaShotVideoRequest {
   const workflowId: 'V78' | 'V80' = options.mode === 'frames' ? 'V80' : 'V78';
-  const quality: TelaQualityPreset = options.quality ?? 'standard';
+  const quality: TelaQualityPreset = options.quality === 'draft' ? 'draft' : '1080p';
   const durationSec = Math.min(15, Math.max(3, Math.round(options.durationSec || 5)));
   const frames = snapH3Frames(durationSec);
   const refImages = (options.refImages ?? []).slice(0, 9);
@@ -664,12 +661,6 @@ export function buildTelaShotVideoRequest(
   );
   const spark = options.spark ?? 'on';
   const crf = options.crf ?? (quality === 'draft' ? 18 : 12);
-  // Upstream Tela v0.6.0/v0.6.1 has a streaming SpillFrameSink bug (#573/#577) where chained
-  // single-call `--upscaler relayvsr` aborts with `checked_rgb_bytes: dimensions must be positive`
-  // after finishing the base render. Therefore `enable4kUpscale` is NEVER sent inline; the caller
-  // runs Pass 1 cleanly (producing 1080p) and executes Pass 2 standalone RelayVSR via Agent CLI
-  // (degrading safely to 1080p on error). Draft mode always disables 4K upscale.
-  const wants4kUpscale = Boolean(options.enable4kUpscale) && quality !== 'draft';
   const explicitUpscaler = options.upscaler?.trim() || '';
 
   // Resolve 2-stage 3D latent upscaler (disabled in `draft` for 3x-5x speed)
@@ -704,18 +695,14 @@ export function buildTelaShotVideoRequest(
   }
 
   const sparkWarmup =
-    options.sparkWarmup ?? (autoTwoStage ? 1.0 : quality === 'master' ? 0.5 : 0.35);
+    options.sparkWarmup ?? (autoTwoStage ? 1.0 : quality === '1080p' ? 0.5 : 0.35);
 
   const defaultStage1Size =
     quality === 'draft'
       ? '960x544'
-      : quality === 'master'
-        ? latentUpscaler
-          ? '1024x576'
-          : '1280x736'
-        : latentUpscaler
-          ? '960x544'
-          : '1280x736';
+      : latentUpscaler
+        ? '1024x576'
+        : '1280x736';
   const size = options.size ?? defaultStage1Size;
 
   // Normalize 2-stage 1080p renders to exact 16:9 1920x1080 (center crop or Lanczos)
@@ -730,11 +717,11 @@ export function buildTelaShotVideoRequest(
             ? '960x540'
             : null;
 
-  // Master preset uses ComfyUI-aligned Beta(0.6, 0.6) + Flow-Shift sigma knots when no
+  // 1080p preset uses ComfyUI-aligned Beta(0.6, 0.6) + Flow-Shift sigma knots when no
   // specialized LoRA knots (e.g. Pika) are prescribed.
   const effectiveKnots =
     recipe.knots ??
-    (quality === 'master' && recipe.steps >= 6
+    (quality === '1080p' && recipe.steps >= 6
       ? computeComfyBetaKnots(recipe.steps, parseShiftVideo(recipe.shift))
       : null);
 
@@ -824,7 +811,6 @@ export function buildTelaShotVideoRequest(
   return {
     workflowId,
     quality,
-    wants4kUpscale,
     model,
     loras: recipe.loras,
     sampler: recipe.sampler,

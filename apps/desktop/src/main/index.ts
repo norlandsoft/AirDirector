@@ -2263,10 +2263,7 @@ function registerIpcHandlers(): void {
       const engine: 'comfyui' | 'tela' =
         input.engine ?? (brief.engine === 'tela' ? 'tela' : 'comfyui');
       const telaQuality: TelaQualityPreset =
-        input.telaQuality ?? brief.telaQuality ?? 'standard';
-      const enable4kUpscale =
-        telaQuality !== 'draft' &&
-        Boolean(input.enable4kUpscale ?? brief.enable4kUpscale ?? false);
+        input.telaQuality ?? brief.telaQuality ?? '1080p';
       let prompt = (brief.prompt ?? '').trim();
       if (!prompt) {
         throw new Error('该镜头尚未填写提示词，请先在分镜中完善镜头提示词。');
@@ -2552,7 +2549,6 @@ function registerIpcHandlers(): void {
           durationSec,
           seed,
           quality: telaQuality,
-          enable4kUpscale,
           refImages: refFiles,
           startFrame: startFrameFile,
           endFrame: endFrameFile,
@@ -2716,7 +2712,6 @@ function registerIpcHandlers(): void {
                   durationSec,
                   seed,
                   quality: telaQuality,
-                  enable4kUpscale,
                   refImages: refFiles,
                   audioRefPath: remoteAudioPath,
                   guideVideoPath: remoteGuidePath,
@@ -2728,12 +2723,7 @@ function registerIpcHandlers(): void {
                 });
               }
 
-              const qualityLabel =
-                telaQuality === 'draft'
-                  ? '极速 Draft'
-                  : telaQuality === 'master'
-                    ? '母版 Master'
-                    : '标准 Standard';
+              const qualityLabel = telaQuality === 'draft' ? '极速' : '1080p';
 
               emitShootProgress({
                 jobId,
@@ -2799,8 +2789,6 @@ function registerIpcHandlers(): void {
               };
 
               let completedJob: Awaited<ReturnType<typeof telaAdapter.waitForVideo>>;
-              let upscaled4k = false;
-              let upscaleNote: string | null = null;
               try {
                 completedJob = await telaAdapter.waitForVideo(submitted.id, {
                   pollIntervalMs: 1000,
@@ -2835,67 +2823,28 @@ function registerIpcHandlers(): void {
                   },
                 });
 
-                // Safe 2-pass RelayVSR 4K upscale (avoids Tela v0.6.1 chained bug #573/#577;
-                // degrades gracefully to the finished 1080p MP4 if Pass 2 fails).
-                let upscaledBuffer: Buffer | null = null;
-                const shouldRunPass2Upscale = Boolean(builtTela.wants4kUpscale ?? enable4kUpscale);
-                if (shouldRunPass2Upscale && agentForTela) {
-                  emitShootProgress({
-                    jobId,
-                    shotId: shot.id,
-                    workflowId,
-                    stage: 'running',
-                    percent: 87,
-                    telaStage: 'upscaling',
-                    message: '正在执行第二段原生 RelayVSR 4K 超分（失败自动保留 1080p 原片）…',
-                  });
-                  try {
-                    const upRes = await agentForTela.upscaleTelaVideo({
-                      jobId: submitted.id,
-                      upscaler: 'relayvsr',
-                    });
-                    if (upRes.ok && upRes.jobId) {
-                      const dl4k = await agentForTela.downloadTelaArchived(
-                        upRes.jobId,
-                        controller.signal
-                      );
-                      if (dl4k && dl4k.length > 0) {
-                        upscaledBuffer = dl4k;
-                        upscaled4k = true;
-                      }
-                    }
-                  } catch (upErr) {
-                    upscaleNote =
-                      upErr instanceof Error ? upErr.message : '4K 超分失败，已降级保留 1080p 原片';
-                  }
-                }
+                emitShootProgress({
+                  jobId,
+                  shotId: shot.id,
+                  workflowId,
+                  stage: 'downloading',
+                  percent: 88,
+                  message: '正在从 Tela 回传生成的视频文件…',
+                });
 
-                if (upscaledBuffer) {
-                  videoBuffer = upscaledBuffer;
-                } else {
-                  emitShootProgress({
-                    jobId,
-                    shotId: shot.id,
-                    workflowId,
-                    stage: 'downloading',
-                    percent: 88,
-                    message: '正在从 Tela 回传生成的视频文件…',
-                  });
-
-                  try {
-                    videoBuffer = await telaAdapter.downloadVideo(submitted.id, controller.signal);
-                  } catch (dlErr) {
-                    // Fallback to Agent's harvested archive if Tela stopped/restarted right after completion
-                    const archived = agentForTela
-                      ? await agentForTela
-                          .downloadTelaArchived(submitted.id, controller.signal)
-                          .catch(() => null)
-                      : null;
-                    if (!archived || archived.length === 0) {
-                      throw dlErr;
-                    }
-                    videoBuffer = archived;
+                try {
+                  videoBuffer = await telaAdapter.downloadVideo(submitted.id, controller.signal);
+                } catch (dlErr) {
+                  // Fallback to Agent's harvested archive if Tela stopped/restarted right after completion
+                  const archived = agentForTela
+                    ? await agentForTela
+                        .downloadTelaArchived(submitted.id, controller.signal)
+                        .catch(() => null)
+                    : null;
+                  if (!archived || archived.length === 0) {
+                    throw dlErr;
                   }
+                  videoBuffer = archived;
                 }
               } finally {
                 await telaAdapter.deleteVideo(submitted.id);
@@ -2906,9 +2855,6 @@ function registerIpcHandlers(): void {
                 workflowId,
                 shootMode,
                 telaQuality,
-                enable4kUpscale,
-                upscaled: upscaled4k,
-                ...(upscaleNote ? { upscaleNote } : {}),
                 durationSec,
                 frames: builtTela.frames,
                 seed,
@@ -2922,7 +2868,6 @@ function registerIpcHandlers(): void {
                 size: builtTela.size,
                 outputSize: builtTela.outputSize,
                 latentUpscaler: builtTela.latentUpscaler,
-                upscaler: upscaled4k ? 'relayvsr' : builtTela.payload.upscaler ?? null,
                 spark: builtTela.payload.spark ?? 'on',
                 sparkWarmup: builtTela.payload['spark-warmup'] ?? 0,
                 crf: builtTela.payload.crf ?? 12,
@@ -3176,7 +3121,7 @@ function registerIpcHandlers(): void {
                 JSON.stringify({
                   workflowId,
                   engine,
-                  ...(engine === 'tela' ? { telaQuality, enable4kUpscale } : {}),
+                  ...(engine === 'tela' ? { telaQuality } : {}),
                   prompt: normalizedPrompt,
                   durationSec,
                   seed,

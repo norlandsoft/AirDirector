@@ -86,24 +86,17 @@ const TELA_QUALITY_OPTIONS: Array<{
 }> = [
   {
     id: 'draft',
-    zh: '极速 Draft',
-    en: 'Draft',
-    hintZh: '单段 540p · 极速验动态构图',
+    zh: '极速',
+    en: 'Fast',
+    hintZh: '单段 540p · 快速验证动态构图',
     hintEn: '1-stage 540p · Fast blocking',
   },
   {
-    id: 'standard',
-    zh: '标准 1080p',
-    en: 'Standard',
-    hintZh: '两段 4+4 · 精确 1080p 均衡',
-    hintEn: '2-stage 4+4 · Exact 1080p',
-  },
-  {
-    id: 'master',
-    zh: '母版 Master',
-    en: 'Master',
-    hintZh: '1024×576 一采 + Beta 曲线对齐 V78',
-    hintEn: '1024×576 + Beta knots parity',
+    id: '1080p',
+    zh: '1080p',
+    en: '1080p',
+    hintZh: '1024×576 一采 + Beta 曲线 · 最高画质',
+    hintEn: '1024×576 + Beta knots · Best quality',
   },
 ];
 
@@ -442,9 +435,7 @@ export function ShootView(): React.JSX.Element {
         shotId: targetShotId,
         workstationId: selectedWorkstationId || undefined,
         engine,
-        ...(engine === 'tela'
-          ? { telaQuality, enable4kUpscale: telaQuality !== 'draft' && enable4kUpscale }
-          : {}),
+        ...(engine === 'tela' ? { telaQuality } : {}),
       });
       const st = useAppStore.getState();
       const currentActiveId = st.selectedShotId ?? st.shots[0]?.id ?? null;
@@ -615,8 +606,7 @@ export function ShootView(): React.JSX.Element {
   const endFrameRelPath = brief?.endFrameRelPath ?? null;
   const endFrameSource = brief?.endFrameSource ?? 'local';
   const engine: ShootEngine = brief?.engine === 'tela' ? 'tela' : 'comfyui';
-  const telaQuality: TelaQualityPreset = brief?.telaQuality ?? 'standard';
-  const enable4kUpscale = Boolean(brief?.enable4kUpscale);
+  const telaQuality: TelaQualityPreset = brief?.telaQuality === 'draft' ? 'draft' : '1080p';
   const activeLivePreviewUrl = activeShot ? livePreviewByShotId[activeShot.id] ?? null : null;
 
   // Keyboard shortcuts: Cmd+[ / Cmd+] to step Prev / Next shot
@@ -652,18 +642,6 @@ export function ShootView(): React.JSX.Element {
     setSavingEngine(true);
     try {
       await window.airDirector.updateShotBrief(activeShot.id, { telaQuality: nextQuality });
-    } finally {
-      setSavingEngine(false);
-    }
-  };
-
-  const handleTela4kToggle = async (): Promise<void> => {
-    if (!activeShot || !window.airDirector) return;
-    setSavingEngine(true);
-    try {
-      await window.airDirector.updateShotBrief(activeShot.id, {
-        enable4kUpscale: !enable4kUpscale,
-      });
     } finally {
       setSavingEngine(false);
     }
@@ -1524,18 +1502,18 @@ export function ShootView(): React.JSX.Element {
               })}
             </div>
 
-            {/* Tela 3-Tier Quality Preset & Native RelayVSR 4K Upscale */}
+            {/* Tela 2-Tier Quality Preset (Fast vs 1080p Best Quality) */}
             {engine === 'tela' && (
               <div className="space-y-2 rounded-xl border border-white/8 bg-[#11141b] p-2.5">
-                <div className="flex items-center justify-between text-[10px] font-medium text-slate-300">
-                  <span>{isZh ? 'Tela 质量档位' : 'Tela Quality Tier'}</span>
-                  <span className="text-slate-500">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-medium text-slate-300">
+                  <span className="shrink-0">{isZh ? '生成档位' : 'Quality Tier'}</span>
+                  <span className="truncate text-slate-500">
                     {isZh
                       ? TELA_QUALITY_OPTIONS.find((q) => q.id === telaQuality)?.hintZh
                       : TELA_QUALITY_OPTIONS.find((q) => q.id === telaQuality)?.hintEn}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="grid grid-cols-2 gap-1.5">
                   {TELA_QUALITY_OPTIONS.map((q) => {
                     const active = telaQuality === q.id;
                     return (
@@ -1544,7 +1522,7 @@ export function ShootView(): React.JSX.Element {
                         type="button"
                         disabled={!activeShot || savingEngine}
                         onClick={() => void handleTelaQualityChange(q.id)}
-                        className={`rounded-lg border px-1.5 py-1.5 text-center text-[11px] font-medium transition disabled:opacity-50 ${
+                        className={`rounded-lg border px-2 py-1.5 text-center text-[11px] font-medium transition disabled:opacity-50 ${
                           active
                             ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
                             : 'border-white/10 bg-[#0d1017] text-slate-400 hover:border-white/20 hover:text-slate-200'
@@ -1555,18 +1533,6 @@ export function ShootView(): React.JSX.Element {
                     );
                   })}
                 </div>
-                <label className="flex cursor-pointer items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-300">
-                  <span className="truncate">
-                    {isZh ? '链式原生 4K 超分 (RelayVSR)' : 'Chain Native 4K Upscale (RelayVSR)'}
-                  </span>
-                  <input
-                    type="checkbox"
-                    disabled={!activeShot || savingEngine || telaQuality === 'draft'}
-                    checked={telaQuality !== 'draft' && enable4kUpscale}
-                    onChange={() => void handleTela4kToggle()}
-                    className="h-3.5 w-3.5 accent-blue-500 disabled:opacity-40"
-                  />
-                </label>
               </div>
             )}
 

@@ -81,13 +81,17 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     });
 
     assert.equal(v78Req.workflowId, 'V78');
+    assert.equal(v78Req.quality, '1080p');
     assert.equal(v78Req.frames, 158);
     assert.equal(v78Req.normalizedPrompt, '让<Picture 1>和<Picture 2>在雨夜街头对话');
     assert.equal(v78Req.sampler, 'euler');
     assert.equal(v78Req.steps, 8);
     assert.equal(v78Req.shift, '6/3');
     assert.equal(v78Req.cfg, 1.0);
-    assert.equal(v78Req.size, '960x544');
+    assert.equal(v78Req.size, '1024x576');
+    assert.ok(v78Req.knots && v78Req.knots.startsWith('1.0,'));
+    assert.equal(v78Req.payload.knots, v78Req.knots);
+    assert.equal(v78Req.payload.steps, undefined);
     assert.equal(
       v78Req.latentUpscaler,
       'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:4+4:size=1920x1088:spark-warmup=0.35'
@@ -193,7 +197,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     );
   });
 
-  it('supports Draft / Standard / Master presets, Beta knots, prompt_only style refs, remotePath, and RelayVSR 4K', () => {
+  it('supports 2-tier presets (draft & 1080p), Beta knots, prompt_only style refs, and remotePath without inline upscaler', () => {
     const imgBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
     // Beta knots strictly decrease from 1.0 to 0.0 with steps + 1 points
@@ -244,13 +248,14 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(draftReq.size, '960x544');
     assert.equal(draftReq.outputSize, '960x540');
     assert.equal(draftReq.payload.crf, 18);
+    assert.equal(draftReq.payload.upscaler, undefined);
     assert.equal(draftReq.payload.refs?.[0].data, '/root/autodl-tmp/tela-refs/abc.png');
     assert.equal(draftReq.payload.refs?.[1].prompt_only, true);
 
-    // Master preset: exact 16:9 Stage-1 1024x576 + Beta sigma knots + 2-stage 1080p
-    const masterReq = buildTelaShotVideoRequest({
+    // 1080p preset (best quality): exact 16:9 Stage-1 1024x576 + Beta sigma knots + 2-stage 1080p
+    const hdReq = buildTelaShotVideoRequest({
       mode: 'ingredients',
-      quality: 'master',
+      quality: '1080p',
       prompt: '精修母版镜头',
       durationSec: 6,
       seed: 22,
@@ -258,40 +263,13 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
       availableLoras: ['minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'],
       availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
     });
-    assert.equal(masterReq.size, '1024x576');
-    assert.equal(masterReq.outputSize, '1920x1080');
-    assert.ok(masterReq.knots && masterReq.knots.startsWith('1.0,'));
-    assert.equal(masterReq.payload.knots, masterReq.knots);
-    assert.equal(masterReq.payload.steps, undefined);
-
-    // enable4kUpscale defers RelayVSR to Pass 2 (avoids Tela v0.6.1 bug #573/#577) and is off in draft
-    const upscaleReq = buildTelaShotVideoRequest({
-      mode: 'ingredients',
-      quality: 'master',
-      enable4kUpscale: true,
-      prompt: '4K母版',
-      durationSec: 5,
-      seed: 33,
-      refImages: [{ fileName: 'hero.png', mimeType: 'image/png', data: imgBuf }],
-      availableLoras: ['minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'],
-      availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
-    });
-    assert.equal(upscaleReq.wants4kUpscale, true);
-    assert.equal(upscaleReq.payload.upscaler, undefined);
-    assert.equal(upscaleReq.outputSize, '1920x1080');
-
-    const draftWith4kFlag = buildTelaShotVideoRequest({
-      mode: 'ingredients',
-      quality: 'draft',
-      enable4kUpscale: true,
-      prompt: '极速不应触发4K',
-      durationSec: 5,
-      seed: 34,
-      refImages: [{ fileName: 'hero.png', mimeType: 'image/png', data: imgBuf }],
-      availableLoras: ['minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'],
-    });
-    assert.equal(draftWith4kFlag.wants4kUpscale, false);
-    assert.equal(draftWith4kFlag.payload.upscaler, undefined);
+    assert.equal(hdReq.quality, '1080p');
+    assert.equal(hdReq.size, '1024x576');
+    assert.equal(hdReq.outputSize, '1920x1080');
+    assert.ok(hdReq.knots && hdReq.knots.startsWith('1.0,'));
+    assert.equal(hdReq.payload.knots, hdReq.knots);
+    assert.equal(hdReq.payload.steps, undefined);
+    assert.equal(hdReq.payload.upscaler, undefined);
   });
 });
 

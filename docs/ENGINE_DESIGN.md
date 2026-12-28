@@ -149,19 +149,18 @@ AirDirector 统一通过 `TelaEngineAdapter` 驱动 Tela，并以 **模式 B：�
    - **FIFO 读写/排他门禁（`TelaRequestGate`）与 B 层 CLI 任务**：HTTP 推理/查询共享进入，停机、`POST /api/tela/refmods/build`（预编码高频角色/场景 `.refmod` 模块）与 `POST /api/tela/upscale`（独立原生 RelayVSR 放大）独占进入，先排空在途队列并 `/free` 再执行；
    - **探活容错与停机前产物收割**：`probe_health_resilient()` 容忍 CUDA Graph 编译期短暂超时；双引擎切换（Tela → ComfyUI）调用 `stopTela()` 释放 ~21 GiB Host RAM 前，自动执行有界 `harvest_completed()` 将已完成 MP4 归档至 `/root/autodl-tmp/tela-archive/`，支持客户端断线/切换后经 `reconcileVideoJob()` 零损失认领。
 
-### 4.3 Tela 三档质量预设、分层参考条件与成本护栏映射
+### 4.3 Tela 两档质量预设、分层参考条件与成本护栏映射
 
 - **成本计量适配**：AutoDL 远程 5090 实例按**机时计费**（如 ¥X/小时），区别于云端按次计费 API。`cost_ledger` 同时支持记录「云端按次费用（Gemini / 云 API）」与「AutoDL 按秒折算算力成本（`duration_sec * hourly_rate / 3600`）」，统一纳入顶部成本护栏与 Recipe Hash 去重缓存（命中本地已有成品同样 **¥0.00、0 秒等待**）。
-- **Tela 拍摄三档预设（拍摄页可按镜切换，持久化至 `brief.telaQuality`）**：
-  - **`draft`（极速 Draft）**：单段 `960×544 → 960×540`，优先 4 步 Turbo LoRA（仅有 8 步时降 6 步并启用 `spectral=on`），`spark-warmup=0.35`、`crf=18`，用于极速验证构图与动态；
-  - **`standard`（标准 1080p，默认）**：两段 3D 潜空间放大（`960×544 → 1920×1088`，`>10s` 长镜头与 FL2VA 自动降载至 `1536×864` 防 OOM）`4+4`，一采 `spark-warmup=1.0` 全稠密防重影，二采 `0.35`，输出精确 `1920×1080`（`crf=12`）；
-  - **`master`（母版 Master）**：一采对齐精确 16:9 `1024×576`，自动注入与 ComfyUI `BasicScheduler(beta, 0.6, 0.6)` + `MiniMaxH3SigmaShift` 等价的显式 `--knots` 曲线；支持勾选 `enable4kUpscale` 链式启用原生 **`upscaler=relayvsr`** 一步出 4K；
+- **Tela 拍摄两档预设（拍摄页可按镜切换，持久化至 `brief.telaQuality`，兼容旧值 `standard`/`master` 自动归入 `1080p`）**：
+  - **`draft`（极速）**：单段 `960×544 → 960×540`，优先 4 步 Turbo LoRA（仅有 8 步时降 6 步并启用 `spectral=on`），`spark-warmup=0.35`、`crf=18`，用于极速验证构图与动态；
+  - **`1080p`（最高画质，默认）**：一采对齐精确 16:9 `1024×576`，自动注入与 ComfyUI `BasicScheduler(beta, 0.6, 0.6)` + `MiniMaxH3SigmaShift` 等价的显式 `--knots` 曲线；两段 3D 潜空间放大 `4+4`（≤10s Ref2VA 扩至 `1920×1088`，`>10s` 长镜头与 FL2VA 自动降载至 `1536×864` 防 OOM），一采 `spark-warmup=1.0` 全稠密防重影、二采 `0.35`，最终输出精确 `1920×1080`（`crf=12`）；
   - **`prompt_only` 风格参考分离**：角色/场景/道具/服装及 4K 三区定妆卡走全量参考（Video VAE + Qwen3-VL），色卡（`palettes`/`luts`）与纯光影氛围参考自动标记 `prompt_only: true`（`prompt-refs=sN`），降低无效 latent 与人物重影。
 - **默认四级路由策略**：
   - `Tier 1 (Godot Previz)` → 本地 Godot MCP（零费用）；
   - `Tier 2 (Gemini Keyframe)` → Gemini API 或远程 ComfyUI `G01/G02`（离线/低成本替代）；
   - `Tier 3 (H3 Draft)` → 远程 RTX 5090：**Tela `draft` 极速档**验证动态与构图；
-  - `Tier 4 (H3 Master)` → 远程 RTX 5090：**Tela `standard/master`** 或 **ComfyUI `V78/V80`**（1080p INT8 8 步 4+4），勾选 4K 时支持 Tela 原生 `relayvsr` 或 ComfyUI `A11` 放大。
+  - `Tier 4 (H3 Master)` → 远程 RTX 5090：**Tela `1080p`（最高画质档）** 或 **ComfyUI `V78/V80`**（1080p INT8 8 步 4+4）。
 
 ---
 
@@ -270,5 +269,5 @@ packages/engines/
    - 远端生成产物下载回本地后，统一存入项目 `02_takes/<ch_code>/` 并以 **POSIX 相对路径 + SHA-256** 写入 `project.db`，绝不在项目库中写入远端 URL 或绝对路径；
    - 任何提交至 AutoDL 5090 的任务同样受「Recipe Hash 缓存去重 → 预算/机时护栏 → 单镜连败 2 次熔断回退」三道关卡约束；
 3. **测试验收标准**：
-   - 单元测试必测：`workflowShape` 模型指纹计算、二级亲和引擎聚类顺序、`gpu:<serverId>` 单卡互斥锁、网关 404/502 不误判 `missing`、Watchdog 重负载队列免杀逻辑、Tela 三档预设与 Beta `--knots`、`lora=none` 前置清空、`prompt_only` 风格图分离、SSE/预览/归档认领、以及 `tela_serve_bridge.py` 1080p 裁切缩放与增量 `tela_set` 逻辑；
-   - 真机联调验证（AutoDL RTX 5090 32GB）：Agent `:6008`（v1.4.0）+ ComfyUI `:6006` + Tela `:6009` 联通测试、四维资源巡检全绿、Tela `Draft/Standard/Master` 与 `V78/V80` 实机画质/耗时 AB 对比（含 15s 降载与 RelayVSR 4K）、实时去噪预览帧及停机收割后断线认领验证。
+   - 单元测试必测：`workflowShape` 模型指纹计算、二级亲和引擎聚类顺序、`gpu:<serverId>` 单卡互斥锁、网关 404/502 不误判 `missing`、Watchdog 重负载队列免杀逻辑、Tela 两档预设（`draft` / `1080p`）与 Beta `--knots`、`lora=none` 前置清空、`prompt_only` 风格图分离、SSE/预览/归档认领、以及 `tela_serve_bridge.py` 1080p 裁切缩放与增量 `tela_set` 逻辑；
+   - 真机联调验证（AutoDL RTX 5090 32GB）：Agent `:6008`（v1.4.0）+ ComfyUI `:6006` + Tela `:6009` 联通测试、四维资源巡检全绿、Tela `极速 / 1080p` 与 `V78/V80` 实机画质/耗时 AB 对比（含 15s 降载）、实时去噪预览帧及停机收割后断线认领验证。

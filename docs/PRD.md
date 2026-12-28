@@ -1,10 +1,10 @@
 # AirDirector 产品需求文档 (PRD)
 
-> **版本**：v2.3（整合导演工作台前期质检、连线参考画布、可插拔技能与外挂知识库、按影响补齐与达芬奇交接能力）  
+> **版本**：v2.4（整合剧情生成场景素描与人物白模及派生血缘、分镜右侧「故事 / 镜头」双 Tab 图文场景故事线、前期质检、连线参考画布、可插拔技能与外挂知识库、按影响补齐与达芬奇交接能力）  
 > **产品名称**：AirDirector  
 > **产品定位**：本地独立运行的极简导演工作台（Personal Director's Workbench）  
 > **目标部署**：macOS 桌面端（Electron 应用 + 本地引擎 / 远程 AutoDL 算力节点），默认工作目录 `/opt/AirDirector`  
-> **更新日期**：2026-12-22
+> **更新日期**：2026-12-28
 
 ---
 
@@ -215,7 +215,10 @@ stateDiagram-v2
    - 自动检测并高亮标注缺少对应视频画面的 **`B-Roll Gap`（空镜缺口）**。
    - 点击任意 `B-Roll Gap` 区间，画布自动定位至对应章节空位，底部创作坞同步绑定该目标镜头槽位，并自动带入该时间段的 ASR 文本作为创作上下文提示。
 
-4. **分镜画布（Storyboard Canvas）**
+4. **分镜画布（Storyboard Canvas · 右侧「故事 / 镜头」双 Tab）**
+   - **右侧双标签划分**：
+     - **`故事`（Scene Storyline，图文并茂）**：针对当前选中场景，调用本地 Agent CLI（`dsh` / Antigravity / Codex）一次性生成图文并茂的场景故事线（含场景主标题、故事梗概、情绪弧光、视听基调与按时间顺序编排的故事节拍 `beats[]`）；各节拍自动匹配当前镜头首帧/参考素材与项目图像资产，并同步绘制经安全白名单清洗的 16:9 电影分镜手稿 SVG，同时支持单拍/整场一键调用远程 ComfyUI 补全高清场景配图、节拍文案行内编辑以及点击关联镜头编号直跳镜头编辑器。故事线持久化于 `project.db` 的 `chapters.storyline_json` 中。
+     - **`镜头`（Shot Cards）**：承接原有镜头卡片网格、拖拽重排、新增/删除镜头、状态标识及「送到拍摄」入口。
    - **三视图一键切换与双屏弹出**：
      - `Grid`（缩略图墙）：适合视觉浏览与快速挑片，支持悬停预览 Proxy 动图；
      - `Table`（紧凑分镜表）：适合 100+ 镜头的长视频快速批量检视时长、状态、成本与路径；
@@ -267,7 +270,10 @@ stateDiagram-v2
 
 #### 功能模块细化
 
-1. **八大资产与知识分类及标准化身份卡**
+1. **八大资产与知识分类、前置概念草图（素描/白模）及标准化身份卡**
+   - **项目前置概念资产（`concept_drafts · 素描与白模`）**：
+     - 创作页与项目资产库均提供「从剧情生成场景素描与人物白模」工作台：先由 Agent CLI 从故事圣经与选定剧情章节抽离结构化场景/人物清单，再经远程 ComfyUI（Qwen-Image 2.1）批量生成**无人物纯黑白建筑透视素描图（`scene_sketch`）**与**中性灰哑光黏土人物白模（`character_clay`）**（主角默认推荐 4K 16:9 4:3:3 三视图白模 `clay_3zone_4k`，配角默认单张 9:16 全身白模，均支持按角色自选）。
+     - 所有概念资产落盘于项目相对路径 `01_brief/assets/concept_drafts/`；卡片提供一键「**生场景**」「**生定妆**」按钮，自动将素描/白模挂载为 `<image1>` 参考锚点并预填派生提示词，正式成品落入 `blank_scenes` / `makeup` 且在 `metadata_json` 中写入 `derivedFromSha256`、`derivedFromTitle`、`derivedFromRole` 保留上下游可追溯血缘。
    - **媒体与制作资产**：`Characters`（角色设定）、`Locations`（场景与地点）、`LUTs & Grading`（调色查找表）、`Sound & BGM`（音效与配乐）、`Godot Rigs`（3D 机位与场景工程）、`B-Roll Archive`（精选空镜库，适配 4K60 风光素材回流）。
      - **视觉一致性标准资产**：`Characters` 支持纯白背景单张三视图角色身份卡及状态变体（如 `default` / 情绪 / 换装）与人物关系图谱（Mermaid）；`Locations` 支持无人环境单机位场景图与道具卡，用于跨镜头死锁人脸与空间。
    - **视觉风格与色卡库（`Style Palettes`）**：按视觉流派（如霓虹黑色、动作史诗、自然纪实等）组织名导色卡，每张色卡展示 Hex 色板、光影/构图关键词与影片采样接触表（Contact Sheet）；单项目最多叠加引用 3 套色卡，且严格限定仅借用光色与构图，不引入参考片人物与剧情。
@@ -367,7 +373,8 @@ stateDiagram-v2
 
 | 数据表 | 核心职责 | 关键字段 |
 | :--- | :--- | :--- |
-| `chapters` | 章节组织与分段缓存状态 | `id`, `code` (`ch01`), `title`, `sort_order`, `cache_status` (`cached`/`reencode`), `cache_rel_path`, `cache_hash` |
+| `chapters` | 章节/场景组织、图文故事线与分段缓存状态 | `id`, `code` (`ch01`/`SC01`), `title`, `continuity_note`, `source_unit_id`, `source_unit_title`, `storyline_json`, `sort_order`, `cache_status` (`cached`/`reencode`), `cache_rel_path`, `cache_hash` |
+| `project_assets` | 项目级本地资产与概念草图血缘 | `id`, `sha256`, `category` (`concept_drafts`/`makeup`/`blank_scenes`/…), `title`, `rel_path`, `metadata_json`（含 `conceptRole`/`clayLayout`/`derivedFromSha256`）, `integrity_state` |
 | `shots` | 镜头槽位与状态管理 | `id`, `chapter_id`, `shot_no`, `status`, `approved_take_id`, `asr_start_ms`, `asr_end_ms`, `fail_streak` |
 | `takes` | 每次生成/导入版本及配方 | `id`, `shot_id`, `version` (`v01`/`v02`), `engine`, `tier`, `prompt`, `context_ir`, `params_json`, `recipe_hash`, `file_rel_path`, `file_sha256`, `is_pruned`, `cost_cny` |
 | `links` | 逻辑引用全局公共素材 | `id`, `shot_id`, `asset_sha256`, `asset_category`, `hint_rel_path`, `snapshot_rel_path` |

@@ -1,11 +1,11 @@
 # AirDirector 概要设计与架构设计文档
 
-> **文档版本**：v2.0（Electron 桌面端架构版，对齐 `docs/UI/` 4 大高保真原型）  
-> **对应需求基线**：[PRD.md](PRD.md)（v2.2）  
+> **文档版本**：v2.1（Electron 桌面端架构版，同步概念素描/白模资产血缘与分镜图文故事线持久化）  
+> **对应需求基线**：[PRD.md](PRD.md)（v2.4）  
 > **原型参考目录**：[docs/UI/](UI/)（01–04 高保真视觉原型）  
 > **协作规范基线**：[AGENTS.md](../AGENTS.md)  
 > **目标平台**：macOS 桌面端优先（Apple Silicon + VideoToolbox 硬件加速），兼顾跨平台扩展能力  
-> **更新日期**：2026-12-21
+> **更新日期**：2026-12-28
 
 ---
 
@@ -210,13 +210,31 @@ PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE chapters (
+    id                TEXT PRIMARY KEY,
+    code              TEXT NOT NULL UNIQUE,           -- 如 ch01, SC01
+    title             TEXT NOT NULL,
+    continuity_note   TEXT NOT NULL DEFAULT '',
+    source_unit_id    TEXT,
+    source_unit_title TEXT,
+    storyline_json    TEXT NOT NULL DEFAULT '',       -- 当前场景图文故事线 JSON（含节拍叙事、校验后的相对图片路径与清洗后 SVG）
+    sort_order        INTEGER NOT NULL,
+    cache_status      TEXT NOT NULL DEFAULT 'reencode' CHECK (cache_status IN ('cached', 'reencode')),
+    cache_rel_path    TEXT CHECK (cache_rel_path IS NULL OR (cache_rel_path NOT LIKE '/%' AND cache_rel_path NOT LIKE '%..%')),
+    cache_hash        TEXT,
+    updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE project_assets (
     id              TEXT PRIMARY KEY,
-    code            TEXT NOT NULL UNIQUE,           -- 如 ch01, ch02
+    sha256          TEXT NOT NULL,
+    category        TEXT NOT NULL CHECK (LENGTH(category) > 0), -- concept_drafts / makeup / blank_scenes / camera_designs / props_wardrobe / audio_inputs / other
     title           TEXT NOT NULL,
-    sort_order      INTEGER NOT NULL,
-    cache_status    TEXT NOT NULL DEFAULT 'reencode' CHECK (cache_status IN ('cached', 'reencode')),
-    cache_rel_path  TEXT CHECK (cache_rel_path IS NULL OR (cache_rel_path NOT LIKE '/%' AND cache_rel_path NOT LIKE '%..%')),
-    cache_hash      TEXT,
+    rel_path        TEXT NOT NULL CHECK (rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
+    file_size_bytes INTEGER NOT NULL DEFAULT 0,
+    mime_type       TEXT NOT NULL,
+    metadata_json   TEXT NOT NULL DEFAULT '{}',       -- 含 conceptRole / clayLayout / derivedFromSha256 / derivedFromRole / sourceScriptUnitIds 等血缘字段
+    integrity_state TEXT NOT NULL DEFAULT 'ok' CHECK (integrity_state IN ('ok', 'missing', 'corrupted')),
+    created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
 );
 

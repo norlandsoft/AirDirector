@@ -1,11 +1,11 @@
 # AirDirector 前端模块划分与独立原型总览
 
-> **文档版本**：v1.1  
+> **文档版本**：v1.2  
 > **适用架构**：Electron 34+ · React 19 · TypeScript 5.x · Tailwind CSS v4 · Zustand  
-> **需求与架构基线**：[PRD.md](PRD.md)（v2.3） · [ARCHITECTURE.md](ARCHITECTURE.md)（v2.0） · [ENGINE_DESIGN.md](ENGINE_DESIGN.md)（v1.0）  
+> **需求与架构基线**：[PRD.md](PRD.md)（v2.4） · [ARCHITECTURE.md](ARCHITECTURE.md)（v2.1） · [ENGINE_DESIGN.md](ENGINE_DESIGN.md)（v1.0）  
 > **高保真视觉基准**：[docs/UI/](UI/)（01–04 整体页面原型）  
 > **独立子功能原型入口**：[docs/UI/prototypes/index.html](UI/prototypes/index.html)  
-> **更新日期**：2026-12-21
+> **更新日期**：2026-12-28
 
 ---
 
@@ -28,7 +28,7 @@ flowchart TB
 
     M1 --> M1A["M1.1 章节树/PowerBins/存储卷侧栏"]
     M1 --> M1B["M1.2 人声ASR驱动条与空镜缺口"]
-    M1 --> M1C["M1.3 分镜三视图(Grid/Table/Canvas)与弹窗"]
+    M1 --> M1C["M1.3 分镜右侧双Tab(故事图文线/镜头卡)与三视图"]
     M1 --> M1D["M1.4 创作坞、色卡隔离约束与三道护栏"]
 
     M2 --> M2A["M2.1 50/50 帧同步分屏视口与机位HUD"]
@@ -65,7 +65,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **M1.1** | 左侧章节树、Power Bins 快捷区与存储卷监控 | [m1-1-chapter-tree-sidebar.html](UI/prototypes/m1-1-chapter-tree-sidebar.html) | `useChapterStore`, `useVolumeStore` | `chapter:list`, `chapter:create`, `chapter:reorder`, `volume:statusStream` |
 | **M1.2** | 人声 / ASR 脚本驱动条与 B-Roll Gap 定位 | [m1-2-voiceover-asr-strip.html](UI/prototypes/m1-2-voiceover-asr-strip.html) | `useAsrStore`, `useWorkbenchStore` | `asr:importAudio`, `asr:getSegments`, `asr:detectGaps` |
-| **M1.3** | 分镜三视图（Grid / Table / 节点连线 Canvas）、独立弹窗与详情抽屉 | [m1-3-storyboard-canvas.html](UI/prototypes/m1-3-storyboard-canvas.html) | `useShotStore`, `useWorkbenchStore` | `shot:listByChapter`, `shot:create`, `shot:getDetail`, `links:toggleCanvasEdge`, `window:popoutCanvas` |
+| **M1.3** | 分镜右侧双 Tab（`故事`：Agent CLI 图文场景故事线、16:9 线稿 SVG/实图切换与 AI 补图；`镜头`：分镜卡网格、拖拽排序与详情） | [m1-3-storyboard-canvas.html](UI/prototypes/m1-3-storyboard-canvas.html) | `useAppStore` (`chapters`, `shots`) | `chapter:updateStoryline`, `agents:runTask`, `assets:generateImg2Img`, `shot:listByChapter`, `shot:create`, `shot:reorder` |
 | **M1.4** | 底部悬浮创作坞、色卡隔离约束、Tier 3/4 路由与三道防呆护栏 | [m1-4-floating-dock-guardrails.html](UI/prototypes/m1-4-floating-dock-guardrails.html) | `useDockStore`, `useBudgetStore` | `gen:estimateCost`, `gen:checkRecipeCache`, `gen:submit`, `links:attachToShot` |
 
 ### M2：镜头精修与预演对比台（`views/shot-studio/`）
@@ -80,7 +80,7 @@ flowchart TB
 
 | 子功能编号 | 子功能名称 | 独立原型文件 | 对应 Zustand Store | 核心 IPC 通道 |
 | :--- | :--- | :--- | :--- | :--- |
-| **M3.1** | 8 大资产分类（含名导色卡、Skills 与只读外挂知识库）、三视图与资产墙 | [m3-1-powerbins-asset-grid.html](UI/prototypes/m3-1-powerbins-asset-grid.html) | `useAssetLibraryStore` | `library:queryAssets`, `library:listTags`, `library:mountReadOnlyDir`, `links:linkFromLibrary` |
+| **M3.1** | 公共库 10 分类 + 项目资产库（新增前置分类 `concept_drafts · 素描与白模`、剧情视觉提取工作台 `StoryConceptModal` 与一键「生场景 / 生定妆」血缘派生） | [m3-1-powerbins-asset-grid.html](UI/prototypes/m3-1-powerbins-asset-grid.html) | `useAppStore` | `projectAssets:query`, `library:queryAssets`, `agents:runTask`, `assets:generateImg2Img`, `library:linkToProject` |
 | **M3.2** | 资产入库 / 精选空镜回流与详情抽屉 | [m3-2-import-promote-drawer.html](UI/prototypes/m3-2-import-promote-drawer.html) | `useAssetLibraryStore` | `library:importFiles`, `library:promoteShotTake`, `library:getProjectRefs` |
 | **M3.3** | 跨盘校验（Verify Checksums）与离线重绑向导 | [m3-3-verify-relink-wizard.html](UI/prototypes/m3-3-verify-relink-wizard.html) | `useAssetLibraryStore` | `library:verifyChecksums`, `library:scanRelinkRoot`, `library:commitRelink` |
 

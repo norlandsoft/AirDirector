@@ -50,11 +50,6 @@ export const CUSTOM_NODES: readonly CustomNodePackSpec[] = [
     nodes: ['FB_Qwen3TTSVoiceClone'],
   },
   {
-    name: 'ComfyUI-VOSR2',
-    repo: 'https://github.com/ylchen333/ComfyUI-VOSR2',
-    nodes: ['VOSR2ModelLoader', 'VOSR2Upscale'],
-  },
-  {
     name: 'ComfyUI-Kandinsky-ImageSR2',
     repo: 'https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2',
     nodes: ['KandinskyImageSR2Loader', 'KandinskyImageSR2Upscale'],
@@ -68,24 +63,6 @@ export const CUSTOM_NODES: readonly CustomNodePackSpec[] = [
     name: 'ComfyUI-YCNodes-MiniMax-H3',
     repo: 'https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3',
     nodes: ['H3SigmaRefiner'],
-  },
-  {
-    name: 'Goohaitools-comfyui',
-    repo: 'https://github.com/goohai/Goohaitools-comfyui',
-    nodes: [
-      'GH_MaskCropV2',
-      'GH_CropRestore',
-      'TextEncodeQwenImage21GH',
-      '图像缩放V2_孤海',
-      '图像缩放范围孤海',
-      'GulfSeaImageMergeMask',
-      'GoohaiUniversalSlider',
-    ],
-  },
-  {
-    name: 'masquerade-nodes-comfyui',
-    repo: 'https://github.com/BadCafeCode/masquerade-nodes-comfyui',
-    nodes: ['Get Image Size'],
   },
 ] as const;
 

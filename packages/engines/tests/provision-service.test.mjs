@@ -21,8 +21,8 @@ describe('ProvisionService bundle loading & safety guards', () => {
     const bundleDir = resolveComfyBundleDir();
     const workflows = loadBundleWorkflows(bundleDir);
     const models = loadBundleModels(bundleDir);
-    assert.ok(workflows.length >= 10, `expected >= 10 workflows, got ${workflows.length}`);
-    assert.ok(models.length >= 20, `expected >= 20 models, got ${models.length}`);
+    assert.ok(workflows.length >= 7, `expected >= 7 workflows, got ${workflows.length}`);
+    assert.ok(models.length >= 15, `expected >= 15 models, got ${models.length}`);
     for (const wf of workflows) {
       assert.ok(wf.ui, `workflow ${wf.name} should include UI format`);
       assert.equal(wf.sha256, canonicalJsonSha256(wf.ui));

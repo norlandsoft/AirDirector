@@ -31,7 +31,7 @@ AirDirector 桌面端运行在本地 macOS 上，负责极简导演前台、SQLi
 | 维度 | ComfyUI 引擎（AirFactory 实测主力） | Tela 引擎（MiniMax-H3 专用加速） | AirDirector 协同策略 |
 | :--- | :--- | :--- | :--- |
 | **底层实现** | Python + PyTorch + 节点图（支持任意自定义节点生态） | 纯 C++20/CUDA 单二进制（零 Python 依赖，支持 Blackwell NVFP4 + Spark 稀疏注意力） | 共存于同一台 AutoDL RTX 5090 实例，受同一 GPU 互斥锁调度 |
-| **优势能力** | 覆盖全链路（Qwen-Image 2.1 生图/局部编辑/抠图、MiniMax-H3 INT8 convrot 高保真母版、VOSR2/Kandinsky/RelayVSR 4K 超分、Qwen3-TTS 音色克隆） | MiniMax-H3 推理在 RTX 5090 上提速约 **1.7x–1.8x**，支持低显存流式推理，启动零节点图开销 | **Tier 3 Draft** 优先走 Tela + Spark 极速验证动态；**Tier 4 Master** 走 ComfyUI INT8（或 Tela 高精档）保细节 |
+| **优势能力** | 覆盖全链路（Qwen-Image 2.1 生图、MiniMax-H3 INT8 convrot 高保真母版、Kandinsky/RelayVSR 4K 超分、Qwen3-TTS 音色克隆） | MiniMax-H3 推理在 RTX 5090 上提速约 **1.7x–1.8x**，支持低显存流式推理，启动零节点图开销 | **Tier 3 Draft** 优先走 Tela + Spark 极速验证动态；**Tier 4 Master** 走 ComfyUI INT8（或 Tela 高精档）保细节 |
 | **画质与生态权衡** | INT8 convrot 画质稳定、无 4-bit 斑块伪影，但切换大模型耗时较长 | NVFP4 速度极快但部分复杂光影/细节存在 4-bit 质量折损，且仅覆盖 H3/放大核心链路 | 按档位与任务类型自动路由，并在创作坞支持导演手动指定后端 |
 
 ---
@@ -90,7 +90,7 @@ flowchart LR
 | 实例路径 | 存储性质 | 存放内容 | 随「保存镜像」带走？ |
 | :--- | :--- | :--- | :--- |
 | **`/root/ComfyUI` + `/root/miniconda3/envs/comfyui` + `/root/AirDirector-Agent`** | 系统盘（约 30 GB） | ComfyUI 代码、Python 3.12 环境、PyTorch、编译好的 SageAttention 2.2.0、Tela 二进制、管理 Agent | **是**（环境约 10 GB，模型严禁放此处） |
-| **`/root/autodl-fs/models`** | 文件存储（同区域持久，跨实例复用） | 全部大模型权重（MiniMax-H3、Qwen-Image 2.1、VOSR2/Kandinsky/RelayVSR、Qwen3-TTS 等）；`/root/ComfyUI/models` 软链指向此处，Tela 亦直读此处 | **否**（新实例需在控制台绑定同区域原文件存储） |
+| **`/root/autodl-fs/models`** | 文件存储（同区域持久，跨实例复用） | 全部大模型权重（MiniMax-H3、Qwen-Image 2.1、Kandinsky/RelayVSR、Qwen3-TTS 等）；`/root/ComfyUI/models` 软链指向此处，Tela 亦直读此处 | **否**（新实例需在控制台绑定同区域原文件存储） |
 | **`/root/autodl-tmp`** | 高速数据盘（任务结束可清空） | `pip`/`conda` 缓存、`TMPDIR`、`TORCH_HOME`、`TRITON_CACHE_DIR`、`HF_HOME`、ComfyUI `--output`/`--temp`/`--input-directory`、CUDA 编译工具链 | **否** |
 
 > **新实例断链自检**：用镜像开新实例时，若未绑定原文件存储会导致 `/root/ComfyUI/models` 软链悬空。控制面在调用 `/api/models` 时必须展示 `autodlFsAvailable` 诊断信息；若已挂载新空存储则自动 `mkdir -p /root/autodl-fs/models` 恢复软链可用。
@@ -130,8 +130,8 @@ AirDirector 在 `packages/engines/assets/comfyui-bundle/` 中内置经过 RTX 50
 | **参考生视频（主力）** | `V78` | `minimax_h3_ref2va_pruned_int8_convrot` + Ref2V Turbo 4step LoRA；480p 预览 4 步（2+2），1080p 正式 6 步（3+3）；参考图 >6 张自动降 `match` 防 15s OOM | Tier 3 草稿 / Tier 4 母版（角色/场景多参考一致视频） |
 | **首尾帧生视频** | `V80` | `minimax_h3_fl2va_pruned_int8_convrot` + DMAD 8step（4+4 两段采样：一采 1024×576、二采 1536×864 → lanczos 1080p） | 绑定 Godot Previz / Gemini 首尾帧生成运镜可控视频 |
 | **视频 4K 超分** | `A11` | `relayvsr_x2_lightx2v_int8_convrot` + `relayvsr_flash_vae_x2_fp32`（1080p → 3840×2160） | `Nature` 4K60 风光与 `Film` 4K 母版第二段放大 |
-| **图片 4K 超分** | `A01` / `A02` | VOSR2（通用）/ Kandinsky ImageSR 2.0（人物保真，creativity=1）+ 轻锐化 alpha 0.05 | 关键帧与角色/场景定妆照 4K 交付 |
-| **图像精修与配音** | `A03`–`A06` / `A21` | Qwen 2.1 Turbo 局部移除/重绘/融合/抠图；Qwen3-TTS 0.6B 3 秒音色克隆 | 镜头首帧局部修瑕与播客/角色音色克隆 |
+| **图片 4K 超分** | `A02` | Kandinsky ImageSR 2.0（人物保真，creativity=1）+ 轻锐化 alpha 0.05 | 关键帧与角色/场景定妆照 4K 交付 |
+| **音色克隆** | `A21` | Qwen3-TTS 0.6B 3 秒音色克隆 | 播客/角色音色克隆 |
 
 ### 4.2 Tela 引擎独立托管架构与优化机制（推荐默认模式）
 

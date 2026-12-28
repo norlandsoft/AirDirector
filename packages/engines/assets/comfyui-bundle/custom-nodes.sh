@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# 自定义节点安装脚本（幂等）。范围：A01/A02 图片 4K 放大（VOSR2 + Kandinsky + 存图）、
-# A03/A04 局部移除与局部重绘（孤海工具箱 + Masquerade 尺寸节点）、
+# 自定义节点安装脚本（幂等）。范围：A02 图片 4K 放大（Kandinsky + 存图）、
 # V78/V80 视频链路（KJNodes 稀疏注意力、VideoHelperSuite 封装）、
 # A21 音色克隆（Qwen3-TTS 零样本克隆）。
-# G01-文生图 / G02-参考生图 / A05-图片融合 / A06-抠图 / G20 只用 ComfyUI 内置节点。
+# G01-文生图 / G02-参考生图 只用 ComfyUI 内置节点。
 # 用法：在 ComfyUI 目录执行 bash custom-nodes.sh
 # 作者：ChaiMingXu  创建：2026-11-10
 set -u
@@ -19,16 +18,10 @@ REPOS=(
   "ComfyUI-Qwen-TTS|https://github.com/flybirdxx/ComfyUI-Qwen-TTS"
   # V78/V80 尾步 sigma 精化（H3SigmaRefiner）
   "ComfyUI-YCNodes-MiniMax-H3|https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3"
-  # A01 图片 4K 放大：开源 ComfyUI-VOSR2（纯源码跨平台）+ ItsGemTools（高质量存图）
-  "ComfyUI-VOSR2|https://github.com/ylchen333/ComfyUI-VOSR2"
-  # A02 图片 4K 放大：Kandinsky ImageSR 2.0（单文件权重，不依赖 diffusers）
-  # 必须与 comfyProvisionService.CUSTOM_NODES 保持一致，否则「一键部署」会漏装
+  # A02 图片 4K 放大：Kandinsky ImageSR 2.0（单文件权重，不依赖 diffusers）+ ItsGemTools（高质量存图）
+  # 必须与 provision-service.ts CUSTOM_NODES 保持一致，否则「一键部署」会漏装
   "ComfyUI-Kandinsky-ImageSR2|https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2"
   "ItsGemTools|https://github.com/gemBeBetter/ComfyUI-ItsGemTools"
-  # A03/A04 局部移除与局部重绘：孤海工具箱（遮罩裁剪/恢复、Qwen 2.1 条件编码、尺寸节点）
-  "Goohaitools-comfyui|https://github.com/goohai/Goohaitools-comfyui"
-  # A03/A04 读取裁剪区域宽高（Masquerade 的 Get Image Size）
-  "masquerade-nodes-comfyui|https://github.com/BadCafeCode/masquerade-nodes-comfyui"
 )
 
 PY="python3"
@@ -90,12 +83,5 @@ for item in "${REPOS[@]}"; do
       || echo "[warn] pip 安装失败：$name"
   fi
 done
-
-# 孤海工具箱的 TextEncodeQwenImage21GH / GH_MaskCropV2 模块顶层 import cv2；
-# 上游 requirements.txt 没显式列出 opencv-python（只靠 mediapipe 间接带入），
-# mediapipe 安装失败时这两个节点会加载不出来，这里显式补装（幂等）。
-"$PY" -m pip install -q -i "$PIP_MIRROR" opencv-python 2>/dev/null \
-  || "$PY" -m pip install -q opencv-python \
-  || echo "[warn] opencv-python 安装失败：Goohaitools-comfyui 可能无法加载"
 
 echo "== 自定义节点安装完成 =="

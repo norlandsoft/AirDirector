@@ -31,7 +31,6 @@ comfy_agent.py —— AirFactory 执行面 ComfyUI Agent（单文件 · 纯标�
 from __future__ import annotations
 
 import argparse
-import errno
 import hashlib
 import hmac
 import http.client
@@ -57,7 +56,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/1.7.2"
+AGENT_VERSION = "airdirector-agent/1.7.3"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -2187,6 +2186,12 @@ def list_models(cfg: Config) -> dict:
     total = 0
     if os.path.isdir(models_dir):
         models_exists = True
+        visited_dirs: set[tuple[int, int]] = set()
+        try:
+            root_st = os.stat(models_dir)
+            visited_dirs.add((root_st.st_dev, root_st.st_ino))
+        except OSError:
+            pass
 
         def walk(base: str, prefix: str, depth: int) -> None:
             nonlocal total
@@ -2207,8 +2212,13 @@ def list_models(cfg: Config) -> dict:
                             continue
                         if rel_prefix not in folders:
                             folders.append(rel_prefix)
-                        if depth < 3:
-                            walk(os.path.join(base, name), rel_prefix, depth + 1)
+                        if depth < 6:
+                            dir_path = os.path.join(base, name)
+                            dir_st = os.stat(dir_path)
+                            dir_key = (dir_st.st_dev, dir_st.st_ino)
+                            if dir_key not in visited_dirs:
+                                visited_dirs.add(dir_key)
+                                walk(dir_path, rel_prefix, depth + 1)
                     elif entry.is_file(follow_symlinks=True):
                         if name.startswith("put_"):
                             continue
@@ -2285,20 +2295,22 @@ def delete_model(cfg: Config, rt: RuntimeState, rel_path: str) -> dict:
     if not os.path.lexists(raw_full):
         raise HttpError(404, "not_found", f"目标不存在：{rel_path}")
     if os.path.isdir(raw_full) and not os.path.islink(raw_full):
-        has_model_file = False
-        for walk_root, _walk_dirs, walk_files in os.walk(full, followlinks=False):
+        blocking_files: list[str] = []
+        for walk_root, walk_dirs, walk_files in os.walk(full, followlinks=False):
+            walk_dirs[:] = [d for d in walk_dirs if not d.startswith(".") and not d.startswith("put_")]
             for fname in walk_files:
+                if fname.startswith(".") or fname.startswith("put_"):
+                    continue
                 fpath = os.path.join(walk_root, fname)
                 try:
                     if os.path.isfile(fpath) and not os.path.islink(fpath) and os.path.getsize(fpath) > 1024 * 1024:
-                        has_model_file = True
-                        break
+                        blocking_files.append(os.path.relpath(fpath, full).replace(os.sep, "/"))
                 except OSError:
                     continue
-            if has_model_file:
-                break
-        if has_model_file:
-            raise HttpError(400, "dir_not_empty", "只能删除空文件夹（目录内仍有模型文件）")
+        if blocking_files:
+            sample = blocking_files[0]
+            suffix = f" 等 {len(blocking_files)} 个" if len(blocking_files) > 1 else ""
+            raise HttpError(400, "dir_not_empty", f"只能删除空文件夹（目录内仍有模型文件：{sample}{suffix}）")
         try:
             shutil.rmtree(full)
         except OSError as exc:

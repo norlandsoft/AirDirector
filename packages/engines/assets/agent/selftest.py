@@ -333,10 +333,25 @@ def test_models_io(r: Runner) -> None:
     # 仅剩小文件(<=1MB)/占位文件的空模型目录允许删除
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "loras"})
     r.check("models/delete 仅含小文件的空目录删除成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
-    # 含空子目录的空目录也允许删除
-    os.makedirs(os.path.join(r.models_real, "models/empty_dir/nested_empty"), exist_ok=True)
+    # 含空子目录和隐藏大缓存文件的空模型目录也允许删除
+    os.makedirs(os.path.join(r.models_real, "models/empty_dir/nested_empty/.cache"), exist_ok=True)
+    with open(os.path.join(r.models_real, "models/empty_dir/nested_empty/.cache/blob.bin"), "wb") as f:
+        f.write(secrets.token_bytes(2 * 1024 * 1024))
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "empty_dir"})
-    r.check("models/delete 删除含空子目录的空目录成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
+    r.check("models/delete 删除含空子目录与隐藏缓存的空目录成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
+    # 深层目录（depth=4，如 vosr2/VOSR2/checkpoints/deep.bin）可被 list_models 正确扫出
+    os.makedirs(os.path.join(r.models_real, "models/vosr2/VOSR2/checkpoints"), exist_ok=True)
+    with open(os.path.join(r.models_real, "models/vosr2/VOSR2/checkpoints/deep.bin"), "wb") as f:
+        f.write(secrets.token_bytes(2 * 1024 * 1024))
+    status, data = r.jreq("GET", "/api/models")
+    rels = [i["relPath"] for i in data.get("items", [])]
+    r.check("models 列出深层目录 >1MB 文件", status == 200 and "vosr2/VOSR2/checkpoints/deep.bin" in rels, rels)
+    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "vosr2/VOSR2/checkpoints"})
+    r.check("models/delete 深层含模型文件目录 400 且提示文件名", status == 400 and "deep.bin" in data.get("error", {}).get("message", ""), (status, data))
+    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "vosr2/VOSR2/checkpoints/deep.bin"})
+    r.check("models/delete 删除深层模型文件成功", status == 200 and data.get("deleted") is True, (status, data))
+    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "vosr2/VOSR2/checkpoints"})
+    r.check("models/delete 清空后删除深层目录成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "../etc"})
     r.check("models/delete 恶意路径 400", status == 400, (status, data))
     # IO 视图（input/output 默认目录）

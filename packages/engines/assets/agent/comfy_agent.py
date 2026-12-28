@@ -1590,6 +1590,8 @@ class TelaManager:
 
     def start(self) -> dict:
         with self.lock:
+            existing_pid = self.read_pid() or self.find_by_port()
+            alive = bool(existing_pid and self.pid_alive(existing_pid))
             probe = self.probe_health_resilient(retries=2, delay_sec=0.5, timeout=2.5) if alive else self.probe_health(timeout=2.0)
             if probe["online"]:
                 return {
@@ -2990,9 +2992,28 @@ class AgentOps:
             self.discard_package()
             self.app.rt.update(last_update_at=now_iso(), last_update_files=applied,
                                last_update_source=source)
+            # If tela_serve_bridge.py was updated while Tela is running & idle, restart Tela so
+            # the updated bridge takes effect immediately instead of staying on the old process.
+            tela_restarted = False
+            if "tela_serve_bridge.py" in applied and hasattr(self.app, "tm"):
+                try:
+                    probe = self.app.tm.probe_health(timeout=2.0)
+                    health = probe.get("health") if isinstance(probe.get("health"), dict) else {}
+                    busy = (
+                        int(health.get("jobs_in_progress") or 0) > 0
+                        or int(health.get("jobs_queued") or 0) > 0
+                    )
+                    if probe.get("online") and not busy:
+                        self.app.tm.stop()
+                        self.app.tm.start()
+                        tela_restarted = True
+                        jlog("info", "tela_serve_bridge.py 已更新，已自动重启空闲 Tela 进程")
+                except Exception as exc:
+                    jlog("warn", "升级后自动重启 Tela 失败（可手动点击重启 Tela）", error=str(exc))
             scheduled = self._schedule_restart()
-            jlog("info", "agent 升级完成，准备重启", files=applied, source=source)
+            jlog("info", "agent 升级完成，准备重启", files=applied, source=source, telaRestarted=tela_restarted)
             result = {"updated": True, "restarting": True, "files": applied,
+                      "telaRestarted": tela_restarted,
                       "backupDir": self.backup_dir, "entries": len(files)}
             if not scheduled:
                 result["alreadyScheduled"] = True

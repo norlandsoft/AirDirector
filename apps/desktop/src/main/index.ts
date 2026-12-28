@@ -2714,6 +2714,11 @@ function registerIpcHandlers(): void {
                 }
               }
               if (!submitted) {
+                // Defense-in-depth: never send chained inline `upscaler` in Pass 1
+                // (avoids Tela v0.6.1 bug #573/#577 even if external packages were stale).
+                if (builtTela.payload.upscaler) {
+                  delete builtTela.payload.upscaler;
+                }
                 submitted = await telaAdapter.submitVideo(
                   builtTela.payload,
                   controller.signal
@@ -2779,7 +2784,8 @@ function registerIpcHandlers(): void {
                 // Safe 2-pass RelayVSR 4K upscale (avoids Tela v0.6.1 chained bug #573/#577;
                 // degrades gracefully to the finished 1080p MP4 if Pass 2 fails).
                 let upscaledBuffer: Buffer | null = null;
-                if (builtTela.wants4kUpscale && agentForTela) {
+                const shouldRunPass2Upscale = Boolean(builtTela.wants4kUpscale ?? enable4kUpscale);
+                if (shouldRunPass2Upscale && agentForTela) {
                   emitShootProgress({
                     jobId,
                     shotId: shot.id,

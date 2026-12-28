@@ -1132,6 +1132,17 @@ class TelaBridgeServer:
         ):
             val = payload.get(key_json)
             if val is not None and str(val).strip() != "":
+                # Guard against upstream Tela v0.6.0/v0.6.1 SpillFrameSink bug (#573/#577):
+                # inline chained `upscaler=relayvsr` inside libtela `tela_render` aborts with
+                # `checked_rgb_bytes: dimensions must be positive` after base generation.
+                if key_opt == "upscaler" and self.version.startswith(("0.6.0", "0.6.1")):
+                    jlog(
+                        "warn",
+                        "ignoring inline upscaler on Tela 0.6.x (upstream bug #573/#577); use 2-pass /api/tela/upscale",
+                        upscaler=str(val),
+                        version=self.version,
+                    )
+                    continue
                 opts.append(f"{key_opt}={val}")
 
         if not payload.get("knots") and payload.get("steps") is not None:

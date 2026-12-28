@@ -5,10 +5,7 @@
 set -euo pipefail
 
 REPO="sfumato-ai/tela"
-# Pin to v0.5.26 by default: v0.6.0/v0.6.1 introduced an upstream regression in `tela serve`
-# where `ref_grant.back(load_render_refs)` -> `gpu::require_host_memory()` attempts to upgrade
-# a shared admission ledger gate to exclusive on the same thread ("cannot upgrade shared ledger gate").
-VERSION="${TELA_VERSION:-v0.5.26}"
+VERSION="${TELA_VERSION:-latest}"
 INSTALL_DIR="${TELA_INSTALL_DIR:-/opt/tela}"
 INSTALL_DIR="${INSTALL_DIR%/}"
 MODELS_DIR="${TELA_MODELS_DIR:-}"
@@ -37,12 +34,37 @@ if [ "$arch" != "x86_64" ] && [ "$arch" != "amd64" ]; then
   exit 1
 fi
 
+resolve_latest_tag() {
+  local api_url="https://api.github.com/repos/$REPO/releases/latest"
+  local tag=""
+  if command -v curl >/dev/null 2>&1; then
+    tag="$(curl -fsSL --connect-timeout 10 --max-time 20 "$api_url" 2>/dev/null \
+      | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1 || true)"
+    if [ -z "$tag" ]; then
+      tag="$(curl -fsSLI --connect-timeout 10 --max-time 20 -o /dev/null -w '%{url_effective}' \
+        "https://github.com/$REPO/releases/latest" 2>/dev/null \
+        | sed -nE 's#.*/tag/([^/?]+).*#\1#p' | head -n 1 || true)"
+    fi
+  fi
+  [ -n "$tag" ] && printf '%s\n' "$tag"
+}
+
+RESOLVED_VERSION="$VERSION"
+if [ "$VERSION" = "latest" ]; then
+  if latest_tag="$(resolve_latest_tag)"; then
+    RESOLVED_VERSION="$latest_tag"
+    echo "[latest] resolved $REPO latest release -> $RESOLVED_VERSION"
+  else
+    echo "[warn] could not resolve latest tag ahead of time; will download /releases/latest directly"
+  fi
+fi
+
 TELA_BIN="$INSTALL_DIR/bin/tela"
 if [ "$FORCE_REINSTALL" != "1" ] && [ -x "$TELA_BIN" ]; then
   INSTALLED_VER="$("$TELA_BIN" --version 2>/dev/null | head -n 1 || true)"
-  WANT_VER="${VERSION#v}"
-  if [ "$VERSION" = "latest" ] || printf '%s' "$INSTALLED_VER" | grep -qF "$WANT_VER"; then
-    echo "[skip] tela already matches target ($VERSION): $INSTALLED_VER"
+  WANT_VER="${RESOLVED_VERSION#v}"
+  if [ "$RESOLVED_VERSION" != "latest" ] && printf '%s' "$INSTALLED_VER" | grep -qF "$WANT_VER"; then
+    echo "[skip] tela already matches target ($RESOLVED_VERSION): $INSTALLED_VER"
     if [ -d "$MODELS_DIR" ]; then
       "$TELA_BIN" doctor --json --models "$MODELS_DIR" || true
     else
@@ -50,7 +72,7 @@ if [ "$FORCE_REINSTALL" != "1" ] && [ -x "$TELA_BIN" ]; then
     fi
     exit 0
   fi
-  echo "[replace] installed tela ($INSTALLED_VER) != target ($VERSION), replacing binary..."
+  echo "[replace] installed tela ($INSTALLED_VER) != target ($RESOLVED_VERSION), upgrading binary..."
 fi
 
 detect_driver_cuda() {
@@ -84,40 +106,37 @@ else
 fi
 
 ASSET="tela-linux-x86_64-${CUDA_VARIANT}.tar.gz"
-case "$VERSION" in
+case "$RESOLVED_VERSION" in
   latest) BASE_URL="https://github.com/$REPO/releases/latest/download/$ASSET" ;;
-  v*)     BASE_URL="https://github.com/$REPO/releases/download/$VERSION/$ASSET" ;;
-  *)      BASE_URL="https://github.com/$REPO/releases/download/v$VERSION/$ASSET" ;;
+  v*)     BASE_URL="https://github.com/$REPO/releases/download/$RESOLVED_VERSION/$ASSET" ;;
+  *)      BASE_URL="https://github.com/$REPO/releases/download/v$RESOLVED_VERSION/$ASSET" ;;
 esac
-
-# AutoDL GitHub acceleration (when available); keep gh-proxy mirrors as fallback.
-if [ -f /etc/network_turbo ]; then
-  # shellcheck disable=SC1091
-  . /etc/network_turbo >/dev/null 2>&1 || true
-fi
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ARCHIVE="$TMP_DIR/$ASSET"
 
-URLS=(
-  "$BASE_URL"
+# Try fast China GitHub mirrors without academic proxy first, then direct GitHub (with /etc/network_turbo if available).
+# Use --speed-limit so a stalled ~50KB/s connection fails over promptly to the next mirror.
+MIRROR_URLS=(
   "https://gh-proxy.com/$BASE_URL"
-  "https://ghfast.top/$BASE_URL"
+  "https://gh-proxy.org/$BASE_URL"
 )
 
 ok=0
-for url in "${URLS[@]}"; do
+for url in "${MIRROR_URLS[@]}"; do
   echo "[download] $ASSET <- $url"
   rm -f "$ARCHIVE"
   if command -v curl >/dev/null 2>&1; then
-    if curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 600 -o "$ARCHIVE" "$url" \
+    if env -u http_proxy -u https_proxy -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
+       curl -fL --retry 2 --retry-delay 2 --connect-timeout 15 --speed-limit 150000 --speed-time 15 --max-time 600 -o "$ARCHIVE" "$url" \
        && tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
       ok=1
       break
     fi
   elif command -v wget >/dev/null 2>&1; then
-    if wget -q --tries=3 --timeout=25 -O "$ARCHIVE" "$url" \
+    if env -u http_proxy -u https_proxy -u all_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
+       wget -q --tries=2 --timeout=20 -O "$ARCHIVE" "$url" \
        && tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
       ok=1
       break
@@ -126,8 +145,28 @@ for url in "${URLS[@]}"; do
     echo "[error] curl or wget is required" >&2
     exit 1
   fi
-  echo "[warn] download or archive verification failed, trying next source..."
+  echo "[warn] mirror download or archive verification failed, trying next source..."
 done
+
+if [ "$ok" != "1" ]; then
+  if [ -f /etc/network_turbo ]; then
+    # shellcheck disable=SC1091
+    . /etc/network_turbo >/dev/null 2>&1 || true
+  fi
+  echo "[download] $ASSET <- $BASE_URL"
+  rm -f "$ARCHIVE"
+  if command -v curl >/dev/null 2>&1; then
+    if curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 --speed-limit 100000 --speed-time 20 --max-time 600 -o "$ARCHIVE" "$BASE_URL" \
+       && tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
+      ok=1
+    fi
+  elif command -v wget >/dev/null 2>&1; then
+    if wget -q --tries=3 --timeout=25 -O "$ARCHIVE" "$BASE_URL" \
+       && tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
+      ok=1
+    fi
+  fi
+fi
 
 if [ "$ok" != "1" ]; then
   echo "[error] failed to download $ASSET from all mirrors" >&2

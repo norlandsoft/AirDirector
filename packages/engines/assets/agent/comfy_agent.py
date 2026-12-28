@@ -56,7 +56,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airfactory-agent/1.2.1"
+AGENT_VERSION = "airfactory-agent/1.3.0"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -997,6 +997,35 @@ class TelaManager:
             "health": probe.get("health"),
         }
 
+    def _extract_semver(self, version_text) -> str:
+        if not version_text:
+            return ""
+        m = re.search(r"(\d+\.\d+\.\d+)", str(version_text))
+        return m.group(1) if m else ""
+
+    def _resolve_libtela_paths(self, binary: str):
+        install_root = os.path.dirname(os.path.dirname(os.path.realpath(binary)))
+        lib_path = os.path.join(install_root, "lib", "libtela.so")
+        tok_path = os.path.join(install_root, "assets", "qwen2-tokenizer")
+        bridge_script = os.path.join(self.agent_dir, "tela_serve_bridge.py")
+        return lib_path, tok_path, bridge_script
+
+    def _should_use_libtela_bridge(self, binary: str) -> tuple:
+        mode = os.environ.get("TELA_SERVE_BACKEND", "auto").strip().lower()
+        lib_path, tok_path, bridge_script = self._resolve_libtela_paths(binary)
+        bridge_ready = os.path.isfile(lib_path) and os.path.isfile(bridge_script)
+        if mode == "native":
+            return False, lib_path, tok_path, bridge_script
+        if mode == "bridge":
+            return bridge_ready, lib_path, tok_path, bridge_script
+        # Upstream `tela serve` v0.6.0/v0.6.1 has a shared->exclusive ledger gate upgrade bug
+        # on ref-image requests (PR #576). Use official libtela.so bridge for affected versions;
+        # automatically return to native `tela serve` once v0.6.2+ ships the fix.
+        semver = self._extract_semver(self._detect_version(binary))
+        if semver in ("0.6.0", "0.6.1") and bridge_ready:
+            return True, lib_path, tok_path, bridge_script
+        return False, lib_path, tok_path, bridge_script
+
     def build_launch(self, binary: str) -> dict:
         env = os.environ.copy()
         models_dir = self.resolve_models_dir()
@@ -1013,19 +1042,38 @@ class TelaManager:
         env["TELA_SPILL_DIR"] = spill_dir
         env["TELA_MODELS"] = models_dir
 
-        argv = [
-            binary, "serve",
-            "--listen", f"127.0.0.1:{self.cfg.tela_port}",
-            "--models", models_dir,
-            "--work-dir", work_dir,
-            "--spill-dir", spill_dir,
-            "--start-free",
-            "--idle-unload-seconds", str(self.cfg.tela_idle_unload_sec),
-            "--job-ttl-s", "3600",
-            "--max-work-mb", "8192",
-            "--allow-local-paths",
-            "--log-format", "json",
-        ]
+        use_bridge, lib_path, tok_path, bridge_script = self._should_use_libtela_bridge(binary)
+        if use_bridge:
+            argv = [
+                sys.executable, bridge_script,
+                "--lib", lib_path,
+                "--tela-bin", binary,
+                "--tokenizer", tok_path,
+                "--listen", f"127.0.0.1:{self.cfg.tela_port}",
+                "--models", models_dir,
+                "--work-dir", work_dir,
+                "--spill-dir", spill_dir,
+                "--start-free",
+                "--idle-unload-seconds", str(self.cfg.tela_idle_unload_sec),
+                "--job-ttl-s", "3600",
+                "--max-work-mb", "8192",
+                "--allow-local-paths",
+                "--log-format", "json",
+            ]
+        else:
+            argv = [
+                binary, "serve",
+                "--listen", f"127.0.0.1:{self.cfg.tela_port}",
+                "--models", models_dir,
+                "--work-dir", work_dir,
+                "--spill-dir", spill_dir,
+                "--start-free",
+                "--idle-unload-seconds", str(self.cfg.tela_idle_unload_sec),
+                "--job-ttl-s", "3600",
+                "--max-work-mb", "8192",
+                "--allow-local-paths",
+                "--log-format", "json",
+            ]
 
         # 智能选择默认 checkpoint 与量化配置（兼容 RTX 5090 Blackwell 与 4090/3090）
         diff_dir = os.path.join(models_dir, "diffusion_models")

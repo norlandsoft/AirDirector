@@ -751,7 +751,7 @@ export async function syncWorkstationResources(
 
     if (scopes.includes('tela')) {
       const agentDir = options.agentDir ?? resolveAgentAssetsDir();
-      pushLog('tela', '正在停止旧版 Tela 进程（如有）并安装稳定版 Tela (v0.5.26)...', {
+      pushLog('tela', '正在停止旧版 Tela 进程（如有）并安装最新版 Tela (latest)...', {
         scope: 'tela',
       });
       await options.agentClient.stopTela().catch(() => false);

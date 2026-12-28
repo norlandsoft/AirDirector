@@ -5,6 +5,7 @@ import path from 'node:path';
 
 export const AGENT_BUNDLE_FILES = [
   'comfy_agent.py',
+  'tela_serve_bridge.py',
   'start_agent.sh',
   'install_tela.sh',
   'selftest.py',

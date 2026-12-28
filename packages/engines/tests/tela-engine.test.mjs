@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  AGENT_BUNDLE_FILES,
   AgentClient,
   ComfyClient,
   GpuJobScheduler,
@@ -9,6 +13,7 @@ import {
   buildTelaShotVideoRequest,
   computeTelaWorkflowShape,
   inspectWorkstationResources,
+  packAgentBundle,
   pickTelaCheckpoint,
   resolveAgentAssetsDir,
   resolveComfyBundleDir,
@@ -334,7 +339,7 @@ describe('Cross-engine GPU scheduler handoff & Tela provisioning', () => {
           JSON.stringify({
             installed: true,
             binaryPath: '/opt/tela/bin/tela',
-            version: 'tela 0.5.26',
+            version: '0.6.1',
             running: true,
             healthy: true,
             port: 6009,
@@ -412,5 +417,39 @@ describe('Cross-engine GPU scheduler handoff & Tela provisioning', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('installs latest Tela by default and bundles libtela.so bridge for v0.6.0/v0.6.1', async () => {
+    const agentDir = resolveAgentAssetsDir();
+    assert.ok(AGENT_BUNDLE_FILES.includes('tela_serve_bridge.py'));
+
+    const installScript = fs.readFileSync(path.join(agentDir, 'install_tela.sh'), 'utf8');
+    assert.ok(installScript.includes('VERSION="${TELA_VERSION:-latest}"'));
+    assert.ok(installScript.includes('resolve_latest_tag'));
+
+    const zipBuf = await packAgentBundle(agentDir);
+    assert.ok(zipBuf.includes(Buffer.from('tela_serve_bridge.py')));
+
+    // Verify Python syntax & pure helper functions of tela_serve_bridge.py
+    const pyCheck = `
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location("tela_serve_bridge", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+w, h, rgb = mod.parse_ppm_p6(b"P6\\n# comment\\n2 1\\n255\\n\\x01\\x02\\x03\\x04\\x05\\x06")
+assert (w, h, rgb) == (2, 1, b"\\x01\\x02\\x03\\x04\\x05\\x06")
+assert mod.parse_ref_megapixels("match", 1024, 1024) == 0.0
+assert abs(mod.parse_ref_megapixels("max", 1024, 1024) - 1.0) < 1e-6
+assert mod.parse_output_size("960x544") == (960, 544, None)
+assert mod.parse_output_size("0.92mp") == (0, 0, "0.92")
+assert mod.parse_window_mask("0..2") == 0b111
+print("OK")
+`;
+    const out = execFileSync(
+      'python3',
+      ['-c', pyCheck, path.join(agentDir, 'tela_serve_bridge.py')],
+      { encoding: 'utf8' }
+    );
+    assert.equal(out.trim(), 'OK');
   });
 });

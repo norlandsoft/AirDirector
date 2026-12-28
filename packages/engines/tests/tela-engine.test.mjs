@@ -63,7 +63,8 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
   it('auto-selects V78/V80 turbo LoRA, 2-stage 3D latent upscaler, ref size=max, and safe base fallback', () => {
     const imgBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-    // V78 parity: auto-picks ref2v_turbo_8step + 4+4 latent upscaler -> 1920x1088 + ref max + crf 12
+    // V78 1080p natural-texture preset: 0.82 LoRA strength, 10 steps (6+4), shift=5/3,
+    // Stage-2 euler_ancestral + spark-warmup=0.75 -> 1920x1088 -> 1920x1080, post-finish=natural
     const v78Req = buildTelaShotVideoRequest({
       mode: 'ingredients',
       prompt: '让@{{sha_1|角色图}}和图2在雨夜街头对话',
@@ -85,16 +86,19 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(v78Req.frames, 158);
     assert.equal(v78Req.normalizedPrompt, '让<Picture 1>和<Picture 2>在雨夜街头对话');
     assert.equal(v78Req.sampler, 'euler');
-    assert.equal(v78Req.steps, 8);
-    assert.equal(v78Req.shift, '6/3');
+    assert.equal(v78Req.steps, 10);
+    assert.equal(v78Req.shift, '5/3');
     assert.equal(v78Req.cfg, 1.0);
     assert.equal(v78Req.size, '1024x576');
+    assert.equal(v78Req.postFinish, 'natural');
+    assert.equal(v78Req.payload['post-finish'], 'natural');
     assert.ok(v78Req.knots && v78Req.knots.startsWith('1.0,'));
+    assert.equal(v78Req.knots.split(',').length, 11);
     assert.equal(v78Req.payload.knots, v78Req.knots);
     assert.equal(v78Req.payload.steps, undefined);
     assert.equal(
       v78Req.latentUpscaler,
-      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:4+4:size=1920x1088:spark-warmup=0.35'
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:6+4:sampler=euler_ancestral:size=1920x1088:spark-warmup=0.75'
     );
     assert.equal(v78Req.payload.crf, 12);
     assert.equal(v78Req.payload['spark-warmup'], 1.0);
@@ -102,10 +106,10 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(v78Req.payload['output-size'], '1920x1080');
     assert.deepEqual(v78Req.payload.options, [
       'lora=none',
-      'lora=minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors:1:fold',
+      'lora=minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors:0.82:fold',
     ]);
 
-    // Community Singularity merged checkpoint dials 8-step LoRA down to 0.88
+    // Community Singularity merged checkpoint dials 8-step LoRA down to 0.8
     const singReq = buildTelaShotVideoRequest({
       mode: 'ingredients',
       prompt: 'test',
@@ -117,7 +121,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     });
     assert.deepEqual(singReq.payload.options, [
       'lora=none',
-      'lora=minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors:0.88:fold',
+      'lora=minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors:0.8:fold',
     ]);
     assert.equal(v78Req.payload.refs?.length, 2);
     assert.equal(v78Req.payload.refs?.[0].size, 'max');
@@ -139,13 +143,13 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
       refImages: sevenRefs,
     });
     assert.equal(heavyRefReq.payload.refs?.every((r) => r.size === 'match'), true);
-    // Without installed turbo LoRA, falls back safely to 25-step base CFG 4.5 + prompt-neg + lora=none
-    assert.equal(heavyRefReq.steps, 25);
-    assert.equal(heavyRefReq.cfg, 4.5);
+    // Without installed turbo LoRA, falls back safely to 18-step base CFG 3.5 + prompt-neg + lora=none
+    assert.equal(heavyRefReq.steps, 18);
+    assert.equal(heavyRefReq.cfg, 3.5);
     assert.deepEqual(heavyRefReq.payload.options, ['lora=none']);
-    assert.ok(heavyRefReq.payload['prompt-neg']);
+    assert.ok(heavyRefReq.payload['prompt-neg']?.includes('oversharpened'));
 
-    // V80 FL2VA frames mode auto-picks DMAD 8-step LoRA and uses 1536x864 Stage 2 -> 1920x1080 output
+    // V80 FL2VA frames mode auto-picks DMAD 8-step LoRA at 0.82 (10 steps, 6+4) and uses 1536x864 Stage 2 -> 1920x1080 output
     const flReq = buildTelaShotVideoRequest({
       mode: 'frames',
       prompt: '镜头从首帧平滑推进到尾帧',
@@ -157,16 +161,17 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
       availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
     });
     assert.equal(flReq.workflowId, 'V80');
-    assert.equal(flReq.steps, 8);
+    assert.equal(flReq.steps, 10);
+    assert.equal(flReq.shift, '5/3');
     assert.equal(flReq.sampler, 'euler');
     assert.equal(
       flReq.latentUpscaler,
-      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:4+4:size=1536x864:spark-warmup=0.35'
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:6+4:sampler=euler_ancestral:size=1536x864:spark-warmup=0.75'
     );
     assert.equal(flReq.outputSize, '1920x1080');
     assert.deepEqual(flReq.payload.options, [
       'lora=none',
-      'lora=dmad_minimax_h3_8step_full_critic_comfyui.safetensors:1:fold',
+      'lora=dmad_minimax_h3_8step_full_critic_comfyui.safetensors:0.82:fold',
     ]);
     assert.ok(flReq.payload['first-frame']?.startsWith('data:image/png;base64,'));
     assert.ok(flReq.payload['last-frame']?.startsWith('data:image/png;base64,'));
@@ -197,7 +202,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     );
   });
 
-  it('supports 2-tier presets (draft & 1080p), Beta knots, prompt_only style refs, and remotePath without inline upscaler', () => {
+  it('supports 3-tier presets (draft, 1080p, cinema), Beta knots, prompt_only style refs, and remotePath without inline upscaler', () => {
     const imgBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
     // Beta knots strictly decrease from 1.0 to 0.0 with steps + 1 points
@@ -273,7 +278,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(flDraftReq.payload.audio, 'none');
     assert.ok(flDraftReq.loras[0]?.includes('pdmd_4nfe'));
 
-    // 1080p preset (best quality): exact 16:9 Stage-1 1024x576 + Beta sigma knots + 2-stage 1080p
+    // 1080p preset (natural HD): exact 16:9 Stage-1 1024x576 + Beta(shift=5/3) 10-step 6+4 + euler_ancestral Stage-2 + natural finish
     const hdReq = buildTelaShotVideoRequest({
       mode: 'ingredients',
       quality: '1080p',
@@ -287,10 +292,48 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(hdReq.quality, '1080p');
     assert.equal(hdReq.size, '1024x576');
     assert.equal(hdReq.outputSize, '1920x1080');
+    assert.equal(hdReq.steps, 10);
+    assert.equal(hdReq.shift, '5/3');
+    assert.equal(hdReq.postFinish, 'natural');
+    assert.equal(hdReq.payload['post-finish'], 'natural');
     assert.ok(hdReq.knots && hdReq.knots.startsWith('1.0,'));
     assert.equal(hdReq.payload.knots, hdReq.knots);
     assert.equal(hdReq.payload.steps, undefined);
     assert.equal(hdReq.payload.upscaler, undefined);
+
+    // Cinema preset (undistilled Base): bypasses turbo LoRA, runs 18-step 12+6 CFG 3.5 + negative prompt + spark=off + crf=10
+    const cinemaReq = buildTelaShotVideoRequest({
+      mode: 'ingredients',
+      quality: 'cinema',
+      prompt: '人物特写柔光电影母版',
+      durationSec: 6,
+      seed: 33,
+      refImages: [{ fileName: 'hero.png', mimeType: 'image/png', data: imgBuf }],
+      availableLoras: [
+        'minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
+        'dmad_minimax_h3_8step_full_critic_comfyui.safetensors',
+      ],
+      availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
+    });
+    assert.equal(cinemaReq.quality, 'cinema');
+    assert.deepEqual(cinemaReq.loras, []);
+    assert.deepEqual(cinemaReq.payload.options, ['lora=none']);
+    assert.equal(cinemaReq.steps, 18);
+    assert.equal(cinemaReq.shift, '5/3');
+    assert.equal(cinemaReq.cfg, 3.5);
+    assert.equal(cinemaReq.payload.spark, 'off');
+    assert.equal(cinemaReq.payload['spark-warmup'], undefined);
+    assert.equal(cinemaReq.payload.crf, 10);
+    assert.equal(cinemaReq.postFinish, 'cinema');
+    assert.equal(cinemaReq.payload['post-finish'], 'cinema');
+    assert.ok(cinemaReq.payload['prompt-neg']?.includes('waxy plastic skin'));
+    assert.ok(cinemaReq.knots && cinemaReq.knots.split(',').length === 19);
+    assert.equal(
+      cinemaReq.latentUpscaler,
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:12+6:sampler=euler_ancestral:size=1920x1088'
+    );
+    assert.equal(cinemaReq.outputSize, '1920x1080');
+    assert.equal(cinemaReq.workflowShape, 'tela:minimax_h3_ref2va_pruned_int8_convrot.safetensors');
   });
 });
 
@@ -705,8 +748,11 @@ assert mod.parse_output_size("960x544") == (960, 544, None)
 assert mod.parse_output_size("0.92mp") == (0, 0, "0.92")
 assert mod.parse_window_mask("0..2") == 0b111
 assert mod.build_output_vf(1920, 1088, 1920, 1080) == "crop=1920:1080:0:4"
-assert mod.build_output_vf(1536, 864, 1920, 1080) == "scale=1920:1080:flags=lanczos:force_original_aspect_ratio=increase,crop=1920:1080"
+assert mod.build_output_vf(1536, 864, 1920, 1080) == "scale=1920:1080:flags=spline:force_original_aspect_ratio=increase,crop=1920:1080"
+assert mod.build_output_vf(1920, 1088, 1920, 1080, "natural") == "crop=1920:1080:0:4,unsharp=3:3:-0.20:3:3:0.0,noise=c0s=2:c0f=t+u"
+assert mod.build_output_vf(1536, 864, 1920, 1080, "cinema") == "scale=1920:1080:flags=spline:force_original_aspect_ratio=increase,crop=1920:1080,noise=c0s=2:c0f=t+u"
 assert mod.build_output_vf(1920, 1080, 1920, 1080) is None
+assert mod.build_output_vf(512, 288, 0, 0, "none") is None
 st, vol = mod.split_tela_options(["checkpoint=fl2va.safetensors", "first-frame=/tmp/a.png", "last-frame=/tmp/b.png"])
 assert st == ["checkpoint=fl2va.safetensors"]
 assert vol == {"first-frame": "/tmp/a.png", "last-frame": "/tmp/b.png"}
@@ -715,7 +761,7 @@ assert act == "incremental" and delta == ["first-frame=/tmp/c.png"]
 act2, delta2 = mod.compute_tela_set_delta(st, vol, ["checkpoint=ref2va.safetensors", "first-frame=/tmp/c.png", "last-frame=/tmp/b.png"])
 assert act2 == "reset" and delta2[0] == "reset=on"
 
-# Verify comfy_agent.py TelaRequestGate & SHA-256 ref cache validation
+# Verify comfy_agent.py TelaRequestGate, SHA-256 ref cache & FP16 Video VAE auto-upgrade
 spec2 = importlib.util.spec_from_file_location("comfy_agent", sys.argv[2])
 ag = importlib.util.module_from_spec(spec2)
 spec2.loader.exec_module(ag)
@@ -725,11 +771,26 @@ gate.leave_request()
 gate.enter_exclusive()
 gate.leave_exclusive()
 with tempfile.TemporaryDirectory() as td:
-    cfg = ag.Config(os.path.join(td, "agent_config.json"), {"tela_vram_budget": "28gb", "tela_gpu_limit": 90})
+    models_root = os.path.join(td, "models")
+    os.makedirs(os.path.join(models_root, "vae"), exist_ok=True)
+    os.makedirs(os.path.join(models_root, "diffusion_models"), exist_ok=True)
+    os.makedirs(os.path.join(models_root, "text_encoders"), exist_ok=True)
+    fake_bin = os.path.join(td, "tela")
+    pathlib.Path(fake_bin).write_text("#!/bin/sh\\nexit 0\\n")
+    os.chmod(fake_bin, 0o755)
+    cfg = ag.Config(os.path.join(td, "agent_config.json"), {"tela_vram_budget": "28gb", "tela_gpu_limit": 90, "comfy_dir": td})
     assert cfg.proxy_timeout_sec == 600
     assert cfg.tela_vram_budget == "28gb"
     assert cfg.tela_gpu_limit == 90
     tm = ag.TelaManager(cfg, td)
+    tm.resolve_models_dir = lambda: models_root
+    launch_int8 = tm.build_launch(fake_bin)
+    assert launch_int8["vaeVideoDecQuant"] == "int8"
+    assert "vae-video-dec=int8" in launch_int8["argv"]
+    pathlib.Path(os.path.join(models_root, "vae", "minimax_h3_video_vae_fp16.safetensors")).write_bytes(b"stub")
+    launch_fp16 = tm.build_launch(fake_bin)
+    assert launch_fp16["vaeVideoDecQuant"] == "fp16"
+    assert "vae-video-dec=fp16" in launch_fp16["argv"]
     try:
         tm.stat_ref_cache("../etc/passwd")
         raise AssertionError("expected HttpError for invalid sha256")

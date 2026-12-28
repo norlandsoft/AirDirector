@@ -95,8 +95,15 @@ const TELA_QUALITY_OPTIONS: Array<{
     id: '1080p',
     zh: '1080p',
     en: '1080p',
-    hintZh: '高清成片',
-    hintEn: 'HD output',
+    hintZh: '自然高清',
+    hintEn: 'Natural HD',
+  },
+  {
+    id: 'cinema',
+    zh: 'Cinema',
+    en: 'Cinema',
+    hintZh: '无蒸馏母版',
+    hintEn: 'Undistilled Base',
   },
 ];
 
@@ -606,7 +613,10 @@ export function ShootView(): React.JSX.Element {
   const endFrameRelPath = brief?.endFrameRelPath ?? null;
   const endFrameSource = brief?.endFrameSource ?? 'local';
   const engine: ShootEngine = brief?.engine === 'tela' ? 'tela' : 'comfyui';
-  const telaQuality: TelaQualityPreset = brief?.telaQuality === 'draft' ? 'draft' : '1080p';
+  const telaQuality: TelaQualityPreset =
+    brief?.telaQuality === 'draft' || brief?.telaQuality === 'cinema'
+      ? brief.telaQuality
+      : '1080p';
   const activeLivePreviewUrl = activeShot ? livePreviewByShotId[activeShot.id] ?? null : null;
 
   // Keyboard shortcuts: Cmd+[ / Cmd+] to step Prev / Next shot
@@ -1512,7 +1522,7 @@ export function ShootView(): React.JSX.Element {
               })}
             </div>
 
-            {/* Tela 2-Tier Quality Preset (Fast vs 1080p Best Quality) */}
+            {/* Tela 3-Tier Quality Preset (Fast vs 1080p Natural HD vs Cinema Undistilled Base) */}
             {engine === 'tela' && (
               <div className="space-y-2 rounded-xl border border-white/8 bg-[#11141b] p-2.5">
                 <div className="flex items-center justify-between gap-2 text-[10px] font-medium text-slate-300">
@@ -1523,7 +1533,7 @@ export function ShootView(): React.JSX.Element {
                       : TELA_QUALITY_OPTIONS.find((q) => q.id === telaQuality)?.hintEn}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   {TELA_QUALITY_OPTIONS.map((q) => {
                     const active = telaQuality === q.id;
                     return (

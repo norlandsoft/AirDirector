@@ -2723,7 +2723,12 @@ function registerIpcHandlers(): void {
                 });
               }
 
-              const qualityLabel = telaQuality === 'draft' ? '极速' : '1080p';
+              const qualityLabel =
+                telaQuality === 'draft'
+                  ? '极速'
+                  : telaQuality === 'cinema'
+                    ? 'Cinema'
+                    : '1080p';
 
               emitShootProgress({
                 jobId,

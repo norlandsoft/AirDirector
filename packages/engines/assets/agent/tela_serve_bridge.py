@@ -46,7 +46,7 @@ try:
 except Exception:  # noqa: BLE001
     PILImage = None
 
-BRIDGE_VERSION = "1.5.0"
+BRIDGE_VERSION = "1.6.0"
 MAX_BODY_BYTES = 64 * 1024 * 1024
 STREAM_CHUNK = 64 * 1024
 K_REF_MAX_SHORT_EDGE = 2048
@@ -462,31 +462,50 @@ def parse_output_size(size_val: str | None) -> tuple[int, int, str | None]:
     raise ValueError(f"Invalid size '{size_val}' (expected WxH or <float>mp)")
 
 
-def build_output_vf(src_w: int, src_h: int, target_w: int, target_h: int) -> str | None:
-    """Computes an ffmpeg `-vf` expression to normalize output resolution cleanly.
+def build_output_vf(
+    src_w: int,
+    src_h: int,
+    target_w: int,
+    target_h: int,
+    post_finish: str = "none",
+) -> str | None:
+    """Computes an ffmpeg `-vf` expression to normalize output resolution cleanly
+    and apply optional natural/cinema optical finishing.
 
     - For minor 32-px alignment padding (e.g. 1920x1088 -> 1920x1080), performs
       lossless centered crop with zero resampling blur.
-    - For true resolution scaling (e.g. 1536x864 -> 1920x1080), applies Lanczos
-      aspect-preserving scale + center crop matching ComfyUI V78/V80.
+    - For true resolution scaling (e.g. 1536x864 -> 1920x1080), applies ring-free
+      `spline` aspect-preserving scale + center crop (avoids Lanczos halo ringing
+      on fine hair strands and skin edges).
+    - Optional `post_finish`:
+      - `natural`: gentle 3x3 luma micro-softening (-0.20) + fine temporal sensor grain
+        to remove distilled digital oversharpening and waxy skin flatness.
+      - `cinema`: subtle temporal film micro-grain preserving undistilled Base detail.
     """
-    if target_w <= 0 or target_h <= 0:
-        return None
-    if src_w == target_w and src_h == target_h:
-        return None
-    if (
-        src_w >= target_w
-        and src_h >= target_h
-        and (src_w - target_w) <= 32
-        and (src_h - target_h) <= 32
-    ):
-        x = (src_w - target_w) // 2
-        y = (src_h - target_h) // 2
-        return f"crop={target_w}:{target_h}:{x}:{y}"
-    return (
-        f"scale={target_w}:{target_h}:flags=lanczos:force_original_aspect_ratio=increase,"
-        f"crop={target_w}:{target_h}"
-    )
+    filters: list[str] = []
+    if target_w > 0 and target_h > 0 and (src_w != target_w or src_h != target_h):
+        if (
+            src_w >= target_w
+            and src_h >= target_h
+            and (src_w - target_w) <= 32
+            and (src_h - target_h) <= 32
+        ):
+            x = (src_w - target_w) // 2
+            y = (src_h - target_h) // 2
+            filters.append(f"crop={target_w}:{target_h}:{x}:{y}")
+        else:
+            filters.append(
+                f"scale={target_w}:{target_h}:flags=spline:force_original_aspect_ratio=increase,"
+                f"crop={target_w}:{target_h}"
+            )
+
+    finish = (post_finish or "none").strip().lower()
+    if finish == "natural":
+        filters.append("unsharp=3:3:-0.20:3:3:0.0,noise=c0s=2:c0f=t+u")
+    elif finish == "cinema":
+        filters.append("noise=c0s=2:c0f=t+u")
+
+    return ",".join(filters) if filters else None
 
 
 def split_tela_options(opts: list[str]) -> tuple[list[str], dict[str, str]]:
@@ -533,6 +552,7 @@ def _build_ffmpeg_mux_cmd(
     target_w: int = 0,
     target_h: int = 0,
     preset: str = "fast",
+    post_finish: str = "none",
 ) -> list[str]:
     ffmpeg_bin = os.environ.get("TELA_FFMPEG", "ffmpeg")
     cmd = [
@@ -552,7 +572,7 @@ def _build_ffmpeg_mux_cmd(
             "-i", raw_audio_path,
         ]
 
-    vf = build_output_vf(width, height, target_w, target_h)
+    vf = build_output_vf(width, height, target_w, target_h, post_finish=post_finish)
     if vf:
         cmd += ["-vf", vf]
 
@@ -585,6 +605,7 @@ def encode_mp4_stream(
     target_w: int = 0,
     target_h: int = 0,
     preset: str = "fast",
+    post_finish: str = "none",
 ) -> tuple[int, int]:
     """Streams RGB24 frames directly from a ctypes pointer into ffmpeg stdin.
     Eliminates multi-GB Python bytes copy and raw .rgb24 temp disk IO."""
@@ -607,6 +628,7 @@ def encode_mp4_stream(
         target_w=target_w,
         target_h=target_h,
         preset=preset,
+        post_finish=post_finish,
     )
 
     frame_nbytes = width * height * 3
@@ -676,6 +698,7 @@ def encode_mp4(
     target_w: int = 0,
     target_h: int = 0,
     preset: str = "fast",
+    post_finish: str = "none",
 ) -> tuple[int, int]:
     """Streaming bytes wrapper for tests / direct callers."""
     arr = (ctypes.c_uint8 * len(frames_bytes)).from_buffer_copy(frames_bytes)
@@ -693,6 +716,7 @@ def encode_mp4(
         target_w=target_w,
         target_h=target_h,
         preset=preset,
+        post_finish=post_finish,
     )
 
 
@@ -865,6 +889,11 @@ class TelaBridgeServer:
         with self.jobs_lock:
             in_progress = sum(1 for j in self.jobs.values() if j["status"] == "in_progress")
             queued = sum(1 for j in self.jobs.values() if j["status"] == "queued")
+        vae_dec_quant = "int8"
+        for q in (self.args.quant or []):
+            k, sep, v = str(q).partition("=")
+            if sep and k.strip().lower() == "vae-video-dec" and v.strip():
+                vae_dec_quant = v.strip().lower()
         return {
             "ok": True,
             "ready": True,
@@ -874,6 +903,7 @@ class TelaBridgeServer:
             "abi_version": self.abi_version,
             "backend": "libtela-bridge",
             "gpu": self._gpu_name,
+            "vae_video_dec_quant": vae_dec_quant,
             "idle_unload_seconds": self.args.idle_unload_seconds,
             "vram_budget": self.args.vram_budget or "auto",
             "gpu_limit": self.args.gpu_limit,
@@ -1450,6 +1480,7 @@ class TelaBridgeServer:
 
                     self._update_job(job_id, stage="muxing", progress=97)
                     crf = int(payload.get("crf")) if payload.get("crf") is not None else 12
+                    post_finish = str(payload.get("post-finish") or payload.get("post_finish") or "none").strip().lower()
                     mux_started = time.monotonic()
                     final_w, final_h = encode_mp4_stream(
                         frames_ptr=out.frames,
@@ -1465,6 +1496,7 @@ class TelaBridgeServer:
                         target_w=target_w,
                         target_h=target_h,
                         preset=self.args.video_preset,
+                        post_finish=post_finish,
                     )
                     mux_ms = round((time.monotonic() - mux_started) * 1000.0, 1)
 

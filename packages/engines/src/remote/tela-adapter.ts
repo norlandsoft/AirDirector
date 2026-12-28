@@ -33,11 +33,14 @@ export interface TelaRefItem {
   window?: string;
 }
 
+export type TelaPostFinish = 'none' | 'natural' | 'cinema';
+
 export interface TelaVideoRequestPayload {
   prompt: string;
   model?: string;
   size?: string;
   'output-size'?: string;
+  'post-finish'?: TelaPostFinish;
   frames?: number;
   seconds?: number;
   seed?: number;
@@ -115,7 +118,7 @@ export interface BuildTelaShotVideoRequestOptions {
   prompt: string;
   durationSec: number;
   seed: number;
-  /** Quality preset (`draft` fast 1-stage, `1080p` highest-quality V78/V80 Beta-knots parity). Default `'1080p'`. */
+  /** Quality preset (`draft` fast 1-stage, `1080p` soft-natural 2-stage SDE refined, `cinema` undistilled Base CFG master). Default `'1080p'`. */
   quality?: TelaQualityPreset;
   /** Ordered reference images for `ingredients` (Ref2VA) mode. */
   refImages?: TelaMediaBuffer[];
@@ -153,8 +156,10 @@ export interface BuildTelaShotVideoRequestOptions {
   latentUpscaler?: string;
   /** Optional chained native pixel upscaler (`'relayvsr'`, `'seedvr2'`, etc.). */
   upscaler?: string;
-  /** H.264 CRF quality (default `12` for standard/master, `18` for draft). */
+  /** H.264 CRF quality (default `10` for cinema, `12` for 1080p, `23` for draft). */
   crf?: number;
+  /** Post-decode optical finish (`none`, `natural` subtle de-sharpen + micro-grain, `cinema` organic film micro-grain). */
+  postFinish?: TelaPostFinish;
 }
 
 export interface BuiltTelaShotVideoRequest {
@@ -169,6 +174,7 @@ export interface BuiltTelaShotVideoRequest {
   cfg: number;
   size: string;
   outputSize: string | null;
+  postFinish: TelaPostFinish;
   latentUpscaler: string | null;
   normalizedPrompt: string;
   durationSec: number;
@@ -204,10 +210,10 @@ interface TelaTurboLoraRecipe {
 const REF2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
   {
     file: 'minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
-    strength: 1.0,
+    strength: 0.82,
     sampler: 'euler',
-    steps: 8,
-    shift: '6/3',
+    steps: 10,
+    shift: '5/3',
     cfg: 1.0,
   },
   {
@@ -260,18 +266,18 @@ const REF2VA_DRAFT_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
 const FL2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
   {
     file: 'dmad_minimax_h3_8step_full_critic_comfyui.safetensors',
-    strength: 1.0,
+    strength: 0.82,
     sampler: 'euler',
-    steps: 8,
-    shift: '6/3',
+    steps: 10,
+    shift: '5/3',
     cfg: 1.0,
   },
   {
     file: 'minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors',
-    strength: 1.0,
+    strength: 0.82,
     sampler: 'euler',
-    steps: 8,
-    shift: '6/3',
+    steps: 10,
+    shift: '5/3',
     cfg: 1.0,
   },
   {
@@ -304,7 +310,7 @@ const DEFAULT_LATENT_UPSCALERS = [
 ] as const;
 
 const DEFAULT_BASE_NEG_PROMPT =
-  'blurry, deformed, low quality, jitter, ghosting, motion blur artifacts, watermark, text, subtitles';
+  'oversharpened, digital sharpening, harsh edge halo, waxy plastic skin, airbrushed skin, crunchy clumped hair, HDR over-contrast, blurry, deformed, low quality, jitter, ghosting, motion blur artifacts, watermark, text, subtitles';
 
 // --- Exact ComfyUI Beta(0.6, 0.6) + Flow-Shift Sigma Knots ---
 
@@ -528,6 +534,19 @@ export function resolveTelaSamplingRecipe(
     };
   }
 
+  // Cinema tier bypasses turbo/DMAD distillation completely and runs undistilled Base + CFG + negative prompt
+  // to eliminate high-frequency distillation sharpening and waxy skin artifacts.
+  if (quality === 'cinema' && (!explicitLoras || explicitLoras.length === 0)) {
+    return {
+      loras: [],
+      sampler: 'euler',
+      steps: 18,
+      shift: '5/3',
+      cfg: 3.5,
+      promptNeg: DEFAULT_BASE_NEG_PROMPT,
+    };
+  }
+
   const recipes =
     quality === 'draft'
       ? mode === 'frames'
@@ -543,31 +562,36 @@ export function resolveTelaSamplingRecipe(
   );
   if (hitFile) {
     const matched = recipes.find((r) => r.file.toLowerCase() === hitFile.toLowerCase())!;
-    // Official base Ref2VA at 8-step CFG=1.0 requires full 1.0 LoRA strength for clean tonal/hair
-    // convergence; only community Singularity merged checkpoints dial back to 0.88.
+    const is8StepDistill =
+      hitFile.toLowerCase().includes('turbo_8step') ||
+      hitFile.toLowerCase().includes('dmad_minimax_h3_8step');
+    // In draft mode keep full strength for fast 4-5 step convergence;
+    // in 1080p mode dial 8-step turbo/DMAD strength to 0.82 (0.80 on merged Singularity)
+    // and run 10 steps at shift=5/3 to soften digital sharpening and improve skin/hair realism.
     const effectiveStrength =
-      model.toLowerCase().includes('singularity') &&
-      hitFile.toLowerCase().includes('ref2v_turbo_8step')
-        ? 0.88
-        : matched.strength;
+      quality === 'draft'
+        ? 1.0
+        : is8StepDistill && model.toLowerCase().includes('singularity')
+          ? 0.8
+          : matched.strength;
     const steps = quality === 'draft' && matched.steps > 5 ? 5 : matched.steps;
     return {
       loras: [`${hitFile}:${effectiveStrength}:${applyMode}`],
       sampler: matched.sampler,
       steps,
-      shift: matched.shift,
+      shift: quality === 'draft' && is8StepDistill ? '6/3' : matched.shift,
       cfg: matched.cfg,
       knots: matched.knots,
     };
   }
 
-  // Safe undistilled base fallback: 25-step Euler with CFG 4.5 + negative prompt
+  // Safe undistilled base fallback: 18-step Euler with CFG 3.5 + cinema anti-oversharpen negative prompt
   return {
     loras: [],
     sampler: 'euler',
-    steps: quality === 'draft' ? 16 : 25,
-    shift: '6/3',
-    cfg: 4.5,
+    steps: quality === 'draft' ? 14 : 18,
+    shift: '5/3',
+    cfg: 3.5,
     promptNeg: DEFAULT_BASE_NEG_PROMPT,
   };
 }
@@ -633,19 +657,20 @@ function parseShiftVideo(shiftSpec: string): number {
 }
 
 /**
- * Builds a `POST /v1/videos` payload for `tela serve` / `libtela.so` bridge aligned with
- * ComfyUI V78/V80 quality recipes and 2-tier director presets (`draft` / `1080p`):
- * - `draft`: fast 1-stage `960x544 -> 960x540` blocking/motion preview.
- * - `1080p` (default): highest-quality 2-stage `1024x576` exact-16:9 + ComfyUI Beta sigma `knots`
- *   -> `1920x1088` (or `1536x864` for >10s / FL2VA) -> exact `1920x1080` output.
- * - Always prepends `lora=none` before per-request LoRAs (preventing cross-shot LoRA bleed).
- * - Supports remote SHA-256 cached file paths (`remotePath`), `promptOnly` style refs, and `refmods`.
+ * Builds a `POST /v1/videos` payload for `tela serve` / `libtela.so` bridge with 3 director tiers:
+ * - `draft`: fast 1-stage `512x288` 4-step silent blocking/motion preview.
+ * - `1080p` (default): natural-texture 2-stage `1024x576` -> `1920x1088` (or `1536x864` for >10s / FL2VA)
+ *   using softened 0.82 LoRA strength, 10-step `6+4` Beta(`shift=5/3`) knots, Stage-2 `euler_ancestral`
+ *   SDE micro-texture refinement, `spark-warmup=0.75`, and `post-finish=natural` (ring-free spline + subtle de-sharpen).
+ * - `cinema`: undistilled Base (`lora=none`), 18-step `12+6` Beta(`shift=5/3`), `cfg=3.5` + anti-oversharpen
+ *   negative prompt, full dense attention (`spark=off`), Stage-2 `euler_ancestral`, `crf=10`, `post-finish=cinema`.
  */
 export function buildTelaShotVideoRequest(
   options: BuildTelaShotVideoRequestOptions
 ): BuiltTelaShotVideoRequest {
   const workflowId: 'V78' | 'V80' = options.mode === 'frames' ? 'V80' : 'V78';
-  const quality: TelaQualityPreset = options.quality === 'draft' ? 'draft' : '1080p';
+  const quality: TelaQualityPreset =
+    options.quality === 'draft' || options.quality === 'cinema' ? options.quality : '1080p';
   const durationSec = Math.min(15, Math.max(3, Math.round(options.durationSec || 5)));
   const frames = snapH3Frames(durationSec);
   const refImages = (options.refImages ?? []).slice(0, 9);
@@ -667,8 +692,12 @@ export function buildTelaShotVideoRequest(
     options.loras,
     quality
   );
-  const spark = options.spark ?? 'on';
-  const crf = options.crf ?? (quality === 'draft' ? 23 : 12);
+  // Cinema disables Spark sparse attention for 100% dense skin/hair detail fidelity
+  const spark = options.spark ?? (quality === 'cinema' ? 'off' : 'on');
+  const crf = options.crf ?? (quality === 'draft' ? 23 : quality === 'cinema' ? 10 : 12);
+  const postFinish: TelaPostFinish =
+    options.postFinish ??
+    (quality === 'draft' ? 'none' : quality === 'cinema' ? 'cinema' : 'natural');
   const explicitUpscaler = options.upscaler?.trim() || '';
 
   // Resolve 2-stage 3D latent upscaler (disabled in `draft` for maximum preview speed)
@@ -690,19 +719,28 @@ export function buildTelaShotVideoRequest(
       DEFAULT_LATENT_UPSCALERS
     );
     if (upFile) {
-      const s1 = Math.ceil(recipe.steps / 2);
+      // Allocate ~60-67% of steps to Stage 1 structure/motion and ~33-40% to Stage 2 high-res
+      // low-noise skin/hair refinement (e.g. 10 -> 6+4, 18 -> 12+6, 8 -> 5+3, 6 -> 4+2).
+      const s1 =
+        recipe.steps === 10
+          ? 6
+          : recipe.steps === 18
+            ? 12
+            : Math.min(recipe.steps - 2, Math.max(3, Math.round(recipe.steps * 0.65)));
       const s2 = recipe.steps - s1;
       // Match ComfyUI V78 (>10s) & V80 (FL2VA) memory-safe 1536x864 Stage-2 target
       const stage2Size =
         durationSec > 10 || workflowId === 'V80' ? '1536x864' : '1920x1088';
-      // Keep Stage 1 100% dense via top-level spark-warmup=1.0 so subject count and spatial
-      // trajectories lock cleanly without sparse-attention ghosting, while Stage 2 uses 0.35.
-      latentUpscaler = `${upFile}:${s1}+${s2}:size=${stage2Size}:spark-warmup=0.35`;
+      // Stage 2 uses 0-history stochastic `euler_ancestral` (1 NFE/step, blended-window safe)
+      // to turn flat/over-sharpened ODE transitions into organic skin pores & airy hair strands.
+      const stage2SparkPart = spark === 'on' ? ':spark-warmup=0.75' : '';
+      latentUpscaler = `${upFile}:${s1}+${s2}:sampler=euler_ancestral:size=${stage2Size}${stage2SparkPart}`;
       autoTwoStage = true;
     }
   }
 
-  // Draft uses spark-warmup=0 (immediate sparse attention from step 0) for fastest previews
+  // Draft uses spark-warmup=0 (immediate sparse attention from step 0) for fastest previews;
+  // 1080p keeps Stage 1 100% dense (spark-warmup=1.0) and Stage 2 at 0.75; cinema uses spark=off.
   const sparkWarmup =
     options.sparkWarmup ?? (quality === 'draft' ? 0 : autoTwoStage ? 1.0 : 0.5);
 
@@ -716,7 +754,7 @@ export function buildTelaShotVideoRequest(
         : '1280x736';
   const size = options.size ?? defaultStage1Size;
 
-  // Normalize 2-stage 1080p renders to exact 16:9 1920x1080; draft is already exact 16:9 512x288
+  // Normalize 2-stage 1080p/cinema renders to exact 16:9 1920x1080; draft is already exact 16:9 512x288
   const outputSize =
     options.outputSize !== undefined
       ? options.outputSize
@@ -726,11 +764,11 @@ export function buildTelaShotVideoRequest(
           ? '1920x1080'
           : null;
 
-  // 1080p preset uses ComfyUI-aligned Beta(0.6, 0.6) + Flow-Shift sigma knots when no
+  // 1080p & cinema presets use ComfyUI-aligned Beta(0.6, 0.6) + Flow-Shift sigma knots when no
   // specialized LoRA knots (e.g. Pika) are prescribed.
   const effectiveKnots =
     recipe.knots ??
-    (quality === '1080p' && recipe.steps >= 6
+    ((quality === '1080p' || quality === 'cinema') && recipe.steps >= 6
       ? computeComfyBetaKnots(recipe.steps, parseShiftVideo(recipe.shift))
       : null);
 
@@ -751,6 +789,10 @@ export function buildTelaShotVideoRequest(
 
   if (outputSize) {
     payload['output-size'] = outputSize;
+  }
+
+  if (postFinish !== 'none') {
+    payload['post-finish'] = postFinish;
   }
 
   if (effectiveKnots) {
@@ -830,6 +872,7 @@ export function buildTelaShotVideoRequest(
     cfg: recipe.cfg,
     size,
     outputSize,
+    postFinish,
     latentUpscaler,
     normalizedPrompt,
     durationSec,

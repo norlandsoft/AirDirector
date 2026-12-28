@@ -264,7 +264,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(masterReq.payload.knots, masterReq.knots);
     assert.equal(masterReq.payload.steps, undefined);
 
-    // RelayVSR 4K upscale leaves output-size unset so 4K isn't downscaled to 1080p
+    // enable4kUpscale defers RelayVSR to Pass 2 (avoids Tela v0.6.1 bug #573/#577) and is off in draft
     const upscaleReq = buildTelaShotVideoRequest({
       mode: 'ingredients',
       quality: 'master',
@@ -274,10 +274,24 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
       seed: 33,
       refImages: [{ fileName: 'hero.png', mimeType: 'image/png', data: imgBuf }],
       availableLoras: ['minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'],
+      availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
     });
-    assert.equal(upscaleReq.payload.upscaler, 'relayvsr');
-    assert.equal(upscaleReq.outputSize, null);
-    assert.equal(upscaleReq.payload['output-size'], undefined);
+    assert.equal(upscaleReq.wants4kUpscale, true);
+    assert.equal(upscaleReq.payload.upscaler, undefined);
+    assert.equal(upscaleReq.outputSize, '1920x1080');
+
+    const draftWith4kFlag = buildTelaShotVideoRequest({
+      mode: 'ingredients',
+      quality: 'draft',
+      enable4kUpscale: true,
+      prompt: '极速不应触发4K',
+      durationSec: 5,
+      seed: 34,
+      refImages: [{ fileName: 'hero.png', mimeType: 'image/png', data: imgBuf }],
+      availableLoras: ['minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors'],
+    });
+    assert.equal(draftWith4kFlag.wants4kUpscale, false);
+    assert.equal(draftWith4kFlag.payload.upscaler, undefined);
   });
 });
 

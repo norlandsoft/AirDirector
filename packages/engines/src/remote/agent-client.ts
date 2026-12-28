@@ -726,15 +726,23 @@ export class AgentClient {
   }
 
   async upscaleTelaVideo(
-    inputPath: string,
+    input: string | { inputPath?: string; jobId?: string; upscaler?: string },
     upscaler = 'relayvsr'
   ): Promise<{ ok: boolean; jobId: string; path: string; bytes: number }> {
+    const payload =
+      typeof input === 'string'
+        ? { inputPath: input, upscaler }
+        : {
+            inputPath: input.inputPath ?? '',
+            jobId: input.jobId ?? '',
+            upscaler: input.upscaler ?? upscaler,
+          };
     const res = await this.request(
       '/api/tela/upscale',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ inputPath, upscaler }),
+        body: JSON.stringify(payload),
       },
       930_000
     );

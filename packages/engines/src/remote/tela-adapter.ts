@@ -162,6 +162,7 @@ export interface BuildTelaShotVideoRequestOptions {
 export interface BuiltTelaShotVideoRequest {
   workflowId: 'V78' | 'V80';
   quality: TelaQualityPreset;
+  wants4kUpscale: boolean;
   model: string;
   loras: string[];
   sampler: string;
@@ -663,8 +664,13 @@ export function buildTelaShotVideoRequest(
   );
   const spark = options.spark ?? 'on';
   const crf = options.crf ?? (quality === 'draft' ? 18 : 12);
-  const explicitUpscaler =
-    options.upscaler?.trim() || (options.enable4kUpscale ? 'relayvsr' : '');
+  // Upstream Tela v0.6.0/v0.6.1 has a streaming SpillFrameSink bug (#573/#577) where chained
+  // single-call `--upscaler relayvsr` aborts with `checked_rgb_bytes: dimensions must be positive`
+  // after finishing the base render. Therefore `enable4kUpscale` is NEVER sent inline; the caller
+  // runs Pass 1 cleanly (producing 1080p) and executes Pass 2 standalone RelayVSR via Agent CLI
+  // (degrading safely to 1080p on error). Draft mode always disables 4K upscale.
+  const wants4kUpscale = Boolean(options.enable4kUpscale) && quality !== 'draft';
+  const explicitUpscaler = options.upscaler?.trim() || '';
 
   // Resolve 2-stage 3D latent upscaler (disabled in `draft` for 3x-5x speed)
   let latentUpscaler: string | null = null;
@@ -818,6 +824,7 @@ export function buildTelaShotVideoRequest(
   return {
     workflowId,
     quality,
+    wants4kUpscale,
     model,
     loras: recipe.loras,
     sampler: recipe.sampler,

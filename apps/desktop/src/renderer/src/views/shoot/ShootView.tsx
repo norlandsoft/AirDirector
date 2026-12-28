@@ -442,7 +442,9 @@ export function ShootView(): React.JSX.Element {
         shotId: targetShotId,
         workstationId: selectedWorkstationId || undefined,
         engine,
-        ...(engine === 'tela' ? { telaQuality, enable4kUpscale } : {}),
+        ...(engine === 'tela'
+          ? { telaQuality, enable4kUpscale: telaQuality !== 'draft' && enable4kUpscale }
+          : {}),
       });
       const st = useAppStore.getState();
       const currentActiveId = st.selectedShotId ?? st.shots[0]?.id ?? null;

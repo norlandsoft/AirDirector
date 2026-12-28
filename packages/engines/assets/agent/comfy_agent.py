@@ -1302,23 +1302,49 @@ class TelaManager:
         finally:
             self.gate.leave_exclusive()
 
-    def upscale_video_cli(self, input_path: str, upscaler: str = "relayvsr") -> dict:
+    def upscale_video_cli(
+        self,
+        input_path: str = "",
+        upscaler: str = "relayvsr",
+        job_id: str = "",
+    ) -> dict:
         binary = self.detect_binary()
         if not binary:
             raise HttpError(404, "tela_not_installed", "未找到 tela 可执行文件")
-        rp = os.path.realpath(str(input_path or ""))
-        allowed_bases = [os.path.realpath(self.refs_dir), os.path.realpath(self.archive_dir)]
-        if not any(rp.startswith(b + os.sep) for b in allowed_bases) or not os.path.isfile(rp):
-            raise HttpError(403, "path_denied", "待放大视频不在允许缓存/归档目录内")
+
+        work_dir = os.path.join(self._tmp_base(), "tela-work")
+        resolved_input = ""
+        if job_id and SAFE_JOB_ID_RE.fullmatch(job_id.strip()):
+            jid = job_id.strip()
+            for base_dir in (work_dir, self.archive_dir):
+                cand = os.path.join(base_dir, f"{jid}.mp4")
+                if os.path.isfile(cand):
+                    resolved_input = os.path.realpath(cand)
+                    break
+        if not resolved_input and input_path:
+            rp = os.path.realpath(str(input_path))
+            allowed_bases = [
+                os.path.realpath(self.refs_dir),
+                os.path.realpath(self.archive_dir),
+                os.path.realpath(work_dir),
+            ]
+            if any(rp.startswith(b + os.sep) for b in allowed_bases) and os.path.isfile(rp):
+                resolved_input = rp
+
+        if not resolved_input:
+            raise HttpError(403, "path_denied", "待放大视频不存在或不在允许缓存/归档目录内")
+
         clean_up = re.sub(r"[^A-Za-z0-9._:/-]", "", (upscaler or "relayvsr").strip()) or "relayvsr"
         out_id = f"up_{int(time.time())}_{secrets.token_hex(4)}"
         out_path = os.path.join(self.archive_dir, f"{out_id}.mp4")
         launch = self.build_launch(binary)
+        # Standalone second-pass RelayVSR (`-i <input.mp4> --upscaler <name> -o <out.mp4>`)
+        # avoids upstream Tela v0.6.1 chained SpillFrameSink bug #573/#577.
         argv = [
             binary, "render",
             "--models", launch["modelsDir"],
+            "-i", resolved_input,
             "--upscaler", clean_up,
-            "--from", rp,
             "-o", out_path,
         ]
         self.gate.enter_exclusive()
@@ -3296,8 +3322,9 @@ def route_tela_upscale(app: App, handler: "AgentHandler", params: dict):
     except ValueError:
         raise HttpError(400, "bad_request", "请求体必须是合法 JSON")
     input_path = str(body.get("inputPath") or "")
+    job_id = str(body.get("jobId") or "")
     upscaler = str(body.get("upscaler") or "relayvsr")
-    return app.tm.upscale_video_cli(input_path, upscaler)
+    return app.tm.upscale_video_cli(input_path=input_path, upscaler=upscaler, job_id=job_id)
 
 
 def route_files_list(app: App, handler: "AgentHandler", params: dict):

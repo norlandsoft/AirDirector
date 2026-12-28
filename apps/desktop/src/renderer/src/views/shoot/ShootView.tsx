@@ -629,9 +629,14 @@ export function ShootView(): React.JSX.Element {
 
   const handleEngineChange = async (nextEngine: ShootEngine): Promise<void> => {
     if (!activeShot || !window.airDirector || nextEngine === engine) return;
+    const targetShotId = activeShot.id;
     setSavingEngine(true);
     try {
-      await window.airDirector.updateShotBrief(activeShot.id, { engine: nextEngine });
+      await window.airDirector.updateShotBrief(targetShotId, { engine: nextEngine });
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const clean = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
+      setShootErrorByShotId((prev) => ({ ...prev, [targetShotId]: clean || raw }));
     } finally {
       setSavingEngine(false);
     }
@@ -639,9 +644,14 @@ export function ShootView(): React.JSX.Element {
 
   const handleTelaQualityChange = async (nextQuality: TelaQualityPreset): Promise<void> => {
     if (!activeShot || !window.airDirector || nextQuality === telaQuality) return;
+    const targetShotId = activeShot.id;
     setSavingEngine(true);
     try {
-      await window.airDirector.updateShotBrief(activeShot.id, { telaQuality: nextQuality });
+      await window.airDirector.updateShotBrief(targetShotId, { telaQuality: nextQuality });
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const clean = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
+      setShootErrorByShotId((prev) => ({ ...prev, [targetShotId]: clean || raw }));
     } finally {
       setSavingEngine(false);
     }

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   AudioWaveform,
   BookOpen,
+  Box,
   Check,
   Clock,
   FileText,
@@ -14,6 +15,7 @@ import {
   List,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -36,6 +38,8 @@ import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/Si
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
 import { toThumbUrl } from '../../utils/mediaUrl';
+import { BatchFrameReviewModal } from './BatchFrameReviewModal';
+import { SceneAnchorPackPanel } from './SceneAnchorPackPanel';
 import { SceneStorylinePanel } from './SceneStorylinePanel';
 
 type ProjectsViewMode = 'grid' | 'list';
@@ -188,6 +192,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     | null
   >(null);
   const [deleting, setDeleting] = useState(false);
+  const [batchReviewOpen, setBatchReviewOpen] = useState(false);
   const t = UI_MESSAGES[language].workbench;
 
   const preset = activeProject?.preset ?? 'film';
@@ -1068,6 +1073,21 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             </button>
             <button
               type="button"
+              onClick={() => setRightTab('stage')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
+                rightTab === 'stage'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Box className="h-3.5 w-3.5" />
+              <span>{isZh ? '白模 & 锚点' : '3D Stage'}</span>
+              {activeChapter?.storyline?.anchorPack?.lockedAt && (
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setRightTab('shots')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
                 rightTab === 'shots'
@@ -1090,11 +1110,20 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           </div>
 
           {activeChapter && (
-            <div className="hidden items-center gap-2 text-[11px] text-slate-400 sm:flex">
-              <span className="mono rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
+            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              <button
+                type="button"
+                disabled={chapterShots.length === 0}
+                onClick={() => setBatchReviewOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/15 px-2.5 py-1 text-[11px] font-medium text-blue-200 transition hover:bg-blue-500/25 disabled:opacity-40"
+              >
+                <Sparkles className="h-3 w-3 text-blue-400" />
+                <span>{isZh ? '双Seed首尾帧 & 审图台' : '2-Seed Frames & QA'}</span>
+              </button>
+              <span className="mono hidden rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300 sm:inline">
                 {activeChapterCode}
               </span>
-              <span className="max-w-[260px] truncate text-slate-300">
+              <span className="hidden max-w-[220px] truncate text-slate-300 md:inline">
                 {formatSceneDisplayTitle(activeChapter.title)}
               </span>
             </div>
@@ -1122,6 +1151,25 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             onChapterUpdated={(updated) => {
               setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
             }}
+          />
+        ) : rightTab === 'stage' ? (
+          <SceneAnchorPackPanel
+            projectId={activeProject.projectId}
+            chapter={activeChapter ?? chapters[0] ?? null}
+            displayCode={activeChapterCode}
+            displayTitle={
+              activeChapter
+                ? formatSceneDisplayTitle(activeChapter.title)
+                : isZh
+                  ? '全部镜头'
+                  : 'All Shots'
+            }
+            shots={chapterShots}
+            isZh={isZh}
+            onChapterUpdated={(updated) => {
+              setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
+            }}
+            onOpenBatchFrames={() => setBatchReviewOpen(true)}
           />
         ) : (
         /* M1.3: Storyboard Shot Sheet Grid (live from project.db) */
@@ -1597,6 +1645,26 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           </>
         )}
       </ModalDialog>
+
+      <BatchFrameReviewModal
+        open={batchReviewOpen}
+        projectId={activeProject.projectId}
+        chapter={activeChapter ?? chapters[0] ?? null}
+        displayCode={activeChapterCode}
+        shots={chapterShots}
+        isZh={isZh}
+        onClose={() => setBatchReviewOpen(false)}
+        onShotsChanged={async () => {
+          if (!window.airDirector) return;
+          const allShots = await window.airDirector.listAllShots();
+          setShots(allShots);
+        }}
+        onOpenShotEditor={(shotId) => {
+          const target = shots.find((s) => s.id === shotId);
+          if (target) handleOpenShotEditor(target.id, target.chapterId);
+        }}
+        onGoToShoot={() => setActiveRoute('shoot')}
+      />
     </div>
   );
 }

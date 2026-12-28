@@ -1,8 +1,8 @@
 # AirDirector 远程算力与双引擎设计文档（AutoDL RTX 5090 · ComfyUI + Tela）
 
-> **文档版本**：v1.1  
+> **文档版本**：v1.2  
 > **调研基线**：`/opt/AirFactory` 生产实测实现 + `sfumato-ai/tela`（v0.6.1 ABI v5） + `gjunyoung/tela-core` 控制面架构经验  
-> **对应架构基线**：[PRD.md](PRD.md)（v2.4） · [ARCHITECTURE.md](ARCHITECTURE.md)（v2.1）  
+> **对应架构基线**：[PRD.md](PRD.md)（v2.5） · [ARCHITECTURE.md](ARCHITECTURE.md)（v2.1）  
 > **目标算力规格**：AutoDL 远程 GPU 实例（NVIDIA RTX 5090 · 32 GB 显存 · Blackwell `sm_120`）  
 > **更新日期**：2026-12-28
 
@@ -261,6 +261,11 @@ packages/engines/
 │   └── scheduler/
 │       └── gpu-job-scheduler.ts     # gpu:<serverId> 互斥队列 + workflowShape 模型亲和度调度
 ```
+
+- **MiniMax-H3-Image（Tela Bridge `1.7.0` `/v1/images`）**：与视频共享同一 `libtela.so` 实例及常驻 Qwen3-VL 32B 文本编码器，使用 `minimax_h3_image_pruned_int8_convrot.safetensors`（6-step 蒸馏、`cfg=1.0`、`sampler=euler`、`shift=3/3`、`image-vae=auto`、`audio=none`），支持最多 9 张 `<Picture 1..9>` 参考图、2K（`1920×1080` ~2.3s）与原生 4K（`3840×2160` ~5.9s）无损 PNG 直出；4:3:3 三区定妆母版采用精确 1:1 槽位分辨率（左区 `1536×2160`、中右区 `1152×2160`）并对既有三区参考图自动裁切留白防压扁。
+- **FL2VA 短镜头原生 1080p 与 GPU 分相合批（Phase-Batching）**：
+  - `FL2VA (V80)` `<=8s` 短镜头 Stage 2 直出原生 `1920×1088 → 1920×1080`（5090 峰值 28.0 GiB），`>8s` 及 `Ref2VA >10s` 自动降载 `1536×864` 保稳定；
+  - 批产调度严格采用「本地 Blender 无头多机位白模（Phase A）→ Tela H3-Image 全场资产/空景/双 Seed 首尾帧批跑（Phase B）→ Gate 2 审图 → Tela FL2VA 全场 Draft 粗拍 → Gate 3 串播审片 → 一键批量升 1080p（Phase C）」，消除跨模型 21GB 权重的反复冷重载开销。
 
 ### 7.2 面向 `ARCHITECTURE.md` 的联动更新要点
 

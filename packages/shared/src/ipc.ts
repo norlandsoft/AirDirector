@@ -47,10 +47,13 @@ import type {
   ProjectScriptDoc,
   ProjectScriptDocInput,
   ProjectSummary,
+  SceneAnchorPack,
+  SceneBlenderCameraPlate,
   ShootGenerationProgress,
   ShootShotInput,
   ShootShotResult,
   ShotBriefMeta,
+  ShotFrameQaResult,
   ShotRecord,
   StoryboardImportPayload,
   StoryboardImportResult,
@@ -109,9 +112,12 @@ export const IPC_CHANNELS = {
   CHAPTER_REORDER: 'chapter:reorder',
   CHAPTER_UPDATE_CONTINUITY: 'chapter:updateContinuity',
   CHAPTER_UPDATE_STORYLINE: 'chapter:updateStoryline',
+  CHAPTER_UPDATE_ANCHOR_PACK: 'chapter:updateAnchorPack',
   STORYLINE_SAVE_SKETCH_PNG: 'storyline:saveSketchPng',
   STORYLINE_SAVE_BLENDER_SCRIPT: 'storyline:saveBlenderScript',
+  STORYLINE_RUN_BLENDER_MULTICAM: 'storyline:runBlenderMultiCam',
   STORYLINE_READ_TEXT_ASSET: 'storyline:readTextAsset',
+  FRAMES_RUN_QA: 'frames:runQa',
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
   SHOT_LIST_ALL: 'shot:listAll',
   SHOT_CREATE: 'shot:create',
@@ -236,6 +242,25 @@ export interface AirDirectorBridgeApi {
     chapterId: string,
     storyline: ChapterStorylineDoc | null
   ): Promise<ChapterRecord | null>;
+  updateChapterAnchorPack(
+    chapterId: string,
+    anchorPack: SceneAnchorPack
+  ): Promise<ChapterRecord | null>;
+  runSceneBlenderMultiCam(input: {
+    chapterId: string;
+    sceneTitle: string;
+    sceneDescription?: string;
+    pythonCode?: string;
+    cameraCount?: number;
+  }): Promise<{
+    blenderAvailable: boolean;
+    scriptRelPath: string;
+    blendRelPath?: string | null;
+    cameras: SceneBlenderCameraPlate[];
+    blenderError?: string | null;
+    chapter?: ChapterRecord | null;
+  }>;
+  runShotFrameQa(shotId: string): Promise<ShotFrameQaResult>;
   saveStorylineSketchPng(input: {
     base64Png: string;
     fileName: string;

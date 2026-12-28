@@ -143,13 +143,82 @@ export const ChapterStorylineBeatSchema = z.object({
 });
 export type ChapterStorylineBeat = z.infer<typeof ChapterStorylineBeatSchema>;
 
+export const ShotReferenceRoleSchema = z.enum([
+  'character',
+  'scene',
+  'prop',
+  'style',
+  'camera',
+]);
+export type ShotReferenceRole = z.infer<typeof ShotReferenceRoleSchema>;
+
+export const ShotReferenceAssetSchema = z.object({
+  assetId: z.string().min(1).max(128),
+  source: z.enum(['local', 'global_link']),
+  sha256: z.string().min(16).max(128),
+  title: z.string().min(1).max(200),
+  relPath: PosixRelPathSchema,
+  role: ShotReferenceRoleSchema.default('character'),
+});
+export type ShotReferenceAsset = z.infer<typeof ShotReferenceAssetSchema>;
+
+export const SceneBlenderCameraRoleSchema = z.enum([
+  'master_wide',
+  'ots',
+  'closeup',
+  'reverse',
+  'detail',
+  'custom',
+]);
+export type SceneBlenderCameraRole = z.infer<typeof SceneBlenderCameraRoleSchema>;
+
+export const SceneBlenderCameraPlateSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  label: z.string().trim().min(1).max(120),
+  lensMm: z.string().trim().max(32).optional().default('35mm'),
+  role: SceneBlenderCameraRoleSchema.optional().default('custom'),
+  clayRelPath: PosixRelPathSchema.nullable().optional().default(null),
+  claySha256: z.string().trim().max(128).nullable().optional().default(null),
+  photorealRelPath: PosixRelPathSchema.nullable().optional().default(null),
+  photorealSha256: z.string().trim().max(128).nullable().optional().default(null),
+  photorealAssetId: z.string().trim().max(128).nullable().optional().default(null),
+  updatedAt: z.string().trim().max(64).optional().default(''),
+});
+export type SceneBlenderCameraPlate = z.infer<typeof SceneBlenderCameraPlateSchema>;
+
+export const SceneBlenderStageSchema = z.object({
+  scriptRelPath: PosixRelPathSchema.nullable().optional().default(null),
+  blendRelPath: PosixRelPathSchema.nullable().optional().default(null),
+  masterCameraId: z.string().trim().max(64).optional().default('CAM_01_WIDE'),
+  cameras: z.array(SceneBlenderCameraPlateSchema).max(16).optional().default([]),
+  updatedAt: z.string().trim().max(64).optional().default(''),
+});
+export type SceneBlenderStage = z.infer<typeof SceneBlenderStageSchema>;
+
+export const DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX =
+  '35mm 电影胶片实拍质感，自然真实肤质毛孔与柔和微柔光学过渡，克制电影光比与自然胶片颗粒，无磨皮无塑料感';
+
+export const SceneAnchorPackSchema = z.object({
+  defaultReferences: z.array(ShotReferenceAssetSchema).max(12).optional().default([]),
+  opticalStyleSuffix: z
+    .string()
+    .trim()
+    .max(1000)
+    .optional()
+    .default(DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX),
+  blenderStage: SceneBlenderStageSchema.optional(),
+  lockedAt: z.string().trim().max(64).nullable().optional().default(null),
+});
+export type SceneAnchorPack = z.infer<typeof SceneAnchorPackSchema>;
+
 export const ChapterStorylineDocSchema = z.object({
   version: z.literal('1.0').default('1.0'),
   headline: z.string().trim().min(1).max(200),
   synopsis: z.string().trim().max(3000).optional().default(''),
   moodArc: z.array(z.string().trim().min(1).max(64)).max(12).optional().default([]),
   visualTone: z.string().trim().max(800).optional().default(''),
-  beats: z.array(ChapterStorylineBeatSchema).min(1).max(24),
+  beats: z.array(ChapterStorylineBeatSchema).max(24).optional().default([]),
+  anchorPack: SceneAnchorPackSchema.optional(),
   generatedByAgent: z.string().trim().max(64).optional().default(''),
   generatedAt: z.string().trim().max(64).optional().default(''),
 });
@@ -187,24 +256,48 @@ export function resolveShotShootMode(brief?: ShotBriefMeta | null): ShootMode {
   return 'ingredients';
 }
 
-export const ShotReferenceRoleSchema = z.enum([
-  'character',
-  'scene',
-  'prop',
-  'style',
-  'camera',
-]);
-export type ShotReferenceRole = z.infer<typeof ShotReferenceRoleSchema>;
+export const ShotFrameRouteSchema = z.enum(['start_only', 'start_end', 'ingredients']);
+export type ShotFrameRoute = z.infer<typeof ShotFrameRouteSchema>;
 
-export const ShotReferenceAssetSchema = z.object({
-  assetId: z.string().min(1).max(128),
-  source: z.enum(['local', 'global_link']),
-  sha256: z.string().min(16).max(128),
-  title: z.string().min(1).max(200),
+export const ShotFrameCandidateSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  slot: z.enum(['start', 'end']),
   relPath: PosixRelPathSchema,
-  role: ShotReferenceRoleSchema.default('character'),
+  source: z.enum(['local', 'global_link']).optional().default('local'),
+  sha256: z.string().trim().max(128).optional().default(''),
+  seed: z.number().int().nonnegative(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  engine: z.enum(['tela', 'comfyui']).optional().default('tela'),
+  createdAt: z.string().trim().max(64).optional().default(''),
 });
-export type ShotReferenceAsset = z.infer<typeof ShotReferenceAssetSchema>;
+export type ShotFrameCandidate = z.infer<typeof ShotFrameCandidateSchema>;
+
+export const ShotFrameQaResultSchema = z.object({
+  checkedAt: z.string().trim().max(64),
+  overall: z.enum(['pass', 'warn', 'fail']),
+  startWidth: z.number().int().nonnegative().optional(),
+  startHeight: z.number().int().nonnegative().optional(),
+  endWidth: z.number().int().nonnegative().optional(),
+  endHeight: z.number().int().nonnegative().optional(),
+  startResolutionOk: z.boolean().optional(),
+  endResolutionOk: z.boolean().optional(),
+  bgColorDrift: z.number().min(0).max(100).nullable().optional(),
+  motionDelta: z.number().min(0).max(100).nullable().optional(),
+  faceCountStart: z.number().int().nonnegative().nullable().optional(),
+  faceCountEnd: z.number().int().nonnegative().nullable().optional(),
+  warnings: z.array(z.string().max(240)).max(12).optional().default([]),
+});
+export type ShotFrameQaResult = z.infer<typeof ShotFrameQaResultSchema>;
+
+export const ShotFrameReviewStatusSchema = z.enum([
+  'none',
+  'start_candidates',
+  'start_approved',
+  'end_candidates',
+  'frames_approved',
+]);
+export type ShotFrameReviewStatus = z.infer<typeof ShotFrameReviewStatusSchema>;
 
 export const TelaQualityPresetSchema = z.preprocess(
   (val) => (val === 'standard' || val === 'master' || val === 'cinema' ? '1080p' : val),
@@ -234,6 +327,14 @@ export const ShotBriefSchema = z.object({
   startFrameSource: z.enum(['local', 'global_link']).optional(),
   endFrameRelPath: PosixRelPathSchema.nullable().optional(),
   endFrameSource: z.enum(['local', 'global_link']).optional(),
+  cameraPlateId: z.string().trim().max(64).nullable().optional(),
+  frameRoute: ShotFrameRouteSchema.optional(),
+  inheritPrevFrame: z.boolean().optional(),
+  startFramePrompt: z.string().max(4000).optional(),
+  endFramePrompt: z.string().max(4000).optional(),
+  frameCandidates: z.array(ShotFrameCandidateSchema).max(16).optional(),
+  frameReviewStatus: ShotFrameReviewStatusSchema.optional(),
+  frameQa: ShotFrameQaResultSchema.nullable().optional(),
   referenceAssets: z.array(ShotReferenceAssetSchema).max(16).optional(),
   shootMode: ShootModeSchema.optional(),
   engine: z.enum(['auto', 'minimax-h3', 'tela', 'comfyui']).optional(),

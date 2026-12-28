@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import {
   ChapterStorylineDocSchema,
+  SceneAnchorPackSchema,
   sanitizeStorylineSvg,
   type AssetCategory,
   type AssetIntegrityState,
@@ -13,6 +14,7 @@ import {
   type GlobalAssetRecord,
   type LinkRecord,
   type ProjectAssetCategory,
+  type SceneAnchorPack,
   type ShotBriefMeta,
   type ShotRecord,
   type ShotStatus,
@@ -457,6 +459,18 @@ export class ProjectDB {
             sketchSvg: beat.sketchSvg ? sanitizeStorylineSvg(beat.sketchSvg) : '',
           };
         });
+        if (parsed.anchorPack) {
+          for (const ref of parsed.anchorPack.defaultReferences) {
+            RelativePathGuard.assertValidRelPath(ref.relPath);
+          }
+          const stage = parsed.anchorPack.blenderStage;
+          if (stage?.scriptRelPath) RelativePathGuard.assertValidRelPath(stage.scriptRelPath);
+          if (stage?.blendRelPath) RelativePathGuard.assertValidRelPath(stage.blendRelPath);
+          for (const cam of stage?.cameras ?? []) {
+            if (cam.clayRelPath) RelativePathGuard.assertValidRelPath(cam.clayRelPath);
+            if (cam.photorealRelPath) RelativePathGuard.assertValidRelPath(cam.photorealRelPath);
+          }
+        }
         serialized = JSON.stringify({
           ...parsed,
           beats: sanitizedBeats,
@@ -467,6 +481,51 @@ export class ProjectDB {
       this.db
         .prepare('UPDATE chapters SET storyline_json = ?, updated_at = ? WHERE id = ?')
         .run(serialized, now, chapterId);
+      return this.listChapters().find((c) => c.id === chapterId) ?? null;
+    });
+  }
+
+  async updateChapterAnchorPack(
+    chapterId: string,
+    anchorPack: SceneAnchorPack
+  ): Promise<ChapterRecord | null> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.db
+        .prepare('SELECT id, title, storyline_json FROM chapters WHERE id = ?')
+        .get(chapterId) as { id: string; title: string; storyline_json?: string } | undefined;
+      if (!existing) return null;
+
+      const parsedPack = SceneAnchorPackSchema.parse(anchorPack);
+      for (const ref of parsedPack.defaultReferences) {
+        RelativePathGuard.assertValidRelPath(ref.relPath);
+      }
+      if (parsedPack.blenderStage?.scriptRelPath) {
+        RelativePathGuard.assertValidRelPath(parsedPack.blenderStage.scriptRelPath);
+      }
+      if (parsedPack.blenderStage?.blendRelPath) {
+        RelativePathGuard.assertValidRelPath(parsedPack.blenderStage.blendRelPath);
+      }
+      for (const cam of parsedPack.blenderStage?.cameras ?? []) {
+        if (cam.clayRelPath) RelativePathGuard.assertValidRelPath(cam.clayRelPath);
+        if (cam.photorealRelPath) RelativePathGuard.assertValidRelPath(cam.photorealRelPath);
+      }
+
+      const currentStoryline = this.parseChapterStoryline(existing.storyline_json);
+      const nextDoc = ChapterStorylineDocSchema.parse(
+        currentStoryline
+          ? { ...currentStoryline, anchorPack: parsedPack }
+          : {
+              version: '1.0',
+              headline: String(existing.title || '场景锚点包'),
+              beats: [],
+              anchorPack: parsedPack,
+            }
+      );
+
+      const now = new Date().toISOString();
+      this.db
+        .prepare('UPDATE chapters SET storyline_json = ?, updated_at = ? WHERE id = ?')
+        .run(JSON.stringify(nextDoc), now, chapterId);
       return this.listChapters().find((c) => c.id === chapterId) ?? null;
     });
   }

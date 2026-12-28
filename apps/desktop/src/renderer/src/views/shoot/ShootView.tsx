@@ -50,6 +50,7 @@ import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
 import { toThumbUrl } from '../../utils/mediaUrl';
+import { SequenceReviewModal } from './SequenceReviewModal';
 
 type QueueFilter = 'all' | 'pending' | 'review' | 'approved';
 type ShootEngine = 'comfyui' | 'tela';
@@ -222,6 +223,7 @@ export function ShootView(): React.JSX.Element {
   };
   const [pendingDeleteTake, setPendingDeleteTake] = useState<TakeRecord | null>(null);
   const [deletingTakeId, setDeletingTakeId] = useState<string | null>(null);
+  const [sequenceReviewOpen, setSequenceReviewOpen] = useState(false);
   const [downloadingTake, setDownloadingTake] = useState(false);
   const [downloadToast, setDownloadToast] = useState<{ tone: 'ok' | 'err'; text: string } | null>(
     null
@@ -714,10 +716,16 @@ export function ShootView(): React.JSX.Element {
         title={isZh ? '拍摄' : 'Shoot'}
         subtitle={activeShotSubtitle}
         actions={
-          <HeroActionButton onClick={() => setActiveRoute('shot-studio')}>
-            <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
-            <span>{isZh ? '镜头精修对比台' : 'Shot Studio'}</span>
-          </HeroActionButton>
+          <div className="flex items-center gap-2">
+            <HeroActionButton onClick={() => setSequenceReviewOpen(true)}>
+              <Play className="h-3.5 w-3.5 text-emerald-400" />
+              <span>{isZh ? '整场批拍 & 串播审片' : 'Batch Shoot & Review'}</span>
+            </HeroActionButton>
+            <HeroActionButton onClick={() => setActiveRoute('shot-studio')}>
+              <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
+              <span>{isZh ? '镜头精修对比台' : 'Shot Studio'}</span>
+            </HeroActionButton>
+          </div>
         }
       />
 
@@ -1711,6 +1719,35 @@ export function ShootView(): React.JSX.Element {
           </div>
         )}
       </ModalDialog>
+
+      {activeProject && (
+        <SequenceReviewModal
+          open={sequenceReviewOpen}
+          projectId={activeProject.projectId}
+          chapter={chapters.find((c) => c.id === (activeShot?.chapterId ?? selectedChapterId)) ?? chapters[0] ?? null}
+          shots={
+            activeShot?.chapterId || selectedChapterId
+              ? shots.filter((s) => s.chapterId === (activeShot?.chapterId ?? selectedChapterId))
+              : shots
+          }
+          workstationId={selectedWorkstationId || undefined}
+          isZh={isZh}
+          onClose={() => setSequenceReviewOpen(false)}
+          onRefresh={async () => {
+            if (!window.airDirector) return;
+            const allShots = await window.airDirector.listAllShots();
+            setShots(allShots);
+          }}
+          onOpenShotEditor={(shotId) => {
+            const target = shots.find((s) => s.id === shotId);
+            if (target) {
+              setSelectedChapterId(target.chapterId);
+              setSelectedShotId(target.id);
+              setActiveRoute('shot-editor');
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

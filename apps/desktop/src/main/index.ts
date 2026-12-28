@@ -25,6 +25,7 @@ import {
   CommitSplitUnitsInputSchema,
   CreateProjectInputSchema,
   CreateScriptUnitInputSchema,
+  DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
   GenerateAssetImg2ImgInputSchema,
   GlobalAssetCategorySchema,
   IPC_CHANNELS,
@@ -40,6 +41,7 @@ import {
   PromoteProjectAssetInputSchema,
   SaveScriptIndexPatchSchema,
   SaveUnitContentInputSchema,
+  SceneAnchorPackSchema,
   SetAgentCliSecretInputSchema,
   SetWorkspaceDirInputSchema,
   ShootShotInputSchema,
@@ -58,6 +60,7 @@ import {
   type AgentCliProvider,
   type AppVersionInfo,
   type AssetGenerationProgress,
+  type SceneBlenderCameraPlate,
   type DisplaySettings,
   type GenerateAssetImg2ImgResult,
   type LocalHostTelemetry,
@@ -85,8 +88,10 @@ import {
   GlobalTaskRegistry,
   GpuJobScheduler,
   TelaEngineAdapter,
+  analyzeShotFramePairQa,
   balanceTakeAudioFile,
   buildA01Upscale4kWorkflow,
+  buildDefaultSceneMultiCamBpyScript,
   buildDshRuntimePatchYaml,
   buildG02Img2ImgWorkflow,
   buildShotVideoWorkflow,
@@ -108,6 +113,7 @@ import {
   resolveCliExecutable,
   resolveComfyBundleDir,
   rewriteH3PromptForExpandedSheets,
+  runBlenderMultiCamStage,
   splitPortraitSheet4kZones,
   stitchPortraitSheet4k,
   syncWorkstationResources,
@@ -959,6 +965,226 @@ function registerIpcHandlers(): void {
       return updated;
     }
   );
+
+  ipcMain.handle(
+    IPC_CHANNELS.CHAPTER_UPDATE_ANCHOR_PACK,
+    async (_event, chapterId: unknown, rawPack: unknown) => {
+      if (!activeProjectDb || !activeProjectId) {
+        throw new Error('No active project.');
+      }
+      if (typeof chapterId !== 'string' || !chapterId.trim()) {
+        throw new Error('chapterId is required.');
+      }
+      const parsedPack = SceneAnchorPackSchema.parse(rawPack);
+      const updated = await activeProjectDb.updateChapterAnchorPack(chapterId, parsedPack);
+      if (updated) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return updated;
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.STORYLINE_RUN_BLENDER_MULTICAM,
+    async (_event, rawInput: unknown) => {
+      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+        throw new Error('请先打开一个项目后再生成场景多机位 Blender 白模。');
+      }
+      const payload = (rawInput ?? {}) as {
+        chapterId?: unknown;
+        sceneTitle?: unknown;
+        sceneDescription?: unknown;
+        pythonCode?: unknown;
+      };
+      const chapterId = typeof payload.chapterId === 'string' ? payload.chapterId.trim() : '';
+      if (!chapterId) {
+        throw new Error('chapterId 不能为空');
+      }
+      const chapter = activeProjectDb.listChapters().find((c) => c.id === chapterId);
+      if (!chapter) {
+        throw new Error('未找到对应场次章节');
+      }
+      const sceneTitle =
+        typeof payload.sceneTitle === 'string' && payload.sceneTitle.trim()
+          ? payload.sceneTitle.trim()
+          : chapter.title;
+      const sceneDescription =
+        typeof payload.sceneDescription === 'string' ? payload.sceneDescription.trim() : '';
+      const rawCustomPy =
+        typeof payload.pythonCode === 'string' && payload.pythonCode.trim()
+          ? extractBlenderPythonScript(payload.pythonCode) ?? payload.pythonCode.trim()
+          : '';
+      const pythonCode =
+        rawCustomPy ||
+        buildDefaultSceneMultiCamBpyScript({
+          sceneTitle,
+          sceneDescription: sceneDescription || chapter.continuityNote,
+        });
+
+      const slug = chapter.code.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase() || 'scene';
+      const scriptAsset = await saveGeneratedProjectAsset(
+        activeProjectRoot,
+        activeProjectDb,
+        'concept_drafts',
+        {
+          data: Buffer.from(pythonCode, 'utf8'),
+          fileName: `${slug}_multicam_stage.py`,
+          title: `${chapter.code} ${sceneTitle} · Blender 多机位白模脚本`,
+          tags: ['blender白模', '多机位白模', 'bpy', chapter.code.toLowerCase()],
+          metadata: {
+            generator: rawCustomPy ? 'agent-cli:blender-multicam' : 'airdirector:blender-multicam',
+            conceptRole: 'scene_sketch',
+            chapterId,
+          },
+        }
+      );
+
+      const blenderBin = findLocalBlenderExecutable();
+      const blenderAvailable = Boolean(blenderBin);
+      let blendRelPath: string | null = null;
+      let blenderError: string | null = null;
+      const nowIso = new Date().toISOString();
+      const prevPack = chapter.storyline?.anchorPack;
+      const prevCams = prevPack?.blenderStage?.cameras ?? [];
+      const nextCameras: SceneBlenderCameraPlate[] = [];
+
+      if (blenderBin) {
+        try {
+          const rendered = await runBlenderMultiCamStage({
+            blenderBin,
+            pythonCode,
+            timeoutMs: 120_000,
+          });
+          if (rendered.blendBuffer && rendered.blendBuffer.length > 0) {
+            const blendAsset = await saveGeneratedProjectAsset(
+              activeProjectRoot,
+              activeProjectDb,
+              'concept_drafts',
+              {
+                data: rendered.blendBuffer,
+                fileName: `${slug}_multicam_stage.blend`,
+                title: `${chapter.code} ${sceneTitle} · Blender 场景工程`,
+                tags: ['blender白模', '多机位白模', 'blend', chapter.code.toLowerCase()],
+                metadata: {
+                  generator: 'blender:multicam-cli',
+                  chapterId,
+                },
+              }
+            );
+            blendRelPath = blendAsset.relPath;
+          }
+          for (const cam of rendered.cameras) {
+            const savedCam = await saveGeneratedProjectAsset(
+              activeProjectRoot,
+              activeProjectDb,
+              'concept_drafts',
+              {
+                data: cam.pngBuffer,
+                fileName: `${slug}_${cam.id.toLowerCase()}_clay.png`,
+                title: `${chapter.code} · ${cam.label} 白模`,
+                tags: ['blender白模', '多机位白模', '机位白模', chapter.code.toLowerCase()],
+                metadata: {
+                  generator: 'blender:multicam-cli',
+                  chapterId,
+                  cameraId: cam.id,
+                  lensMm: cam.lensMm,
+                  cameraRole: cam.role,
+                },
+              }
+            );
+            const savedAbs = RelativePathGuard.resolveInsideProject(
+              activeProjectRoot,
+              savedCam.relPath
+            );
+            void thumbnailService.ensureThumbnail(savedAbs, savedCam.sha256).catch(() => {});
+            const prevMatch = prevCams.find((p) => p.id === cam.id);
+            nextCameras.push({
+              id: cam.id,
+              label: cam.label,
+              lensMm: cam.lensMm,
+              role: cam.role,
+              clayRelPath: savedCam.relPath,
+              claySha256: savedCam.sha256,
+              photorealRelPath: prevMatch?.photorealRelPath ?? null,
+              photorealSha256: prevMatch?.photorealSha256 ?? null,
+              photorealAssetId: prevMatch?.photorealAssetId ?? null,
+              updatedAt: nowIso,
+            });
+          }
+        } catch (err) {
+          blenderError = err instanceof Error ? err.message : String(err);
+        }
+      } else {
+        blenderError =
+          '本机未检测到 Blender（支持 /Applications/Blender.app 或 Homebrew blender）。已保存多机位 .py 脚本，安装 Blender 后点击重渲即可秒出全部机位白模。';
+      }
+
+      const masterCameraId =
+        nextCameras.find((c) => c.role === 'master_wide')?.id ??
+        nextCameras[0]?.id ??
+        prevPack?.blenderStage?.masterCameraId ??
+        'CAM_01_WIDE';
+
+      const updatedChapter = await activeProjectDb.updateChapterAnchorPack(chapterId, {
+        defaultReferences: prevPack?.defaultReferences ?? [],
+        opticalStyleSuffix:
+          prevPack?.opticalStyleSuffix ?? DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
+        lockedAt: prevPack?.lockedAt ?? null,
+        blenderStage: {
+          scriptRelPath: scriptAsset.relPath,
+          blendRelPath: blendRelPath ?? prevPack?.blenderStage?.blendRelPath ?? null,
+          masterCameraId,
+          cameras: nextCameras.length > 0 ? nextCameras : prevCams,
+          updatedAt: nowIso,
+        },
+      });
+      if (updatedChapter) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+
+      return {
+        blenderAvailable,
+        scriptRelPath: scriptAsset.relPath,
+        blendRelPath,
+        cameras: nextCameras.length > 0 ? nextCameras : prevCams,
+        blenderError,
+        chapter: updatedChapter,
+      };
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.FRAMES_RUN_QA, async (_event, rawShotId: unknown) => {
+    if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+      throw new Error('请先打开一个项目后再执行首尾帧质检。');
+    }
+    const shotId = typeof rawShotId === 'string' ? rawShotId.trim() : '';
+    if (!shotId) {
+      throw new Error('shotId 不能为空');
+    }
+    const shot = activeProjectDb.listAllShots().find((s) => s.id === shotId);
+    if (!shot) {
+      throw new Error('未找到对应镜头');
+    }
+    const resolveFrameAbs = (
+      relPath?: string | null,
+      source?: 'local' | 'global_link'
+    ): string | null => {
+      if (!relPath) return null;
+      try {
+        const root =
+          source === 'global_link' ? getWorkspaceLayout().libraryDir : activeProjectRoot!;
+        return RelativePathGuard.resolveInsideProject(root, relPath);
+      } catch {
+        return null;
+      }
+    };
+    const startPath = resolveFrameAbs(shot.brief?.startFrameRelPath, shot.brief?.startFrameSource);
+    const endPath = resolveFrameAbs(shot.brief?.endFrameRelPath, shot.brief?.endFrameSource);
+    const qa = await analyzeShotFramePairQa({ startPath, endPath });
+    await activeProjectDb.updateShotBrief(shotId, { frameQa: qa });
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    return qa;
+  });
 
   const findLocalBlenderExecutable = (): string | null => {
     const macCandidates = [

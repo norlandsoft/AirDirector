@@ -417,6 +417,46 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
         '01_brief/assets/concept_drafts/sc99_beat_01_clay.png'
       );
 
+      // Persist Scene Anchor Pack (Blender multi-cam stage + default refs + optical suffix)
+      const withPack = await db.updateChapterAnchorPack(ch.id, {
+        defaultReferences: [
+          {
+            assetId: 'pa-hero-1',
+            source: 'local',
+            sha256: 'a'.repeat(64),
+            title: '女主 4K 定妆母版',
+            relPath: '01_brief/assets/makeup/hero_sheet.jpg',
+            role: 'character',
+          },
+        ],
+        opticalStyleSuffix: '35mm film still, natural skin pores',
+        lockedAt: '2026-12-29T01:40:00.000Z',
+        blenderStage: {
+          scriptRelPath: '01_brief/assets/concept_drafts/sc99_multicam_stage.py',
+          blendRelPath: '01_brief/assets/concept_drafts/sc99_multicam_stage.blend',
+          masterCameraId: 'CAM_01_WIDE',
+          cameras: [
+            {
+              id: 'CAM_01_WIDE',
+              label: '主全景机位 (28mm)',
+              lensMm: '28mm',
+              role: 'master_wide',
+              clayRelPath: '01_brief/assets/concept_drafts/sc99_cam_01_wide_clay.png',
+              claySha256: 'b'.repeat(64),
+              photorealRelPath: '01_brief/assets/blank_scenes/sc99_cam_01_wide_set.png',
+              photorealSha256: 'c'.repeat(64),
+              photorealAssetId: 'pa-set-1',
+              updatedAt: '2026-12-29T01:40:00.000Z',
+            },
+          ],
+          updatedAt: '2026-12-29T01:40:00.000Z',
+        },
+      });
+      expect(withPack?.storyline?.anchorPack?.blenderStage?.cameras).toHaveLength(1);
+      expect(withPack?.storyline?.anchorPack?.defaultReferences[0]?.relPath).toBe(
+        '01_brief/assets/makeup/hero_sheet.jpg'
+      );
+
       // Clearing storyline
       const cleared = await db.updateChapterStoryline(ch.id, null);
       expect(cleared?.storyline).toBeNull();

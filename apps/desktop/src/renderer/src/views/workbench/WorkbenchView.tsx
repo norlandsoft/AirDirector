@@ -1107,6 +1107,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             projectTitle={activeProject.title}
             preset={preset}
             chapter={activeChapter ?? chapters[0] ?? null}
+            chapters={chapters}
             displayCode={activeChapterCode}
             displayTitle={
               activeChapter

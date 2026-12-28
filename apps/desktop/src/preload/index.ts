@@ -24,6 +24,12 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_UPDATE_CONTINUITY, chapterId, continuityNote),
   updateChapterStoryline: (chapterId, storyline) =>
     ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_UPDATE_STORYLINE, chapterId, storyline),
+  saveStorylineSketchPng: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STORYLINE_SAVE_SKETCH_PNG, input),
+  saveStorylineBlenderScript: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STORYLINE_SAVE_BLENDER_SCRIPT, input),
+  readStorylineTextAsset: (relPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.STORYLINE_READ_TEXT_ASSET, relPath),
   listShotsByChapter: (chapterId) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_BY_CHAPTER, chapterId),
   listAllShots: () => ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_ALL),

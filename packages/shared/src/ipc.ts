@@ -106,6 +106,9 @@ export const IPC_CHANNELS = {
   CHAPTER_REORDER: 'chapter:reorder',
   CHAPTER_UPDATE_CONTINUITY: 'chapter:updateContinuity',
   CHAPTER_UPDATE_STORYLINE: 'chapter:updateStoryline',
+  STORYLINE_SAVE_SKETCH_PNG: 'storyline:saveSketchPng',
+  STORYLINE_SAVE_BLENDER_SCRIPT: 'storyline:saveBlenderScript',
+  STORYLINE_READ_TEXT_ASSET: 'storyline:readTextAsset',
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
   SHOT_LIST_ALL: 'shot:listAll',
   SHOT_CREATE: 'shot:create',
@@ -228,6 +231,53 @@ export interface AirDirectorBridgeApi {
     chapterId: string,
     storyline: ChapterStorylineDoc | null
   ): Promise<ChapterRecord | null>;
+  saveStorylineSketchPng(input: {
+    base64Png: string;
+    fileName: string;
+    title: string;
+    tags?: string[];
+    conceptKey?: string;
+  }): Promise<{
+    assetId: string;
+    sha256: string;
+    relPath: string;
+    fileName: string;
+    title: string;
+  }>;
+  saveStorylineBlenderScript(input: {
+    pythonCode: string;
+    fileName: string;
+    title: string;
+    tags?: string[];
+    derivedFromSha256?: string;
+    derivedFromTitle?: string;
+    runLocalBlender?: boolean;
+  }): Promise<{
+    blenderAvailable: boolean;
+    scriptAsset: {
+      assetId: string;
+      sha256: string;
+      relPath: string;
+      fileName: string;
+      title: string;
+    };
+    blendAsset?: {
+      assetId: string;
+      sha256: string;
+      relPath: string;
+      fileName: string;
+      title: string;
+    } | null;
+    clayImageAsset?: {
+      assetId: string;
+      sha256: string;
+      relPath: string;
+      fileName: string;
+      title: string;
+    } | null;
+    blenderError?: string | null;
+  }>;
+  readStorylineTextAsset(relPath: string): Promise<string>;
   listShotsByChapter(chapterId: string): Promise<ShotRecord[]>;
   listAllShots(): Promise<ShotRecord[]>;
   createShot(input: {

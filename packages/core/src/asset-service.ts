@@ -56,6 +56,7 @@ const EXT_TO_MIME: Record<string, string> = {
   '.fbx': 'application/octet-stream',
   '.obj': 'text/plain',
   '.blend': 'application/x-blender',
+  '.py': 'text/x-python',
   '.md': 'text/markdown',
   '.txt': 'text/plain',
   '.json': 'application/json',

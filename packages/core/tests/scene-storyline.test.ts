@@ -3,10 +3,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  ChapterStorylineDocSchema,
   PROMPT_WORK_ITEM_CATALOG,
   PROMPT_WORK_ITEM_IDS,
+  buildBeat4kReferencePrompt,
+  buildBeatBlenderClayScriptPrompt,
+  buildBeatClayRenderPrompt,
   buildChapterStorylinePrompt,
+  buildStorylineBeatRefinePrompt,
+  extractBlenderPythonScript,
   parseChapterStorylineOutput,
+  parseStorylineBeatRefineOutput,
   sanitizeStorylineSvg,
 } from '@airdirector/shared';
 import { ProjectDB, createProjectScaffold } from '../src/index.js';
@@ -28,22 +35,36 @@ afterEach(() => {
   }
 });
 
-describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
-  it('registers storyboard_scene_storyline work item in prompt catalog', () => {
+describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay & 4K Derivation)', () => {
+  it('registers storyline sketch, single-beat refine, and Blender clay work items in prompt catalog', () => {
     expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_scene_storyline');
-    expect(PROMPT_WORK_ITEM_CATALOG.storyboard_scene_storyline.defaultTemplate).toContain(
+    expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_beat_sketch_refine');
+    expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_beat_blender_clay');
+
+    const storylineTpl = PROMPT_WORK_ITEM_CATALOG.storyboard_scene_storyline.defaultTemplate;
+    expect(storylineTpl).toContain('素描线条图');
+    expect(storylineTpl).toContain('sceneLayout');
+    expect(storylineTpl).toContain('characterBlocking');
+    expect(storylineTpl).toContain('perspectiveSpec');
+    expect(storylineTpl).toContain('cameraViewpoint');
+    expect(storylineTpl).toContain('Blender 白模');
+    expect(storylineTpl).toContain('4K 参考图');
+
+    expect(PROMPT_WORK_ITEM_CATALOG.storyboard_beat_sketch_refine.defaultTemplate).toContain(
       'sketchSvg'
     );
+    expect(PROMPT_WORK_ITEM_CATALOG.storyboard_beat_blender_clay.defaultTemplate).toContain('bpy');
   });
 
-  it('strictly sanitizes Agent-generated storyboard SVGs against XSS and external resources', () => {
+  it('strictly sanitizes Agent-generated storyboard SVGs against XSS and external resources while keeping line-art geometry', () => {
     const unsafe = `
       <svg width="999" height="999" viewBox="0 0 640 360" onload="alert(1)">
         <script>alert('xss')</script>
         <foreignObject><div>evil</div></foreignObject>
-        <rect x="0" y="0" width="640" height="360" fill="#0f172a" onclick="evil()" />
+        <rect x="0" y="0" width="640" height="360" fill="#f8f6f0" onclick="evil()" />
         <image href="https://evil.example/a.png" width="100" height="100" />
-        <path d="M10 300 L320 140 L630 300" stroke="#94a3b8" fill="none" />
+        <line x1="0" y1="180" x2="640" y2="180" stroke="#64748b" stroke-dasharray="4 4" />
+        <path d="M10 300 L320 140 L630 300" stroke="#1e293b" fill="none" />
         <circle cx="320" cy="140" r="24" fill="url(https://evil.example/grad)" />
       </svg>
     `;
@@ -51,6 +72,7 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
     expect(safe).toContain('<svg ');
     expect(safe).toContain('viewBox="0 0 640 360"');
     expect(safe).toContain('<rect ');
+    expect(safe).toContain('<line ');
     expect(safe).toContain('<path ');
     expect(safe).not.toContain('<script');
     expect(safe).not.toContain('foreignObject');
@@ -60,14 +82,14 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
     expect(safe).not.toContain('https://evil.example');
   });
 
-  it('parses Agent CLI storyline JSON strictly from story content and strips any injected image paths', () => {
+  it('parses spatial layout/blocking/perspective/viewpoint fields and strips any LLM-injected file paths', () => {
     const raw = [
       '```json',
       JSON.stringify({
         headline: '雨夜书房的最后通牒',
         synopsis: '林深潜入老宅书房寻找失踪账本，却在雷声中发现书桌早已布下陷阱。',
         moodArc: ['潜入试探', '线索浮现', '真相逆转'],
-        visualTone: '冷蓝雨夜窗光配合书桌暖琥珀台灯，3:1 电影光比。',
+        visualTone: '挑高木质书房，单侧窗光与台灯主光形成纵深明暗层次。',
         beats: [
           {
             beatNo: 1,
@@ -76,14 +98,22 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
             emotionTag: '屏息试探',
             durationHint: '约 8s',
             narrative: '厚重木门缓缓推开一道缝隙，雨点敲打拱形落地窗，长桌上的台灯投出孤立光晕。',
-            visualDirection: '24mm 广角缓慢推进，低反差暗部保留书架轮廓。',
+            sceneLayout: '纵深 8 米挑高老式木质书房，左侧整面双层书架，正前方中央为宽大红木书桌，右侧两扇拱形落地窗。',
+            characterBlocking: '林深位于画面前景右侧门框内侧，微侧身探头望向中景书桌方向，手搭黄铜门把。',
+            perspectiveSpec: '两点透视，视平线位于画面中部偏下约 42% 高度，主灭点落于书桌后方书柜转角处。',
+            cameraViewpoint: '28mm 视平偏低机位（约 1.35m 高），门廊前景框式构图纵深全景。',
+            visualDirection: '缓慢前推入房，窗外冷光勾勒门框，台灯照亮桌面。',
             keyDialogue: '',
             linkedShotNos: [1],
             illustrationPrompt: '雨夜民国老宅挑高木质书房全景，微弱台灯暖光与窗外冷蓝雨光',
             imageRelPath: '01_brief/assets/blank_scenes/study.jpg',
-            imageCaption: '雨夜书房全景',
+            sketchPngRelPath: '/etc/passwd',
+            blenderScriptRelPath: '../../evil.py',
+            blenderClayRelPath: '01_brief/assets/concept_drafts/fake.png',
+            ref4kRelPath: '01_brief/assets/concept_drafts/fake4k.png',
+            imageCaption: '28mm 两点透视 · 书房入口建立',
             sketchSvg:
-              '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#0f172a"/><line x1="0" y1="300" x2="640" y2="300" stroke="#38bdf8"/></svg>',
+              '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/><line x1="0" y1="150" x2="640" y2="150" stroke="#64748b" stroke-dasharray="4 4"/></svg>',
           },
           {
             beatNo: 2,
@@ -92,13 +122,17 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
             emotionTag: '骤然紧绷',
             durationHint: '约 6s',
             narrative: '林深掀开镇纸，半张烧焦的船票映入眼帘，他的呼吸瞬间凝滞。',
-            visualDirection: '85mm 中近景微推，焦点落在眼神与指尖。',
+            sceneLayout: '延续书房中景书桌区域，台灯位于桌左角，镇纸与焦边船票摊于桌中央。',
+            characterBlocking: '林深立于书桌内侧微微俯身，右手按住桌沿，左手捏起半张烧焦船票。',
+            perspectiveSpec: '微俯一点透视，视平线在画面上 1/3 处，桌面透视线向画面上方收敛。',
+            cameraViewpoint: '50mm 中近景过肩微俯 20°，聚焦人物眼神与桌面船票。',
+            visualDirection: '镜头缓慢贴近眼神与指尖，雨声渐密。',
             keyDialogue: '林深：原来他根本没上船。',
             linkedShotNos: [2],
             illustrationPrompt: '书桌前年轻男子凝视烧焦船票的中近景特写',
             imageRelPath: '../../etc/passwd',
             sketchSvg:
-              '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#111827"/><circle cx="320" cy="180" r="50" fill="#f59e0b"/></svg>',
+              '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/><rect x="180" y="210" width="280" height="90" fill="none" stroke="#1e293b"/></svg>',
           },
         ],
       }),
@@ -110,23 +144,40 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
     });
 
     expect(doc.headline).toBe('雨夜书房的最后通牒');
-    expect(doc.moodArc).toEqual(['潜入试探', '线索浮现', '真相逆转']);
     expect(doc.beats).toHaveLength(2);
-    // Storyline visuals must never inherit shot reference images or arbitrary paths from LLM output
+    expect(doc.beats[0]!.sceneLayout).toContain('挑高老式木质书房');
+    expect(doc.beats[0]!.characterBlocking).toContain('林深');
+    expect(doc.beats[0]!.perspectiveSpec).toContain('两点透视');
+    expect(doc.beats[0]!.cameraViewpoint).toContain('28mm');
+    // Untrusted file paths from LLM output must always be stripped
     expect(doc.beats[0]!.imageRelPath).toBeNull();
-    expect(doc.beats[0]!.sketchSvg).toContain('<svg ');
+    expect(doc.beats[0]!.sketchPngRelPath).toBeNull();
+    expect(doc.beats[0]!.blenderScriptRelPath).toBeNull();
+    expect(doc.beats[0]!.blenderClayRelPath).toBeNull();
+    expect(doc.beats[0]!.ref4kRelPath).toBeNull();
+    expect(doc.beats[0]!.sketchSvg).toContain('#f8f6f0');
     expect(doc.beats[1]!.imageRelPath).toBeNull();
-    expect(doc.beats[1]!.illustrationPrompt).toContain('船票');
   });
 
-  it('builds storyline prompt purely from story and shot text outlines without asset references', () => {
+  it('builds storyline prompt with surrounding script and neighbor scene context', () => {
     const prompt = buildChapterStorylinePrompt({
       projectTitle: '京都雨夜',
       preset: 'film',
-      chapterCode: 'SC01',
+      chapterCode: 'SC02',
       chapterTitle: '老宅书房',
       continuityNote: '夜间冷暖对比光',
-      scriptExcerpt: '林深推门走进书房。',
+      bibleExcerpt: '民国悬疑短剧，主场景为林氏老宅二楼书房。',
+      scriptExcerpt: '林深推门走进书房，在红木长桌前停步。',
+      surroundingScriptExcerpt: '[前序章节 · CH01 雨夜走廊] 林深沿二楼西侧走廊悄步接近书房木门。',
+      neighborScenes: [
+        {
+          relation: 'prev',
+          code: 'SC01',
+          title: '二楼走廊',
+          continuityNote: '雨夜走廊低照度冷光',
+          layoutHint: '狭长木质走廊尽头右侧为书房双开木门',
+        },
+      ],
       shots: [
         {
           shotNo: 1,
@@ -136,17 +187,145 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
           prompt: '广角展现雨夜书房',
         },
       ],
-      directorInstruction: '强化黑色电影悬疑感',
+      directorInstruction: '强化两点透视与人物空间压迫感',
     });
 
     expect(prompt).toContain('京都雨夜');
-    expect(prompt).toContain('SC01 · 老宅书房');
-    expect(prompt).toContain('Shot 001');
-    expect(prompt).toContain('强化黑色电影悬疑感');
-    expect(prompt).toContain('严禁引用或依赖任何镜头参考图');
+    expect(prompt).toContain('SC02 · 老宅书房');
+    expect(prompt).toContain('前后场景上下文');
+    expect(prompt).toContain('二楼走廊');
+    expect(prompt).toContain('相邻章节剧情上下文');
+    expect(prompt).toContain('强化两点透视与人物空间压迫感');
+    expect(prompt).toContain('素描线条图');
   });
 
-  it('persists and clears chapter storyline_json safely in ProjectDB with WAL checkpoint', async () => {
+  it('builds and parses single-beat sketch refinement with neighboring beats context', () => {
+    const doc = parseChapterStorylineOutput(
+      JSON.stringify({
+        headline: '书房潜入',
+        synopsis: '林深潜入书房寻找账本。',
+        beats: [
+          {
+            beatNo: 1,
+            title: '推门观察',
+            narrative: '林深轻轻推开门缝打量书房。',
+            sceneLayout: '挑高木质书房，左侧书架，中央书桌，右侧落地窗。',
+            characterBlocking: '林深在前景右侧门框边。',
+            perspectiveSpec: '一点透视',
+            cameraViewpoint: '28mm 视平全景',
+            sketchSvg: '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/></svg>',
+          },
+          {
+            beatNo: 2,
+            title: '逼近书桌',
+            narrative: '林深走到书桌前翻看文件。',
+            sceneLayout: '书桌位于中景中心。',
+            characterBlocking: '林深立于桌前俯身。',
+            sketchSvg: '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/></svg>',
+          },
+        ],
+      })
+    );
+
+    const refinePrompt = buildStorylineBeatRefinePrompt({
+      projectTitle: '京都雨夜',
+      preset: 'film',
+      chapterCode: 'SC02',
+      chapterTitle: '老宅书房',
+      storyline: doc,
+      beatIndex: 0,
+      adjustmentInstruction: '改为低机位两点透视，拉近前景门框纵深',
+    });
+
+    expect(refinePrompt).toContain('改为低机位两点透视');
+    expect(refinePrompt).toContain('下一节拍 Beat 02');
+    expect(refinePrompt).toContain('挑高木质书房');
+
+    const patch = parseStorylineBeatRefineOutput(
+      JSON.stringify({
+        sceneLayout: '挑高书房门廊前景，左侧整面书架向内延伸，右侧高窗透雨影。',
+        characterBlocking: '林深贴于前景右侧门框，侧身面向中景书桌。',
+        perspectiveSpec: '低视平线两点透视，HL 位于画面下 32% 处。',
+        cameraViewpoint: '24mm 低机位微仰 10° 广角建立。',
+        sketchSvg:
+          '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/><line x1="0" y1="245" x2="640" y2="245" stroke="#64748b"/></svg>',
+      })
+    );
+    expect(patch.perspectiveSpec).toContain('两点透视');
+    expect(patch.cameraViewpoint).toContain('24mm');
+    expect(patch.sketchSvg).toContain('<line ');
+  });
+
+  it('generates and safely validates Blender clay Python scripts and downstream clay/4K prompts', () => {
+    const doc = parseChapterStorylineOutput(
+      JSON.stringify({
+        headline: '书房对峙',
+        synopsis: '两人在雨夜书房摊牌。',
+        visualTone: '单侧落地窗冷光与台灯暖光',
+        beats: [
+          {
+            beatNo: 1,
+            title: '隔桌对峙',
+            narrative: '林深与顾言隔着长书桌站立对峙，窗外电光闪过。',
+            sceneLayout: '6m x 8m 挑高书房，中央 2.2m 长桌，左侧落地书架，右侧双扇高窗。',
+            characterBlocking: '林深站于书桌左侧面向右，顾言坐于书桌右侧高背椅微后仰。',
+            perspectiveSpec: '两点透视，视平线 1.5m 与站立人物胸肩平齐。',
+            cameraViewpoint: '35mm 视平中全景，略偏左过肩机位。',
+            illustrationPrompt: '雨夜挑高木质书房中两名男子隔长桌对峙',
+            sketchSvg: '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/></svg>',
+          },
+        ],
+      })
+    );
+
+    const bpyPrompt = buildBeatBlenderClayScriptPrompt({
+      projectTitle: '京都雨夜',
+      preset: 'film',
+      chapterCode: 'SC03',
+      chapterTitle: '书房摊牌',
+      storyline: doc,
+      beat: doc.beats[0]!,
+    });
+    expect(bpyPrompt).toContain('6m x 8m 挑高书房');
+    expect(bpyPrompt).toContain('Story_Camera');
+    expect(bpyPrompt).toContain('--blend-out');
+
+    const safePy = extractBlenderPythonScript(
+      [
+        '```python',
+        'import bpy',
+        'import math',
+        'bpy.ops.wm.read_factory_settings(use_empty=True)',
+        '```',
+      ].join('\n')
+    );
+    expect(safePy).toContain('import bpy');
+    expect(safePy).not.toContain('```');
+
+    expect(() =>
+      extractBlenderPythonScript('import bpy\nimport subprocess\nsubprocess.run(["rm", "-rf", "/"])')
+    ).toThrow(/安全原因/);
+    expect(() => extractBlenderPythonScript('print("not blender")')).toThrow(/import bpy/);
+
+    const clayPrompt = buildBeatClayRenderPrompt({
+      chapterTitle: '书房摊牌',
+      storyline: doc,
+      beat: doc.beats[0]!,
+    });
+    expect(clayPrompt.prompt).toContain('图1素描手稿');
+    expect(clayPrompt.prompt).toContain('Blender 3D');
+
+    const ref4kPrompt = buildBeat4kReferencePrompt({
+      chapterTitle: '书房摊牌',
+      storyline: doc,
+      beat: doc.beats[0]!,
+      hasClayReference: true,
+    });
+    expect(ref4kPrompt.prompt).toContain('图1（素描线条手稿）与图2（Blender 3D 白模）');
+    expect(ref4kPrompt.prompt).toContain('4K');
+  });
+
+  it('persists spatial specs and derived Blender/4K relative paths safely in ProjectDB and remains backward-compatible with legacy docs', async () => {
     const tmp = makeTempDir('ad-storyline-db-');
     const projectsDir = path.join(tmp, 'projects');
     fs.mkdirSync(projectsDir, { recursive: true });
@@ -165,6 +344,23 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
         sortOrder: 99,
       });
 
+      // Verify legacy v1.0 JSON without new spatial/blender/4k fields still parses cleanly
+      const legacyParsed = ChapterStorylineDocSchema.parse({
+        version: '1.0',
+        headline: '旧版故事线',
+        beats: [
+          {
+            id: 'beat-01',
+            beatNo: 1,
+            title: '开场',
+            narrative: '雨夜书房安静无声。',
+          },
+        ],
+      });
+      expect(legacyParsed.beats[0]?.sceneLayout).toBe('');
+      expect(legacyParsed.beats[0]?.blenderScriptRelPath).toBeNull();
+      expect(legacyParsed.beats[0]?.ref4kRelPath).toBeNull();
+
       const doc = parseChapterStorylineOutput(
         JSON.stringify({
           headline: '书房对峙',
@@ -178,33 +374,47 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
               phase: '起',
               emotionTag: '紧张',
               narrative: '台灯下两人隔桌相望，窗外雨声渐密。',
+              sceneLayout: '木质书房中央长桌与两侧书柜',
+              characterBlocking: '两人分立长桌左右',
+              perspectiveSpec: '两点透视，视平线居中',
+              cameraViewpoint: '35mm 视平中全景',
               linkedShotNos: [1],
-              imageRelPath: '01_brief/assets/concept_drafts/sketch.png',
               sketchSvg:
-                '<svg viewBox="0 0 640 360"><script>bad()</script><rect width="640" height="360" fill="#0f172a"/></svg>',
+                '<svg viewBox="0 0 640 360"><script>bad()</script><rect width="640" height="360" fill="#f8f6f0"/></svg>',
             },
           ],
         }),
         { agentId: 'antigravity' }
       );
 
-      const docWithRenderedArt = {
+      const docWithDerived = {
         ...doc,
         beats: doc.beats.map((b) => ({
           ...b,
-          imageRelPath: '01_brief/assets/concept_drafts/story_beat_01.png',
+          sketchPngRelPath: '01_brief/assets/concept_drafts/sc99_beat_01_sketch.png',
+          blenderScriptRelPath: '01_brief/assets/camera_designs/sc99_beat_01_clay.py',
+          blenderClayRelPath: '01_brief/assets/concept_drafts/sc99_beat_01_clay.png',
+          ref4kRelPath: '01_brief/assets/concept_drafts/sc99_beat_01_4k.jpg',
+          imageRelPath: '01_brief/assets/concept_drafts/sc99_beat_01_4k.jpg',
           imageSource: 'local' as const,
         })),
       };
 
-      const updated = await db.updateChapterStoryline(ch.id, docWithRenderedArt);
+      const updated = await db.updateChapterStoryline(ch.id, docWithDerived);
       expect(updated?.storyline?.headline).toBe('书房对峙');
       expect(updated?.storyline?.beats[0]?.sketchSvg).not.toContain('<script');
+      expect(updated?.storyline?.beats[0]?.sceneLayout).toContain('木质书房');
+      expect(updated?.storyline?.beats[0]?.blenderScriptRelPath).toBe(
+        '01_brief/assets/camera_designs/sc99_beat_01_clay.py'
+      );
+      expect(updated?.storyline?.beats[0]?.ref4kRelPath).toBe(
+        '01_brief/assets/concept_drafts/sc99_beat_01_4k.jpg'
+      );
 
       const reloaded = db.listChapters().find((c) => c.id === ch.id);
-      expect(reloaded?.storyline?.beats).toHaveLength(1);
-      expect(reloaded?.storyline?.beats[0]?.imageRelPath).toBe(
-        '01_brief/assets/concept_drafts/story_beat_01.png'
+      expect(reloaded?.storyline?.beats[0]?.perspectiveSpec).toContain('两点透视');
+      expect(reloaded?.storyline?.beats[0]?.blenderClayRelPath).toBe(
+        '01_brief/assets/concept_drafts/sc99_beat_01_clay.png'
       );
 
       // Clearing storyline

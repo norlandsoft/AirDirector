@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,6 +50,7 @@ import {
   UpdateProjectAssetInputSchema,
   UpdateScriptUnitMetaInputSchema,
   WorkstationProvisionSyncInputSchema,
+  extractBlenderPythonScript,
   inferWorkstationProvider,
   resolveShotShootMode,
   type AgentCliAuthStatus,
@@ -896,6 +897,319 @@ function registerIpcHandlers(): void {
         mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
       }
       return updated;
+    }
+  );
+
+  const findLocalBlenderExecutable = (): string | null => {
+    const macCandidates = [
+      '/Applications/Blender.app/Contents/MacOS/Blender',
+      path.join(os.homedir(), 'Applications/Blender.app/Contents/MacOS/Blender'),
+      '/opt/homebrew/bin/blender',
+      '/usr/local/bin/blender',
+    ];
+    for (const candidate of macCandidates) {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+    for (const dir of pathDirs) {
+      const binName = process.platform === 'win32' ? 'blender.exe' : 'blender';
+      const full = path.join(dir, binName);
+      if (fs.existsSync(full)) {
+        return full;
+      }
+    }
+    return null;
+  };
+
+  ipcMain.handle(
+    IPC_CHANNELS.STORYLINE_SAVE_SKETCH_PNG,
+    async (_event, rawInput: unknown) => {
+      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+        throw new Error('请先打开一个项目后再保存故事手稿。');
+      }
+      const payload = rawInput as {
+        base64Png?: unknown;
+        fileName?: unknown;
+        title?: unknown;
+        tags?: unknown;
+        conceptKey?: unknown;
+      };
+      const rawBase64 =
+        typeof payload?.base64Png === 'string'
+          ? payload.base64Png.replace(/^data:image\/png;base64,/i, '').trim()
+          : '';
+      if (!rawBase64) {
+        throw new Error('素描手稿 PNG 数据为空');
+      }
+      const pngBuffer = Buffer.from(rawBase64, 'base64');
+      if (pngBuffer.length < 32 || pngBuffer.length > 25 * 1024 * 1024) {
+        throw new Error('素描手稿 PNG 文件体积异常');
+      }
+      const rawFileName =
+        typeof payload?.fileName === 'string' && payload.fileName.trim()
+          ? payload.fileName.trim()
+          : `story_sketch_${Date.now()}.png`;
+      const safeFileName = rawFileName.toLowerCase().endsWith('.png')
+        ? rawFileName
+        : `${rawFileName}.png`;
+      const title =
+        typeof payload?.title === 'string' && payload.title.trim()
+          ? payload.title.trim().slice(0, 200)
+          : safeFileName;
+      const tags = Array.isArray(payload?.tags)
+        ? payload.tags
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .slice(0, 16)
+        : [];
+      const conceptKey =
+        typeof payload?.conceptKey === 'string' ? payload.conceptKey.trim().slice(0, 128) : '';
+
+      const saved = await saveGeneratedProjectAsset(
+        activeProjectRoot,
+        activeProjectDb,
+        'concept_drafts',
+        {
+          data: pngBuffer,
+          fileName: safeFileName,
+          title,
+          tags: Array.from(new Set(['素描手稿', '场景素描', ...tags])),
+          metadata: {
+            generator: 'agent-cli:storyline-sketch',
+            conceptRole: 'scene_sketch',
+            ...(conceptKey ? { conceptKey } : {}),
+            createdAt: new Date().toISOString(),
+          },
+        }
+      );
+
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      return {
+        assetId: saved.assetId ?? '',
+        sha256: saved.sha256,
+        relPath: saved.relPath,
+        fileName: saved.fileName,
+        title: saved.title,
+      };
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.STORYLINE_SAVE_BLENDER_SCRIPT,
+    async (_event, rawInput: unknown) => {
+      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+        throw new Error('请先打开一个项目后再生成 Blender 白模。');
+      }
+      const payload = rawInput as {
+        pythonCode?: unknown;
+        fileName?: unknown;
+        title?: unknown;
+        tags?: unknown;
+        derivedFromSha256?: unknown;
+        derivedFromTitle?: unknown;
+        runLocalBlender?: unknown;
+      };
+      if (typeof payload?.pythonCode !== 'string' || !payload.pythonCode.trim()) {
+        throw new Error('Blender 白模脚本内容为空');
+      }
+      // Re-validate safety in main process (defense in depth against renderer/LLM payload)
+      const safeCode = extractBlenderPythonScript(payload.pythonCode);
+      const rawFileName =
+        typeof payload?.fileName === 'string' && payload.fileName.trim()
+          ? payload.fileName.trim()
+          : `story_clay_${Date.now()}.py`;
+      const safeFileName = rawFileName.toLowerCase().endsWith('.py')
+        ? rawFileName
+        : `${rawFileName}.py`;
+      const title =
+        typeof payload?.title === 'string' && payload.title.trim()
+          ? payload.title.trim().slice(0, 200)
+          : safeFileName;
+      const tags = Array.isArray(payload?.tags)
+        ? payload.tags
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .slice(0, 16)
+        : [];
+      const derivedFromSha256 =
+        typeof payload?.derivedFromSha256 === 'string' && payload.derivedFromSha256.trim()
+          ? payload.derivedFromSha256.trim().slice(0, 128)
+          : undefined;
+      const derivedFromTitle =
+        typeof payload?.derivedFromTitle === 'string' && payload.derivedFromTitle.trim()
+          ? payload.derivedFromTitle.trim().slice(0, 200)
+          : undefined;
+
+      const scriptSaved = await saveGeneratedProjectAsset(
+        activeProjectRoot,
+        activeProjectDb,
+        'camera_designs',
+        {
+          data: Buffer.from(safeCode, 'utf8'),
+          fileName: safeFileName,
+          title: `${title} · Blender 白模脚本`,
+          tags: Array.from(new Set(['blender白模', 'bpy', '白模脚本', ...tags])),
+          metadata: {
+            generator: 'agent-cli:blender-clay',
+            conceptRole: 'scene_sketch',
+            ...(derivedFromSha256 ? { derivedFromSha256 } : {}),
+            ...(derivedFromTitle ? { derivedFromTitle } : {}),
+            ...(derivedFromSha256 ? { derivedFromRole: 'scene_sketch' } : {}),
+            createdAt: new Date().toISOString(),
+          },
+        }
+      );
+
+      const blenderBin = findLocalBlenderExecutable();
+      let blendAsset: {
+        assetId: string;
+        sha256: string;
+        relPath: string;
+        fileName: string;
+        title: string;
+      } | null = null;
+      let clayImageAsset: {
+        assetId: string;
+        sha256: string;
+        relPath: string;
+        fileName: string;
+        title: string;
+      } | null = null;
+      let blenderError: string | null = null;
+
+      if (blenderBin && payload?.runLocalBlender !== false) {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-blender-'));
+        const scriptAbs = RelativePathGuard.resolveInsideProject(
+          activeProjectRoot,
+          scriptSaved.relPath
+        );
+        const tmpBlend = path.join(tmpDir, 'scene.blend');
+        const tmpPng = path.join(tmpDir, 'clay_render.png');
+        try {
+          await new Promise<void>((resolve, reject) => {
+            execFile(
+              blenderBin,
+              [
+                '--background',
+                '--factory-startup',
+                '--python',
+                scriptAbs,
+                '--',
+                '--blend-out',
+                tmpBlend,
+                '--render-out',
+                tmpPng,
+              ],
+              { timeout: 120_000, maxBuffer: 4 * 1024 * 1024 },
+              (err, _stdout, stderr) => {
+                if (err) {
+                  reject(new Error(stderr?.trim() || err.message));
+                  return;
+                }
+                resolve();
+              }
+            );
+          });
+
+          const stem = safeFileName.replace(/\.py$/i, '');
+          if (fs.existsSync(tmpBlend) && fs.statSync(tmpBlend).size > 0) {
+            const blendSaved = await saveGeneratedProjectAsset(
+              activeProjectRoot,
+              activeProjectDb,
+              'camera_designs',
+              {
+                data: fs.readFileSync(tmpBlend),
+                fileName: `${stem}.blend`,
+                title: `${title} · Blender 白模工程`,
+                tags: Array.from(new Set(['blender白模', 'blend', ...tags])),
+                metadata: {
+                  generator: 'blender:cli',
+                  derivedFromSha256: scriptSaved.sha256,
+                  derivedFromTitle: scriptSaved.title,
+                  derivedFromRole: 'scene_sketch',
+                  createdAt: new Date().toISOString(),
+                },
+              }
+            );
+            blendAsset = {
+              assetId: blendSaved.assetId ?? '',
+              sha256: blendSaved.sha256,
+              relPath: blendSaved.relPath,
+              fileName: blendSaved.fileName,
+              title: blendSaved.title,
+            };
+          }
+
+          if (fs.existsSync(tmpPng) && fs.statSync(tmpPng).size > 0) {
+            const pngSaved = await saveGeneratedProjectAsset(
+              activeProjectRoot,
+              activeProjectDb,
+              'concept_drafts',
+              {
+                data: fs.readFileSync(tmpPng),
+                fileName: `${stem}_clay.png`,
+                title: `${title} · Blender 白模渲染`,
+                tags: Array.from(new Set(['blender白模', '白模渲染', ...tags])),
+                metadata: {
+                  generator: 'blender:cli',
+                  conceptRole: 'scene_sketch',
+                  derivedFromSha256: derivedFromSha256 ?? scriptSaved.sha256,
+                  derivedFromTitle: derivedFromTitle ?? scriptSaved.title,
+                  derivedFromRole: 'scene_sketch',
+                  createdAt: new Date().toISOString(),
+                },
+              }
+            );
+            clayImageAsset = {
+              assetId: pngSaved.assetId ?? '',
+              sha256: pngSaved.sha256,
+              relPath: pngSaved.relPath,
+              fileName: pngSaved.fileName,
+              title: pngSaved.title,
+            };
+          }
+        } catch (err) {
+          blenderError = err instanceof Error ? err.message : String(err);
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+      }
+
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      return {
+        blenderAvailable: Boolean(blenderBin),
+        scriptAsset: {
+          assetId: scriptSaved.assetId ?? '',
+          sha256: scriptSaved.sha256,
+          relPath: scriptSaved.relPath,
+          fileName: scriptSaved.fileName,
+          title: scriptSaved.title,
+        },
+        blendAsset,
+        clayImageAsset,
+        blenderError,
+      };
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.STORYLINE_READ_TEXT_ASSET,
+    async (_event, rawRelPath: unknown): Promise<string> => {
+      if (!activeProjectRoot) {
+        throw new Error('当前无打开项目。');
+      }
+      if (typeof rawRelPath !== 'string' || !rawRelPath.trim()) {
+        throw new Error('relPath 不能为空');
+      }
+      const absPath = RelativePathGuard.resolveInsideProject(activeProjectRoot, rawRelPath.trim());
+      if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+        throw new Error('目标资产文件不存在');
+      }
+      const stat = fs.statSync(absPath);
+      if (stat.size > 2 * 1024 * 1024) {
+        throw new Error('文本资产文件过大，无法直接预览');
+      }
+      return fs.readFileSync(absPath, 'utf8');
     }
   );
 

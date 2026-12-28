@@ -88,15 +88,15 @@ const TELA_QUALITY_OPTIONS: Array<{
     id: 'draft',
     zh: '极速',
     en: 'Fast',
-    hintZh: '512×288 · 4步静音 · 极速验构图运镜',
-    hintEn: '512×288 · 4-step silent · Fastest preview',
+    hintZh: '快速预览',
+    hintEn: 'Fast preview',
   },
   {
     id: '1080p',
     zh: '1080p',
     en: '1080p',
-    hintZh: '1024×576 一采 + Beta 曲线 · 最高画质',
-    hintEn: '1024×576 + Beta knots · Best quality',
+    hintZh: '高清成片',
+    hintEn: 'HD output',
   },
 ];
 

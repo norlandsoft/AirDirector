@@ -98,7 +98,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(v78Req.payload.steps, undefined);
     assert.equal(
       v78Req.latentUpscaler,
-      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:6+4:sampler=euler_ancestral:size=1920x1088:spark-warmup=0.75'
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:6+4:sampler=res_multistep:size=1920x1088:spark-warmup=0.75'
     );
     assert.equal(v78Req.payload.crf, 12);
     assert.equal(v78Req.payload['spark-warmup'], 1.0);
@@ -143,9 +143,9 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
       refImages: sevenRefs,
     });
     assert.equal(heavyRefReq.payload.refs?.every((r) => r.size === 'match'), true);
-    // Without installed turbo LoRA, falls back safely to 18-step base CFG 3.5 + prompt-neg + lora=none
-    assert.equal(heavyRefReq.steps, 18);
-    assert.equal(heavyRefReq.cfg, 3.5);
+    // Without installed turbo LoRA, falls back safely to 16-step base CFG 2.5 + prompt-neg + lora=none
+    assert.equal(heavyRefReq.steps, 16);
+    assert.equal(heavyRefReq.cfg, 2.5);
     assert.deepEqual(heavyRefReq.payload.options, ['lora=none']);
     assert.ok(heavyRefReq.payload['prompt-neg']?.includes('oversharpened'));
 
@@ -166,7 +166,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(flReq.sampler, 'euler');
     assert.equal(
       flReq.latentUpscaler,
-      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:6+4:sampler=euler_ancestral:size=1536x864:spark-warmup=0.75'
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:6+4:sampler=res_multistep:size=1536x864:spark-warmup=0.75'
     );
     assert.equal(flReq.outputSize, '1920x1080');
     assert.deepEqual(flReq.payload.options, [
@@ -301,7 +301,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(hdReq.payload.steps, undefined);
     assert.equal(hdReq.payload.upscaler, undefined);
 
-    // Cinema preset (undistilled Base): bypasses turbo LoRA, runs 18-step 12+6 CFG 3.5 + negative prompt + spark=off + crf=10
+    // Cinema preset (undistilled Base): bypasses turbo LoRA, runs 16-step 10+6 CFG 2.5 + concise negative prompt + Spark 0.6/0.5 + res_multistep + crf=10
     const cinemaReq = buildTelaShotVideoRequest({
       mode: 'ingredients',
       quality: 'cinema',
@@ -318,19 +318,19 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(cinemaReq.quality, 'cinema');
     assert.deepEqual(cinemaReq.loras, []);
     assert.deepEqual(cinemaReq.payload.options, ['lora=none']);
-    assert.equal(cinemaReq.steps, 18);
+    assert.equal(cinemaReq.steps, 16);
     assert.equal(cinemaReq.shift, '5/3');
-    assert.equal(cinemaReq.cfg, 3.5);
-    assert.equal(cinemaReq.payload.spark, 'off');
-    assert.equal(cinemaReq.payload['spark-warmup'], undefined);
+    assert.equal(cinemaReq.cfg, 2.5);
+    assert.equal(cinemaReq.payload.spark, 'on');
+    assert.equal(cinemaReq.payload['spark-warmup'], 0.6);
     assert.equal(cinemaReq.payload.crf, 10);
     assert.equal(cinemaReq.postFinish, 'cinema');
     assert.equal(cinemaReq.payload['post-finish'], 'cinema');
-    assert.ok(cinemaReq.payload['prompt-neg']?.includes('waxy plastic skin'));
-    assert.ok(cinemaReq.knots && cinemaReq.knots.split(',').length === 19);
+    assert.ok(cinemaReq.payload['prompt-neg']?.includes('plastic skin'));
+    assert.ok(cinemaReq.knots && cinemaReq.knots.split(',').length === 17);
     assert.equal(
       cinemaReq.latentUpscaler,
-      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:12+6:sampler=euler_ancestral:size=1920x1088'
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:10+6:sampler=res_multistep:size=1920x1088:spark-warmup=0.5'
     );
     assert.equal(cinemaReq.outputSize, '1920x1080');
     assert.equal(cinemaReq.workflowShape, 'tela:minimax_h3_ref2va_pruned_int8_convrot.safetensors');

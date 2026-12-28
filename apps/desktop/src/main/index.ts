@@ -2793,11 +2793,18 @@ function registerIpcHandlers(): void {
                 muxing: '封装 1080p MP4',
               };
 
+              const telaTimeoutMs =
+                telaQuality === 'draft'
+                  ? 600_000
+                  : telaQuality === 'cinema'
+                    ? 2_400_000
+                    : 1_200_000;
+
               let completedJob: Awaited<ReturnType<typeof telaAdapter.waitForVideo>>;
               try {
                 completedJob = await telaAdapter.waitForVideo(submitted.id, {
                   pollIntervalMs: 1000,
-                  timeoutMs: 900_000,
+                  timeoutMs: telaTimeoutMs,
                   useSse: true,
                   fetchPreviews: true,
                   signal: controller.signal,

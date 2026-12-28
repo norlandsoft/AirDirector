@@ -310,7 +310,7 @@ const DEFAULT_LATENT_UPSCALERS = [
 ] as const;
 
 const DEFAULT_BASE_NEG_PROMPT =
-  'oversharpened, digital sharpening, harsh edge halo, waxy plastic skin, airbrushed skin, crunchy clumped hair, HDR over-contrast, blurry, deformed, low quality, jitter, ghosting, motion blur artifacts, watermark, text, subtitles';
+  'oversharpened, plastic skin, waxy, blurry, deformed, low quality, jitter, ghosting, watermark, text, subtitles';
 
 // --- Exact ComfyUI Beta(0.6, 0.6) + Flow-Shift Sigma Knots ---
 
@@ -534,15 +534,15 @@ export function resolveTelaSamplingRecipe(
     };
   }
 
-  // Cinema tier bypasses turbo/DMAD distillation completely and runs undistilled Base + CFG + negative prompt
-  // to eliminate high-frequency distillation sharpening and waxy skin artifacts.
+  // Cinema tier bypasses turbo/DMAD distillation completely and runs undistilled Base + gentle CFG + negative prompt
+  // to eliminate high-frequency distillation sharpening and waxy skin artifacts without background CFG distortion.
   if (quality === 'cinema' && (!explicitLoras || explicitLoras.length === 0)) {
     return {
       loras: [],
       sampler: 'euler',
-      steps: 18,
+      steps: 16,
       shift: '5/3',
-      cfg: 3.5,
+      cfg: 2.5,
       promptNeg: DEFAULT_BASE_NEG_PROMPT,
     };
   }
@@ -585,13 +585,13 @@ export function resolveTelaSamplingRecipe(
     };
   }
 
-  // Safe undistilled base fallback: 18-step Euler with CFG 3.5 + cinema anti-oversharpen negative prompt
+  // Safe undistilled base fallback: 16-step Euler with gentle CFG 2.5 + clean negative prompt
   return {
     loras: [],
     sampler: 'euler',
-    steps: quality === 'draft' ? 14 : 18,
+    steps: quality === 'draft' ? 14 : 16,
     shift: '5/3',
-    cfg: 3.5,
+    cfg: 2.5,
     promptNeg: DEFAULT_BASE_NEG_PROMPT,
   };
 }
@@ -660,10 +660,11 @@ function parseShiftVideo(shiftSpec: string): number {
  * Builds a `POST /v1/videos` payload for `tela serve` / `libtela.so` bridge with 3 director tiers:
  * - `draft`: fast 1-stage `512x288` 4-step silent blocking/motion preview.
  * - `1080p` (default): natural-texture 2-stage `1024x576` -> `1920x1088` (or `1536x864` for >10s / FL2VA)
- *   using softened 0.82 LoRA strength, 10-step `6+4` Beta(`shift=5/3`) knots, Stage-2 `euler_ancestral`
- *   SDE micro-texture refinement, `spark-warmup=0.75`, and `post-finish=natural` (ring-free spline + subtle de-sharpen).
- * - `cinema`: undistilled Base (`lora=none`), 18-step `12+6` Beta(`shift=5/3`), `cfg=3.5` + anti-oversharpen
- *   negative prompt, full dense attention (`spark=off`), Stage-2 `euler_ancestral`, `crf=10`, `post-finish=cinema`.
+ *   using softened 0.82 LoRA strength, 10-step `6+4` Beta(`shift=5/3`) knots, deterministic 2nd-order
+ *   Stage-2 `res_multistep` refinement (avoids ancestral-noise 32px checkerboard), `spark-warmup=0.75`,
+ *   and `post-finish=natural` (ring-free spline + subtle de-sharpen).
+ * - `cinema`: undistilled Base (`lora=none`), 16-step `10+6` Beta(`shift=5/3`), gentle `cfg=2.5` + concise
+ *   negative prompt, Spark with high dense warmup (0.6/0.5), Stage-2 `res_multistep`, `crf=10`, `post-finish=cinema`.
  */
 export function buildTelaShotVideoRequest(
   options: BuildTelaShotVideoRequestOptions
@@ -692,8 +693,8 @@ export function buildTelaShotVideoRequest(
     options.loras,
     quality
   );
-  // Cinema disables Spark sparse attention for 100% dense skin/hair detail fidelity
-  const spark = options.spark ?? (quality === 'cinema' ? 'off' : 'on');
+  // Keep Spark enabled across tiers with high dense warmup so 12-15s Cinema renders finish well within budget
+  const spark = options.spark ?? 'on';
   const crf = options.crf ?? (quality === 'draft' ? 23 : quality === 'cinema' ? 10 : 12);
   const postFinish: TelaPostFinish =
     options.postFinish ??
@@ -719,30 +720,33 @@ export function buildTelaShotVideoRequest(
       DEFAULT_LATENT_UPSCALERS
     );
     if (upFile) {
-      // Allocate ~60-67% of steps to Stage 1 structure/motion and ~33-40% to Stage 2 high-res
-      // low-noise skin/hair refinement (e.g. 10 -> 6+4, 18 -> 12+6, 8 -> 5+3, 6 -> 4+2).
+      // Allocate ~60-65% of steps to Stage 1 structure/motion and ~35-40% to Stage 2 high-res
+      // low-noise skin/hair refinement (e.g. 10 -> 6+4, 16 -> 10+6, 8 -> 5+3, 6 -> 4+2).
       const s1 =
         recipe.steps === 10
           ? 6
-          : recipe.steps === 18
-            ? 12
+          : recipe.steps === 16
+            ? 10
             : Math.min(recipe.steps - 2, Math.max(3, Math.round(recipe.steps * 0.65)));
       const s2 = recipe.steps - s1;
       // Match ComfyUI V78 (>10s) & V80 (FL2VA) memory-safe 1536x864 Stage-2 target
       const stage2Size =
         durationSec > 10 || workflowId === 'V80' ? '1536x864' : '1920x1088';
-      // Stage 2 uses 0-history stochastic `euler_ancestral` (1 NFE/step, blended-window safe)
-      // to turn flat/over-sharpened ODE transitions into organic skin pores & airy hair strands.
-      const stage2SparkPart = spark === 'on' ? ':spark-warmup=0.75' : '';
-      latentUpscaler = `${upFile}:${s1}+${s2}:sampler=euler_ancestral:size=${stage2Size}${stage2SparkPart}`;
+      // Stage 2 uses deterministic 2nd-order `res_multistep` (1 NFE/step, zero ancestral noise
+      // re-injection so flat backgrounds stay free of 32px latent patch grid artifacts while
+      // rendering smoother skin/hair transitions than 1st-order Euler).
+      const stage2Warmup = quality === 'cinema' ? 0.5 : 0.75;
+      const stage2SparkPart = spark === 'on' ? `:spark-warmup=${stage2Warmup}` : '';
+      latentUpscaler = `${upFile}:${s1}+${s2}:sampler=res_multistep:size=${stage2Size}${stage2SparkPart}`;
       autoTwoStage = true;
     }
   }
 
-  // Draft uses spark-warmup=0 (immediate sparse attention from step 0) for fastest previews;
-  // 1080p keeps Stage 1 100% dense (spark-warmup=1.0) and Stage 2 at 0.75; cinema uses spark=off.
+  // Draft uses spark-warmup=0; 1080p keeps Stage 1 100% dense (1.0) & Stage 2 at 0.75;
+  // Cinema uses 0.6 Stage 1 & 0.5 Stage 2 dense warmup so 12-15s CFG renders stay fast & crisp.
   const sparkWarmup =
-    options.sparkWarmup ?? (quality === 'draft' ? 0 : autoTwoStage ? 1.0 : 0.5);
+    options.sparkWarmup ??
+    (quality === 'draft' ? 0 : quality === 'cinema' ? 0.6 : autoTwoStage ? 1.0 : 0.5);
 
   // Draft renders at exact 16:9 512x288 (16x9 patches -> ~3.5x fewer spatial tokens than 960x544,
   // zero ffmpeg crop/scale filter needed) to maximize blocking & camera-motion preview speed.
@@ -1324,7 +1328,7 @@ export class TelaEngineAdapter {
     }
   ): Promise<TelaVideoJob> {
     const pollMs = Math.max(250, options?.pollIntervalMs ?? 1000);
-    const timeoutMs = options?.timeoutMs ?? 900_000;
+    const timeoutMs = options?.timeoutMs ?? 1_800_000;
     const deadline = Date.now() + timeoutMs;
     let lastPreviewFetchAt = 0;
 

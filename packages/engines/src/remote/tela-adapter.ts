@@ -1,4 +1,10 @@
-import type { ChannelProbeStatus, ShootMode, TelaMode } from '@airdirector/shared';
+import type {
+  ChannelProbeStatus,
+  ShootMode,
+  TelaMode,
+  TelaQualityPreset,
+} from '@airdirector/shared';
+import type { AgentClient } from './agent-client.js';
 import { normalizeH3ReferenceTags } from './video-workflow.js';
 
 export interface TelaAdapterOptions {
@@ -31,6 +37,7 @@ export interface TelaVideoRequestPayload {
   prompt: string;
   model?: string;
   size?: string;
+  'output-size'?: string;
   frames?: number;
   seconds?: number;
   seed?: number;
@@ -47,6 +54,9 @@ export interface TelaVideoRequestPayload {
   spectral?: 'off' | 'on' | 'speed';
   upscaler?: string;
   refs?: TelaRefItem[];
+  refmods?: string[];
+  'audio-ref'?: string;
+  guide?: string;
   'first-frame'?: string;
   'last-frame'?: string;
   'prompt-neg'?: string;
@@ -54,13 +64,36 @@ export interface TelaVideoRequestPayload {
   [key: string]: unknown;
 }
 
+export interface TelaVideoMetrics {
+  frames?: number;
+  raw_width?: number;
+  raw_height?: number;
+  output_width?: number;
+  output_height?: number;
+  fps?: number;
+  audio_samples?: number;
+  is_cache_hit?: boolean;
+  is_spark?: boolean;
+  encode_ms?: number;
+  pack_ms?: number;
+  sample_ms?: number;
+  decode_ms?: number;
+  restore_ms?: number;
+  mux_ms?: number;
+  peak_bytes?: number;
+}
+
 export interface TelaVideoJob {
   id: string;
   status: 'queued' | 'in_progress' | 'completed' | 'failed' | string;
+  stage?: string;
   progress: number;
+  step?: number;
+  steps?: number;
   elapsed_s?: number;
   error?: string | { message?: string; code?: string } | null;
   preview_available?: boolean;
+  metrics?: TelaVideoMetrics | null;
   raw?: Record<string, unknown>;
 }
 
@@ -69,6 +102,12 @@ export interface TelaMediaBuffer {
   mimeType: string;
   data: Buffer;
   sha256?: string;
+  /** Remote cached file path on the GPU host (bypasses Base64 JSON bloat when available). */
+  remotePath?: string | null;
+  /** Route reference exclusively to Qwen3-VL multimodal prompt encoder (`prompt-refs=sN`), skipping Video VAE latent. */
+  promptOnly?: boolean;
+  /** Optional temporal window mask (e.g. `0..2`). */
+  window?: string;
 }
 
 export interface BuildTelaShotVideoRequestOptions {
@@ -76,8 +115,18 @@ export interface BuildTelaShotVideoRequestOptions {
   prompt: string;
   durationSec: number;
   seed: number;
+  /** Quality preset (`draft` fast 1-stage, `standard` balanced 1080p, `master` V78/V80 Beta-knots parity). Default `'standard'`. */
+  quality?: TelaQualityPreset;
+  /** Chain native RelayVSR 4K pixel upscaler when supported. */
+  enable4kUpscale?: boolean;
   /** Ordered reference images for `ingredients` (Ref2VA) mode. */
   refImages?: TelaMediaBuffer[];
+  /** Optional pre-encoded `.refmod` module paths/names. */
+  refmods?: string[];
+  /** Optional remote path to an audio voice reference file. */
+  audioRefPath?: string | null;
+  /** Optional remote path to a motion guide video file. */
+  guideVideoPath?: string | null;
   /** Start frame image for `frames` (FL2VA) mode. */
   startFrame?: TelaMediaBuffer | null;
   /** End frame image for `frames` (FL2VA) mode. */
@@ -90,13 +139,15 @@ export interface BuildTelaShotVideoRequestOptions {
   availableLatentUpscalers?: string[];
   /** Optional explicit checkpoint override. */
   model?: string;
-  /** Optional explicit size (defaults to 960x544 with 2x latent upscaler -> 1920x1088, or 1280x736 single-pass). */
+  /** Optional explicit size override. */
   size?: string;
+  /** Optional explicit final MP4 output size (`1920x1080`, etc.). */
+  outputSize?: string | null;
   /** Optional explicit turbo/style LoRAs (`file[:strength[:fold|branch]]`). When omitted, auto-picks installed H3 turbo LoRA. */
   loras?: string[];
   /** Enable Spark sparse attention (default `'on'`). */
   spark?: 'on' | 'off';
-  /** Dense-attention warmup fraction before Spark kicks in (default `0.35`, matching V78/V80). */
+  /** Dense-attention warmup fraction before Spark kicks in. */
   sparkWarmup?: number;
   /** Optional Spectral Tracing acceleration (`'off' | 'on' | 'speed'`; disabled when split latent-upscaler is active). */
   spectral?: 'off' | 'on' | 'speed';
@@ -104,19 +155,22 @@ export interface BuildTelaShotVideoRequestOptions {
   latentUpscaler?: string;
   /** Optional chained native pixel upscaler (`'relayvsr'`, `'seedvr2'`, etc.). */
   upscaler?: string;
-  /** H.264 CRF quality (default `12`, matching V78/V80). */
+  /** H.264 CRF quality (default `12` for standard/master, `18` for draft). */
   crf?: number;
 }
 
 export interface BuiltTelaShotVideoRequest {
   workflowId: 'V78' | 'V80';
+  quality: TelaQualityPreset;
   model: string;
   loras: string[];
   sampler: string;
   steps: number;
   shift: string;
+  knots: string | null;
   cfg: number;
   size: string;
+  outputSize: string | null;
   latentUpscaler: string | null;
   normalizedPrompt: string;
   durationSec: number;
@@ -185,6 +239,26 @@ const REF2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
   },
 ];
 
+const REF2VA_DRAFT_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
+  {
+    file: 'anyflow2_h3_ref2va_33b_4step_bf16.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 4,
+    shift: '12/3',
+    cfg: 1.0,
+  },
+  {
+    file: 'minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 4,
+    shift: '6/3',
+    cfg: 1.0,
+  },
+  ...REF2VA_LORA_RECIPES.slice(0, 2),
+];
+
 const FL2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
   {
     file: 'dmad_minimax_h3_8step_full_critic_comfyui.safetensors',
@@ -212,6 +286,12 @@ const FL2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
   },
 ];
 
+const FL2VA_DRAFT_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
+  FL2VA_LORA_RECIPES[2],
+  FL2VA_LORA_RECIPES[0],
+  FL2VA_LORA_RECIPES[1],
+];
+
 const DEFAULT_LATENT_UPSCALERS = [
   'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors',
   'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors',
@@ -219,6 +299,141 @@ const DEFAULT_LATENT_UPSCALERS = [
 
 const DEFAULT_BASE_NEG_PROMPT =
   'blurry, deformed, low quality, jitter, ghosting, motion blur artifacts, watermark, text, subtitles';
+
+// --- Exact ComfyUI Beta(0.6, 0.6) + Flow-Shift Sigma Knots ---
+
+function logGamma(z: number): number {
+  const g = 7;
+  const p = [
+    0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+    -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6,
+    1.5056327351493116e-7,
+  ];
+  if (z < 0.5) {
+    return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z);
+  }
+  const zm = z - 1;
+  let x = p[0];
+  for (let i = 1; i < g + 2; i += 1) {
+    x += p[i] / (zm + i);
+  }
+  const t = zm + g + 0.5;
+  return 0.5 * Math.log(2 * Math.PI) + (zm + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+function betacf(a: number, b: number, x: number): number {
+  const maxIter = 200;
+  const eps = 3e-12;
+  const fpmin = 1e-30;
+  const qab = a + b;
+  const qap = a + 1;
+  const qam = a - 1;
+  let c = 1;
+  let d = 1 - (qab * x) / qap;
+  if (Math.abs(d) < fpmin) d = fpmin;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= maxIter; m += 1) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < fpmin) d = fpmin;
+    c = 1 + aa / c;
+    if (Math.abs(c) < fpmin) c = fpmin;
+    d = 1 / d;
+    h *= d * c;
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < fpmin) d = fpmin;
+    c = 1 + aa / c;
+    if (Math.abs(c) < fpmin) c = fpmin;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < eps) break;
+  }
+  return h;
+}
+
+function regularizedBetaCdf(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(
+    logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x)
+  );
+  if (x < (a + 1) / (a + b + 2)) {
+    return (bt * betacf(a, b, x)) / a;
+  }
+  return 1 - (bt * betacf(b, a, 1 - x)) / b;
+}
+
+function betaPpf(u: number, a: number, b: number): number {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 64; i += 1) {
+    const mid = 0.5 * (lo + hi);
+    if (regularizedBetaCdf(mid, a, b) < u) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return 0.5 * (lo + hi);
+}
+
+/**
+ * Computes an explicit post-shift Tela `--knots` CSV matching ComfyUI's
+ * `BasicScheduler(scheduler="beta", alpha=0.6, beta=0.6)` + `MiniMaxH3SigmaShift(shiftVideo)`.
+ * Produces `steps + 1` strictly decreasing values from `1.0` down to `0.0`.
+ */
+export function computeComfyBetaKnots(
+  steps: number,
+  shiftVideo = 6,
+  alpha = 0.6,
+  beta = 0.6
+): string {
+  const n = Math.max(2, Math.round(steps));
+  const shift = Math.max(0.1, shiftVideo);
+  const values: string[] = ['1.0'];
+  for (let i = 1; i < n; i += 1) {
+    const u = 1 - i / n;
+    const t = betaPpf(u, alpha, beta);
+    const sigma = (shift * t) / (1 + (shift - 1) * t);
+    values.push(sigma.toFixed(6));
+  }
+  values.push('0.0');
+  return values.join(',');
+}
+
+/**
+ * Classifies whether a bound reference asset should be routed as `prompt_only`
+ * (`prompt-refs=sN`, Qwen3-VL conditioning only, skipping Video VAE latent tokens)
+ * to keep style/palette/lighting cues clean without causing character ghosting.
+ */
+export function isStylePromptOnlyAsset(meta: {
+  category?: string | null;
+  title?: string | null;
+  relPath?: string | null;
+  tags?: readonly string[] | null;
+}): boolean {
+  const cat = (meta.category ?? '').toLowerCase();
+  if (cat === 'palettes' || cat === 'luts') return true;
+  if (
+    cat === 'characters' ||
+    cat === 'locations' ||
+    cat === 'props' ||
+    cat === 'wardrobe'
+  ) {
+    return false;
+  }
+  const hay = [meta.title ?? '', meta.relPath ?? '', ...(meta.tags ?? [])].join(' ');
+  if (/定妆|三区|portrait_3zone|character|场景|scene|prop|道具|服装/i.test(hay)) {
+    return false;
+  }
+  return /色卡|palette|色调|氛围|光影|风格参考|mood|lighting|color.?grade|lut/i.test(hay);
+}
 
 /**
  * Snaps a duration in seconds (3..15s at 24fps) UP onto MiniMax-H3's `17k + 5`
@@ -263,7 +478,8 @@ export function resolveTelaSamplingRecipe(
   mode: ShootMode,
   model: string,
   availableLoras: readonly string[] = [],
-  explicitLoras?: readonly string[]
+  explicitLoras?: readonly string[],
+  quality: TelaQualityPreset = 'standard'
 ): {
   loras: string[];
   sampler: string;
@@ -306,7 +522,15 @@ export function resolveTelaSamplingRecipe(
     };
   }
 
-  const recipes = mode === 'frames' ? FL2VA_LORA_RECIPES : REF2VA_LORA_RECIPES;
+  const recipes =
+    quality === 'draft'
+      ? mode === 'frames'
+        ? FL2VA_DRAFT_LORA_RECIPES
+        : REF2VA_DRAFT_LORA_RECIPES
+      : mode === 'frames'
+        ? FL2VA_LORA_RECIPES
+        : REF2VA_LORA_RECIPES;
+
   const hitFile = pickInstalledFile(
     availableLoras,
     recipes.map((r) => r.file)
@@ -320,10 +544,11 @@ export function resolveTelaSamplingRecipe(
       hitFile.toLowerCase().includes('ref2v_turbo_8step')
         ? 0.88
         : matched.strength;
+    const steps = quality === 'draft' && matched.steps > 6 ? 6 : matched.steps;
     return {
       loras: [`${hitFile}:${effectiveStrength}:${applyMode}`],
       sampler: matched.sampler,
-      steps: matched.steps,
+      steps,
       shift: matched.shift,
       cfg: matched.cfg,
       knots: matched.knots,
@@ -334,7 +559,7 @@ export function resolveTelaSamplingRecipe(
   return {
     loras: [],
     sampler: 'euler',
-    steps: 25,
+    steps: quality === 'draft' ? 16 : 25,
     shift: '6/3',
     cfg: 4.5,
     promptNeg: DEFAULT_BASE_NEG_PROMPT,
@@ -387,23 +612,34 @@ export function pickTelaCheckpoint(
   return preferred[0];
 }
 
-function bufferToDataUri(buf: Buffer, mimeType: string): string {
-  const safeMime = mimeType?.trim() || 'image/png';
-  return `data:${safeMime};base64,${buf.toString('base64')}`;
+function encodeMediaSource(buf: TelaMediaBuffer): string {
+  if (buf.remotePath && buf.remotePath.trim()) {
+    return buf.remotePath.trim();
+  }
+  const safeMime = buf.mimeType?.trim() || 'image/png';
+  return `data:${safeMime};base64,${buf.data.toString('base64')}`;
+}
+
+function parseShiftVideo(shiftSpec: string): number {
+  const first = shiftSpec.split('/')[0]?.trim() ?? '6';
+  const num = Number(first);
+  return Number.isFinite(num) && num > 0 ? num : 6;
 }
 
 /**
- * Builds a `POST /v1/videos` payload for `tela serve` aligned with ComfyUI V78/V80 quality recipes:
- * - `ingredients` mode -> MiniMax-H3 Ref2VA (`refs[]` with `:max` for <=6 refs, `<Picture 1..N>`)
- * - `frames` mode -> MiniMax-H3 FL2VA (`first-frame` / `last-frame` / T2V)
- * - Auto-pairs installed turbo LoRA (`ref2v_turbo_8step` / `dmad_8step` / `pika`) + matching
- *   `euler`/`steps`/`shift`/`cfg`, or safely falls back to 25-step CFG 4.5 base sampling.
- * - Auto-enables 2-stage 3D latent upscaling (`960x544 -> 1920x1088` split) when installed.
+ * Builds a `POST /v1/videos` payload for `tela serve` / `libtela.so` bridge aligned with
+ * ComfyUI V78/V80 quality recipes and 3-tier director presets (`draft` / `standard` / `master`):
+ * - Always prepends `lora=none` before per-request LoRAs (preventing cross-shot LoRA bleed).
+ * - Auto-scales long clips (>10s) & FL2VA Stage 2 to `1536x864` (matching V78 >10s / V80)
+ *   and normalizes final MP4 output to exact `1920x1080` (`output-size`).
+ * - Supports remote SHA-256 cached file paths (`remotePath`), `promptOnly` style refs,
+ *   `refmods`, native `relayvsr` 4K upscaler, and ComfyUI-aligned Beta sigma `knots` in `master`.
  */
 export function buildTelaShotVideoRequest(
   options: BuildTelaShotVideoRequestOptions
 ): BuiltTelaShotVideoRequest {
   const workflowId: 'V78' | 'V80' = options.mode === 'frames' ? 'V80' : 'V78';
+  const quality: TelaQualityPreset = options.quality ?? 'standard';
   const durationSec = Math.min(15, Math.max(3, Math.round(options.durationSec || 5)));
   const frames = snapH3Frames(durationSec);
   const refImages = (options.refImages ?? []).slice(0, 9);
@@ -413,7 +649,7 @@ export function buildTelaShotVideoRequest(
   if (!normalizedPrompt) {
     throw new Error('镜头提示词不能为空。');
   }
-  if (workflowId === 'V78' && refImages.length === 0) {
+  if (workflowId === 'V78' && refImages.length === 0 && !(options.refmods && options.refmods.length > 0)) {
     throw new Error('参考图模式至少需要绑定 1 张参考图片，请先在分镜中添加参考图。');
   }
 
@@ -422,12 +658,15 @@ export function buildTelaShotVideoRequest(
     options.mode,
     model,
     options.availableLoras,
-    options.loras
+    options.loras,
+    quality
   );
   const spark = options.spark ?? 'on';
-  const crf = options.crf ?? 12;
+  const crf = options.crf ?? (quality === 'draft' ? 18 : 12);
+  const explicitUpscaler =
+    options.upscaler?.trim() || (options.enable4kUpscale ? 'relayvsr' : '');
 
-  // Resolve 2-stage 3D latent upscaler (V78/V80 1080p parity: 960x544 -> 1920x1088)
+  // Resolve 2-stage 3D latent upscaler (disabled in `draft` for 3x-5x speed)
   let latentUpscaler: string | null = null;
   let autoTwoStage = false;
   if (options.latentUpscaler !== undefined) {
@@ -436,8 +675,9 @@ export function buildTelaShotVideoRequest(
       latentUpscaler = rawUp;
     }
   } else if (
+    quality !== 'draft' &&
     recipe.steps >= 6 &&
-    !options.upscaler?.trim() &&
+    !explicitUpscaler &&
     (!options.spectral || options.spectral === 'off')
   ) {
     const upFile = pickInstalledFile(
@@ -447,17 +687,50 @@ export function buildTelaShotVideoRequest(
     if (upFile) {
       const s1 = Math.ceil(recipe.steps / 2);
       const s2 = recipe.steps - s1;
-      // Keep Stage 1 (960x544) 100% dense via top-level spark-warmup=1.0 so subject count and
-      // spatial trajectories lock cleanly without sparse-attention ghosting, while Stage 2
-      // (1920x1088) keeps 0.35 warmup for fast Blackwell Spark execution.
-      latentUpscaler = `${upFile}:${s1}+${s2}:size=1920x1088:spark-warmup=0.35`;
+      // Match ComfyUI V78 (>10s) & V80 (FL2VA) memory-safe 1536x864 Stage-2 target
+      const stage2Size =
+        durationSec > 10 || workflowId === 'V80' ? '1536x864' : '1920x1088';
+      // Keep Stage 1 100% dense via top-level spark-warmup=1.0 so subject count and spatial
+      // trajectories lock cleanly without sparse-attention ghosting, while Stage 2 uses 0.35.
+      latentUpscaler = `${upFile}:${s1}+${s2}:size=${stage2Size}:spark-warmup=0.35`;
       autoTwoStage = true;
     }
   }
 
-  const sparkWarmup = options.sparkWarmup ?? (autoTwoStage ? 1.0 : 0.35);
+  const sparkWarmup =
+    options.sparkWarmup ?? (autoTwoStage ? 1.0 : quality === 'master' ? 0.5 : 0.35);
 
-  const size = options.size ?? (latentUpscaler ? '960x544' : '1280x736');
+  const defaultStage1Size =
+    quality === 'draft'
+      ? '960x544'
+      : quality === 'master'
+        ? latentUpscaler
+          ? '1024x576'
+          : '1280x736'
+        : latentUpscaler
+          ? '960x544'
+          : '1280x736';
+  const size = options.size ?? defaultStage1Size;
+
+  // Normalize 2-stage 1080p renders to exact 16:9 1920x1080 (center crop or Lanczos)
+  const outputSize =
+    options.outputSize !== undefined
+      ? options.outputSize
+      : explicitUpscaler
+        ? null
+        : latentUpscaler
+          ? '1920x1080'
+          : quality === 'draft'
+            ? '960x540'
+            : null;
+
+  // Master preset uses ComfyUI-aligned Beta(0.6, 0.6) + Flow-Shift sigma knots when no
+  // specialized LoRA knots (e.g. Pika) are prescribed.
+  const effectiveKnots =
+    recipe.knots ??
+    (quality === 'master' && recipe.steps >= 6
+      ? computeComfyBetaKnots(recipe.steps, parseShiftVideo(recipe.shift))
+      : null);
 
   const payload: TelaVideoRequestPayload = {
     model,
@@ -473,8 +746,12 @@ export function buildTelaShotVideoRequest(
     spark,
   };
 
-  if (recipe.knots) {
-    payload.knots = recipe.knots;
+  if (outputSize) {
+    payload['output-size'] = outputSize;
+  }
+
+  if (effectiveKnots) {
+    payload.knots = effectiveKnots;
   } else {
     payload.steps = recipe.steps;
   }
@@ -491,34 +768,48 @@ export function buildTelaShotVideoRequest(
     payload['latent-upscaler'] = latentUpscaler;
   } else if (options.spectral && options.spectral !== 'off') {
     payload.spectral = options.spectral;
+  } else if (quality === 'draft' && recipe.steps >= 6 && !explicitUpscaler) {
+    payload.spectral = 'on';
   }
 
-  if (options.upscaler?.trim()) {
-    payload.upscaler = options.upscaler.trim();
+  if (explicitUpscaler) {
+    payload.upscaler = explicitUpscaler;
   }
 
-  if (recipe.loras.length > 0) {
-    payload.options = recipe.loras.map((l) => `lora=${l}`);
+  // Always prepend `lora=none` (tela-core best practice) so startup/previous LoRAs never bleed
+  payload.options = ['lora=none', ...recipe.loras.map((l) => `lora=${l}`)];
+
+  if (options.refmods && options.refmods.length > 0) {
+    payload.refmods = options.refmods.map((r) => r.trim()).filter(Boolean);
+  }
+  if (options.audioRefPath?.trim()) {
+    payload['audio-ref'] = options.audioRefPath.trim();
+  }
+  if (options.guideVideoPath?.trim()) {
+    payload.guide = options.guideVideoPath.trim();
   }
 
   if (workflowId === 'V78') {
     const refSizeModifier = refImages.length > 6 ? 'match' : 'max';
-    payload.refs = refImages.map((img) => ({
-      data: bufferToDataUri(img.data, img.mimeType),
-      size: refSizeModifier,
-    }));
+    payload.refs = refImages.map((img) => {
+      const item: TelaRefItem = {
+        data: encodeMediaSource(img),
+        size: refSizeModifier,
+      };
+      if (img.promptOnly) {
+        item.prompt_only = true;
+      }
+      if (img.window) {
+        item.window = img.window;
+      }
+      return item;
+    });
   } else {
     if (options.startFrame) {
-      payload['first-frame'] = bufferToDataUri(
-        options.startFrame.data,
-        options.startFrame.mimeType
-      );
+      payload['first-frame'] = encodeMediaSource(options.startFrame);
     }
     if (options.endFrame) {
-      payload['last-frame'] = bufferToDataUri(
-        options.endFrame.data,
-        options.endFrame.mimeType
-      );
+      payload['last-frame'] = encodeMediaSource(options.endFrame);
     }
   }
 
@@ -526,13 +817,16 @@ export function buildTelaShotVideoRequest(
 
   return {
     workflowId,
+    quality,
     model,
     loras: recipe.loras,
     sampler: recipe.sampler,
     steps: recipe.steps,
     shift: recipe.shift,
+    knots: effectiveKnots,
     cfg: recipe.cfg,
     size,
+    outputSize,
     latentUpscaler,
     normalizedPrompt,
     durationSec,
@@ -556,6 +850,26 @@ function extractTelaErrorMessage(raw: unknown, fallback: string): string {
   return fallback;
 }
 
+function parseTelaJobObject(body: Record<string, unknown>, fallbackId = ''): TelaVideoJob {
+  const rawMetrics =
+    body.metrics && typeof body.metrics === 'object'
+      ? (body.metrics as TelaVideoMetrics)
+      : null;
+  return {
+    id: typeof body.id === 'string' ? body.id : fallbackId,
+    status: typeof body.status === 'string' ? body.status : 'in_progress',
+    stage: typeof body.stage === 'string' ? body.stage : undefined,
+    progress: typeof body.progress === 'number' ? body.progress : 0,
+    step: typeof body.step === 'number' ? body.step : undefined,
+    steps: typeof body.steps === 'number' ? body.steps : undefined,
+    elapsed_s: typeof body.elapsed_s === 'number' ? body.elapsed_s : undefined,
+    error: (body.error as TelaVideoJob['error']) ?? null,
+    preview_available: Boolean(body.preview_available),
+    metrics: rawMetrics,
+    raw: body,
+  };
+}
+
 function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -574,9 +888,20 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+export interface TelaProgressUpdate {
+  progress: number;
+  status: string;
+  stage?: string;
+  step?: number;
+  steps?: number;
+  elapsedSec?: number;
+  previewAvailable?: boolean;
+  previewDataUrl?: string;
+}
+
 /**
  * Dual-mode Tela inference engine adapter:
- * - Mode B (`standalone`, recommended): talks to `tela serve` (OpenAI-compatible `/v1/*`)
+ * - Mode B (`standalone`, recommended): talks to `tela serve` / `libtela.so` bridge (OpenAI-compatible `/v1/*`)
  *   on `127.0.0.1:6009`, transparently relayed via Agent (`/api/proxy/tela/...`) on AutoDL
  *   2-port instances or directly via `telaUrl`.
  * - Mode A (`embedded`, legacy): shares ComfyUI `:6006` queue.
@@ -714,6 +1039,14 @@ export class TelaEngineAdapter {
       }));
   }
 
+  async listVideos(limit = 50): Promise<TelaVideoJob[]> {
+    const res = await this.fetchWithTimeout(`/v1/videos?limit=${Math.max(1, Math.min(200, limit))}`, { method: 'GET' }, 15000);
+    if (!res.ok) return [];
+    const raw = (await res.json().catch(() => ({}))) as { data?: Array<Record<string, unknown>> };
+    const list = Array.isArray(raw.data) ? raw.data : [];
+    return list.map((item) => parseTelaJobObject(item));
+  }
+
   /**
    * Unloads/parks VRAM on `tela serve` (`POST /free`) without stopping the daemon,
    * enabling clean single-GPU handoff back to ComfyUI on 32 GB RTX 5090 nodes.
@@ -755,19 +1088,57 @@ export class TelaEngineAdapter {
         extractTelaErrorMessage(body, `Tela POST /v1/videos failed (HTTP ${res.status})`)
       );
     }
-    const id = typeof body.id === 'string' ? body.id : '';
-    if (!id) {
+    const job = parseTelaJobObject(body);
+    if (!job.id) {
       throw new Error('Tela POST /v1/videos 未返回任务 ID。');
     }
-    return {
-      id,
-      status: typeof body.status === 'string' ? body.status : 'queued',
-      progress: typeof body.progress === 'number' ? body.progress : 0,
-      elapsed_s: typeof body.elapsed_s === 'number' ? body.elapsed_s : undefined,
-      error: (body.error as TelaVideoJob['error']) ?? null,
-      preview_available: Boolean(body.preview_available),
-      raw: body,
-    };
+    return job;
+  }
+
+  async remixVideo(
+    sourceJobId: string,
+    overrides: Partial<TelaVideoRequestPayload> & { prompt: string },
+    signal?: AbortSignal
+  ): Promise<TelaVideoJob> {
+    const res = await this.fetchWithTimeout(
+      `/v1/videos/${encodeURIComponent(sourceJobId)}/remix`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(overrides),
+      },
+      120000,
+      signal
+    );
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(
+        extractTelaErrorMessage(body, `Tela POST /v1/videos/${sourceJobId}/remix failed (HTTP ${res.status})`)
+      );
+    }
+    const job = parseTelaJobObject(body);
+    if (!job.id) {
+      throw new Error('Tela remix 未返回任务 ID。');
+    }
+    return job;
+  }
+
+  async getPreviewDataUrl(jobId: string, signal?: AbortSignal): Promise<string | null> {
+    try {
+      const res = await this.fetchWithTimeout(
+        `/v1/videos/${encodeURIComponent(jobId)}/preview`,
+        { method: 'GET' },
+        5000,
+        signal
+      );
+      if (!res.ok) return null;
+      const mime = res.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg';
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length === 0) return null;
+      return `data:${mime};base64,${buf.toString('base64')}`;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -798,15 +1169,7 @@ export class TelaEngineAdapter {
       }
       return {
         state: 'ok',
-        job: {
-          id: typeof body.id === 'string' ? body.id : jobId,
-          status: typeof body.status === 'string' ? body.status : 'in_progress',
-          progress: typeof body.progress === 'number' ? body.progress : 0,
-          elapsed_s: typeof body.elapsed_s === 'number' ? body.elapsed_s : undefined,
-          error: (body.error as TelaVideoJob['error']) ?? null,
-          preview_available: Boolean(body.preview_available),
-          raw: body,
-        },
+        job: parseTelaJobObject(body, jobId),
       };
     } catch (err) {
       if (signal?.aborted) {
@@ -819,20 +1182,142 @@ export class TelaEngineAdapter {
     }
   }
 
+  private async tryStreamEvents(
+    jobId: string,
+    deadline: number,
+    options?: {
+      signal?: AbortSignal;
+      fetchPreviews?: boolean;
+      onJobEvent: (job: TelaVideoJob) => Promise<void>;
+    }
+  ): Promise<TelaVideoJob | null> {
+    const url = this.resolveEndpoint(`/v1/videos/${encodeURIComponent(jobId)}/events`);
+    if (!url) return null;
+
+    const controller = new AbortController();
+    const remainingMs = Math.max(5000, deadline - Date.now());
+    const timer = setTimeout(() => controller.abort(), remainingMs);
+    const onAbort = (): void => controller.abort();
+    options?.signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: this.headers({ Accept: 'text/event-stream' }),
+        signal: controller.signal,
+      });
+      const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+      if (!res.ok || !ct.includes('text/event-stream') || !res.body) {
+        return null;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (Date.now() < deadline) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split('\n\n');
+        buffer = chunks.pop() ?? '';
+        for (const chunk of chunks) {
+          const dataLines = chunk
+            .split('\n')
+            .filter((l) => l.startsWith('data:'))
+            .map((l) => l.slice(5).trim());
+          if (dataLines.length === 0) continue;
+          const rawJson = dataLines.join('\n');
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(rawJson) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          const job = parseTelaJobObject(parsed, jobId);
+          await options?.onJobEvent(job);
+          if (job.status === 'completed') {
+            return job;
+          }
+          if (job.status === 'failed') {
+            const msg = extractTelaErrorMessage({ error: job.error }, 'Tela 视频生成失败');
+            throw new Error(msg);
+          }
+        }
+      }
+      return null;
+    } catch (err) {
+      if (options?.signal?.aborted) {
+        throw new Error('已取消 Tela 推理任务');
+      }
+      if (err instanceof Error && err.message.startsWith('Tela 视频生成失败')) {
+        throw err;
+      }
+      // Stream dropped or unsupported -> gracefully fall back to polling loop
+      return null;
+    } finally {
+      clearTimeout(timer);
+      options?.signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
   async waitForVideo(
     jobId: string,
     options?: {
       pollIntervalMs?: number;
       timeoutMs?: number;
+      useSse?: boolean;
+      fetchPreviews?: boolean;
       signal?: AbortSignal;
-      onProgress?: (progress: number, status: string, elapsedSec?: number) => void;
+      onProgress?: (
+        progress: number,
+        status: string,
+        elapsedSec?: number,
+        detail?: TelaProgressUpdate
+      ) => void;
     }
   ): Promise<TelaVideoJob> {
     const pollMs = Math.max(250, options?.pollIntervalMs ?? 1000);
     const timeoutMs = options?.timeoutMs ?? 900_000;
     const deadline = Date.now() + timeoutMs;
-    let consecutiveUnknown = 0;
+    let lastPreviewFetchAt = 0;
 
+    const handleUpdate = async (job: TelaVideoJob): Promise<void> => {
+      let previewDataUrl: string | undefined;
+      if (
+        options?.fetchPreviews &&
+        job.preview_available &&
+        job.status === 'in_progress' &&
+        Date.now() - lastPreviewFetchAt >= 1500
+      ) {
+        lastPreviewFetchAt = Date.now();
+        const url = await this.getPreviewDataUrl(jobId, options?.signal);
+        if (url) previewDataUrl = url;
+      }
+      const prog = Math.max(0, Math.min(100, Math.round(job.progress || 0)));
+      const detail: TelaProgressUpdate = {
+        progress: prog,
+        status: job.status,
+        stage: job.stage,
+        step: job.step,
+        steps: job.steps,
+        elapsedSec: job.elapsed_s,
+        previewAvailable: job.preview_available,
+        previewDataUrl,
+      };
+      options?.onProgress?.(prog, job.status, job.elapsed_s, detail);
+    };
+
+    if (options?.useSse) {
+      const sseDone = await this.tryStreamEvents(jobId, deadline, {
+        signal: options.signal,
+        fetchPreviews: options.fetchPreviews,
+        onJobEvent: handleUpdate,
+      });
+      if (sseDone) return sseDone;
+    }
+
+    let consecutiveUnknown = 0;
     while (Date.now() < deadline) {
       if (options?.signal?.aborted) {
         throw new Error('已取消 Tela 推理任务');
@@ -849,11 +1334,7 @@ export class TelaEngineAdapter {
 
       consecutiveUnknown = 0;
       const job = poll.job;
-      options?.onProgress?.(
-        Math.max(0, Math.min(100, Math.round(job.progress || 0))),
-        job.status,
-        job.elapsed_s
-      );
+      await handleUpdate(job);
 
       if (job.status === 'completed') {
         return job;
@@ -901,6 +1382,45 @@ export class TelaEngineAdapter {
       }
     }
     throw lastError instanceof Error ? lastError : new Error('Tela 下载视频失败');
+  }
+
+  /**
+   * Reconciles a previously submitted Tela job across restarts or cross-engine switches:
+   * checks live Tela first, then falls back to Agent's harvested MP4 archive.
+   */
+  async reconcileVideoJob(
+    jobId: string,
+    agentClient?: AgentClient | null,
+    signal?: AbortSignal
+  ): Promise<
+    | { state: 'completed'; source: 'live' | 'archive'; buffer: Buffer; job?: TelaVideoJob }
+    | { state: 'running'; job: TelaVideoJob }
+    | { state: 'failed'; message: string }
+    | { state: 'missing' }
+  > {
+    const live = await this.getVideoJob(jobId, signal);
+    if (live.state === 'ok') {
+      if (live.job.status === 'completed') {
+        const buffer = await this.downloadVideo(jobId, signal);
+        return { state: 'completed', source: 'live', buffer, job: live.job };
+      }
+      if (live.job.status === 'failed') {
+        return {
+          state: 'failed',
+          message: extractTelaErrorMessage({ error: live.job.error }, 'Tela 视频生成失败'),
+        };
+      }
+      return { state: 'running', job: live.job };
+    }
+
+    if (agentClient) {
+      const archived = await agentClient.downloadTelaArchived(jobId, signal).catch(() => null);
+      if (archived && archived.length > 0) {
+        return { state: 'completed', source: 'archive', buffer: archived };
+      }
+    }
+
+    return { state: 'missing' };
   }
 
   async deleteVideo(jobId: string): Promise<void> {

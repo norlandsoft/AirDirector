@@ -206,6 +206,9 @@ export const ShotReferenceAssetSchema = z.object({
 });
 export type ShotReferenceAsset = z.infer<typeof ShotReferenceAssetSchema>;
 
+export const TelaQualityPresetSchema = z.enum(['draft', 'standard', 'master']);
+export type TelaQualityPreset = z.infer<typeof TelaQualityPresetSchema>;
+
 export const ShotBriefSchema = z.object({
   prompt: z.string().max(32000).optional(),
   /** Preserves the user's original hand-written prompt prior to AI optimization so it can be restored anytime. */
@@ -231,6 +234,8 @@ export const ShotBriefSchema = z.object({
   referenceAssets: z.array(ShotReferenceAssetSchema).max(16).optional(),
   shootMode: ShootModeSchema.optional(),
   engine: z.enum(['auto', 'minimax-h3', 'tela', 'comfyui']).optional(),
+  telaQuality: TelaQualityPresetSchema.optional(),
+  enable4kUpscale: z.boolean().optional(),
   motionStrength: z.number().min(0).max(1).optional(),
   cfgScale: z.number().min(1).max(20).optional(),
   seed: z.number().int().nonnegative().nullable().optional(),
@@ -337,6 +342,9 @@ export const ShootShotInputSchema = z.object({
   shotId: z.string().trim().min(1).max(128),
   workstationId: z.string().trim().min(1).max(128).optional(),
   engine: z.enum(['comfyui', 'tela']).optional(),
+  telaQuality: TelaQualityPresetSchema.optional(),
+  enable4kUpscale: z.boolean().optional(),
+  remixFromTakeId: z.string().trim().min(1).max(128).optional(),
   seed: z.number().int().min(-1).max(9007199254740991).nullable().optional(),
 });
 
@@ -362,6 +370,9 @@ export interface ShootGenerationProgress {
   step?: number;
   maxSteps?: number;
   message: string;
+  telaStage?: string;
+  elapsedSec?: number;
+  previewDataUrl?: string;
 }
 
 export interface ShootShotResult {

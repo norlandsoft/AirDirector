@@ -56,7 +56,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airfactory-agent/1.3.0"
+AGENT_VERSION = "airfactory-agent/1.4.0"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -128,12 +128,14 @@ CONFIG_DEFAULTS = {
     "comfy_extra_args": [],
     # 本机服务中转映射（AutoDL 仅开放 2 个端口给 ComfyUI 与 Agent，其余本机服务经 Agent 中转）
     "proxy_services": {"tela": 6009},
-    "proxy_timeout_sec": 300,
+    "proxy_timeout_sec": 600,
     # Tela 裸金属推理引擎托管配置（监听 127.0.0.1:<tela_port>，经 /api/proxy/tela/* 中转）
     "tela_bin": "",
     "tela_port": 6009,
     "tela_models_dir": "",
     "tela_idle_unload_sec": 300,
+    "tela_vram_budget": "auto",
+    "tela_gpu_limit": 100,
     "tela_extra_args": [],
 }
 
@@ -184,6 +186,15 @@ class Config:
         self.tela_idle_unload_sec = max(
             0, int(data.get("tela_idle_unload_sec", CONFIG_DEFAULTS["tela_idle_unload_sec"]))
         )
+        self.tela_vram_budget = str(
+            data.get("tela_vram_budget", CONFIG_DEFAULTS["tela_vram_budget"]) or "auto"
+        ).strip()
+        try:
+            self.tela_gpu_limit = max(
+                10, min(100, int(data.get("tela_gpu_limit", CONFIG_DEFAULTS["tela_gpu_limit"])))
+            )
+        except (TypeError, ValueError):
+            self.tela_gpu_limit = 100
         self.tela_extra_args = [
             str(x) for x in data.get("tela_extra_args", []) if str(x).strip()
         ]
@@ -205,6 +216,8 @@ class Config:
         self.tela_port = env_int("AF_TELA_PORT", self.tela_port)
         self.tela_models_dir = os.environ.get("AF_TELA_MODELS_DIR", self.tela_models_dir).strip()
         self.tela_idle_unload_sec = env_int("AF_TELA_IDLE_UNLOAD_SEC", self.tela_idle_unload_sec)
+        self.tela_vram_budget = os.environ.get("AF_TELA_VRAM_BUDGET", self.tela_vram_budget).strip() or "auto"
+        self.tela_gpu_limit = max(10, min(100, env_int("AF_TELA_GPU_LIMIT", self.tela_gpu_limit)))
         # 保证 proxy_services["tela"] 与 tela_port 一致
         if 1024 <= self.tela_port <= 65535:
             self.proxy_services["tela"] = self.tela_port
@@ -257,6 +270,8 @@ class Config:
             "tela_port": self.tela_port,
             "tela_models_dir": self.tela_models_dir,
             "tela_idle_unload_sec": self.tela_idle_unload_sec,
+            "tela_vram_budget": self.tela_vram_budget,
+            "tela_gpu_limit": self.tela_gpu_limit,
             "tela_extra_args": self.tela_extra_args,
         }
         tmp = self.path + ".tmp"
@@ -797,13 +812,106 @@ class ServiceManager:
 # Tela 服务管理器：独立托管 `tela serve`（仅监听 127.0.0.1:<tela_port>，
 # 零显存待机 --start-free，零拷贝共享 ComfyUI 模型盘，经 Agent /api/proxy/tela/* 中转）
 # ---------------------------------------------------------------------------
+class TelaRequestGate:
+    """FIFO 读写/排他门禁：HTTP 推理与查询共享进入；停机、refmod 与 CLI 任务独占进入并防饥饿。"""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._active_readers = 0
+        self._exclusive = False
+        self._waiters: list = []
+
+    def enter_request(self) -> None:
+        with self._cond:
+            if not self._exclusive and not self._waiters:
+                self._active_readers += 1
+                return
+            ev = threading.Event()
+            self._waiters.append(("reader", ev))
+            self._drain_locked()
+        ev.wait()
+
+    def leave_request(self) -> None:
+        with self._cond:
+            self._active_readers = max(0, self._active_readers - 1)
+            self._drain_locked()
+
+    def enter_exclusive(self) -> None:
+        with self._cond:
+            if not self._exclusive and self._active_readers == 0:
+                self._exclusive = True
+                return
+            ev = threading.Event()
+            self._waiters.append(("exclusive", ev))
+            self._drain_locked()
+        ev.wait()
+
+    def leave_exclusive(self) -> None:
+        with self._cond:
+            self._exclusive = False
+            self._drain_locked()
+
+    def _drain_locked(self) -> None:
+        while self._waiters:
+            kind, ev = self._waiters[0]
+            if kind == "exclusive":
+                if self._exclusive or self._active_readers > 0:
+                    return
+                self._waiters.pop(0)
+                self._exclusive = True
+                ev.set()
+                return
+            if self._exclusive:
+                return
+            self._waiters.pop(0)
+            self._active_readers += 1
+            ev.set()
+
+
+ALLOWED_REF_EXTS = frozenset({
+    "png", "jpg", "jpeg", "webp", "bmp", "mp4", "mov", "webm", "wav", "mp3", "flac", "m4a",
+})
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+SAFE_JOB_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+SAFE_REFMOD_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,96}$")
+ARCHIVE_MAX_BYTES = 4 * 1024 * 1024 * 1024
+ARCHIVE_TTL_SEC = 24 * 3600
+
+
 class TelaManager:
-    """管理本机 `tela serve` 进程生命周期、doctor 诊断与日志采集。"""
+    """管理本机 `tela serve` 进程生命周期、doctor 诊断、参考图缓存、产物收割、refmod 与日志采集。"""
 
     def __init__(self, cfg: Config, agent_dir: str):
         self.cfg = cfg
         self.agent_dir = agent_dir
         self.lock = threading.Lock()
+        self.gate = TelaRequestGate()
+
+    @staticmethod
+    def _tmp_base() -> str:
+        return "/root/autodl-tmp" if os.path.isdir("/root/autodl-tmp") else "/tmp"
+
+    @property
+    def refs_dir(self) -> str:
+        d = os.path.join(self._tmp_base(), "tela-refs")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    @property
+    def archive_dir(self) -> str:
+        d = os.path.join(self._tmp_base(), "tela-archive")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    @property
+    def refmods_dir(self) -> str:
+        d = os.path.join(self._tmp_base(), "tela-refmods")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    @property
+    def harvest_index_file(self) -> str:
+        return os.path.join(self.archive_dir, "harvest.json")
 
     @property
     def pid_file(self) -> str:
@@ -909,6 +1017,328 @@ class TelaManager:
             except Exception:
                 pass
 
+    def probe_health_resilient(self, retries: int = 3, delay_sec: float = 0.8, timeout: float = 2.5) -> dict:
+        """对 CUDA Graph 编译或权重加载期间的短暂 /health 超时进行重试，避免误判离线。"""
+        last = {"online": False, "statusCode": None, "health": None}
+        attempts = max(1, int(retries))
+        for i in range(attempts):
+            last = self.probe_health(timeout=timeout)
+            if last["online"]:
+                return last
+            if i + 1 < attempts:
+                time.sleep(delay_sec)
+        return last
+
+    def _local_request_json(self, method: str, path: str, body: bytes | None = None, timeout: float = 15.0):
+        conn = http.client.HTTPConnection("127.0.0.1", self.cfg.tela_port, timeout=timeout)
+        try:
+            headers = {}
+            if body is not None:
+                headers["Content-Type"] = "application/json"
+                headers["Content-Length"] = str(len(body))
+            conn.request(method, path, body=body, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read()
+            if 200 <= resp.status < 300:
+                try:
+                    return resp.status, json.loads(raw.decode("utf-8", errors="replace"))
+                except ValueError:
+                    return resp.status, None
+            return resp.status, None
+        except (OSError, http.client.HTTPException):
+            return 0, None
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _drain_and_free(self, max_wait_sec: float = 30.0) -> None:
+        """等待 Tela 在途队列排空后调用 /free 卸载显存，供 CLI 独占任务安全接管 GPU。"""
+        deadline = time.time() + max(1.0, max_wait_sec)
+        while time.time() < deadline:
+            probe = self.probe_health(timeout=2.5)
+            if not probe["online"]:
+                return
+            h = probe.get("health") or {}
+            busy = int(h.get("jobs_in_progress") or 0) + int(h.get("jobs_queued") or 0)
+            if busy <= 0:
+                break
+            time.sleep(0.5)
+        self._local_request_json("POST", "/free", body=b"{}", timeout=30.0)
+
+    def _load_harvest_index(self) -> dict:
+        if not os.path.isfile(self.harvest_index_file):
+            return {}
+        try:
+            with open(self.harvest_index_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_harvest_index(self, index: dict) -> None:
+        tmp = self.harvest_index_file + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(index, f, ensure_ascii=False)
+            os.replace(tmp, self.harvest_index_file)
+        except OSError:
+            pass
+
+    def _prune_archive(self, index: dict) -> dict:
+        now = int(time.time())
+        kept: list[tuple[str, dict]] = []
+        total = 0
+        for jid, meta in list(index.items()):
+            mp4_path = os.path.join(self.archive_dir, f"{jid}.mp4")
+            if not os.path.isfile(mp4_path):
+                index.pop(jid, None)
+                continue
+            archived_at = int(meta.get("archivedAt") or now)
+            if now - archived_at > ARCHIVE_TTL_SEC:
+                try:
+                    os.remove(mp4_path)
+                except OSError:
+                    pass
+                index.pop(jid, None)
+                continue
+            size = os.path.getsize(mp4_path)
+            meta["bytes"] = size
+            total += size
+            kept.append((jid, meta))
+        kept.sort(key=lambda item: int(item[1].get("archivedAt") or 0))
+        for jid, meta in kept:
+            if total <= ARCHIVE_MAX_BYTES:
+                break
+            mp4_path = os.path.join(self.archive_dir, f"{jid}.mp4")
+            try:
+                os.remove(mp4_path)
+            except OSError:
+                pass
+            total -= int(meta.get("bytes") or 0)
+            index.pop(jid, None)
+        return index
+
+    def harvest_completed(self, budget_sec: float = 15.0) -> dict:
+        """停机/切引擎前有界收割 Tela 已完成 MP4 产物至持久化归档目录，防止切回 ComfyUI 时丢片。"""
+        started = time.monotonic()
+        status_code, payload = self._local_request_json("GET", "/v1/videos?limit=100", timeout=5.0)
+        if status_code != 200 or not isinstance(payload, dict):
+            return {"harvested": 0, "skipped": True}
+        jobs = payload.get("data") if isinstance(payload.get("data"), list) else []
+        completed = [j for j in jobs if isinstance(j, dict) and j.get("status") == "completed" and j.get("id")]
+        if not completed:
+            return {"harvested": 0, "totalArchived": len(self._load_harvest_index())}
+
+        index = self._load_harvest_index()
+        work_dir = os.path.join(self._tmp_base(), "tela-work")
+        harvested = 0
+        for job in completed:
+            if (time.monotonic() - started) > budget_sec:
+                break
+            jid = str(job["id"])
+            if not SAFE_JOB_ID_RE.fullmatch(jid):
+                continue
+            dest = os.path.join(self.archive_dir, f"{jid}.mp4")
+            if os.path.isfile(dest) and jid in index:
+                continue
+            src_local = os.path.join(work_dir, f"{jid}.mp4")
+            copied = False
+            if os.path.isfile(src_local):
+                tmp_dest = dest + ".tmp"
+                try:
+                    shutil.copy2(src_local, tmp_dest)
+                    os.replace(tmp_dest, dest)
+                    copied = True
+                except OSError:
+                    try:
+                        os.remove(tmp_dest)
+                    except OSError:
+                        pass
+            if not copied:
+                conn = http.client.HTTPConnection("127.0.0.1", self.cfg.tela_port, timeout=10.0)
+                tmp_dest = dest + ".tmp"
+                try:
+                    conn.request("GET", f"/v1/videos/{urllib.parse.quote(jid, safe='')}/content")
+                    resp = conn.getresponse()
+                    if resp.status == 200:
+                        with open(tmp_dest, "wb") as out_fp:
+                            while True:
+                                chunk = resp.read(DOWNLOAD_CHUNK)
+                                if not chunk:
+                                    break
+                                out_fp.write(chunk)
+                        os.replace(tmp_dest, dest)
+                        copied = True
+                except (OSError, http.client.HTTPException):
+                    try:
+                        os.remove(tmp_dest)
+                    except OSError:
+                        pass
+                finally:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+            if copied:
+                index[jid] = {
+                    "id": jid,
+                    "archivedAt": int(time.time()),
+                    "bytes": os.path.getsize(dest),
+                    "model": job.get("model"),
+                    "size": job.get("size"),
+                    "frames": job.get("frames"),
+                    "metrics": job.get("metrics"),
+                }
+                harvested += 1
+
+        index = self._prune_archive(index)
+        self._save_harvest_index(index)
+        if harvested > 0:
+            jlog("info", "Tela 产物收割完成", harvested=harvested, totalArchived=len(index))
+        return {"harvested": harvested, "totalArchived": len(index)}
+
+    def list_archived(self) -> dict:
+        index = self._prune_archive(self._load_harvest_index())
+        self._save_harvest_index(index)
+        items = sorted(index.values(), key=lambda x: int(x.get("archivedAt") or 0), reverse=True)
+        return {"items": items}
+
+    def resolve_archived_mp4(self, job_id: str) -> str:
+        if not SAFE_JOB_ID_RE.fullmatch(job_id or ""):
+            raise HttpError(400, "bad_request", "非法 jobId")
+        path = os.path.join(self.archive_dir, f"{job_id}.mp4")
+        real = os.path.realpath(path)
+        root = os.path.realpath(self.archive_dir)
+        if not (real == root or real.startswith(root + os.sep)):
+            raise HttpError(403, "path_denied", "非法归档路径")
+        if not os.path.isfile(real):
+            raise HttpError(404, "not_found", f"未找到已归档的视频：{job_id}")
+        return real
+
+    def stat_ref_cache(self, sha256: str) -> dict:
+        h = (sha256 or "").strip().lower()
+        if not SHA256_HEX_RE.fullmatch(h):
+            raise HttpError(400, "bad_request", "sha256 必须为 64 位十六进制")
+        for ext in sorted(ALLOWED_REF_EXTS):
+            cand = os.path.join(self.refs_dir, f"{h}.{ext}")
+            if os.path.isfile(cand):
+                return {"exists": True, "sha256": h, "path": cand, "bytes": os.path.getsize(cand)}
+        return {"exists": False, "sha256": h, "path": None, "bytes": 0}
+
+    def save_ref_cache(self, sha256: str, ext: str, data: bytes) -> dict:
+        h = (sha256 or "").strip().lower()
+        if not SHA256_HEX_RE.fullmatch(h):
+            raise HttpError(400, "bad_request", "sha256 必须为 64 位十六进制")
+        clean_ext = (ext or "png").strip().lower().lstrip(".")
+        if clean_ext not in ALLOWED_REF_EXTS:
+            raise HttpError(400, "bad_request", f"不支持的参考素材扩展名：{clean_ext}")
+        if not data:
+            raise HttpError(400, "bad_request", "上传内容不能为空")
+        dest = os.path.join(self.refs_dir, f"{h}.{clean_ext}")
+        if os.path.isfile(dest) and os.path.getsize(dest) == len(data):
+            return {"sha256": h, "path": dest, "bytes": len(data), "deduplicated": True}
+        tmp = dest + f".{os.getpid()}.{secrets.token_hex(4)}.tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, dest)
+        return {"sha256": h, "path": dest, "bytes": len(data), "deduplicated": False}
+
+    def list_refmods(self) -> dict:
+        items = []
+        if os.path.isdir(self.refmods_dir):
+            for name in sorted(os.listdir(self.refmods_dir)):
+                if name.endswith(".refmod"):
+                    full = os.path.join(self.refmods_dir, name)
+                    if os.path.isfile(full):
+                        st = os.stat(full)
+                        items.append({
+                            "name": name[:-7],
+                            "file": name,
+                            "path": full,
+                            "bytes": st.st_size,
+                            "updatedAt": int(st.st_mtime),
+                        })
+        return {"dir": self.refmods_dir, "items": items}
+
+    def build_refmod(self, name: str, ref_paths: list[str], extra_args: list[str] | None = None) -> dict:
+        clean_name = (name or "").strip()
+        if not SAFE_REFMOD_NAME_RE.fullmatch(clean_name):
+            raise HttpError(400, "bad_request", "refmod 名称仅允许字母/数字/._-，长度 1-96")
+        if not ref_paths:
+            raise HttpError(400, "bad_request", "至少需要 1 个已上传的参考素材路径")
+        refs_root = os.path.realpath(self.refs_dir)
+        validated_refs = []
+        for p in ref_paths:
+            rp = os.path.realpath(str(p))
+            if not (rp.startswith(refs_root + os.sep) and os.path.isfile(rp)):
+                raise HttpError(403, "path_denied", f"参考素材路径不在允许缓存目录内：{p}")
+            validated_refs.append(rp)
+        binary = self.detect_binary()
+        if not binary:
+            raise HttpError(404, "tela_not_installed", "未找到 tela 可执行文件")
+
+        out_file = os.path.join(self.refmods_dir, f"{clean_name}.refmod")
+        launch = self.build_launch(binary)
+        argv = [binary, "refmod", "build", "--models", launch["modelsDir"], "-o", out_file]
+        for rp in validated_refs:
+            argv += ["--ref", rp]
+        if extra_args:
+            argv += [str(x) for x in extra_args if str(x).strip()]
+
+        self.gate.enter_exclusive()
+        try:
+            self._drain_and_free(30.0)
+            code, out, err = run_cmd(argv, timeout=600, env=launch["env"])
+            if code != 0 or not os.path.isfile(out_file):
+                raise HttpError(500, "refmod_failed", (err or out or f"tela refmod exit {code}").strip()[-400:])
+            return {
+                "ok": True,
+                "name": clean_name,
+                "path": out_file,
+                "bytes": os.path.getsize(out_file),
+            }
+        finally:
+            self.gate.leave_exclusive()
+
+    def upscale_video_cli(self, input_path: str, upscaler: str = "relayvsr") -> dict:
+        binary = self.detect_binary()
+        if not binary:
+            raise HttpError(404, "tela_not_installed", "未找到 tela 可执行文件")
+        rp = os.path.realpath(str(input_path or ""))
+        allowed_bases = [os.path.realpath(self.refs_dir), os.path.realpath(self.archive_dir)]
+        if not any(rp.startswith(b + os.sep) for b in allowed_bases) or not os.path.isfile(rp):
+            raise HttpError(403, "path_denied", "待放大视频不在允许缓存/归档目录内")
+        clean_up = re.sub(r"[^A-Za-z0-9._:/-]", "", (upscaler or "relayvsr").strip()) or "relayvsr"
+        out_id = f"up_{int(time.time())}_{secrets.token_hex(4)}"
+        out_path = os.path.join(self.archive_dir, f"{out_id}.mp4")
+        launch = self.build_launch(binary)
+        argv = [
+            binary, "render",
+            "--models", launch["modelsDir"],
+            "--upscaler", clean_up,
+            "--from", rp,
+            "-o", out_path,
+        ]
+        self.gate.enter_exclusive()
+        try:
+            self._drain_and_free(30.0)
+            code, out, err = run_cmd(argv, timeout=900, env=launch["env"])
+            if code != 0 or not os.path.isfile(out_path):
+                raise HttpError(500, "upscale_failed", (err or out or f"tela upscale exit {code}").strip()[-400:])
+            index = self._load_harvest_index()
+            index[out_id] = {
+                "id": out_id,
+                "archivedAt": int(time.time()),
+                "bytes": os.path.getsize(out_path),
+                "upscaler": clean_up,
+            }
+            self._save_harvest_index(self._prune_archive(index))
+            return {"ok": True, "jobId": out_id, "path": out_path, "bytes": os.path.getsize(out_path)}
+        finally:
+            self.gate.leave_exclusive()
+
     def _detect_version(self, binary: str):
         try:
             code, out, _ = run_cmd([binary, "--version"], timeout=10)
@@ -977,7 +1407,7 @@ class TelaManager:
             if port_pid:
                 pid = port_pid
                 alive = True
-        probe = self.probe_health()
+        probe = self.probe_health_resilient(retries=2, delay_sec=0.5, timeout=2.5) if alive else self.probe_health(timeout=2.0)
         version = None
         if isinstance(probe.get("health"), dict) and probe["health"].get("version"):
             version = str(probe["health"]["version"])
@@ -1034,13 +1464,29 @@ class TelaManager:
         spill_dir = os.path.join(tmp_base, "tela-spill")
         cache_root = os.path.join(tmp_base, "cache")
         tela_cache_dir = os.path.join(cache_root, "tela")
-        for d in (work_dir, spill_dir, cache_root, tela_cache_dir):
+        tela_tmp_dir = os.path.join(tela_cache_dir, "tmp")
+        hf_cache_dir = os.path.join(cache_root, "hf")
+        output_dir = os.path.join(tmp_base, "tela-output")
+        for d in (work_dir, spill_dir, cache_root, tela_cache_dir, tela_tmp_dir, hf_cache_dir, output_dir):
             os.makedirs(d, exist_ok=True)
         env["TELA_OFFLINE"] = "1"
         env["XDG_CACHE_HOME"] = cache_root
         env["TELA_CACHE"] = tela_cache_dir
         env["TELA_SPILL_DIR"] = spill_dir
         env["TELA_MODELS"] = models_dir
+        env["TELA_WORK_DIR"] = work_dir
+        env["TELA_OUTPUT_DIR"] = output_dir
+        env["TMP"] = tela_tmp_dir
+        env["TEMP"] = tela_tmp_dir
+        env["TMPDIR"] = tela_tmp_dir
+        env["HF_HOME"] = hf_cache_dir
+        env["HF_HUB_CACHE"] = hf_cache_dir
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if ffmpeg_bin:
+            env["TELA_FFMPEG"] = ffmpeg_bin
+        ffprobe_bin = shutil.which("ffprobe")
+        if ffprobe_bin:
+            env["TELA_FFPROBE"] = ffprobe_bin
 
         use_bridge, lib_path, tok_path, bridge_script = self._should_use_libtela_bridge(binary)
         if use_bridge:
@@ -1100,6 +1546,10 @@ class TelaManager:
             argv += ["--quant", "text=int8"]
 
         argv += ["--spark", "on"]
+        if self.cfg.tela_vram_budget and self.cfg.tela_vram_budget.lower() != "auto":
+            argv += ["--vram-budget", self.cfg.tela_vram_budget]
+        if 10 <= self.cfg.tela_gpu_limit < 100:
+            argv += ["--gpu-limit", str(self.cfg.tela_gpu_limit)]
         argv += list(self.cfg.tela_extra_args)
         return {"argv": argv, "env": env, "modelsDir": models_dir, "workDir": work_dir}
 
@@ -1114,7 +1564,7 @@ class TelaManager:
 
     def start(self) -> dict:
         with self.lock:
-            probe = self.probe_health()
+            probe = self.probe_health_resilient(retries=2, delay_sec=0.5, timeout=2.5) if alive else self.probe_health(timeout=2.0)
             if probe["online"]:
                 return {
                     "started": False,
@@ -1174,33 +1624,55 @@ class TelaManager:
                 result["tail"] = self.logs(40).get("lines", [])
             return result
 
-    def stop(self) -> dict:
-        with self.lock:
-            pid = self.read_pid()
-            if not pid or not self.pid_alive(pid):
-                pid = self.find_by_port()
-            # 无论进程是否存活，主动停止都移除 PID 文件（防止守护循环自动复活）
-            try:
-                if os.path.exists(self.pid_file):
-                    os.remove(self.pid_file)
-            except OSError:
-                pass
-            if not pid:
-                return {"stopped": True, "reason": "not_running"}
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                return {"stopped": True, "reason": "already_gone"}
-            deadline = time.time() + max(5, self.cfg.stop_wait_sec)
-            while time.time() < deadline:
-                if not self.pid_alive(pid):
-                    return {"stopped": True, "pid": pid}
-                time.sleep(0.5)
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            return {"stopped": True, "pid": pid, "forced": True}
+    def stop(self, skip_harvest: bool = False) -> dict:
+        self.gate.enter_exclusive()
+        try:
+            with self.lock:
+                harvest_info = None
+                if not skip_harvest and self.probe_health(timeout=1.5)["online"]:
+                    try:
+                        harvest_info = self.harvest_completed(budget_sec=12.0)
+                    except Exception:
+                        harvest_info = {"harvested": 0, "error": "harvest_failed"}
+                pid = self.read_pid()
+                if not pid or not self.pid_alive(pid):
+                    pid = self.find_by_port()
+                # 无论进程是否存活，主动停止都移除 PID 文件（防止守护循环自动复活）
+                try:
+                    if os.path.exists(self.pid_file):
+                        os.remove(self.pid_file)
+                except OSError:
+                    pass
+                if not pid:
+                    res = {"stopped": True, "reason": "not_running"}
+                    if harvest_info is not None:
+                        res["harvest"] = harvest_info
+                    return res
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    res = {"stopped": True, "reason": "already_gone"}
+                    if harvest_info is not None:
+                        res["harvest"] = harvest_info
+                    return res
+                deadline = time.time() + max(5, self.cfg.stop_wait_sec)
+                while time.time() < deadline:
+                    if not self.pid_alive(pid):
+                        res = {"stopped": True, "pid": pid}
+                        if harvest_info is not None:
+                            res["harvest"] = harvest_info
+                        return res
+                    time.sleep(0.5)
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                res = {"stopped": True, "pid": pid, "forced": True}
+                if harvest_info is not None:
+                    res["harvest"] = harvest_info
+                return res
+        finally:
+            self.gate.leave_exclusive()
 
     def logs(self, tail: int = 200) -> dict:
         if not os.path.isfile(self.log_file):
@@ -2763,6 +3235,71 @@ def route_tela_logs(app: App, handler: "AgentHandler", params: dict):
     return app.tm.logs(tail)
 
 
+def route_tela_harvest(app: App, handler: "AgentHandler", params: dict):
+    return app.tm.harvest_completed(budget_sec=15.0)
+
+
+def route_tela_archive_list(app: App, handler: "AgentHandler", params: dict):
+    return app.tm.list_archived()
+
+
+def route_tela_archive_download(app: App, handler: "AgentHandler", params: dict):
+    job_id = params.get("jobId", "")
+    mp4_path = app.tm.resolve_archived_mp4(job_id)
+    size = os.path.getsize(mp4_path)
+    handler.send_raw_headers(200, [
+        ("Content-Type", "video/mp4"),
+        ("Content-Length", str(size)),
+        ("Cache-Control", "no-store"),
+    ])
+    with open(mp4_path, "rb") as f:
+        while True:
+            chunk = f.read(DOWNLOAD_CHUNK)
+            if not chunk:
+                break
+            handler.wfile.write(chunk)
+    handler.wfile.flush()
+    return None
+
+
+def route_tela_refs_stat(app: App, handler: "AgentHandler", params: dict):
+    return app.tm.stat_ref_cache(params.get("sha256", ""))
+
+
+def route_tela_refs_upload(app: App, handler: "AgentHandler", params: dict):
+    sha256 = params.get("sha256", "")
+    ext = params.get("ext", "png")
+    data = handler.read_body(PROXY_MAX_BODY)
+    return app.tm.save_ref_cache(sha256, ext, data)
+
+
+def route_tela_refmods_list(app: App, handler: "AgentHandler", params: dict):
+    return app.tm.list_refmods()
+
+
+def route_tela_refmods_build(app: App, handler: "AgentHandler", params: dict):
+    raw = handler.read_body(JSON_MAX_BODY)
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except ValueError:
+        raise HttpError(400, "bad_request", "请求体必须是合法 JSON")
+    name = str(body.get("name") or "")
+    ref_paths = body.get("refPaths") if isinstance(body.get("refPaths"), list) else []
+    extra = body.get("extraArgs") if isinstance(body.get("extraArgs"), list) else []
+    return app.tm.build_refmod(name, ref_paths, extra)
+
+
+def route_tela_upscale(app: App, handler: "AgentHandler", params: dict):
+    raw = handler.read_body(JSON_MAX_BODY)
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except ValueError:
+        raise HttpError(400, "bad_request", "请求体必须是合法 JSON")
+    input_path = str(body.get("inputPath") or "")
+    upscaler = str(body.get("upscaler") or "relayvsr")
+    return app.tm.upscale_video_cli(input_path, upscaler)
+
+
 def route_files_list(app: App, handler: "AgentHandler", params: dict):
     rel = params.get("path", "")
     recursive = bool_param(params, "recursive", False)
@@ -3023,13 +3560,25 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
     if body is not None:
         req_headers["Content-Length"] = str(len(body))
 
-    timeout_sec = max(app.cfg.proxy_timeout_sec, 600) if "/content" in subpath else app.cfg.proxy_timeout_sec
+    is_sse_path = subpath.endswith("/events")
+    is_health_path = subpath in ("/health", "/livez", "/readyz")
+    use_gate = (name == "tela") and (not is_health_path)
+    timeout_sec = (
+        max(app.cfg.proxy_timeout_sec, 900)
+        if is_sse_path
+        else max(app.cfg.proxy_timeout_sec, 600)
+        if "/content" in subpath
+        else app.cfg.proxy_timeout_sec
+    )
+    if use_gate:
+        app.tm.gate.enter_request()
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout_sec)
     try:
         conn.request(method, upstream_path, body=body, headers=req_headers)
         resp = conn.getresponse()
         resp_headers = []
         content_length = None
+        content_type = ""
         for k, v in resp.getheaders():
             lk = k.lower()
             if lk in HOP_BY_HOP_HEADERS:
@@ -3037,6 +3586,8 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
             if lk == "content-length":
                 content_length = v
                 continue
+            if lk == "content-type":
+                content_type = v.lower()
             resp_headers.append((k, v))
         resp_headers.append(("X-AirDirector-Proxy-Target", f"{name}:{port}"))
 
@@ -3044,6 +3595,19 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
             if content_length is not None:
                 resp_headers.append(("Content-Length", content_length))
             handler.send_raw_headers(resp.status, resp_headers)
+            return resp.status
+
+        if content_type.startswith("text/event-stream"):
+            # SSE 实时事件流：逐行直透并立即 flush，禁止缓冲阻塞
+            resp_headers.append(("Connection", "close"))
+            handler.close_connection = True
+            handler.send_raw_headers(resp.status, resp_headers)
+            while True:
+                line = resp.readline()
+                if not line:
+                    break
+                handler.wfile.write(line)
+                handler.wfile.flush()
             return resp.status
 
         if content_length is not None:
@@ -3075,6 +3639,8 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
             conn.close()
         except Exception:
             pass
+        if use_gate:
+            app.tm.gate.leave_request()
 
 
 GET_ROUTES = {
@@ -3088,6 +3654,10 @@ GET_ROUTES = {
     "/api/tela/status": route_tela_status,
     "/api/tela/doctor": route_tela_doctor,
     "/api/tela/logs": route_tela_logs,
+    "/api/tela/archive/list": route_tela_archive_list,
+    "/api/tela/archive/download": route_tela_archive_download,
+    "/api/tela/refs/stat": route_tela_refs_stat,
+    "/api/tela/refmods": route_tela_refmods_list,
     "/api/files/list": route_files_list,
     "/api/files/stat": route_files_stat,
     "/api/files/download": route_files_download,
@@ -3109,6 +3679,10 @@ POST_ROUTES = {
     "/api/tela/start": route_tela_start,
     "/api/tela/stop": route_tela_stop,
     "/api/tela/restart": route_tela_restart,
+    "/api/tela/harvest": route_tela_harvest,
+    "/api/tela/refs/upload": route_tela_refs_upload,
+    "/api/tela/refmods/build": route_tela_refmods_build,
+    "/api/tela/upscale": route_tela_upscale,
     "/api/files/upload": route_files_upload,
     "/api/files/write": route_files_write,
     "/api/files/mkdir": route_files_mkdir,

@@ -92,13 +92,30 @@ export class GpuJobScheduler {
     });
   }
 
+  private static enginePrefix(shape: string | null): string | null {
+    if (!shape) return null;
+    const idx = shape.indexOf(':');
+    return idx > 0 ? shape.slice(0, idx) : null;
+  }
+
   private pickNextIndex(node: NodeQueueState): number {
     if (node.pending.length === 0) return -1;
     if (node.lastShape) {
-      const affinityIdx = node.pending.findIndex(
+      // Level 1: exact workflowShape match (reuses loaded model & LoRA with zero /free)
+      const exactIdx = node.pending.findIndex(
         (job) => job.workflowShape === node.lastShape
       );
-      if (affinityIdx >= 0) return affinityIdx;
+      if (exactIdx >= 0) return exactIdx;
+
+      // Level 2: same engine family clustering (`tela:*` or `comfyui:*`) to avoid
+      // costly cross-engine cold restarts (`stopTela()` / full ComfyUI reload).
+      const lastEngine = GpuJobScheduler.enginePrefix(node.lastShape);
+      if (lastEngine) {
+        const sameEngineIdx = node.pending.findIndex(
+          (job) => GpuJobScheduler.enginePrefix(job.workflowShape) === lastEngine
+        );
+        if (sameEngineIdx >= 0) return sameEngineIdx;
+      }
     }
     return 0;
   }

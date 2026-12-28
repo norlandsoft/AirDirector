@@ -516,6 +516,244 @@ export class AgentClient {
     return text;
   }
 
+  async harvestTela(): Promise<{ harvested: number; totalArchived?: number; supported: boolean }> {
+    const res = await this.request('/api/tela/harvest', { method: 'POST' }, 20000);
+    if (res.status === 404) {
+      return { harvested: 0, supported: false };
+    }
+    if (!res.ok) {
+      throw new Error(`Agent /api/tela/harvest failed (HTTP ${res.status})`);
+    }
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return {
+      harvested: typeof body.harvested === 'number' ? body.harvested : 0,
+      totalArchived: typeof body.totalArchived === 'number' ? body.totalArchived : undefined,
+      supported: true,
+    };
+  }
+
+  async listTelaArchived(): Promise<
+    Array<{
+      id: string;
+      archivedAt: number;
+      bytes: number;
+      model?: string;
+      size?: string;
+      frames?: number;
+      metrics?: Record<string, unknown>;
+    }>
+  > {
+    const res = await this.request('/api/tela/archive/list', { method: 'GET' }, 10000);
+    if (res.status === 404 || !res.ok) return [];
+    const body = (await res.json().catch(() => ({}))) as {
+      items?: Array<Record<string, unknown>>;
+    };
+    const items = Array.isArray(body.items) ? body.items : [];
+    return items
+      .filter((it) => typeof it.id === 'string')
+      .map((it) => ({
+        id: String(it.id),
+        archivedAt: typeof it.archivedAt === 'number' ? it.archivedAt : 0,
+        bytes: typeof it.bytes === 'number' ? it.bytes : 0,
+        model: typeof it.model === 'string' ? it.model : undefined,
+        size: typeof it.size === 'string' ? it.size : undefined,
+        frames: typeof it.frames === 'number' ? it.frames : undefined,
+        metrics:
+          it.metrics && typeof it.metrics === 'object'
+            ? (it.metrics as Record<string, unknown>)
+            : undefined,
+      }));
+  }
+
+  async downloadTelaArchived(jobId: string, signal?: AbortSignal): Promise<Buffer | null> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 600_000);
+    const onAbort = () => controller.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const res = await fetch(
+        `${this.baseUrl}/api/tela/archive/download?jobId=${encodeURIComponent(jobId)}`,
+        {
+          method: 'GET',
+          headers: this.headers(),
+          signal: controller.signal,
+        }
+      );
+      if (res.status === 404) return null;
+      if (!res.ok) {
+        throw new Error(`Agent /api/tela/archive/download failed (HTTP ${res.status})`);
+      }
+      return Buffer.from(await res.arrayBuffer());
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  async statTelaRef(
+    sha256: string
+  ): Promise<{ supported: boolean; exists: boolean; path: string | null; bytes: number }> {
+    const res = await this.request(
+      `/api/tela/refs/stat?sha256=${encodeURIComponent(sha256.toLowerCase())}`,
+      { method: 'GET' },
+      8000
+    );
+    if (res.status === 404) {
+      return { supported: false, exists: false, path: null, bytes: 0 };
+    }
+    if (!res.ok) {
+      return { supported: true, exists: false, path: null, bytes: 0 };
+    }
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return {
+      supported: true,
+      exists: Boolean(body.exists),
+      path: typeof body.path === 'string' ? body.path : null,
+      bytes: typeof body.bytes === 'number' ? body.bytes : 0,
+    };
+  }
+
+  async uploadTelaRef(
+    sha256: string,
+    ext: string,
+    data: Buffer,
+    signal?: AbortSignal
+  ): Promise<{ path: string; bytes: number; deduplicated: boolean } | null> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 120_000);
+    const onAbort = () => controller.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const res = await fetch(
+        `${this.baseUrl}/api/tela/refs/upload?sha256=${encodeURIComponent(sha256.toLowerCase())}&ext=${encodeURIComponent(ext.replace(/^\./, '').toLowerCase())}`,
+        {
+          method: 'POST',
+          headers: this.headers({ 'Content-Type': 'application/octet-stream' }),
+          body: new Uint8Array(data),
+          signal: controller.signal,
+        }
+      );
+      if (res.status === 404) return null;
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(
+          `Agent /api/tela/refs/upload failed (HTTP ${res.status})${text ? `: ${text.slice(0, 160)}` : ''}`
+        );
+      }
+      const body = (await res.json()) as Record<string, unknown>;
+      if (typeof body.path !== 'string' || !body.path) return null;
+      return {
+        path: body.path,
+        bytes: typeof body.bytes === 'number' ? body.bytes : data.length,
+        deduplicated: Boolean(body.deduplicated),
+      };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /**
+   * Ensures a reference media buffer is cached on the remote node by SHA-256,
+   * skipping upload when already present. Returns remote local file path, or `null`
+   * if the remote Agent predates `/api/tela/refs/*` (caller safely falls back to Data URI).
+   */
+  async ensureTelaRefUploaded(
+    sha256: string,
+    ext: string,
+    data: Buffer,
+    signal?: AbortSignal
+  ): Promise<string | null> {
+    if (!/^[0-9a-f]{64}$/i.test(sha256)) return null;
+    try {
+      const st = await this.statTelaRef(sha256);
+      if (!st.supported) return null;
+      if (st.exists && st.path) return st.path;
+      const uploaded = await this.uploadTelaRef(sha256, ext, data, signal);
+      return uploaded?.path ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async listTelaRefmods(): Promise<
+    Array<{ name: string; file: string; path: string; bytes: number; updatedAt: number }>
+  > {
+    const res = await this.request('/api/tela/refmods', { method: 'GET' }, 10000);
+    if (!res.ok) return [];
+    const body = (await res.json().catch(() => ({}))) as {
+      items?: Array<Record<string, unknown>>;
+    };
+    return (Array.isArray(body.items) ? body.items : [])
+      .filter((it) => typeof it.name === 'string' && typeof it.path === 'string')
+      .map((it) => ({
+        name: String(it.name),
+        file: typeof it.file === 'string' ? it.file : `${it.name}.refmod`,
+        path: String(it.path),
+        bytes: typeof it.bytes === 'number' ? it.bytes : 0,
+        updatedAt: typeof it.updatedAt === 'number' ? it.updatedAt : 0,
+      }));
+  }
+
+  async buildTelaRefmod(
+    name: string,
+    refPaths: string[],
+    extraArgs?: string[]
+  ): Promise<{ ok: boolean; name: string; path: string; bytes: number }> {
+    const res = await this.request(
+      '/api/tela/refmods/build',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, refPaths, extraArgs }),
+      },
+      630_000
+    );
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(
+        typeof body.message === 'string'
+          ? body.message
+          : `Agent /api/tela/refmods/build failed (HTTP ${res.status})`
+      );
+    }
+    return {
+      ok: Boolean(body.ok),
+      name: String(body.name ?? name),
+      path: String(body.path ?? ''),
+      bytes: typeof body.bytes === 'number' ? body.bytes : 0,
+    };
+  }
+
+  async upscaleTelaVideo(
+    inputPath: string,
+    upscaler = 'relayvsr'
+  ): Promise<{ ok: boolean; jobId: string; path: string; bytes: number }> {
+    const res = await this.request(
+      '/api/tela/upscale',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inputPath, upscaler }),
+      },
+      930_000
+    );
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(
+        typeof body.message === 'string'
+          ? body.message
+          : `Agent /api/tela/upscale failed (HTTP ${res.status})`
+      );
+    }
+    return {
+      ok: Boolean(body.ok),
+      jobId: String(body.jobId ?? ''),
+      path: String(body.path ?? ''),
+      bytes: typeof body.bytes === 'number' ? body.bytes : 0,
+    };
+  }
+
   /**
    * Lists the remote ComfyUI models directory structure & files via `GET /api/models`.
    */

@@ -70,6 +70,7 @@ import {
   type ShootGenerationProgress,
   type ShootShotResult,
   type TelaMode,
+  type TelaQualityPreset,
   type WorkspaceConfigInfo,
   type WorkstationInput,
   type WorkstationProvisionProgress,
@@ -93,6 +94,7 @@ import {
   detectPortraitSheetLayout,
   formatComfyCrashDiagnostic,
   inspectWorkstationResources,
+  isStylePromptOnlyAsset,
   normalizeH3ReferenceTags,
   packAgentBundle,
   pickComfyImageOutputs,
@@ -2206,6 +2208,11 @@ function registerIpcHandlers(): void {
       const workflowId: 'V78' | 'V80' = shootMode === 'frames' ? 'V80' : 'V78';
       const engine: 'comfyui' | 'tela' =
         input.engine ?? (brief.engine === 'tela' ? 'tela' : 'comfyui');
+      const telaQuality: TelaQualityPreset =
+        input.telaQuality ?? brief.telaQuality ?? 'standard';
+      const enable4kUpscale = Boolean(
+        input.enable4kUpscale ?? brief.enable4kUpscale ?? false
+      );
       let prompt = (brief.prompt ?? '').trim();
       if (!prompt) {
         throw new Error('该镜头尚未填写提示词，请先在分镜中完善镜头提示词。');
@@ -2248,12 +2255,60 @@ function registerIpcHandlers(): void {
       };
 
       const imageExtRe = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
-      const refFiles: Array<{ fileName: string; mimeType: string; data: Buffer; sha256: string }> =
-        [];
-      let startFrameFile: { fileName: string; mimeType: string; data: Buffer } | null = null;
-      let endFrameFile: { fileName: string; mimeType: string; data: Buffer } | null = null;
+      const audioExtRe = /\.(mp3|wav|m4a|aac|ogg|flac)$/i;
+      const videoExtRe = /\.(mp4|mov|webm|mkv|avi|m4v)$/i;
+      const refFiles: Array<{
+        fileName: string;
+        mimeType: string;
+        data: Buffer;
+        sha256: string;
+        promptOnly?: boolean;
+        remotePath?: string | null;
+      }> = [];
+      let startFrameFile: {
+        fileName: string;
+        mimeType: string;
+        data: Buffer;
+        sha256?: string;
+        remotePath?: string | null;
+      } | null = null;
+      let endFrameFile: {
+        fileName: string;
+        mimeType: string;
+        data: Buffer;
+        sha256?: string;
+        remotePath?: string | null;
+      } | null = null;
+      let audioRefFile: {
+        fileName: string;
+        data: Buffer;
+        sha256: string;
+      } | null = null;
+      let guideVideoFile: {
+        fileName: string;
+        data: Buffer;
+        sha256: string;
+      } | null = null;
 
       if (workflowId === 'V78') {
+        const rawAudioRef = (brief.referenceAssets ?? []).find((r) => audioExtRe.test(r.relPath));
+        if (rawAudioRef) {
+          try {
+            const loaded = readAssetFile(rawAudioRef.relPath, rawAudioRef.source, rawAudioRef.title);
+            audioRefFile = { fileName: loaded.fileName, data: loaded.data, sha256: rawAudioRef.sha256 };
+          } catch {
+            // Optional audio ref
+          }
+        }
+        const rawVideoRef = (brief.referenceAssets ?? []).find((r) => videoExtRe.test(r.relPath));
+        if (rawVideoRef) {
+          try {
+            const loaded = readAssetFile(rawVideoRef.relPath, rawVideoRef.source, rawVideoRef.title);
+            guideVideoFile = { fileName: loaded.fileName, data: loaded.data, sha256: rawVideoRef.sha256 };
+          } catch {
+            // Optional guide video ref
+          }
+        }
         const imageRefs = (brief.referenceAssets ?? [])
           .filter((r) => imageExtRe.test(r.relPath))
           .slice(0, 9);
@@ -2267,12 +2322,19 @@ function registerIpcHandlers(): void {
         const sheetPattern = /三区4k定妆卡|三区定妆母版|定妆母版|portrait_3zone_4k|3zone_4k/i;
         const sheetDetection = imageRefs.map((r) => {
           const asset = allProjAssets.find((a) => a.sha256 === r.sha256);
+          const promptOnly = isStylePromptOnlyAsset({
+            category: asset?.category,
+            title: r.title || asset?.title,
+            relPath: r.relPath,
+            tags: asset?.tags,
+          });
           if (asset?.metadataJson) {
             try {
               const meta = JSON.parse(asset.metadataJson) as Record<string, unknown>;
               if (meta.sheetType === 'portrait_3zone_4k') {
                 return {
                   isSheet: true,
+                  promptOnly: false,
                   layout: detectPortraitSheetLayout(asset.metadataJson),
                 };
               }
@@ -2284,6 +2346,7 @@ function registerIpcHandlers(): void {
           const isSheet = sheetPattern.test(hay);
           return {
             isSheet,
+            promptOnly: isSheet ? false : promptOnly,
             layout: isSheet ? detectPortraitSheetLayout(asset?.metadataJson) : undefined,
           };
         });
@@ -2318,29 +2381,51 @@ function registerIpcHandlers(): void {
                   fileName: `${path.parse(loaded.fileName).name}_${p.suffix}.jpg`,
                   mimeType: p.mimeType,
                   data: p.data,
-                  sha256: `${r.sha256}:${p.suffix}`,
+                  sha256: crypto.createHash('sha256').update(p.data).digest('hex'),
+                  promptOnly: false,
                 });
               }
             } else {
-              refFiles.push({ ...loaded, sha256: r.sha256 });
+              refFiles.push({
+                ...loaded,
+                sha256: r.sha256,
+                promptOnly: sheetDetection[i]?.promptOnly ?? false,
+              });
             }
           }
         } else {
-          for (const r of imageRefs) {
+          for (let i = 0; i < imageRefs.length; i += 1) {
+            const r = imageRefs[i]!;
             const loaded = readAssetFile(r.relPath, r.source, r.title);
-            refFiles.push({ ...loaded, sha256: r.sha256 });
+            refFiles.push({
+              ...loaded,
+              sha256: r.sha256,
+              promptOnly: sheetDetection[i]?.promptOnly ?? false,
+            });
           }
         }
       } else {
         if (brief.startFrameRelPath) {
-          startFrameFile = readAssetFile(
+          const loaded = readAssetFile(
             brief.startFrameRelPath,
             brief.startFrameSource,
             '首帧'
           );
+          startFrameFile = {
+            ...loaded,
+            sha256: crypto.createHash('sha256').update(loaded.data).digest('hex'),
+          };
         }
         if (brief.endFrameRelPath) {
-          endFrameFile = readAssetFile(brief.endFrameRelPath, brief.endFrameSource, '尾帧');
+          const loaded = readAssetFile(
+            brief.endFrameRelPath,
+            brief.endFrameSource,
+            '尾帧'
+          );
+          endFrameFile = {
+            ...loaded,
+            sha256: crypto.createHash('sha256').update(loaded.data).digest('hex'),
+          };
         }
       }
 
@@ -2365,6 +2450,15 @@ function registerIpcHandlers(): void {
 
       let workflowShape: string;
       let builtTela: ReturnType<typeof buildTelaShotVideoRequest> | null = null;
+      let telaInstalledModels: string[] = [];
+      let telaAvailableLoras: string[] = [];
+      let telaAvailableLatentUpscalers: string[] = [];
+      const agentForTela = targetWs.agentUrl
+        ? new AgentClient({
+            agentUrl: targetWs.agentUrl,
+            authToken: targetWs.authToken || undefined,
+          })
+        : null;
 
       if (engine === 'tela') {
         if (!telaAdapter) {
@@ -2373,12 +2467,8 @@ function registerIpcHandlers(): void {
           );
         }
         let probe = await telaAdapter.probeStandalone();
-        if (!probe.reachable && targetWs.agentUrl) {
-          const agent = new AgentClient({
-            agentUrl: targetWs.agentUrl,
-            authToken: targetWs.authToken || undefined,
-          });
-          const startRes = await agent.startTela().catch(() => null);
+        if (!probe.reachable && agentForTela) {
+          const startRes = await agentForTela.startTela().catch(() => null);
           if (startRes?.ok) {
             probe = await telaAdapter.probeStandalone();
           }
@@ -2388,21 +2478,16 @@ function registerIpcHandlers(): void {
             `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中点击「部署并启动 Tela」。`
           );
         }
-        const agentForModels = targetWs.agentUrl
-          ? new AgentClient({
-              agentUrl: targetWs.agentUrl,
-              authToken: targetWs.authToken || undefined,
-            })
-          : null;
         const [installedCards, remoteModelsMeta] = await Promise.all([
           telaAdapter.listModels().catch(() => []),
-          agentForModels ? agentForModels.listModels().catch(() => null) : Promise.resolve(null),
+          agentForTela ? agentForTela.listModels().catch(() => null) : Promise.resolve(null),
         ]);
         const remoteItems = Array.isArray(remoteModelsMeta?.items) ? remoteModelsMeta.items : [];
-        const availableLoras = remoteItems
+        telaInstalledModels = installedCards.map((c) => c.id);
+        telaAvailableLoras = remoteItems
           .filter((item) => item.folder === 'loras' && typeof item.filename === 'string')
           .map((item) => String(item.filename));
-        const availableLatentUpscalers = remoteItems
+        telaAvailableLatentUpscalers = remoteItems
           .filter(
             (item) => item.folder === 'latent_upscale_models' && typeof item.filename === 'string'
           )
@@ -2412,12 +2497,14 @@ function registerIpcHandlers(): void {
           prompt,
           durationSec,
           seed,
+          quality: telaQuality,
+          enable4kUpscale,
           refImages: refFiles,
           startFrame: startFrameFile,
           endFrame: endFrameFile,
-          availableModels: installedCards.map((c) => c.id),
-          availableLoras,
-          availableLatentUpscalers,
+          availableModels: telaInstalledModels,
+          availableLoras: telaAvailableLoras,
+          availableLatentUpscalers: telaAvailableLatentUpscalers,
         });
         workflowShape = builtTela.workflowShape;
       } else {
@@ -2498,19 +2585,140 @@ function registerIpcHandlers(): void {
                 }
               }
 
+              // Content-addressed SHA-256 reference upload cache (eliminates Base64 33% bloat & 64MB cap)
+              let remoteRefCacheCount = 0;
+              let remoteAudioPath: string | null = null;
+              let remoteGuidePath: string | null = null;
+              if (agentForTela) {
+                emitShootProgress({
+                  jobId,
+                  shotId: shot.id,
+                  workflowId,
+                  stage: 'uploading',
+                  percent: 12,
+                  message: '正在按 SHA-256 同步参考素材至 Tela 远端缓存…',
+                });
+                const extFromName = (name: string, fallback: string): string => {
+                  const m = /\.([a-z0-9]+)$/i.exec(name);
+                  return m ? m[1].toLowerCase() : fallback;
+                };
+                for (const rf of refFiles) {
+                  const remotePath = await agentForTela.ensureTelaRefUploaded(
+                    rf.sha256,
+                    extFromName(rf.fileName, 'png'),
+                    rf.data,
+                    controller.signal
+                  );
+                  if (remotePath) {
+                    rf.remotePath = remotePath;
+                    remoteRefCacheCount += 1;
+                  }
+                }
+                if (startFrameFile?.sha256) {
+                  const remotePath = await agentForTela.ensureTelaRefUploaded(
+                    startFrameFile.sha256,
+                    extFromName(startFrameFile.fileName, 'png'),
+                    startFrameFile.data,
+                    controller.signal
+                  );
+                  if (remotePath) {
+                    startFrameFile.remotePath = remotePath;
+                    remoteRefCacheCount += 1;
+                  }
+                }
+                if (endFrameFile?.sha256) {
+                  const remotePath = await agentForTela.ensureTelaRefUploaded(
+                    endFrameFile.sha256,
+                    extFromName(endFrameFile.fileName, 'png'),
+                    endFrameFile.data,
+                    controller.signal
+                  );
+                  if (remotePath) {
+                    endFrameFile.remotePath = remotePath;
+                    remoteRefCacheCount += 1;
+                  }
+                }
+                if (audioRefFile) {
+                  remoteAudioPath = await agentForTela.ensureTelaRefUploaded(
+                    audioRefFile.sha256,
+                    extFromName(audioRefFile.fileName, 'wav'),
+                    audioRefFile.data,
+                    controller.signal
+                  );
+                }
+                if (guideVideoFile) {
+                  remoteGuidePath = await agentForTela.ensureTelaRefUploaded(
+                    guideVideoFile.sha256,
+                    extFromName(guideVideoFile.fileName, 'mp4'),
+                    guideVideoFile.data,
+                    controller.signal
+                  );
+                }
+
+                // Rebuild final payload with cached remote paths (falls back to Data URI automatically if null)
+                builtTela = buildTelaShotVideoRequest({
+                  mode: shootMode,
+                  prompt,
+                  durationSec,
+                  seed,
+                  quality: telaQuality,
+                  enable4kUpscale,
+                  refImages: refFiles,
+                  audioRefPath: remoteAudioPath,
+                  guideVideoPath: remoteGuidePath,
+                  startFrame: startFrameFile,
+                  endFrame: endFrameFile,
+                  availableModels: telaInstalledModels,
+                  availableLoras: telaAvailableLoras,
+                  availableLatentUpscalers: telaAvailableLatentUpscalers,
+                });
+              }
+
+              const qualityLabel =
+                telaQuality === 'draft'
+                  ? '极速 Draft'
+                  : telaQuality === 'master'
+                    ? '母版 Master'
+                    : '标准 Standard';
+
               emitShootProgress({
                 jobId,
                 shotId: shot.id,
                 workflowId,
                 stage: 'submitting',
                 percent: 18,
-                message: `正在提交 Tela 裸金属推理任务 (${builtTela.model})…`,
+                message: `正在提交 Tela [${qualityLabel}] 任务 (${builtTela.model})…`,
               });
 
-              const submitted = await telaAdapter.submitVideo(
-                builtTela.payload,
-                controller.signal
-              );
+              // Optional Remix path: branch from a previous Tela take when requested and still live
+              let submitted: Awaited<ReturnType<typeof telaAdapter.submitVideo>> | null = null;
+              if (input.remixFromTakeId) {
+                const srcTake = activeProjectDb!
+                  .listTakesByShot(shot.id)
+                  .find((t) => t.id === input.remixFromTakeId);
+                if (srcTake?.paramsJson) {
+                  try {
+                    const srcMeta = JSON.parse(srcTake.paramsJson) as { telaJobId?: string };
+                    if (srcMeta.telaJobId) {
+                      submitted = await telaAdapter
+                        .remixVideo(
+                          srcMeta.telaJobId,
+                          { prompt: builtTela.normalizedPrompt, seed },
+                          controller.signal
+                        )
+                        .catch(() => null);
+                    }
+                  } catch {
+                    // Fall back to fresh submission
+                  }
+                }
+              }
+              if (!submitted) {
+                submitted = await telaAdapter.submitVideo(
+                  builtTela.payload,
+                  controller.signal
+                );
+              }
 
               emitShootProgress({
                 jobId,
@@ -2518,28 +2726,50 @@ function registerIpcHandlers(): void {
                 workflowId,
                 stage: 'running',
                 percent: 24,
-                message: `Tela 正在生成 ${durationSec}s (${builtTela.frames}f) 视频…`,
+                message: `Tela [${qualityLabel}] 正在生成 ${durationSec}s (${builtTela.frames}f) 视频…`,
               });
 
+              const stageLabelMap: Record<string, string> = {
+                queued: '队列等待',
+                preparing: '准备参考',
+                calibrating: 'CUDA 校准',
+                encoding: '编码条件',
+                sampling: '采样去噪',
+                decoding: '视频解码',
+                muxing: '封装 1080p MP4',
+              };
+
+              let completedJob: Awaited<ReturnType<typeof telaAdapter.waitForVideo>>;
               try {
-                await telaAdapter.waitForVideo(submitted.id, {
+                completedJob = await telaAdapter.waitForVideo(submitted.id, {
                   pollIntervalMs: 1000,
                   timeoutMs: 900_000,
+                  useSse: true,
+                  fetchPreviews: true,
                   signal: controller.signal,
-                  onProgress: (prog, status, elapsedSec) => {
+                  onProgress: (prog, status, elapsedSec, detail) => {
                     const pct = Math.round(24 + (prog / 100) * 62);
+                    const stageText = detail?.stage
+                      ? stageLabelMap[detail.stage] ?? detail.stage
+                      : status === 'queued'
+                        ? '队列等待'
+                        : '推理中';
+                    const stepText =
+                      detail?.steps && detail.steps > 0
+                        ? ` (${detail.step ?? 0}/${detail.steps})`
+                        : '';
                     emitShootProgress({
                       jobId,
                       shotId: shot.id,
                       workflowId,
                       stage: 'running',
                       percent: pct,
-                      step: prog,
-                      maxSteps: 100,
-                      message:
-                        status === 'queued'
-                          ? 'Tela 队列等待中…'
-                          : `Tela 推理中 ${prog}%${typeof elapsedSec === 'number' ? ` (${elapsedSec.toFixed(1)}s)` : ''}…`,
+                      step: detail?.step ?? prog,
+                      maxSteps: detail?.steps && detail.steps > 0 ? detail.steps : 100,
+                      telaStage: detail?.stage,
+                      elapsedSec,
+                      previewDataUrl: detail?.previewDataUrl,
+                      message: `Tela ${stageText}${stepText} ${prog}%${typeof elapsedSec === 'number' ? ` · ${elapsedSec.toFixed(1)}s` : ''}…`,
                     });
                   },
                 });
@@ -2553,7 +2783,20 @@ function registerIpcHandlers(): void {
                   message: '正在从 Tela 回传生成的视频文件…',
                 });
 
-                videoBuffer = await telaAdapter.downloadVideo(submitted.id, controller.signal);
+                try {
+                  videoBuffer = await telaAdapter.downloadVideo(submitted.id, controller.signal);
+                } catch (dlErr) {
+                  // Fallback to Agent's harvested archive if Tela stopped/restarted right after completion
+                  const archived = agentForTela
+                    ? await agentForTela
+                        .downloadTelaArchived(submitted.id, controller.signal)
+                        .catch(() => null)
+                    : null;
+                  if (!archived || archived.length === 0) {
+                    throw dlErr;
+                  }
+                  videoBuffer = archived;
+                }
               } finally {
                 await telaAdapter.deleteVideo(submitted.id);
               }
@@ -2562,6 +2805,8 @@ function registerIpcHandlers(): void {
               paramsMeta = {
                 workflowId,
                 shootMode,
+                telaQuality,
+                enable4kUpscale,
                 durationSec,
                 frames: builtTela.frames,
                 seed,
@@ -2570,15 +2815,21 @@ function registerIpcHandlers(): void {
                 sampler: builtTela.sampler,
                 steps: builtTela.steps,
                 shift: builtTela.shift,
+                knots: builtTela.knots,
                 cfg: builtTela.cfg,
                 size: builtTela.size,
+                outputSize: builtTela.outputSize,
                 latentUpscaler: builtTela.latentUpscaler,
+                upscaler: builtTela.payload.upscaler ?? null,
                 spark: builtTela.payload.spark ?? 'on',
                 sparkWarmup: builtTela.payload['spark-warmup'] ?? 0,
                 crf: builtTela.payload.crf ?? 12,
+                promptOnlyRefs: refFiles.filter((r) => r.promptOnly).length,
+                remoteRefCacheHits: remoteRefCacheCount,
                 workstationId: targetWs.id,
                 workstationName: targetWs.name,
                 telaJobId: submitted.id,
+                telaMetrics: completedJob.metrics ?? null,
               };
             } else {
               const agentForComfy = targetWs.agentUrl
@@ -2823,6 +3074,7 @@ function registerIpcHandlers(): void {
                 JSON.stringify({
                   workflowId,
                   engine,
+                  ...(engine === 'tela' ? { telaQuality, enable4kUpscale } : {}),
                   prompt: normalizedPrompt,
                   durationSec,
                   seed,
@@ -2843,7 +3095,7 @@ function registerIpcHandlers(): void {
               shotId: shot.id,
               version,
               engine,
-              tier: engine === 'tela' ? 'draft' : 'master',
+              tier: engine === 'tela' ? (telaQuality === 'draft' ? 'draft' : 'master') : 'master',
               prompt: normalizedPrompt,
               paramsJson: JSON.stringify(paramsMeta),
               recipeHash,

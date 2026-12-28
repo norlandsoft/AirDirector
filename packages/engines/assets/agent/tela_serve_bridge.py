@@ -7,11 +7,16 @@ while `load_render_refs -> gpu::require_host_memory -> Ledger::refresh`
 attempts to acquire the exclusive gate on the same thread
 ("cannot upgrade shared ledger gate", upstream PR #576).
 
-By decoding reference images in Python via ffmpeg (PPM P6 -> RGB24) and calling
-the official unmodified `/opt/tela/lib/libtela.so` C API directly, this bridge
-preserves full CUDA 13.4 + Blackwell sm_120 + L2 cache hints + warm host-RAM
-residency + `/free` VRAM parking + live step progress without touching or
-downgrading the Tela release.
+By decoding reference images in Python (Pillow fast path with ffmpeg fallback)
+and calling the official unmodified `/opt/tela/lib/libtela.so` C API directly,
+this bridge preserves full CUDA 13.4 + Blackwell sm_120 + L2 cache hints + warm
+host-RAM residency + `/free` VRAM parking while adding:
+- Zero-copy streaming RGB24 -> ffmpeg stdin MP4 muxing (no multi-GB raw disk IO)
+- Exact 1920x1080 center-crop / Lanczos output normalization
+- Incremental `tela_set` for volatile per-job paths (preserves FL2VA warm cache)
+- Real-time SSE progress (`/v1/videos/{id}/events`) & live preview (`/preview`)
+- Full render telemetry (`encode_ms`, `sample_ms`, `decode_ms`, `mux_ms`, etc.)
+- Persistent job ledger (`jobs.json`), `GET /v1/videos`, and `POST /v1/videos/{id}/remix`
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
+import io
 import json
 import os
 import queue
@@ -35,9 +41,15 @@ import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+try:
+    from PIL import Image as PILImage  # type: ignore
+except Exception:  # noqa: BLE001
+    PILImage = None
+
 MAX_BODY_BYTES = 64 * 1024 * 1024
 STREAM_CHUNK = 64 * 1024
 K_REF_MAX_SHORT_EDGE = 2048
+PREVIEW_MIN_INTERVAL_S = 0.8
 
 # tela_stage enum values from include/tela/engine.h (ABI v5)
 TELA_STAGE_ENCODE_START = 0
@@ -49,6 +61,8 @@ TELA_STAGE_DECODE_START = 5
 TELA_STAGE_DECODE_DONE = 6
 TELA_STAGE_DONE = 7
 TELA_STAGE_CALIBRATE = 8
+
+VOLATILE_OPTION_KEYS = frozenset({"first-frame", "last-frame", "prompt-refs"})
 
 
 def jlog(level: str, msg: str, **fields) -> None:
@@ -273,9 +287,21 @@ def parse_ppm_p6(data: bytes) -> tuple[int, int, bytes]:
 
 
 def decode_image_to_rgb24(img_path: str) -> tuple[int, int, bytes]:
+    """Decodes an image to RGB24 bytes. Uses Pillow in-process when available
+    (zero subprocess overhead), falling back to ffmpeg PPM P6 pipe."""
+    if PILImage is not None:
+        try:
+            with PILImage.open(img_path) as im:
+                rgb_im = im.convert("RGB")
+                w, h = rgb_im.size
+                if w > 0 and h > 0:
+                    return int(w), int(h), rgb_im.tobytes()
+        except Exception:
+            pass
+
     proc = subprocess.run(
         [
-            "ffmpeg", "-v", "error", "-nostdin",
+            os.environ.get("TELA_FFMPEG", "ffmpeg"), "-v", "error", "-nostdin",
             "-i", img_path,
             "-frames:v", "1",
             "-f", "image2pipe", "-vcodec", "ppm",
@@ -290,6 +316,44 @@ def decode_image_to_rgb24(img_path: str) -> tuple[int, int, bytes]:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise ValueError(f"Failed to decode reference image: {err or f'ffmpeg exit {proc.returncode}'}")
     return parse_ppm_p6(proc.stdout)
+
+
+def encode_rgb24_to_jpeg(rgb: bytes, width: int, height: int, quality: int = 78) -> bytes | None:
+    """Encodes a live preview RGB24 frame into JPEG bytes."""
+    if width <= 0 or height <= 0 or len(rgb) < width * height * 3:
+        return None
+    if PILImage is not None:
+        try:
+            im = PILImage.frombytes("RGB", (width, height), rgb[:width * height * 3])
+            if width > 640:
+                ratio = 640.0 / float(width)
+                im = im.resize((640, max(2, int(round(height * ratio)))), PILImage.BILINEAR)
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=quality, optimize=False)
+            return buf.getvalue()
+        except Exception:
+            pass
+    try:
+        proc = subprocess.run(
+            [
+                os.environ.get("TELA_FFMPEG", "ffmpeg"), "-v", "error", "-nostdin",
+                "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+                "-i", "pipe:0",
+                "-vf", "scale='min(640,iw)':-2",
+                "-frames:v", "1",
+                "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "6",
+                "pipe:1",
+            ],
+            input=rgb[:width * height * 3],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return proc.stdout
+    except Exception:
+        pass
+    return None
 
 
 def materialize_media_input(raw_value: str, tmp_dir: str, prefix: str, allow_local_paths: bool) -> str:
@@ -397,6 +461,206 @@ def parse_output_size(size_val: str | None) -> tuple[int, int, str | None]:
     raise ValueError(f"Invalid size '{size_val}' (expected WxH or <float>mp)")
 
 
+def build_output_vf(src_w: int, src_h: int, target_w: int, target_h: int) -> str | None:
+    """Computes an ffmpeg `-vf` expression to normalize output resolution cleanly.
+
+    - For minor 32-px alignment padding (e.g. 1920x1088 -> 1920x1080), performs
+      lossless centered crop with zero resampling blur.
+    - For true resolution scaling (e.g. 1536x864 -> 1920x1080), applies Lanczos
+      aspect-preserving scale + center crop matching ComfyUI V78/V80.
+    """
+    if target_w <= 0 or target_h <= 0:
+        return None
+    if src_w == target_w and src_h == target_h:
+        return None
+    if (
+        src_w >= target_w
+        and src_h >= target_h
+        and (src_w - target_w) <= 32
+        and (src_h - target_h) <= 32
+    ):
+        x = (src_w - target_w) // 2
+        y = (src_h - target_h) // 2
+        return f"crop={target_w}:{target_h}:{x}:{y}"
+    return (
+        f"scale={target_w}:{target_h}:flags=lanczos:force_original_aspect_ratio=increase,"
+        f"crop={target_w}:{target_h}"
+    )
+
+
+def split_tela_options(opts: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Splits Tela options into structural options vs per-job volatile keys
+    (`first-frame`, `last-frame`, `prompt-refs`) so consecutive FL2VA jobs can
+    apply incremental `tela_set` without triggering `reset=on` cache thrashing."""
+    structural: list[str] = []
+    volatile: dict[str, str] = {}
+    for entry in opts:
+        key, sep, val = entry.partition("=")
+        if sep and key in VOLATILE_OPTION_KEYS:
+            volatile[key] = val
+        else:
+            structural.append(entry)
+    return structural, volatile
+
+
+def compute_tela_set_delta(
+    prev_structural: list[str],
+    prev_volatile: dict[str, str],
+    next_opts: list[str],
+) -> tuple[str, list[str]]:
+    """Determines whether engine options need no change (`noop`), an incremental
+    `tela_set` (`incremental`), or a full reset (`reset`)."""
+    next_structural, next_volatile = split_tela_options(next_opts)
+    if next_structural == prev_structural and next_volatile == prev_volatile:
+        return "noop", []
+    if next_structural == prev_structural and set(next_volatile.keys()) == set(prev_volatile.keys()):
+        delta = [f"{k}={v}" for k, v in next_volatile.items() if prev_volatile.get(k) != v]
+        if delta:
+            return "incremental", delta
+        return "noop", []
+    return "reset", ["reset=on"] + next_opts
+
+
+def _build_ffmpeg_mux_cmd(
+    width: int,
+    height: int,
+    fps: float,
+    raw_audio_path: str | None,
+    audio_rate: int,
+    crf: int,
+    tmp_mp4: str,
+    target_w: int = 0,
+    target_h: int = 0,
+    preset: str = "fast",
+) -> list[str]:
+    ffmpeg_bin = os.environ.get("TELA_FFMPEG", "ffmpeg")
+    cmd = [
+        ffmpeg_bin, "-y", "-v", "error",
+        "-f", "rawvideo",
+        "-pix_fmt", "rgb24",
+        "-s", f"{width}x{height}",
+        "-r", f"{fps:.6f}",
+        "-i", "pipe:0",
+    ]
+    has_audio = bool(raw_audio_path) and audio_rate > 0
+    if has_audio and raw_audio_path:
+        cmd += [
+            "-f", "f32le",
+            "-ar", str(audio_rate),
+            "-ac", "2",
+            "-i", raw_audio_path,
+        ]
+
+    vf = build_output_vf(width, height, target_w, target_h)
+    if vf:
+        cmd += ["-vf", vf]
+
+    cmd += [
+        "-c:v", "libx264",
+        "-preset", preset,
+        "-crf", str(max(0, min(51, int(crf)))),
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+    ]
+    if has_audio:
+        cmd += ["-c:a", "aac", "-b:a", "192k", "-shortest"]
+    else:
+        cmd += ["-an"]
+    cmd.append(tmp_mp4)
+    return cmd
+
+
+def encode_mp4_stream(
+    frames_ptr,
+    frame_count: int,
+    width: int,
+    height: int,
+    fps: float,
+    audio_bytes: bytes | None,
+    audio_rate: int,
+    crf: int,
+    out_path: str,
+    tmp_dir: str,
+    target_w: int = 0,
+    target_h: int = 0,
+    preset: str = "fast",
+) -> tuple[int, int]:
+    """Streams RGB24 frames directly from a ctypes pointer into ffmpeg stdin.
+    Eliminates multi-GB Python bytes copy and raw .rgb24 temp disk IO."""
+    raw_audio = None
+    if audio_bytes and audio_rate > 0:
+        raw_audio = os.path.join(tmp_dir, "audio.f32le")
+        with open(raw_audio, "wb") as af:
+            af.write(audio_bytes)
+
+    tmp_mp4 = out_path + ".tmp.mp4"
+    err_log = os.path.join(tmp_dir, "ffmpeg_mux.err")
+    cmd = _build_ffmpeg_mux_cmd(
+        width=width,
+        height=height,
+        fps=fps,
+        raw_audio_path=raw_audio,
+        audio_rate=audio_rate,
+        crf=crf,
+        tmp_mp4=tmp_mp4,
+        target_w=target_w,
+        target_h=target_h,
+        preset=preset,
+    )
+
+    frame_nbytes = width * height * 3
+    base_addr = ctypes.cast(frames_ptr, ctypes.c_void_p).value
+    if not base_addr:
+        raise RuntimeError("libtela returned null frames pointer")
+
+    with open(err_log, "wb") as err_fp:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=err_fp,
+        )
+        broken_pipe = False
+        try:
+            assert proc.stdin is not None
+            for i in range(frame_count):
+                chunk = ctypes.string_at(base_addr + i * frame_nbytes, frame_nbytes)
+                proc.stdin.write(chunk)
+        except BrokenPipeError:
+            broken_pipe = True
+        finally:
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+
+        try:
+            rc = proc.wait(timeout=300)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise RuntimeError("ffmpeg streaming MP4 mux timed out (>300s)")
+
+    if rc != 0 or broken_pipe:
+        err_text = ""
+        try:
+            with open(err_log, "r", encoding="utf-8", errors="replace") as ef:
+                err_text = ef.read().strip()
+        except OSError:
+            pass
+        try:
+            os.remove(tmp_mp4)
+        except OSError:
+            pass
+        raise RuntimeError(f"ffmpeg MP4 mux failed (exit {rc}): {err_text}")
+
+    os.replace(tmp_mp4, out_path)
+    final_w = target_w if (target_w > 0 and target_h > 0) else width
+    final_h = target_h if (target_w > 0 and target_h > 0) else height
+    return final_w, final_h
+
+
 def encode_mp4(
     frames_bytes: bytes,
     frame_count: int,
@@ -408,54 +672,52 @@ def encode_mp4(
     crf: int,
     out_path: str,
     tmp_dir: str,
-) -> None:
-    raw_video = os.path.join(tmp_dir, "frames.rgb24")
-    with open(raw_video, "wb") as vf:
-        vf.write(frames_bytes)
+    target_w: int = 0,
+    target_h: int = 0,
+    preset: str = "fast",
+) -> tuple[int, int]:
+    """Streaming bytes wrapper for tests / direct callers."""
+    arr = (ctypes.c_uint8 * len(frames_bytes)).from_buffer_copy(frames_bytes)
+    return encode_mp4_stream(
+        frames_ptr=arr,
+        frame_count=frame_count,
+        width=width,
+        height=height,
+        fps=fps,
+        audio_bytes=audio_bytes,
+        audio_rate=audio_rate,
+        crf=crf,
+        out_path=out_path,
+        tmp_dir=tmp_dir,
+        target_w=target_w,
+        target_h=target_h,
+        preset=preset,
+    )
 
-    cmd = [
-        "ffmpeg", "-y", "-v", "error", "-nostdin",
-        "-f", "rawvideo",
-        "-pix_fmt", "rgb24",
-        "-s", f"{width}x{height}",
-        "-r", f"{fps:.6f}",
-        "-i", raw_video,
-    ]
-    has_audio = bool(audio_bytes) and audio_rate > 0
-    if has_audio:
-        raw_audio = os.path.join(tmp_dir, "audio.f32le")
-        with open(raw_audio, "wb") as af:
-            af.write(audio_bytes)
-        cmd += [
-            "-f", "f32le",
-            "-ar", str(audio_rate),
-            "-ac", "2",
-            "-i", raw_audio,
-        ]
 
-    tmp_mp4 = out_path + ".tmp.mp4"
-    cmd += [
-        "-c:v", "libx264",
-        "-preset", "medium",
-        "-crf", str(max(0, min(51, int(crf)))),
-        "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart",
-    ]
-    if has_audio:
-        cmd += ["-c:a", "aac", "-b:a", "192k", "-shortest"]
-    else:
-        cmd += ["-an"]
-    cmd.append(tmp_mp4)
-
-    proc = subprocess.run(cmd, capture_output=True, timeout=300, check=False)
-    if proc.returncode != 0:
-        err = proc.stderr.decode("utf-8", errors="replace").strip()
-        try:
-            os.remove(tmp_mp4)
-        except OSError:
-            pass
-        raise RuntimeError(f"ffmpeg MP4 mux failed (exit {proc.returncode}): {err}")
-    os.replace(tmp_mp4, out_path)
+def _strip_large_payload_fields(payload: dict) -> dict:
+    """Produces a compact copy of a request payload safe for jobs.json persistence
+    and remix reuse (retains local file paths, strips embedded base64 blobs)."""
+    slim: dict = {}
+    for k, v in payload.items():
+        if k in ("refs", "images") and isinstance(v, list):
+            kept = []
+            for item in v:
+                if isinstance(item, dict):
+                    data_str = str(item.get("data") or "")
+                    if data_str and not data_str.startswith("data:") and len(data_str) < 2048:
+                        kept.append(dict(item))
+                elif isinstance(item, str) and not item.startswith("data:") and len(item) < 2048:
+                    kept.append(item)
+            if kept:
+                slim[k] = kept
+            continue
+        if k in ("first-frame", "first_frame", "last-frame", "last_frame"):
+            if isinstance(v, str) and not v.startswith("data:") and len(v) < 2048:
+                slim[k] = v
+            continue
+        slim[k] = v
+    return slim
 
 
 class TelaBridgeServer:
@@ -468,11 +730,14 @@ class TelaBridgeServer:
         self.spill_dir = os.path.abspath(args.spill_dir)
         os.makedirs(self.work_dir, exist_ok=True)
         os.makedirs(self.spill_dir, exist_ok=True)
+        self.jobs_file = os.path.join(self.work_dir, "jobs.json")
 
         self.render_lock = threading.Lock()
         self.jobs_lock = threading.Lock()
+        self.events_cond = threading.Condition(self.jobs_lock)
         self.engine: int | None = None
-        self.last_options: list[str] = []
+        self.last_structural_opts: list[str] = []
+        self.last_volatile_opts: dict[str, str] = {}
         self.vram_loaded = False
         self.last_active_ts = time.monotonic()
         self.renders = 0
@@ -485,6 +750,7 @@ class TelaBridgeServer:
         self._models_cache: list[dict] | None = None
         self._models_cache_ts = 0.0
         self._gpu_name = self._detect_gpu_name()
+        self._load_persisted_jobs()
 
         self.worker_thread = threading.Thread(target=self._worker_loop, daemon=True)
         self.worker_thread.start()
@@ -525,6 +791,74 @@ class TelaBridgeServer:
             pass
         return 0, 0
 
+    def _load_persisted_jobs(self) -> None:
+        if not os.path.isfile(self.jobs_file):
+            return
+        try:
+            with open(self.jobs_file, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            items = raw.get("jobs", []) if isinstance(raw, dict) else []
+            now = int(time.time())
+            restored = 0
+            for item in items:
+                if not isinstance(item, dict) or not item.get("id"):
+                    continue
+                jid = str(item["id"])
+                out_path = str(item.get("output_path") or os.path.join(self.work_dir, f"{jid}.mp4"))
+                status = str(item.get("status") or "failed")
+                if status in ("queued", "in_progress"):
+                    status = "failed"
+                    item["error"] = {"code": "bridge_restarted", "message": "Tela bridge restarted while job was running"}
+                    item["completed_at"] = now
+                if status == "completed" and not os.path.isfile(out_path):
+                    continue
+                if item.get("expires_at") and now >= int(item["expires_at"]):
+                    continue
+                item["status"] = status
+                item["output_path"] = out_path
+                item["preview_available"] = False
+                item["preview_jpeg"] = None
+                item["event_seq"] = 0
+                item["cancelled"] = False
+                self.jobs[jid] = item
+                restored += 1
+            if restored > 0:
+                jlog("info", "restored persisted jobs", count=restored)
+        except Exception as exc:
+            jlog("warn", "failed to load persisted jobs.json", error=str(exc))
+
+    def _persist_jobs_locked(self) -> None:
+        snapshot = []
+        for rec in self.jobs.values():
+            snapshot.append({
+                "id": rec["id"],
+                "object": "video",
+                "status": rec["status"],
+                "stage": rec.get("stage", "queued"),
+                "progress": rec["progress"],
+                "step": rec.get("step", 0),
+                "steps": rec.get("steps", 0),
+                "created_at": rec["created_at"],
+                "completed_at": rec["completed_at"],
+                "expires_at": rec["expires_at"],
+                "elapsed_s": rec["elapsed_s"],
+                "error": rec["error"],
+                "model": rec["model"],
+                "prompt": rec["prompt"],
+                "size": rec["size"],
+                "frames": rec["frames"],
+                "output_path": rec["output_path"],
+                "metrics": rec.get("metrics"),
+                "remix_base": rec.get("remix_base"),
+            })
+        tmp = self.jobs_file + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"jobs": snapshot[-200:]}, f, ensure_ascii=False)
+            os.replace(tmp, self.jobs_file)
+        except OSError:
+            pass
+
     def health_payload(self) -> dict:
         vram_free, vram_total = self._query_vram_mb()
         with self.jobs_lock:
@@ -539,6 +873,8 @@ class TelaBridgeServer:
             "backend": "libtela-bridge",
             "gpu": self._gpu_name,
             "idle_unload_seconds": self.args.idle_unload_seconds,
+            "vram_budget": self.args.vram_budget or "auto",
+            "gpu_limit": self.args.gpu_limit,
             "jobs_in_progress": in_progress,
             "jobs_queued": queued,
             "renders": self.renders,
@@ -615,7 +951,10 @@ class TelaBridgeServer:
             "id": job_id,
             "object": "video",
             "status": "queued",
+            "stage": "queued",
             "progress": 0,
+            "step": 0,
+            "steps": int(body.get("steps") or 0),
             "created_at": now,
             "completed_at": None,
             "expires_at": None,
@@ -627,14 +966,39 @@ class TelaBridgeServer:
             "size": size_str,
             "frames": frames,
             "preview_available": False,
+            "preview_jpeg": None,
+            "metrics": None,
+            "event_seq": 0,
             "payload": body,
+            "remix_base": _strip_large_payload_fields(body),
             "output_path": os.path.join(self.work_dir, f"{job_id}.mp4"),
             "cancelled": False,
         }
         with self.jobs_lock:
             self.jobs[job_id] = rec
+            self._persist_jobs_locked()
+            self.events_cond.notify_all()
         self.job_queue.put(job_id)
         return self._public_job(rec)
+
+    def remix_video(self, source_job_id: str, overrides: dict) -> dict:
+        with self.jobs_lock:
+            src = self.jobs.get(source_job_id)
+            if not src:
+                raise KeyError(f"Source video job not found: {source_job_id}")
+            base = dict(src.get("remix_base") or src.get("payload") or {})
+        merged = dict(base)
+        for k, v in overrides.items():
+            if v is not None:
+                merged[k] = v
+        if not str(merged.get("prompt") or "").strip():
+            raise ValueError("Remix requires a non-empty 'prompt'")
+        return self.enqueue_video(merged)
+
+    def list_jobs(self, limit: int = 100) -> list[dict]:
+        with self.jobs_lock:
+            items = sorted(self.jobs.values(), key=lambda r: int(r.get("created_at") or 0), reverse=True)
+            return [self._public_job(r) for r in items[:max(1, min(500, limit))]]
 
     def get_job(self, job_id: str) -> dict | None:
         with self.jobs_lock:
@@ -642,6 +1006,13 @@ class TelaBridgeServer:
             if not rec:
                 return None
             return self._public_job(rec)
+
+    def get_job_preview(self, job_id: str) -> bytes | None:
+        with self.jobs_lock:
+            rec = self.jobs.get(job_id)
+            if not rec:
+                return None
+            return rec.get("preview_jpeg")
 
     def get_job_output_path(self, job_id: str) -> tuple[str | None, str | None]:
         with self.jobs_lock:
@@ -663,6 +1034,8 @@ class TelaBridgeServer:
             out_path = rec.get("output_path")
             if self.active_job_id == job_id:
                 should_cancel = True
+            self._persist_jobs_locked()
+            self.events_cond.notify_all()
         if should_cancel and self.engine is not None:
             try:
                 self.lib.tela_cancel(self.engine)
@@ -684,7 +1057,10 @@ class TelaBridgeServer:
             "id": rec["id"],
             "object": "video",
             "status": rec["status"],
+            "stage": rec.get("stage", rec["status"]),
             "progress": rec["progress"],
+            "step": rec.get("step", 0),
+            "steps": rec.get("steps", 0),
             "created_at": rec["created_at"],
             "completed_at": rec["completed_at"],
             "expires_at": rec["expires_at"],
@@ -694,22 +1070,33 @@ class TelaBridgeServer:
             "prompt": rec["prompt"],
             "size": rec["size"],
             "frames": rec["frames"],
-            "preview_available": False,
+            "preview_available": bool(rec.get("preview_available", False)),
+            "metrics": rec.get("metrics"),
         }
 
-    def _update_job(self, job_id: str, **fields) -> None:
+    def _update_job(self, job_id: str, persist: bool = False, **fields) -> None:
         with self.jobs_lock:
             rec = self.jobs.get(job_id)
             if rec:
                 rec.update(fields)
+                rec["event_seq"] = int(rec.get("event_seq", 0)) + 1
+                if persist:
+                    self._persist_jobs_locked()
+                self.events_cond.notify_all()
 
-    def _build_options_and_media(self, payload: dict, tmp_dir: str) -> tuple[list[str], list[dict], int, int, str | None, float]:
+    def _build_options_and_media(
+        self, payload: dict, tmp_dir: str
+    ) -> tuple[list[str], list[dict], int, int, int, int, str | None, float]:
         opts: list[str] = [
             f"models={self.args.models}",
             f"spill-dir={self.spill_dir}",
         ]
         if self.args.tokenizer and os.path.isdir(self.args.tokenizer):
             opts.append(f"tokenizer={self.args.tokenizer}")
+        if self.args.vram_budget and self.args.vram_budget.lower() != "auto":
+            opts.append(f"vram-budget={self.args.vram_budget}")
+        if self.args.gpu_limit and 10 <= int(self.args.gpu_limit) < 100:
+            opts.append(f"gpu-limit={int(self.args.gpu_limit)}")
 
         model = str(payload.get("model") or self.args.checkpoint or "").strip()
         if model and model.lower() not in ("default", "tela"):
@@ -721,6 +1108,9 @@ class TelaBridgeServer:
         width, height, mp_text = parse_output_size(payload.get("size"))
         if mp_text:
             opts.append(f"megapixels={mp_text}")
+
+        out_size_raw = payload.get("output-size") or payload.get("output_size")
+        target_w, target_h, _ = parse_output_size(out_size_raw) if out_size_raw else (0, 0, None)
 
         spark = payload.get("spark") if payload.get("spark") is not None else self.args.spark
         if spark:
@@ -757,12 +1147,42 @@ class TelaBridgeServer:
             lf_path = materialize_media_input(last_frame, tmp_dir, "last_frame", self.args.allow_local_paths)
             opts.append(f"last-frame={lf_path}")
 
+        # Optional pre-encoded refmod modules (list of paths or names)
+        raw_refmods = payload.get("refmods") or []
+        if isinstance(raw_refmods, str):
+            raw_refmods = [raw_refmods]
+        if isinstance(raw_refmods, list):
+            for rm in raw_refmods:
+                s = str(rm).strip()
+                if s:
+                    opts.append(f"refmod={s}")
+
+        # Optional audio / video motion references via official Tela option syntax
+        audio_ref = payload.get("audio-ref") or payload.get("audio_ref")
+        if isinstance(audio_ref, str) and audio_ref.strip():
+            if self.args.allow_local_paths and os.path.isfile(audio_ref.strip()):
+                opts.append(f"audio-ref={audio_ref.strip()}")
+
+        guide_video = payload.get("guide") or payload.get("guide_video")
+        if isinstance(guide_video, str) and guide_video.strip():
+            if self.args.allow_local_paths and os.path.isfile(guide_video.strip()):
+                opts.append(f"guide={guide_video.strip()}")
+
         raw_options = payload.get("options") or []
+        has_lora_none = False
+        cleaned_options: list[str] = []
         if isinstance(raw_options, list):
             for entry in raw_options:
                 s = str(entry).strip()
-                if s and not s.lower().startswith("quant="):
-                    opts.append(s)
+                if not s or s.lower().startswith("quant="):
+                    continue
+                if s.lower() == "lora=none":
+                    has_lora_none = True
+                cleaned_options.append(s)
+        # Always prepend lora=none so previous request LoRAs never silently stick
+        if not has_lora_none:
+            opts.append("lora=none")
+        opts.extend(cleaned_options)
 
         # Decode reference sheets (bypassing tela serve's ref_grant.back() bug!)
         raw_refs = payload.get("refs") or payload.get("images") or []
@@ -803,7 +1223,49 @@ class TelaBridgeServer:
         prompt_neg = payload.get("prompt-neg") or payload.get("prompt_neg")
         prompt_neg_str = str(prompt_neg).strip() if prompt_neg else None
         cfg_val = float(payload["cfg"]) if payload.get("cfg") is not None else 0.0
-        return opts, decoded_sheets, width, height, prompt_neg_str, cfg_val
+        return opts, decoded_sheets, width, height, target_w, target_h, prompt_neg_str, cfg_val
+
+    def _apply_engine_options(self, eff_opts: list[str]) -> None:
+        next_structural, next_volatile = split_tela_options(eff_opts)
+        if self.engine is None:
+            open_opts = ["preload-codecs=on"] + eff_opts
+            c_opts = [o.encode("utf-8") for o in open_opts]
+            arr = (ctypes.c_char_p * len(c_opts))(*c_opts)
+            eng = self.lib.tela_open(arr, len(c_opts))
+            if not eng:
+                err_raw = self.lib.tela_error(None)
+                raise RuntimeError(err_raw.decode("utf-8", errors="replace") if err_raw else "tela_open failed")
+            self.engine = eng
+            self.last_structural_opts = next_structural
+            self.last_volatile_opts = next_volatile
+            self.vram_loaded = True
+            return
+
+        action, set_opts = compute_tela_set_delta(
+            self.last_structural_opts,
+            self.last_volatile_opts,
+            eff_opts,
+        )
+        if action == "noop":
+            return
+
+        c_opts = [o.encode("utf-8") for o in set_opts]
+        arr = (ctypes.c_char_p * len(c_opts))(*c_opts)
+        rc = int(self.lib.tela_set(self.engine, arr, len(c_opts)))
+        if rc != 0 and action == "incremental":
+            # Safe fallback to full reset if libtela rejects incremental volatile update
+            full_opts = ["reset=on"] + eff_opts
+            c_full = [o.encode("utf-8") for o in full_opts]
+            arr_full = (ctypes.c_char_p * len(c_full))(*c_full)
+            rc = int(self.lib.tela_set(self.engine, arr_full, len(c_full)))
+        if rc != 0:
+            self.last_structural_opts = []
+            self.last_volatile_opts = {}
+            err_raw = self.lib.tela_error(self.engine)
+            raise RuntimeError(err_raw.decode("utf-8", errors="replace") if err_raw else "tela_set failed")
+
+        self.last_structural_opts = next_structural
+        self.last_volatile_opts = next_volatile
 
     def _run_job(self, job_id: str) -> None:
         with self.jobs_lock:
@@ -816,12 +1278,14 @@ class TelaBridgeServer:
             prompt = rec["prompt"]
 
         started = time.monotonic()
-        self._update_job(job_id, status="in_progress", progress=2, started_mono=started)
+        self._update_job(job_id, status="in_progress", stage="preparing", progress=2, started_mono=started)
         tmp_dir = tempfile.mkdtemp(prefix=f"tela_job_{job_id}_", dir=self.work_dir)
 
         try:
-            eff_opts, decoded_sheets, width, height, prompt_neg, cfg_scale = self._build_options_and_media(payload, tmp_dir)
-            self._update_job(job_id, progress=5)
+            eff_opts, decoded_sheets, width, height, target_w, target_h, prompt_neg, cfg_scale = (
+                self._build_options_and_media(payload, tmp_dir)
+            )
+            self._update_job(job_id, stage="encoding", progress=5)
 
             # Prepare ctypes buffers (kept alive across tela_render)
             rgb_arrays = []
@@ -859,62 +1323,89 @@ class TelaBridgeServer:
                 inp.sheets = sheet_structs
                 inp.sheet_count = len(decoded_sheets)
 
+            last_preview_ts = [0.0]
+            observed_spark = [False]
+
             def on_progress(_ctx, ev_ptr) -> None:
                 if not ev_ptr:
                     return
                 ev = ev_ptr.contents
                 stage = int(ev.stage)
+                if ev.is_spark:
+                    observed_spark[0] = True
                 pct = None
-                if stage == TELA_STAGE_ENCODE_START:
+                stage_name = None
+                step_num = int(ev.step)
+                total_steps = int(ev.steps)
+
+                if stage == TELA_STAGE_CALIBRATE:
+                    stage_name = "calibrating"
+                    pct = 6
+                elif stage == TELA_STAGE_ENCODE_START:
+                    stage_name = "encoding"
                     pct = 8
                 elif stage == TELA_STAGE_ENCODE_DONE:
+                    stage_name = "encoding"
                     pct = 16
                 elif stage == TELA_STAGE_SAMPLE_START:
+                    stage_name = "sampling"
                     pct = 18
                 elif stage in (TELA_STAGE_BLOCK, TELA_STAGE_STEP_X0):
-                    total_steps = max(1, int(ev.steps))
-                    cur_step = max(0, int(ev.step))
+                    stage_name = "sampling"
+                    denom = max(1, total_steps)
+                    cur_step = max(0, step_num)
                     if stage == TELA_STAGE_BLOCK and ev.blocks > 0:
-                        frac = (cur_step + float(ev.block) / float(ev.blocks)) / float(total_steps)
+                        frac = (cur_step + float(ev.block) / float(ev.blocks)) / float(denom)
                     else:
-                        frac = float(cur_step + 1) / float(total_steps)
+                        frac = float(cur_step + 1) / float(denom)
                     pct = max(18, min(84, int(18 + frac * 66)))
                 elif stage == TELA_STAGE_DECODE_START:
+                    stage_name = "decoding"
                     pct = 86
                 elif stage == TELA_STAGE_DECODE_DONE:
-                    pct = 95
+                    stage_name = "decoding"
+                    pct = 94
                 elif stage == TELA_STAGE_DONE:
-                    pct = 97
+                    stage_name = "muxing"
+                    pct = 96
+
+                update_fields: dict = {}
                 if pct is not None:
-                    self._update_job(job_id, progress=pct)
+                    update_fields["progress"] = pct
+                if stage_name is not None:
+                    update_fields["stage"] = stage_name
+                if total_steps > 0:
+                    update_fields["steps"] = total_steps
+                    update_fields["step"] = min(total_steps, max(0, step_num + (1 if stage == TELA_STAGE_STEP_X0 else 0)))
+
+                # Capture live intermediate preview frame when libtela provides decoded_rgb
+                now_mono = time.monotonic()
+                if (
+                    ev.decoded_rgb
+                    and ev.decoded_w > 0
+                    and ev.decoded_h > 0
+                    and (now_mono - last_preview_ts[0]) >= PREVIEW_MIN_INTERVAL_S
+                ):
+                    try:
+                        dw, dh = int(ev.decoded_w), int(ev.decoded_h)
+                        rgb_preview = ctypes.string_at(ev.decoded_rgb, dw * dh * 3)
+                        jpeg = encode_rgb24_to_jpeg(rgb_preview, dw, dh)
+                        if jpeg:
+                            last_preview_ts[0] = now_mono
+                            update_fields["preview_jpeg"] = jpeg
+                            update_fields["preview_available"] = True
+                    except Exception:
+                        pass
+
+                if update_fields:
+                    self._update_job(job_id, **update_fields)
 
             cb = PROGRESS_CB_TYPE(on_progress)
 
             with self.render_lock:
                 self.active_job_id = job_id
                 try:
-                    if self.engine is None:
-                        open_opts = ["preload-codecs=on"] + eff_opts
-                        c_opts = [o.encode("utf-8") for o in open_opts]
-                        arr = (ctypes.c_char_p * len(c_opts))(*c_opts)
-                        eng = self.lib.tela_open(arr, len(c_opts))
-                        if not eng:
-                            err_raw = self.lib.tela_error(None)
-                            raise RuntimeError(err_raw.decode("utf-8", errors="replace") if err_raw else "tela_open failed")
-                        self.engine = eng
-                        self.last_options = list(eff_opts)
-                        self.vram_loaded = True
-                    elif eff_opts != self.last_options:
-                        reset_opts = ["reset=on"] + eff_opts
-                        c_opts = [o.encode("utf-8") for o in reset_opts]
-                        arr = (ctypes.c_char_p * len(c_opts))(*c_opts)
-                        rc = int(self.lib.tela_set(self.engine, arr, len(c_opts)))
-                        if rc != 0:
-                            self.last_options = []
-                            err_raw = self.lib.tela_error(self.engine)
-                            raise RuntimeError(err_raw.decode("utf-8", errors="replace") if err_raw else "tela_set failed")
-                        self.last_options = list(eff_opts)
-
+                    self._apply_engine_options(eff_opts)
                     self.vram_loaded = True
                     self.lib.tela_set_progress(self.engine, ctypes.cast(cb, ctypes.c_void_p), None)
                     out = TelaOutputs()
@@ -938,58 +1429,71 @@ class TelaBridgeServer:
                     if out_fc <= 0 or out_w <= 0 or out_h <= 0 or not out.frames:
                         raise RuntimeError(f"libtela returned empty video output ({out_fc} frames {out_w}x{out_h})")
 
-                    frames_nbytes = out_fc * out_w * out_h * 3
-                    frames_bytes = ctypes.string_at(out.frames, frames_nbytes)
-
                     audio_bytes = None
                     audio_rate = int(out.audio_rate)
                     if out.audio and out.audio_samples > 0 and audio_rate > 0:
                         audio_nbytes = int(out.audio_samples) * 2 * 4  # stereo float32
                         audio_bytes = ctypes.string_at(out.audio, audio_nbytes)
 
-                    self.renders += 1
-                    self.last_active_ts = time.monotonic()
-                    jlog(
-                        "info",
-                        "video_render_done",
-                        job_id=job_id,
-                        frames=out_fc,
+                    self._update_job(job_id, stage="muxing", progress=97)
+                    crf = int(payload.get("crf")) if payload.get("crf") is not None else 12
+                    mux_started = time.monotonic()
+                    final_w, final_h = encode_mp4_stream(
+                        frames_ptr=out.frames,
+                        frame_count=out_fc,
                         width=out_w,
                         height=out_h,
                         fps=fps,
-                        audio_samples=int(out.audio_samples),
-                        encode_ms=round(out.encode_ms, 1),
-                        sample_ms=round(out.sample_ms, 1),
-                        decode_ms=round(out.decode_ms, 1),
+                        audio_bytes=audio_bytes,
+                        audio_rate=audio_rate,
+                        crf=crf,
+                        out_path=out_path,
+                        tmp_dir=tmp_dir,
+                        target_w=target_w,
+                        target_h=target_h,
+                        preset=self.args.video_preset,
                     )
+                    mux_ms = round((time.monotonic() - mux_started) * 1000.0, 1)
+
+                    metrics = {
+                        "frames": out_fc,
+                        "raw_width": out_w,
+                        "raw_height": out_h,
+                        "output_width": final_w,
+                        "output_height": final_h,
+                        "fps": fps,
+                        "audio_samples": int(out.audio_samples),
+                        "is_cache_hit": bool(out.is_cache_hit),
+                        "is_spark": observed_spark[0],
+                        "encode_ms": round(float(out.encode_ms), 1),
+                        "pack_ms": round(float(out.pack_ms), 1),
+                        "sample_ms": round(float(out.sample_ms), 1),
+                        "decode_ms": round(float(out.decode_ms), 1),
+                        "restore_ms": round(float(out.restore_ms), 1),
+                        "mux_ms": mux_ms,
+                        "peak_bytes": int(out.peak_bytes),
+                    }
+
+                    self.renders += 1
+                    self.last_active_ts = time.monotonic()
+                    jlog("info", "video_render_done", job_id=job_id, **metrics)
                 finally:
                     self.active_job_id = None
-
-            self._update_job(job_id, progress=98)
-            crf = int(payload.get("crf")) if payload.get("crf") is not None else 12
-            encode_mp4(
-                frames_bytes=frames_bytes,
-                frame_count=out_fc,
-                width=out_w,
-                height=out_h,
-                fps=fps,
-                audio_bytes=audio_bytes,
-                audio_rate=audio_rate,
-                crf=crf,
-                out_path=out_path,
-                tmp_dir=tmp_dir,
-            )
 
             now = int(time.time())
             elapsed = round(time.monotonic() - started, 3)
             self._update_job(
                 job_id,
+                persist=True,
                 status="completed",
+                stage="completed",
                 progress=100,
                 completed_at=now,
                 expires_at=now + self.args.job_ttl_s,
                 elapsed_s=elapsed,
                 error=None,
+                size=f"{final_w}x{final_h}",
+                metrics=metrics,
             )
             jlog("info", "video_job_completed", job_id=job_id, elapsed_s=elapsed)
         except Exception as exc:
@@ -998,7 +1502,9 @@ class TelaBridgeServer:
             msg = str(exc)
             self._update_job(
                 job_id,
+                persist=True,
                 status="failed",
+                stage="failed",
                 completed_at=now,
                 expires_at=now + self.args.job_ttl_s,
                 elapsed_s=elapsed,
@@ -1045,6 +1551,8 @@ class TelaBridgeServer:
                     rec = self.jobs.pop(jid, None)
                     if rec and rec.get("output_path"):
                         expired_paths.append(rec["output_path"])
+                if expired_ids:
+                    self._persist_jobs_locked()
             for p in expired_paths:
                 try:
                     if os.path.isfile(p):
@@ -1054,6 +1562,8 @@ class TelaBridgeServer:
 
     def shutdown(self) -> None:
         self.stop_event.set()
+        with self.jobs_lock:
+            self.events_cond.notify_all()
         if self.engine is not None:
             try:
                 self.lib.tela_cancel(self.engine)
@@ -1097,13 +1607,82 @@ def make_handler(bridge: TelaBridgeServer):
                 raise ValueError("JSON body must be an object")
             return parsed
 
+        def _stream_job_events(self, job_id: str) -> None:
+            initial = bridge.get_job(job_id)
+            if not initial:
+                self._send_json(404, {"error": {"message": f"Job not found: {job_id}"}})
+                return
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+
+            last_seq = -1
+            try:
+                while not bridge.stop_event.is_set():
+                    with bridge.events_cond:
+                        rec = bridge.jobs.get(job_id)
+                        if not rec:
+                            break
+                        cur_seq = int(rec.get("event_seq", 0))
+                        if cur_seq == last_seq and rec["status"] not in ("completed", "failed"):
+                            bridge.events_cond.wait(timeout=15.0)
+                            rec = bridge.jobs.get(job_id)
+                            if not rec:
+                                break
+                            cur_seq = int(rec.get("event_seq", 0))
+                        snap = bridge._public_job(rec)
+
+                    if cur_seq != last_seq:
+                        last_seq = cur_seq
+                        ev_name = snap["status"] if snap["status"] in ("completed", "failed") else "progress"
+                        frame = f"event: {ev_name}\ndata: {json.dumps(snap, ensure_ascii=False)}\n\n"
+                        self.wfile.write(frame.encode("utf-8"))
+                        self.wfile.flush()
+                    else:
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+
+                    if snap["status"] in ("completed", "failed"):
+                        break
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+
         def do_GET(self) -> None:
-            path = urllib.parse.urlparse(self.path).path.rstrip("/") or "/"
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path.rstrip("/") or "/"
             if path in ("/health", "/livez", "/readyz"):
                 self._send_json(200, bridge.health_payload())
                 return
             if path == "/v1/models":
                 self._send_json(200, {"object": "list", "data": bridge.list_models()})
+                return
+            if path == "/v1/videos":
+                qs = urllib.parse.parse_qs(parsed.query)
+                limit = int(qs.get("limit", ["100"])[0])
+                self._send_json(200, {"object": "list", "data": bridge.list_jobs(limit)})
+                return
+            m_events = re.fullmatch(r"/v1/videos/([^/]+)/events", path)
+            if m_events:
+                job_id = urllib.parse.unquote(m_events.group(1))
+                self._stream_job_events(job_id)
+                return
+            m_preview = re.fullmatch(r"/v1/videos/([^/]+)/preview", path)
+            if m_preview:
+                job_id = urllib.parse.unquote(m_preview.group(1))
+                jpeg = bridge.get_job_preview(job_id)
+                if not jpeg:
+                    self._send_json(404, {"error": {"message": "Preview not available yet"}})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(jpeg)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(jpeg)
                 return
             m_content = re.fullmatch(r"/v1/videos/([^/]+)/content", path)
             if m_content:
@@ -1152,6 +1731,20 @@ def make_handler(bridge: TelaBridgeServer):
                 except Exception as exc:
                     self._send_json(500, {"error": {"code": "server_error", "message": str(exc)}})
                 return
+            m_remix = re.fullmatch(r"/v1/videos/([^/]+)/remix", path)
+            if m_remix:
+                source_id = urllib.parse.unquote(m_remix.group(1))
+                try:
+                    body = self._read_json()
+                    job = bridge.remix_video(source_id, body)
+                    self._send_json(202, job)
+                except KeyError as exc:
+                    self._send_json(404, {"error": {"code": "not_found", "message": str(exc)}})
+                except ValueError as exc:
+                    self._send_json(400, {"error": {"code": "invalid_request", "message": str(exc)}})
+                except Exception as exc:
+                    self._send_json(500, {"error": {"code": "server_error", "message": str(exc)}})
+                return
             self._send_json(404, {"error": {"message": f"Not found: POST {path}"}})
 
         def do_DELETE(self) -> None:
@@ -1179,6 +1772,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--checkpoint", default="")
     p.add_argument("--quant", action="append", default=[])
     p.add_argument("--spark", default="on")
+    p.add_argument("--vram-budget", default="auto")
+    p.add_argument("--gpu-limit", type=int, default=100)
+    p.add_argument("--video-preset", default="fast")
     p.add_argument("--idle-unload-seconds", type=int, default=300)
     p.add_argument("--job-ttl-s", type=int, default=3600)
     p.add_argument("--max-work-mb", type=int, default=8192)

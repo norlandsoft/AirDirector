@@ -22,6 +22,16 @@ export type WorkbenchRoute =
   | 'asset-pool'
   | 'tasks';
 export type AppThemeMode = 'dark' | 'light' | 'system';
+export type StoryboardRightTab = 'story' | 'shots';
+
+export interface StorylineJobState {
+  runId: string;
+  agentId: AgentCliProvider;
+  chapterId: string;
+  displayCode: string;
+  displayTitle: string;
+  startedAt: number;
+}
 
 const STORAGE_KEYS = {
   themeMode: 'airdirector.themeMode',
@@ -98,6 +108,11 @@ interface AppState {
   promptSettings: PromptTemplateSettings;
   defaultAgentId: AgentCliProvider;
   preferredProjectAssetCategory: string | null;
+  storyboardRightTab: StoryboardRightTab;
+  storylineJobs: Record<string, StorylineJobState>;
+  storylineErrors: Record<string, string>;
+  storylineBeatRendering: Record<string, boolean>;
+  storylineBatchRendering: Record<string, boolean>;
   hydrateDisplaySettings: (settings: {
     themeMode: AppThemeMode;
     language: AppLanguage;
@@ -125,6 +140,11 @@ interface AppState {
   setPromptSettings: (settings: PromptTemplateSettings) => void;
   setDefaultAgentId: (agentId: AgentCliProvider) => void;
   setPreferredProjectAssetCategory: (category: string | null) => void;
+  setStoryboardRightTab: (tab: StoryboardRightTab) => void;
+  setStorylineJob: (chapterId: string, job: StorylineJobState | null) => void;
+  setStorylineError: (chapterId: string, error: string | null) => void;
+  setStorylineBeatRendering: (chapterId: string, beatId: string, rendering: boolean) => void;
+  setStorylineBatchRendering: (chapterId: string, rendering: boolean) => void;
   resetProjectState: () => void;
 }
 
@@ -148,6 +168,11 @@ export const useAppStore = create<AppState>((set) => ({
   promptSettings: createDefaultPromptSettings(),
   defaultAgentId: 'dsh',
   preferredProjectAssetCategory: null,
+  storyboardRightTab: 'shots',
+  storylineJobs: {},
+  storylineErrors: {},
+  storylineBeatRendering: {},
+  storylineBatchRendering: {},
   setActiveRoute: (activeRoute) =>
     set((state) => ({
       activeRoute,
@@ -216,7 +241,14 @@ export const useAppStore = create<AppState>((set) => ({
         activeProject !== null &&
         activeProject.projectId !== state.activeProject?.projectId;
       return switchedProject
-        ? { activeProject, activeRoute: 'script' }
+        ? {
+            activeProject,
+            activeRoute: 'script',
+            storylineJobs: {},
+            storylineErrors: {},
+            storylineBeatRendering: {},
+            storylineBatchRendering: {},
+          }
         : { activeProject };
     }),
   setChapters: (chapters) =>
@@ -257,6 +289,48 @@ export const useAppStore = create<AppState>((set) => ({
   setDefaultAgentId: (defaultAgentId) => set({ defaultAgentId }),
   setPreferredProjectAssetCategory: (preferredProjectAssetCategory) =>
     set({ preferredProjectAssetCategory }),
+  setStoryboardRightTab: (storyboardRightTab) => set({ storyboardRightTab }),
+  setStorylineJob: (chapterId, job) =>
+    set((state) => {
+      const next = { ...state.storylineJobs };
+      if (job) {
+        next[chapterId] = job;
+      } else {
+        delete next[chapterId];
+      }
+      return { storylineJobs: next };
+    }),
+  setStorylineError: (chapterId, error) =>
+    set((state) => {
+      const next = { ...state.storylineErrors };
+      if (error) {
+        next[chapterId] = error;
+      } else {
+        delete next[chapterId];
+      }
+      return { storylineErrors: next };
+    }),
+  setStorylineBeatRendering: (chapterId, beatId, rendering) =>
+    set((state) => {
+      const key = `${chapterId}::${beatId}`;
+      const next = { ...state.storylineBeatRendering };
+      if (rendering) {
+        next[key] = true;
+      } else {
+        delete next[key];
+      }
+      return { storylineBeatRendering: next };
+    }),
+  setStorylineBatchRendering: (chapterId, rendering) =>
+    set((state) => {
+      const next = { ...state.storylineBatchRendering };
+      if (rendering) {
+        next[chapterId] = true;
+      } else {
+        delete next[chapterId];
+      }
+      return { storylineBatchRendering: next };
+    }),
   resetProjectState: () =>
     set({
       activeProject: null,
@@ -265,5 +339,9 @@ export const useAppStore = create<AppState>((set) => ({
       shots: [],
       selectedShotId: null,
       activeAiTask: null,
+      storylineJobs: {},
+      storylineErrors: {},
+      storylineBeatRendering: {},
+      storylineBatchRendering: {},
     }),
 }));

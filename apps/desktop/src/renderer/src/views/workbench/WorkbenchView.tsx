@@ -12,6 +12,7 @@ import {
   ImagePlus,
   LayoutGrid,
   List,
+  Loader2,
   Plus,
   Trash2,
   X,
@@ -38,7 +39,6 @@ import { toThumbUrl } from '../../utils/mediaUrl';
 import { SceneStorylinePanel } from './SceneStorylinePanel';
 
 type ProjectsViewMode = 'grid' | 'list';
-type StoryboardRightTab = 'story' | 'shots';
 const PROJECTS_VIEW_KEY = 'airdirector.homeProjectsView';
 
 function formatSceneDisplayTitle(raw: string): string {
@@ -156,8 +156,11 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const rightTab = useAppStore((s) => s.storyboardRightTab);
+  const setRightTab = useAppStore((s) => s.setStoryboardRightTab);
+  const storylineJobs = useAppStore((s) => s.storylineJobs);
+  const globalTasks = useAppStore((s) => s.tasks);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
-  const [rightTab, setRightTab] = useState<StoryboardRightTab>('shots');
   const [addingChapter, setAddingChapter] = useState(false);
   const [newChapterTitle, setNewChapterTitle] = useState('');
   const [creatingChapter, setCreatingChapter] = useState(false);
@@ -1046,7 +1049,18 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <BookOpen className="h-3.5 w-3.5" />
+              {activeChapter &&
+              (Boolean(storylineJobs[activeChapter.id]) ||
+                globalTasks.some(
+                  (t) =>
+                    t.kind === 'agent_cli' &&
+                    (t.status === 'queued' || t.status === 'running') &&
+                    t.taskId.startsWith(`storyline::${activeChapter.id}::`)
+                )) ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-300" />
+              ) : (
+                <BookOpen className="h-3.5 w-3.5" />
+              )}
               <span>{isZh ? '故事' : 'Story'}</span>
               {activeChapter?.storyline && (
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />

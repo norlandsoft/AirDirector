@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -96,19 +96,45 @@ export function SceneStorylinePanel({
 }: SceneStorylinePanelProps): React.JSX.Element {
   const defaultAgentId = useAppStore((s) => s.defaultAgentId);
   const promptSettings = useAppStore((s) => s.promptSettings);
-  const setGlobalToast = useAppStore((s) => s.setGlobalToast);
+  const globalTasks = useAppStore((s) => s.tasks);
+  const storylineJobs = useAppStore((s) => s.storylineJobs);
+  const storylineErrors = useAppStore((s) => s.storylineErrors);
+  const storylineBeatRendering = useAppStore((s) => s.storylineBeatRendering);
+  const storylineBatchRendering = useAppStore((s) => s.storylineBatchRendering);
+  const setStorylineError = useAppStore((s) => s.setStorylineError);
+  const setStorylineBeatRendering = useAppStore((s) => s.setStorylineBeatRendering);
+  const setStorylineBatchRendering = useAppStore((s) => s.setStorylineBatchRendering);
 
-  const [selectedAgentId, setSelectedAgentId] = useState<AgentCliProvider>(defaultAgentId);
+  const chapterId = chapter?.id ?? '';
+  const storedJob = chapterId ? (storylineJobs[chapterId] ?? null) : null;
+  const activeRegistryTask = useMemo(() => {
+    if (!chapterId) return null;
+    const prefix = `storyline::${chapterId}::`;
+    return (
+      globalTasks.find(
+        (t) =>
+          t.kind === 'agent_cli' &&
+          (t.status === 'queued' || t.status === 'running') &&
+          ((storedJob && t.taskId === storedJob.runId) || t.taskId.startsWith(prefix))
+      ) ?? null
+    );
+  }, [globalTasks, chapterId, storedJob]);
+
+  const generating = Boolean(storedJob || activeRegistryTask);
+  const activeRunId = storedJob?.runId ?? activeRegistryTask?.taskId ?? null;
+  const errorText = chapterId ? (storylineErrors[chapterId] ?? null) : null;
+  const setErrorText = (msg: string | null): void => {
+    if (chapterId) setStorylineError(chapterId, msg);
+  };
+  const batchRenderingImages = chapterId ? Boolean(storylineBatchRendering[chapterId]) : false;
+
+  const [selectedAgentId, setSelectedAgentId] = useState<AgentCliProvider>(
+    storedJob?.agentId ?? defaultAgentId
+  );
   const [directorNote, setDirectorNote] = useState('');
-  const [generating, setGenerating] = useState(false);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
-  const cancelledRef = useRef(false);
-  const [errorText, setErrorText] = useState<string | null>(null);
 
   // Per-beat visual mode override (allows toggling between matched/AI image and SVG sketch when both exist)
   const [preferSketchByBeat, setPreferSketchByBeat] = useState<Record<string, boolean>>({});
-  const [renderingBeatIds, setRenderingBeatIds] = useState<Record<string, boolean>>({});
-  const [batchRenderingImages, setBatchRenderingImages] = useState(false);
 
   // Inline beat narrative edit state
   const [editingBeatId, setEditingBeatId] = useState<string | null>(null);
@@ -123,11 +149,10 @@ export function SceneStorylinePanel({
   );
 
   useEffect(() => {
-    setSelectedAgentId(defaultAgentId);
-  }, [defaultAgentId]);
+    setSelectedAgentId(storedJob?.agentId ?? defaultAgentId);
+  }, [defaultAgentId, storedJob?.agentId]);
 
   useEffect(() => {
-    setErrorText(null);
     setEditingBeatId(null);
     setPreferSketchByBeat({});
   }, [chapter?.id]);
@@ -149,19 +174,31 @@ export function SceneStorylinePanel({
     const bridge = window.airDirector;
     if (!bridge || !chapter) return;
 
+    const targetChapterId = chapter.id;
+    const targetDisplayCode = displayCode;
+    const targetDisplayTitle = displayTitle;
+    const targetAgentId = selectedAgentId;
+
     if (generating && activeRunId) {
-      cancelledRef.current = true;
-      await bridge.cancelAgentCliRun(activeRunId);
-      setGenerating(false);
-      setActiveRunId(null);
+      await Promise.allSettled([
+        bridge.cancelAgentCliRun(activeRunId),
+        bridge.cancelTask(activeRunId),
+      ]);
+      useAppStore.getState().setStorylineJob(targetChapterId, null);
       return;
     }
 
-    cancelledRef.current = false;
-    setErrorText(null);
-    const runId = `storyline-${chapter.id.slice(-8)}-${Date.now().toString(36)}`;
-    setActiveRunId(runId);
-    setGenerating(true);
+    const runId = `storyline::${targetChapterId}::${Date.now().toString(36)}`;
+    const store = useAppStore.getState();
+    store.setStorylineError(targetChapterId, null);
+    store.setStorylineJob(targetChapterId, {
+      runId,
+      agentId: targetAgentId,
+      chapterId: targetChapterId,
+      displayCode: targetDisplayCode,
+      displayTitle: targetDisplayTitle,
+      startedAt: Date.now(),
+    });
 
     try {
       // 1. Gather linked script unit + Story Bible (story-first: never pull shot reference images)
@@ -214,8 +251,8 @@ export function SceneStorylinePanel({
       const prompt = buildChapterStorylinePrompt({
         projectTitle,
         preset,
-        chapterCode: displayCode,
-        chapterTitle: displayTitle,
+        chapterCode: targetDisplayCode,
+        chapterTitle: targetDisplayTitle,
         continuityNote: chapter.continuityNote,
         scriptExcerpt,
         bibleExcerpt,
@@ -224,18 +261,21 @@ export function SceneStorylinePanel({
         options: {
           promptSettings,
           videoType: preset,
-          agentId: selectedAgentId,
+          agentId: targetAgentId,
         },
       });
 
       const res = await bridge.runAgentCliTask({
         runId,
-        agentId: selectedAgentId,
+        agentId: targetAgentId,
         prompt,
         timeoutSec: 150,
       });
 
-      if (res.cancelled || cancelledRef.current) return;
+      const latestStore = useAppStore.getState();
+      const jobStillActive = latestStore.storylineJobs[targetChapterId]?.runId === runId;
+      if (res.cancelled || !jobStillActive) return;
+
       if (!res.ok) {
         throw new Error(
           res.error ||
@@ -247,25 +287,33 @@ export function SceneStorylinePanel({
       }
 
       const parsedDoc = parseChapterStorylineOutput(res.stdout, {
-        agentId: selectedAgentId,
-        fallbackHeadline: `${displayCode} · ${displayTitle}`,
+        agentId: targetAgentId,
+        fallbackHeadline: `${targetDisplayCode} · ${targetDisplayTitle}`,
       });
 
-      const updated = await bridge.updateChapterStoryline(chapter.id, parsedDoc);
+      const updated = await bridge.updateChapterStoryline(targetChapterId, parsedDoc);
       if (updated) {
-        onChapterUpdated(updated);
+        const curState = useAppStore.getState();
+        curState.setChapters(curState.chapters.map((c) => (c.id === updated.id ? updated : c)));
       }
-      setGlobalToast({
+      useAppStore.getState().setGlobalToast({
         tone: 'ok',
         text: isZh
-          ? `已生成「${displayTitle}」图文故事线（共 ${parsedDoc.beats.length} 个故事节拍）。`
-          : `Generated illustrated storyline for "${displayTitle}" (${parsedDoc.beats.length} beats).`,
+          ? `已生成「${targetDisplayTitle}」图文故事线（共 ${parsedDoc.beats.length} 个故事节拍）。`
+          : `Generated illustrated storyline for "${targetDisplayTitle}" (${parsedDoc.beats.length} beats).`,
       });
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      useAppStore.getState().setStorylineError(targetChapterId, msg);
+      useAppStore.getState().setGlobalToast({
+        tone: 'err',
+        text: isZh ? `故事线生成失败：${msg}` : `Storyline generation failed: ${msg}`,
+      });
     } finally {
-      setGenerating(false);
-      setActiveRunId(null);
+      const curState = useAppStore.getState();
+      if (curState.storylineJobs[targetChapterId]?.runId === runId) {
+        curState.setStorylineJob(targetChapterId, null);
+      }
     }
   };
 
@@ -296,7 +344,7 @@ export function SceneStorylinePanel({
       .filter(Boolean)
       .join('；');
 
-    const jobId = `sl-img-${beat.beatNo}-${Date.now().toString(36)}`;
+    const jobId = `sl-img::${chapter.id}::${beat.id}::${Date.now().toString(36)}`;
     const result = await bridge.generateAssetImg2Img({
       jobId,
       scope: 'project',
@@ -315,9 +363,13 @@ export function SceneStorylinePanel({
       },
     });
 
+    const latestChapter =
+      useAppStore.getState().chapters.find((c) => c.id === chapter.id) ?? chapter;
+    const latestDoc = latestChapter.storyline ?? currentDoc;
+
     const nextDoc: ChapterStorylineDoc = {
-      ...currentDoc,
-      beats: currentDoc.beats.map((b) =>
+      ...latestDoc,
+      beats: latestDoc.beats.map((b) =>
         b.id === beat.id
           ? {
               ...b,
@@ -330,59 +382,66 @@ export function SceneStorylinePanel({
     };
     const updated = await bridge.updateChapterStoryline(chapter.id, nextDoc);
     if (updated) {
-      onChapterUpdated(updated);
+      const curState = useAppStore.getState();
+      curState.setChapters(curState.chapters.map((c) => (c.id === updated.id ? updated : c)));
     }
-    setPreferSketchByBeat((prev) => ({ ...prev, [beat.id]: false }));
     return nextDoc;
   };
 
   const handleRenderSingleBeatImage = async (beat: ChapterStorylineBeat): Promise<void> => {
-    if (!storyline || renderingBeatIds[beat.id]) return;
-    setErrorText(null);
-    setRenderingBeatIds((prev) => ({ ...prev, [beat.id]: true }));
+    if (!storyline || !chapterId) return;
+    const key = `${chapterId}::${beat.id}`;
+    if (useAppStore.getState().storylineBeatRendering[key]) return;
+    setStorylineError(chapterId, null);
+    setStorylineBeatRendering(chapterId, beat.id, true);
     try {
       await renderBeatIllustration(beat, storyline);
-      setGlobalToast({
+      setPreferSketchByBeat((prev) => ({ ...prev, [beat.id]: false }));
+      useAppStore.getState().setGlobalToast({
         tone: 'ok',
         text: isZh
           ? `已为节拍 ${String(beat.beatNo).padStart(2, '0')}「${beat.title}」生成高清配图。`
           : `Generated illustration for beat ${beat.beatNo}.`,
       });
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : String(err));
+      useAppStore
+        .getState()
+        .setStorylineError(chapterId, err instanceof Error ? err.message : String(err));
     } finally {
-      setRenderingBeatIds((prev) => ({ ...prev, [beat.id]: false }));
+      useAppStore.getState().setStorylineBeatRendering(chapterId, beat.id, false);
     }
   };
 
   const handleBatchRenderMissingImages = async (): Promise<void> => {
-    if (!storyline || batchRenderingImages) return;
+    if (!storyline || !chapterId || batchRenderingImages) return;
     const targets = storyline.beats.filter((b) => !b.imageRelPath);
     if (targets.length === 0) return;
 
-    setErrorText(null);
-    setBatchRenderingImages(true);
+    setStorylineError(chapterId, null);
+    setStorylineBatchRendering(chapterId, true);
     let latestDoc = storyline;
     try {
       for (const beat of targets) {
-        setRenderingBeatIds((prev) => ({ ...prev, [beat.id]: true }));
+        useAppStore.getState().setStorylineBeatRendering(chapterId, beat.id, true);
         try {
           const next = await renderBeatIllustration(beat, latestDoc);
           if (next) latestDoc = next;
         } finally {
-          setRenderingBeatIds((prev) => ({ ...prev, [beat.id]: false }));
+          useAppStore.getState().setStorylineBeatRendering(chapterId, beat.id, false);
         }
       }
-      setGlobalToast({
+      useAppStore.getState().setGlobalToast({
         tone: 'ok',
         text: isZh
           ? `已为本场 ${targets.length} 个故事节拍补全高清配图。`
           : `Rendered ${targets.length} beat illustration(s).`,
       });
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : String(err));
+      useAppStore
+        .getState()
+        .setStorylineError(chapterId, err instanceof Error ? err.message : String(err));
     } finally {
-      setBatchRenderingImages(false);
+      useAppStore.getState().setStorylineBatchRendering(chapterId, false);
     }
   };
 
@@ -682,7 +741,14 @@ export function SceneStorylinePanel({
                 const showSketch =
                   (!thumbUrl && Boolean(safeSvg)) ||
                   (Boolean(thumbUrl) && Boolean(safeSvg) && Boolean(preferSketchByBeat[beat.id]));
-                const isRenderingBeat = Boolean(renderingBeatIds[beat.id]);
+                const isRenderingBeat =
+                  Boolean(storylineBeatRendering[`${chapterId}::${beat.id}`]) ||
+                  globalTasks.some(
+                    (t) =>
+                      t.kind === 'asset_image' &&
+                      (t.status === 'queued' || t.status === 'running') &&
+                      t.taskId.startsWith(`sl-img::${chapterId}::${beat.id}::`)
+                  );
                 const isEditing = editingBeatId === beat.id;
 
                 return (

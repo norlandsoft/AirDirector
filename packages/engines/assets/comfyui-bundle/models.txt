@@ -10,18 +10,16 @@ vae/minimax_h3_video_vae_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|vae/minim
 vae/minimax_h3_audio_vae_fp32.safetensors|Comfy-Org/MiniMax-H3|vae/minimax_h3_audio_vae_fp32.safetensors|0.61GB
 text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors|Comfy-Org/MiniMax-H3|text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors|15.69GB
 latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors|LBH-123-AI/Minimax_h3_latent_Upscaler|minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors|0.69GB
-# ===== MiniMax-H3 官方 base（fl2va / ref2va 的 pruned 版）与 V78 定版 Singularity V2 =====
+# ===== MiniMax-H3 官方 base（fl2va / ref2va 的 pruned 版）=====
 diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors|20.97GB
 diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors|20.97GB
-diffusion_models/Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors|-|-|20.97GB
 # V78 主模型配套的 Ref2V Turbo LoRA（定版 8step 768p 强度 0.88；4step 保留登记）
 loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors|Comfy-Org/MiniMax-H3|loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors|1.96GB
 loras/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors|-|-|1.96GB
 vae_approx/taeh3.safetensors|Kijai/MiniMax-H3-TAE|vae_approx/taeh3.safetensors|0.01GB
 diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors|Comfy-Org/RelayVSR|diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors|5.16GB
 vae/relayvsr_flash_vae_x2_fp32.safetensors|Comfy-Org/RelayVSR|vae/relayvsr_flash_vae_x2_fp32.safetensors|0.12GB
-# V80 首尾帧生视频用官方 fl2va 主模型与 DMAD 蒸馏 LoRA（PDMD 模型保留登记，UI 节点已旁路）
-diffusion_models/s3_raw_int8.safetensors|SulphurAI/Sulphur-3|quantized/s3_raw_int8.safetensors|20.95GB
+# V80 首尾帧生视频用官方 fl2va 主模型与 DMAD 蒸馏 LoRA（PDMD 4nfe 供 Tela 极速档使用）
 loras/dmad_minimax_h3_8step_full_critic_comfyui.safetensors|ZhengmingYu/DMAD|minimax_h3/dmad_minimax_h3_8step_full_critic_comfyui.safetensors|1.96GB
 loras/minimax_h3_pdmd_4nfe_comfyui_v6.safetensors|Iwannapose/minimax_h3_pdmd_4nfe_comfyui|minimax_h3_pdmd_4nfe_comfyui_v6.safetensors|1.96GB
 # Qwen3-TTS 0.6B Base（音色克隆：超过 3 秒的参考声音 → 固定句 3 秒成品）

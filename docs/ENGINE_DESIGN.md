@@ -128,7 +128,7 @@ AirDirector 在 `packages/engines/assets/comfyui-bundle/` 中内置经过 RTX 50
 | :--- | :--- | :--- | :--- |
 | **文生图 / 参考生图** | `G01` / `G02` | Qwen-Image 2.1 (`int8_convrot` + `qwen3vl_8b`)，支持 1–6 张参考图 | 角色设定、场景参考、Tier 2 关键帧（与 Gemini 互补或离线替代） |
 | **参考生视频（主力）** | `V78` | `minimax_h3_ref2va_pruned_int8_convrot` + Ref2V Turbo 4step LoRA；480p 预览 4 步（2+2），1080p 正式 6 步（3+3）；参考图 >6 张自动降 `match` 防 15s OOM | Tier 3 草稿 / Tier 4 母版（角色/场景多参考一致视频） |
-| **首尾帧生视频** | `V80` | `s3_raw_int8` + DMAD/PDMD 6+0 两段采样（一采 1024×576、二采 1536×864 → lanczos 1080p，15s 约 224s） | 绑定 Godot Previz / Gemini 首尾帧生成运镜可控视频 |
+| **首尾帧生视频** | `V80` | `minimax_h3_fl2va_pruned_int8_convrot` + DMAD 8step（4+4 两段采样：一采 1024×576、二采 1536×864 → lanczos 1080p） | 绑定 Godot Previz / Gemini 首尾帧生成运镜可控视频 |
 | **视频 4K 超分** | `A11` | `relayvsr_x2_lightx2v_int8_convrot` + `relayvsr_flash_vae_x2_fp32`（1080p → 3840×2160） | `Nature` 4K60 风光与 `Film` 4K 母版第二段放大 |
 | **图片 4K 超分** | `A01` / `A02` | VOSR2（通用）/ Kandinsky ImageSR 2.0（人物保真，creativity=1）+ 轻锐化 alpha 0.05 | 关键帧与角色/场景定妆照 4K 交付 |
 | **图像精修与配音** | `A03`–`A06` / `A21` | Qwen 2.1 Turbo 局部移除/重绘/融合/抠图；Qwen3-TTS 0.6B 3 秒音色克隆 | 镜头首帧局部修瑕与播客/角色音色克隆 |

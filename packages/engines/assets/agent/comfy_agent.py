@@ -57,7 +57,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/1.7.1"
+AGENT_VERSION = "airdirector-agent/1.7.2"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -2285,12 +2285,26 @@ def delete_model(cfg: Config, rt: RuntimeState, rel_path: str) -> dict:
     if not os.path.lexists(raw_full):
         raise HttpError(404, "not_found", f"目标不存在：{rel_path}")
     if os.path.isdir(raw_full) and not os.path.islink(raw_full):
+        has_model_file = False
+        for walk_root, _walk_dirs, walk_files in os.walk(full, followlinks=False):
+            for fname in walk_files:
+                fpath = os.path.join(walk_root, fname)
+                try:
+                    if os.path.isfile(fpath) and not os.path.islink(fpath) and os.path.getsize(fpath) > 1024 * 1024:
+                        has_model_file = True
+                        break
+                except OSError:
+                    continue
+            if has_model_file:
+                break
+        if has_model_file:
+            raise HttpError(400, "dir_not_empty", "只能删除空文件夹（目录内仍有模型文件）")
         try:
-            os.rmdir(full)
+            shutil.rmtree(full)
         except OSError as exc:
-            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
-                raise HttpError(400, "dir_not_empty", "只能删除空文件夹（目录内仍有文件或子目录）")
             raise HttpError(500, "delete_failed", f"删除文件夹失败：{exc}")
+        with _sha_lock:
+            _sha_cache.clear()
         jlog("info", "空模型目录已删除", path=f"models/{norm}")
         return {"deleted": True, "path": norm, "kind": "dir"}
     if not os.path.isfile(full):

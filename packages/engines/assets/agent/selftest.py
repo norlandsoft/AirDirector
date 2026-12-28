@@ -324,20 +324,19 @@ def test_models_io(r: Runner) -> None:
     r.check("models folders 含 loras", "loras" in data.get("folders", []), data.get("folders"))
     r.check("models storage 探测", data.get("storage", {}).get("modelsExists") is True
             and data.get("realDir", "").endswith("models-real/models"), data.get("storage"))
+    # 含 >1MB 模型文件的目录拒绝删除
+    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "loras"})
+    r.check("models/delete 含模型文件的目录 400", status == 400 and data.get("error", {}).get("code") == "dir_not_empty", (status, data))
     # 模型删除
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "loras/lora-big.bin"})
     r.check("models/delete 删除成功", status == 200 and data.get("deleted") is True, (status, data))
-    # 非空目录拒绝删除（仍含 tiny.txt）
+    # 仅剩小文件(<=1MB)/占位文件的空模型目录允许删除
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "loras"})
-    r.check("models/delete 非空目录 400", status == 400 and data.get("error", {}).get("code") == "dir_not_empty", (status, data))
-    # 空目录允许删除
+    r.check("models/delete 仅含小文件的空目录删除成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
+    # 含空子目录的空目录也允许删除
     os.makedirs(os.path.join(r.models_real, "models/empty_dir/nested_empty"), exist_ok=True)
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "empty_dir"})
-    r.check("models/delete 含子目录的目录 400", status == 400 and data.get("error", {}).get("code") == "dir_not_empty", (status, data))
-    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "empty_dir/nested_empty"})
-    r.check("models/delete 删除空子目录成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
-    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "empty_dir"})
-    r.check("models/delete 删除空目录成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
+    r.check("models/delete 删除含空子目录的空目录成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "../etc"})
     r.check("models/delete 恶意路径 400", status == 400, (status, data))
     # IO 视图（input/output 默认目录）

@@ -565,9 +565,9 @@ export function ModelStorageSection(): React.JSX.Element {
                 renderLabel={(node) => (
                   <span className="mono block truncate text-[11px]">{node.label}</span>
                 )}
-                renderActions={(node, state) => {
+                renderActions={(node) => {
                   const count = node.data?.count ?? 0;
-                  const canDelete = count === 0 && !state.hasChildren;
+                  const canDelete = count === 0;
                   const isConfirming = confirmDeleteFolder === node.id;
                   const isDeleting = deletingFolder === node.id;
 

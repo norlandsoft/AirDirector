@@ -4,14 +4,12 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Bot,
-  CheckCircle2,
   Clapperboard,
   Image as ImageIcon,
   Loader2,
   Server,
   Square,
   Trash2,
-  XCircle,
 } from 'lucide-react';
 import type { TaskProgress } from '@airdirector/shared';
 import { useAppStore } from '../stores/useAppStore';
@@ -58,21 +56,19 @@ export function TaskCenterPopover({
     return () => window.removeEventListener('mousedown', onPointerDown);
   }, [open]);
 
-  const { activeTasks, finishedTasks, failedCount, visibleTasks } = useMemo(() => {
+  const { activeTasks, failedTasks, visibleTasks } = useMemo(() => {
     const active = tasks.filter((t) => t.status === 'queued' || t.status === 'running');
-    const finished = tasks
-      .filter((t) => t.status !== 'queued' && t.status !== 'running')
+    const failed = tasks
+      .filter((t) => t.status === 'failed')
       .sort((a, b) =>
         (b.finishedAt ?? b.updatedAt ?? b.createdAt).localeCompare(
           a.finishedAt ?? a.updatedAt ?? a.createdAt
         )
       );
-    const failed = finished.filter((t) => t.status === 'failed').length;
     return {
       activeTasks: active,
-      finishedTasks: finished,
-      failedCount: failed,
-      visibleTasks: [...active, ...finished].slice(0, 5),
+      failedTasks: failed,
+      visibleTasks: [...active, ...failed].slice(0, 8),
     };
   }, [tasks]);
 
@@ -122,15 +118,21 @@ export function TaskCenterPopover({
         type="button"
         onClick={() => setOpen((v) => !v)}
         title={isZh ? '任务中心' : 'Task Center'}
-        style={activeTasks.length > 0 || isOnTasksPage ? undefined : pillStyle}
+        style={
+          activeTasks.length > 0 || failedTasks.length > 0 || isOnTasksPage
+            ? undefined
+            : pillStyle
+        }
         className={`flex items-center gap-1.5 ${triggerRadius} border px-2.5 py-1 text-[11px] font-medium transition ${
           activeTasks.length > 0
             ? 'border-blue-500/45 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25'
-            : isOnTasksPage
-              ? 'border-blue-500/45 bg-blue-500/20 text-blue-300'
-              : pillRounded
-                ? 'shadow-sm backdrop-blur-md hover:brightness-95'
-                : 'border-white/10 bg-[#1d222e] text-slate-300 hover:bg-[#242a38]'
+            : failedTasks.length > 0
+              ? 'border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+              : isOnTasksPage
+                ? 'border-blue-500/45 bg-blue-500/20 text-blue-300'
+                : pillRounded
+                  ? 'shadow-sm backdrop-blur-md hover:brightness-95'
+                  : 'border-white/10 bg-[#1d222e] text-slate-300 hover:bg-[#242a38]'
         }`}
       >
         {activeTasks.length > 0 ? (
@@ -143,16 +145,21 @@ export function TaskCenterPopover({
                   ? `${activeTasks.length} 个任务运行中`
                   : `${activeTasks.length} Running`}
             </span>
-          </>
-        ) : (
-          <>
-            <Activity
-              className={`h-3.5 w-3.5 shrink-0 ${isOnTasksPage ? 'text-blue-400' : 'text-slate-400'}`}
-            />
-            {finishedTasks.length > 0 && (
-              <span className="mono text-[10px] text-slate-400">{finishedTasks.length}</span>
+            {failedTasks.length > 0 && (
+              <span className="mono rounded-full bg-rose-500/25 px-1.5 py-0.2 text-[10px] text-rose-300">
+                {failedTasks.length}
+              </span>
             )}
           </>
+        ) : failedTasks.length > 0 ? (
+          <>
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <span className="mono text-[10px] text-rose-300">{failedTasks.length}</span>
+          </>
+        ) : (
+          <Activity
+            className={`h-3.5 w-3.5 shrink-0 ${isOnTasksPage ? 'text-blue-400' : 'text-slate-400'}`}
+          />
         )}
       </button>
 
@@ -179,29 +186,29 @@ export function TaskCenterPopover({
                   {activeTasks.length}
                 </span>
               )}
-              {failedCount > 0 && (
+              {failedTasks.length > 0 && (
                 <span className="mono rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
-                  {failedCount} {isZh ? '失败' : 'err'}
+                  {failedTasks.length} {isZh ? '报错' : 'err'}
                 </span>
               )}
             </div>
-            {finishedTasks.length > 0 && (
+            {failedTasks.length > 0 && (
               <button
                 type="button"
                 onClick={() => void handleClearFinished()}
                 className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 transition hover:bg-white/10 hover:text-slate-200"
               >
                 <Trash2 className="h-3 w-3" />
-                <span>{isZh ? '清空已完成' : 'Clear Done'}</span>
+                <span>{isZh ? '清空报错' : 'Clear Errors'}</span>
               </button>
             )}
           </div>
 
-          {/* Recent Task Preview List */}
+          {/* Active & Failed Task Preview List */}
           <div className="max-h-[380px] space-y-2 overflow-y-auto p-2.5">
-            {tasks.length === 0 ? (
+            {visibleTasks.length === 0 ? (
               <div className="py-7 text-center text-xs text-slate-500">
-                {isZh ? '当前没有运行中或最近的后台任务' : 'No active or recent background tasks'}
+                {isZh ? '当前没有运行中或报错的任务' : 'No running or failed tasks'}
               </div>
             ) : (
               visibleTasks.map((task) => {
@@ -268,25 +275,9 @@ export function TaskCenterPopover({
                       </>
                     ) : (
                       <div className="flex items-start gap-1.5 text-[10px]">
-                        {task.status === 'completed' ? (
-                          <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
-                        ) : task.status === 'failed' ? (
-                          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
-                        ) : (
-                          <XCircle className="mt-0.5 h-3 w-3 shrink-0 text-slate-400" />
-                        )}
-                        <span
-                          className={`min-w-0 flex-1 break-words ${
-                            task.status === 'completed'
-                              ? 'text-emerald-300'
-                              : task.status === 'failed'
-                                ? 'text-rose-300'
-                                : 'text-slate-400'
-                          }`}
-                        >
-                          {task.status === 'failed'
-                            ? task.error || task.message || (isZh ? '任务失败' : 'Failed')
-                            : task.resultSummary || task.message || (isZh ? '已完成' : 'Completed')}
+                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                        <span className="min-w-0 flex-1 break-words text-rose-300">
+                          {task.error || task.message || (isZh ? '任务报错' : 'Failed')}
                         </span>
                       </div>
                     )}
@@ -296,7 +287,7 @@ export function TaskCenterPopover({
             )}
           </div>
 
-          {/* Compact Entry Footer to Full Background Task Center */}
+          {/* Compact Entry Footer to Full Task Center */}
           <div
             className="border-t px-2 py-1.5"
             style={{ borderColor: 'var(--border-subtle)' }}
@@ -306,11 +297,7 @@ export function TaskCenterPopover({
               onClick={handleOpenCenter}
               className="flex w-full items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium text-blue-300 transition hover:bg-white/5"
             >
-              <span>
-                {isZh
-                  ? `打开任务中心${tasks.length > 0 ? ` (${tasks.length})` : ''}`
-                  : `Open Task Center${tasks.length > 0 ? ` (${tasks.length})` : ''}`}
-              </span>
+              <span>{isZh ? '打开任务中心' : 'Open Task Center'}</span>
               <ArrowUpRight className="h-3 w-3 shrink-0" />
             </button>
           </div>

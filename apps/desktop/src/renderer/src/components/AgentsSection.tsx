@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Bot,
+  Brain,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
+  Cpu,
   Download,
   ExternalLink,
   KeyRound,
   Loader2,
   Play,
   PlugZap,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Square,
@@ -22,14 +25,18 @@ import {
 } from 'lucide-react';
 import {
   AGENT_CLI_PROVIDERS,
+  AGENT_CLI_REASONING_EFFORTS,
   DEFAULT_AGENT_CLI_PROFILES,
+  PRESET_AGENT_CLI_MODELS,
   createDefaultAgentCliSettings,
   type AgentCliAuthMode,
   type AgentCliAuthStatus,
+  type AgentCliModelOption,
   type AgentCliProbeResult,
   type AgentCliProfile,
   type AgentCliPromptMode,
   type AgentCliProvider,
+  type AgentCliReasoningEffort,
   type AgentCliRunResult,
   type AgentCliSettings,
 } from '@airdirector/shared';
@@ -37,14 +44,56 @@ import { useAppStore } from '../stores/useAppStore';
 import { FloatingToast } from './FloatingToast';
 import { SelectMenu } from './SelectMenu';
 
+const CUSTOM_MODEL_SENTINEL = '__custom__';
+
 interface ProfileDraft {
   executable: string;
   argsText: string;
   promptMode: AgentCliPromptMode;
   authMode: AgentCliAuthMode;
   authEnvVar: string;
+  defaultModel: string;
+  reasoningEffort: AgentCliReasoningEffort;
+  customModelMode: boolean;
   timeoutSec: string;
   enabled: boolean;
+}
+
+function getReasoningEffortLabel(effort: AgentCliReasoningEffort, zh: boolean): string {
+  switch (effort) {
+    case '':
+      return zh ? '跟随 CLI 默认' : 'CLI Default';
+    case 'none':
+      return zh ? '关闭思考 (none)' : 'Off (none)';
+    case 'minimal':
+      return zh ? '极低 (minimal)' : 'Minimal';
+    case 'low':
+      return zh ? '低 (low)' : 'Low';
+    case 'medium':
+      return zh ? '中 (medium)' : 'Medium';
+    case 'high':
+      return zh ? '高 (high)' : 'High';
+    case 'xhigh':
+      return zh ? '超高 (xhigh)' : 'XHigh';
+    case 'max':
+      return zh ? '最大 (max)' : 'Max';
+  }
+}
+
+function getModelRuntimeHint(provider: AgentCliProvider, zh: boolean): string {
+  if (provider === 'antigravity') {
+    return zh
+      ? '留空则沿用 agy CLI 默认配置；指定后自动通过 --model / --effort 传入（手动写在下方参数中的同名项优先）。'
+      : 'Leave default to follow agy CLI settings; when set, passed via --model / --effort (explicit flags in args take precedence).';
+  }
+  if (provider === 'dsh') {
+    return zh
+      ? '留空则沿用 dsh 默认配置；指定后自动生成本地运行期 patch（agent-default-model）覆盖模型与 reasoningEffort。'
+      : 'Leave default to follow dsh settings; when set, writes a local runtime patch for agent-default-model and reasoningEffort.';
+  }
+  return zh
+    ? '留空则沿用 Codex CLI 默认配置；指定后自动通过 -m / -c model_reasoning_effort=... 传入。'
+    : 'Leave default to follow Codex CLI settings; when set, passed via -m / -c model_reasoning_effort=...';
 }
 
 function getAuthModeOptions(
@@ -122,13 +171,21 @@ function formatArgsText(args: string[]): string {
   return args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
 }
 
-function toDraft(profile: AgentCliProfile): ProfileDraft {
+function toDraft(
+  profile: AgentCliProfile,
+  knownModels: readonly AgentCliModelOption[] = []
+): ProfileDraft {
+  const defaultModel = (profile.defaultModel ?? '').trim();
+  const matchesKnown = !defaultModel || knownModels.some((m) => m.id === defaultModel);
   return {
     executable: profile.executable,
     argsText: formatArgsText(profile.args),
     promptMode: profile.promptMode,
     authMode: profile.authMode,
     authEnvVar: profile.authEnvVar,
+    defaultModel,
+    reasoningEffort: profile.reasoningEffort ?? '',
+    customModelMode: Boolean(defaultModel && !matchesKnown),
     timeoutSec: String(profile.timeoutSec),
     enabled: profile.enabled,
   };
@@ -155,6 +212,16 @@ export function AgentsSection(): React.JSX.Element {
   const [expandedId, setExpandedId] = useState<AgentCliProvider | null>(null);
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [savingId, setSavingId] = useState<AgentCliProvider | null>(null);
+  const [modelsByAgent, setModelsByAgent] = useState<
+    Record<AgentCliProvider, AgentCliModelOption[]>
+  >(() => ({
+    dsh: [...PRESET_AGENT_CLI_MODELS.dsh],
+    antigravity: [...PRESET_AGENT_CLI_MODELS.antigravity],
+    codex: [...PRESET_AGENT_CLI_MODELS.codex],
+  }));
+  const [modelsLoaded, setModelsLoaded] = useState<Partial<Record<AgentCliProvider, boolean>>>({});
+  const [modelsLoadingId, setModelsLoadingId] = useState<AgentCliProvider | null>(null);
+  const [modelsHint, setModelsHint] = useState<Partial<Record<AgentCliProvider, string>>>({});
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Interactive CLI Runner state
@@ -197,6 +264,33 @@ export function AgentsSection(): React.JSX.Element {
       // ignore
     }
   }, []);
+
+  const loadAgentModels = useCallback(async (agentId: AgentCliProvider) => {
+    const bridge = window.airDirector;
+    if (!bridge?.listAgentCliModels) return;
+    setModelsLoadingId(agentId);
+    try {
+      const res = await bridge.listAgentCliModels(agentId);
+      setModelsByAgent((prev) => ({ ...prev, [agentId]: res.models }));
+      setModelsLoaded((prev) => ({ ...prev, [agentId]: true }));
+      setModelsHint((prev) => ({ ...prev, [agentId]: res.message ?? '' }));
+      setDraft((prev) => {
+        if (!prev || expandedId !== agentId) return prev;
+        const current = prev.defaultModel.trim();
+        if (current && res.models.some((m) => m.id === current)) {
+          return { ...prev, customModelMode: false };
+        }
+        return prev;
+      });
+    } catch (err) {
+      setModelsHint((prev) => ({
+        ...prev,
+        [agentId]: err instanceof Error ? err.message : String(err),
+      }));
+    } finally {
+      setModelsLoadingId((prev) => (prev === agentId ? null : prev));
+    }
+  }, [expandedId]);
 
   useEffect(() => {
     let active = true;
@@ -272,7 +366,10 @@ export function AgentsSection(): React.JSX.Element {
       return;
     }
     setExpandedId(agentId);
-    setDraft(toDraft(settings.agents[agentId]));
+    setDraft(toDraft(settings.agents[agentId], modelsByAgent[agentId]));
+    if (agentId === 'antigravity' && !modelsLoaded[agentId]) {
+      void loadAgentModels(agentId);
+    }
   };
 
   const handleSaveSecret = async (agentId: AgentCliProvider, clear = false): Promise<void> => {
@@ -374,13 +471,15 @@ export function AgentsSection(): React.JSX.Element {
             promptMode: draft.promptMode,
             authMode: draft.authMode,
             authEnvVar: draft.authEnvVar.trim() || DEFAULT_AGENT_CLI_PROFILES[agentId].authEnvVar,
+            defaultModel: draft.defaultModel.trim(),
+            reasoningEffort: draft.reasoningEffort,
             timeoutSec,
             enabled: draft.enabled,
           },
         },
       });
       setSettings(next);
-      setDraft(toDraft(next.agents[agentId]));
+      setDraft(toDraft(next.agents[agentId], modelsByAgent[agentId]));
       await loadAuthStatuses();
       setFeedback({
         type: 'ok',
@@ -411,6 +510,8 @@ export function AgentsSection(): React.JSX.Element {
             promptMode: def.promptMode,
             authMode: def.authMode,
             authEnvVar: def.authEnvVar,
+            defaultModel: def.defaultModel,
+            reasoningEffort: def.reasoningEffort,
             timeoutSec: def.timeoutSec,
             enabled: true,
           },
@@ -418,7 +519,7 @@ export function AgentsSection(): React.JSX.Element {
       });
       setSettings(next);
       if (expandedId === agentId) {
-        setDraft(toDraft(next.agents[agentId]));
+        setDraft(toDraft(next.agents[agentId], modelsByAgent[agentId]));
       }
       await loadAuthStatuses();
       setFeedback({
@@ -628,6 +729,32 @@ export function AgentsSection(): React.JSX.Element {
                             {zh ? '账号 OAuth 登录' : 'OAuth Login'}
                           </span>
                         )}
+
+                        {profile.defaultModel && (
+                          <span
+                            className="mono inline-flex items-center gap-1 rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] text-violet-300"
+                            title={zh ? `缺省模型: ${profile.defaultModel}` : `Default Model: ${profile.defaultModel}`}
+                          >
+                            <Cpu className="h-2.5 w-2.5 shrink-0" />
+                            {profile.defaultModel.length > 28
+                              ? `${profile.defaultModel.slice(0, 26)}…`
+                              : profile.defaultModel}
+                          </span>
+                        )}
+
+                        {profile.reasoningEffort && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-300"
+                            title={
+                              zh
+                                ? `思考级别: ${getReasoningEffortLabel(profile.reasoningEffort, true)}`
+                                : `Reasoning Effort: ${getReasoningEffortLabel(profile.reasoningEffort, false)}`
+                            }
+                          >
+                            <Brain className="h-2.5 w-2.5 shrink-0" />
+                            {zh ? `思考: ${profile.reasoningEffort}` : `Effort: ${profile.reasoningEffort}`}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -804,6 +931,155 @@ export function AgentsSection(): React.JSX.Element {
                           </button>
                         </div>
                       )}
+                    </div>
+
+                    {/* Default Model & Reasoning Effort Section */}
+                    <div className="space-y-2.5 rounded-lg border border-white/10 bg-[#11141b]/80 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+                          <Cpu className="h-3.5 w-3.5 text-violet-400" />
+                          {zh ? '缺省模型与思考级别' : 'Default Model & Thinking Effort'}
+                        </div>
+                        {id === 'antigravity' && (
+                          <button
+                            type="button"
+                            disabled={modelsLoadingId === id}
+                            onClick={() => void loadAgentModels(id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#181d27] px-2 py-0.5 text-[10px] text-slate-300 hover:border-white/20 hover:text-slate-100 disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-2.5 w-2.5 ${modelsLoadingId === id ? 'animate-spin' : ''}`}
+                            />
+                            {modelsLoadingId === id
+                              ? zh
+                                ? '获取模型中...'
+                                : 'Loading...'
+                              : zh
+                                ? '刷新可用模型'
+                                : 'Refresh Models'}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                            {zh ? '缺省模型' : 'Default Model'}
+                          </label>
+                          {(() => {
+                            const knownModels = modelsByAgent[id] ?? [];
+                            const isKnown =
+                              !draft.defaultModel ||
+                              knownModels.some((m) => m.id === draft.defaultModel);
+                            const selectValue = draft.customModelMode || !isKnown
+                              ? CUSTOM_MODEL_SENTINEL
+                              : draft.defaultModel;
+                            const modelOptions = [
+                              {
+                                value: '',
+                                label: zh ? '跟随 CLI 默认' : 'Follow CLI Default',
+                              },
+                              ...knownModels.map((m) => ({
+                                value: m.id,
+                                label: m.label,
+                                description: m.label !== m.id ? m.id : undefined,
+                              })),
+                              {
+                                value: CUSTOM_MODEL_SENTINEL,
+                                label: zh ? '自定义模型 ID…' : 'Custom Model ID…',
+                              },
+                            ];
+                            return (
+                              <div className="space-y-1.5">
+                                <SelectMenu
+                                  value={selectValue}
+                                  onChange={(val) => {
+                                    if (val === CUSTOM_MODEL_SENTINEL) {
+                                      setDraft({ ...draft, customModelMode: true });
+                                      return;
+                                    }
+                                    setDraft({
+                                      ...draft,
+                                      defaultModel: val,
+                                      customModelMode: false,
+                                    });
+                                    const bridge = window.airDirector;
+                                    if (bridge) {
+                                      void bridge
+                                        .setAgentCliSettings({
+                                          agents: { [id]: { defaultModel: val } },
+                                        })
+                                        .then((updated) => {
+                                          setSettings(updated);
+                                        });
+                                    }
+                                  }}
+                                  ariaLabel={zh ? '缺省模型' : 'Default Model'}
+                                  minMenuWidth={240}
+                                  options={modelOptions}
+                                  triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#181d27] px-2.5 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                                />
+                                {(draft.customModelMode || !isKnown) && (
+                                  <input
+                                    type="text"
+                                    value={draft.defaultModel}
+                                    onChange={(e) =>
+                                      setDraft({
+                                        ...draft,
+                                        defaultModel: e.target.value,
+                                        customModelMode: true,
+                                      })
+                                    }
+                                    placeholder={
+                                      id === 'dsh'
+                                        ? 'deepseek-flash / deepseek-reasoner'
+                                        : id === 'antigravity'
+                                          ? 'gemini-4-neon-high'
+                                          : 'gpt-5.4'
+                                    }
+                                    className="mono w-full rounded-lg border border-white/10 bg-[#0d1017] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+                                  />
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                            {zh ? '思考级别' : 'Thinking / Reasoning Effort'}
+                          </label>
+                          <SelectMenu
+                            value={draft.reasoningEffort}
+                            onChange={(val) => {
+                              const nextEffort = val as AgentCliReasoningEffort;
+                              setDraft({ ...draft, reasoningEffort: nextEffort });
+                              const bridge = window.airDirector;
+                              if (bridge) {
+                                void bridge
+                                  .setAgentCliSettings({
+                                    agents: { [id]: { reasoningEffort: nextEffort } },
+                                  })
+                                  .then((updated) => {
+                                    setSettings(updated);
+                                  });
+                              }
+                            }}
+                            ariaLabel={zh ? '思考级别' : 'Thinking Effort'}
+                            minMenuWidth={200}
+                            options={AGENT_CLI_REASONING_EFFORTS[id].map((effort) => ({
+                              value: effort,
+                              label: getReasoningEffortLabel(effort, zh),
+                            }))}
+                            triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#181d27] px-2.5 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="text-[10px] text-slate-400">
+                        {getModelRuntimeHint(id, zh)}
+                        {modelsHint[id] ? ` (${modelsHint[id]})` : ''}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

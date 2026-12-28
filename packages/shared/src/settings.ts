@@ -474,6 +474,55 @@ export type AgentCliPromptMode = z.infer<typeof AgentCliPromptModeSchema>;
 export const AgentCliAuthModeSchema = z.enum(['api_key', 'oauth_login', 'desktop_account']);
 export type AgentCliAuthMode = z.infer<typeof AgentCliAuthModeSchema>;
 
+export const AgentCliReasoningEffortSchema = z.enum([
+  '',
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+]);
+export type AgentCliReasoningEffort = z.infer<typeof AgentCliReasoningEffortSchema>;
+
+export interface AgentCliModelOption {
+  id: string;
+  label: string;
+}
+
+export interface AgentCliModelsResult {
+  agentId: AgentCliProvider;
+  models: AgentCliModelOption[];
+  source: 'cli' | 'preset';
+  message?: string;
+}
+
+export const PRESET_AGENT_CLI_MODELS: Record<AgentCliProvider, readonly AgentCliModelOption[]> = {
+  dsh: [
+    { id: 'deepseek-flash', label: 'DeepSeek Flash' },
+    { id: 'deepseek-chat', label: 'DeepSeek Chat' },
+    { id: 'deepseek-reasoner', label: 'DeepSeek Reasoner' },
+  ],
+  antigravity: [],
+  codex: [
+    { id: 'gpt-5.4', label: 'GPT-5.4' },
+    { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
+    { id: 'gpt-5.2-codex', label: 'GPT-5.2 Codex' },
+    { id: 'gpt-5.1-codex', label: 'GPT-5.1 Codex' },
+    { id: 'o3', label: 'o3' },
+  ],
+};
+
+export const AGENT_CLI_REASONING_EFFORTS: Record<
+  AgentCliProvider,
+  readonly AgentCliReasoningEffort[]
+> = {
+  dsh: ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+  antigravity: ['', 'none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+};
+
 export const AgentCliProfileSchema = z.object({
   id: AgentCliProviderSchema,
   name: z.string().trim().min(1).max(80),
@@ -483,6 +532,13 @@ export const AgentCliProfileSchema = z.object({
   promptMode: AgentCliPromptModeSchema.default('stdin'),
   authMode: AgentCliAuthModeSchema.default('api_key'),
   authEnvVar: z.string().trim().max(64).default(''),
+  defaultModel: z
+    .string()
+    .trim()
+    .max(128)
+    .refine((v) => !/[\r\n\0]/.test(v), '模型名称不能包含换行符或控制字符')
+    .default(''),
+  reasoningEffort: AgentCliReasoningEffortSchema.default(''),
   timeoutSec: z.number().int().min(5).max(1800).default(180),
 });
 
@@ -498,6 +554,8 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
     promptMode: 'stdin',
     authMode: 'api_key',
     authEnvVar: 'DEEPSEEK_API_KEY',
+    defaultModel: '',
+    reasoningEffort: '',
     timeoutSec: 180,
   },
   antigravity: {
@@ -509,6 +567,8 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
     promptMode: 'arg',
     authMode: 'oauth_login',
     authEnvVar: 'GEMINI_API_KEY',
+    defaultModel: '',
+    reasoningEffort: '',
     timeoutSec: 180,
   },
   codex: {
@@ -520,6 +580,8 @@ export const DEFAULT_AGENT_CLI_PROFILES: Record<AgentCliProvider, AgentCliProfil
     promptMode: 'stdin',
     authMode: 'api_key',
     authEnvVar: 'OPENAI_API_KEY',
+    defaultModel: '',
+    reasoningEffort: '',
     timeoutSec: 180,
   },
 };

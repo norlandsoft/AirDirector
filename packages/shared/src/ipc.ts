@@ -63,6 +63,7 @@ import type {
 import type {
   AgentCliAuthStatus,
   AgentCliInstallResult,
+  AgentCliModelsResult,
   AgentCliProbeResult,
   AgentCliProvider,
   AgentCliRunRequest,
@@ -203,6 +204,7 @@ export const IPC_CHANNELS = {
   AGENTS_GET_SETTINGS: 'agents:getSettings',
   AGENTS_SET_SETTINGS: 'agents:setSettings',
   AGENTS_PROBE: 'agents:probe',
+  AGENTS_LIST_MODELS: 'agents:listModels',
   AGENTS_INSTALL: 'agents:install',
   AGENTS_GET_AUTH_STATUS: 'agents:getAuthStatus',
   AGENTS_SET_SECRET: 'agents:setSecret',
@@ -412,6 +414,7 @@ export interface AirDirectorBridgeApi {
   getAgentCliSettings(): Promise<AgentCliSettings>;
   setAgentCliSettings(patch: AgentCliSettingsPatch): Promise<AgentCliSettings>;
   probeAgentCli(agentId?: AgentCliProvider): Promise<AgentCliProbeResult[]>;
+  listAgentCliModels(agentId: AgentCliProvider): Promise<AgentCliModelsResult>;
   installAgentCli(agentId: AgentCliProvider): Promise<AgentCliInstallResult>;
   getAgentCliAuthStatus(): Promise<Record<AgentCliProvider, AgentCliAuthStatus>>;
   setAgentCliSecret(input: SetAgentCliSecretInput): Promise<AgentCliAuthStatus>;

@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { AgentCliRunner, buildCliInvocation } from '../dist/index.js';
+import {
+  AgentCliRunner,
+  buildCliInvocation,
+  buildDshRuntimePatchYaml,
+  parseAgyModelsOutput,
+} from '../dist/index.js';
 
 describe('AgentCliRunner', () => {
   it('builds stdin and arg invocations without shell interpolation', () => {
@@ -36,6 +41,126 @@ describe('AgentCliRunner', () => {
     );
     assert.deepEqual(argInv.args, ['-p', 'hello world']);
     assert.equal(argInv.stdinText, null);
+  });
+
+  it('injects defaultModel and reasoningEffort flags without overriding explicit user args', () => {
+    const agyInv = buildCliInvocation(
+      {
+        id: 'antigravity',
+        name: 'Antigravity',
+        enabled: true,
+        executable: 'agy',
+        args: ['-p', '{{prompt}}'],
+        promptMode: 'arg',
+        authMode: 'oauth_login',
+        authEnvVar: 'GEMINI_API_KEY',
+        defaultModel: 'gemini-4-neon-high',
+        reasoningEffort: 'xhigh',
+        timeoutSec: 60,
+      },
+      'review script'
+    );
+    assert.deepEqual(agyInv.args, [
+      '--model',
+      'gemini-4-neon-high',
+      '--effort',
+      'xhigh',
+      '-p',
+      'review script',
+    ]);
+
+    const agyExplicitInv = buildCliInvocation(
+      {
+        id: 'antigravity',
+        name: 'Antigravity',
+        enabled: true,
+        executable: 'agy',
+        args: ['--model', 'custom-explicit', '--effort=low', '-p', '{{prompt}}'],
+        promptMode: 'arg',
+        authMode: 'oauth_login',
+        authEnvVar: 'GEMINI_API_KEY',
+        defaultModel: 'gemini-4-neon-high',
+        reasoningEffort: 'high',
+        timeoutSec: 60,
+      },
+      'review script'
+    );
+    assert.deepEqual(agyExplicitInv.args, [
+      '--model',
+      'custom-explicit',
+      '--effort=low',
+      '-p',
+      'review script',
+    ]);
+
+    const codexInv = buildCliInvocation(
+      {
+        id: 'codex',
+        name: 'Codex',
+        enabled: true,
+        executable: 'codex',
+        args: ['exec', '-'],
+        promptMode: 'stdin',
+        authMode: 'api_key',
+        authEnvVar: 'OPENAI_API_KEY',
+        defaultModel: 'gpt-5.4',
+        reasoningEffort: 'high',
+        timeoutSec: 60,
+      },
+      'optimize pacing'
+    );
+    assert.deepEqual(codexInv.args, [
+      'exec',
+      '-m',
+      'gpt-5.4',
+      '-c',
+      'model_reasoning_effort="high"',
+      '-',
+    ]);
+    assert.equal(codexInv.stdinText, 'optimize pacing');
+  });
+
+  it('generates DSH runtime patch YAML and parses agy models output', () => {
+    assert.equal(
+      buildDshRuntimePatchYaml({
+        authMode: 'api_key',
+        defaultModel: '',
+        reasoningEffort: '',
+      }),
+      null
+    );
+
+    const apiPatch = buildDshRuntimePatchYaml({
+      authMode: 'api_key',
+      defaultModel: 'deepseek-reasoner',
+      reasoningEffort: 'none',
+    });
+    assert.ok(apiPatch);
+    assert.match(apiPatch, /provider: "deepseek-official"/);
+    assert.match(apiPatch, /model: "deepseek-reasoner"/);
+    assert.match(apiPatch, /reasoningEffort: null/);
+    assert.doesNotMatch(apiPatch, /id: deepseek-account/);
+
+    const desktopPatch = buildDshRuntimePatchYaml({
+      authMode: 'desktop_account',
+      defaultModel: 'deepseek-chat',
+      reasoningEffort: 'high',
+    });
+    assert.ok(desktopPatch);
+    assert.match(desktopPatch, /id: deepseek-account/);
+    assert.match(desktopPatch, /provider: "deepseek-account"/);
+    assert.match(desktopPatch, /model: "deepseek-chat"/);
+    assert.match(desktopPatch, /reasoningEffort: "high"/);
+
+    const parsed = parseAgyModelsOutput(
+      '\r⠋ Fetching available models...\rgemini-4-neon-high            Gemini Neon (High)\n' +
+        'claude-sonnet-5-5-high\tClaude Sonnet 5.5 (High)\n' +
+        'gemini-4-neon-high            Duplicate Ignored\n'
+    );
+    assert.deepEqual(parsed, [
+      { id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' },
+      { id: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)' },
+    ]);
   });
 
   it('probes an existing executable and runs tasks in both stdin and arg modes', async () => {

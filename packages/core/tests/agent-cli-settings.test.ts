@@ -100,7 +100,63 @@ describe('SettingsDB agent CLI settings', () => {
     expect(loaded.agents.dsh.name).toBe('DeepSeek');
     expect(loaded.agents.antigravity.name).toBe('Antigravity');
     expect(loaded.agents.codex.name).toBe('My Custom Codex');
+    expect(loaded.agents.dsh.defaultModel).toBe('');
+    expect(loaded.agents.dsh.reasoningEffort).toBe('');
 
     await db.closeSafely();
+  });
+
+  it('persists defaultModel and reasoningEffort per agent and validates unsafe model values', async () => {
+    const dir = createTempDir();
+    const dbPath = path.join(dir, 'settings.db');
+    const db = new SettingsDB(dbPath);
+
+    const updated = await db.setAgentCliSettings({
+      agents: {
+        dsh: {
+          authMode: 'desktop_account',
+          defaultModel: 'deepseek-reasoner',
+          reasoningEffort: 'high',
+        },
+        antigravity: {
+          defaultModel: 'gemini-4-neon-high',
+          reasoningEffort: 'xhigh',
+        },
+        codex: {
+          defaultModel: 'gpt-5.4',
+          reasoningEffort: 'medium',
+        },
+      },
+    });
+
+    expect(updated.agents.dsh.defaultModel).toBe('deepseek-reasoner');
+    expect(updated.agents.dsh.reasoningEffort).toBe('high');
+    expect(updated.agents.antigravity.defaultModel).toBe('gemini-4-neon-high');
+    expect(updated.agents.antigravity.reasoningEffort).toBe('xhigh');
+    expect(updated.agents.codex.defaultModel).toBe('gpt-5.4');
+    expect(updated.agents.codex.reasoningEffort).toBe('medium');
+
+    await expect(
+      db.setAgentCliSettings({
+        agents: {
+          dsh: {
+            defaultModel: 'deepseek-flash\n- id: malicious',
+          },
+        },
+      })
+    ).rejects.toThrow();
+
+    await db.closeSafely();
+
+    const reopened = new SettingsDB(dbPath);
+    const persisted = reopened.getAgentCliSettings();
+    expect(persisted.agents.dsh.defaultModel).toBe('deepseek-reasoner');
+    expect(persisted.agents.dsh.reasoningEffort).toBe('high');
+    expect(persisted.agents.antigravity.defaultModel).toBe('gemini-4-neon-high');
+    expect(persisted.agents.antigravity.reasoningEffort).toBe('xhigh');
+    expect(persisted.agents.codex.defaultModel).toBe('gpt-5.4');
+    expect(persisted.agents.codex.reasoningEffort).toBe('medium');
+
+    await reopened.closeSafely();
   });
 });

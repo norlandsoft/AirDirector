@@ -547,65 +547,62 @@ export function SceneStorylinePanel({
           />
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {storyline && missingImageCount > 0 && (
-            <button
-              type="button"
-              disabled={batchRenderingImages || generating}
-              onClick={() => void handleBatchRenderMissingImages()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-50"
-            >
-              {batchRenderingImages ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Wand2 className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {isZh
-                  ? `AI 补全配图 (${missingImageCount})`
-                  : `Render Missing Images (${missingImageCount})`}
-              </span>
-            </button>
-          )}
-
-          {storyline && !generating && (
-            <button
-              type="button"
-              onClick={() => void handleClearStoryline()}
-              title={isZh ? '清空当前场景故事线' : 'Clear storyline'}
-              className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1f2b] px-2 py-1 text-[11px] text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void handleGenerateStoryline()}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[11px] font-medium transition ${
-              generating
-                ? 'border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-                : 'bg-blue-600 text-white hover:bg-blue-500'
-            }`}
-          >
-            {generating ? (
-              <>
-                <Square className="h-3 w-3 fill-current" />
-                <span>{isZh ? '停止生成' : 'Stop'}</span>
-              </>
-            ) : storyline ? (
-              <>
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>{isZh ? '重新生成故事线' : 'Regenerate Storyline'}</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{isZh ? '一键生成当前场景故事线' : 'Generate Scene Storyline'}</span>
-              </>
+        {(storyline || generating) && (
+          <div className="flex shrink-0 items-center gap-2">
+            {storyline && missingImageCount > 0 && (
+              <button
+                type="button"
+                disabled={batchRenderingImages || generating}
+                onClick={() => void handleBatchRenderMissingImages()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-50"
+              >
+                {batchRenderingImages ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {isZh
+                    ? `AI 补全配图 (${missingImageCount})`
+                    : `Render Missing Images (${missingImageCount})`}
+                </span>
+              </button>
             )}
-          </button>
-        </div>
+
+            {storyline && !generating && (
+              <button
+                type="button"
+                onClick={() => void handleClearStoryline()}
+                title={isZh ? '清空当前场景故事线' : 'Clear storyline'}
+                className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1f2b] px-2 py-1 text-[11px] text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleGenerateStoryline()}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[11px] font-medium transition ${
+                generating
+                  ? 'border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                  : 'bg-blue-600 text-white hover:bg-blue-500'
+              }`}
+            >
+              {generating ? (
+                <>
+                  <Square className="h-3 w-3 fill-current" />
+                  <span>{isZh ? '停止生成' : 'Stop'}</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>{isZh ? '重新生成故事线' : 'Regenerate Storyline'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Scrollable Content */}

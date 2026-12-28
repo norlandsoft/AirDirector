@@ -42,7 +42,7 @@ qwen-tts/Qwen3-TTS-Tokenizer-12Hz/config.json|Qwen/Qwen3-TTS-Tokenizer-12Hz|conf
 qwen-tts/Qwen3-TTS-Tokenizer-12Hz/configuration.json|Qwen/Qwen3-TTS-Tokenizer-12Hz|configuration.json|0.1KB
 qwen-tts/Qwen3-TTS-Tokenizer-12Hz/model.safetensors|Qwen/Qwen3-TTS-Tokenizer-12Hz|model.safetensors|0.68GB
 qwen-tts/Qwen3-TTS-Tokenizer-12Hz/preprocessor_config.json|Qwen/Qwen3-TTS-Tokenizer-12Hz|preprocessor_config.json|0.3KB
-# ===== A02 图片 4K 放大（Kandinsky ImageSR 2.0，NidAll 单文件 + FLUX VAE）=====
+# ===== A01 图片 4K 放大（Kandinsky ImageSR 2.0，NidAll 单文件 + FLUX VAE）=====
 # 权重为单文件 safetensors；VAE 使用官方 Kandinsky bundle 内的 FLUX.1-schnell VAE。
 diffusion_models/kandinsky_imagesr2_bf16.safetensors|NidAll/Kandinsky-ImageSR-2.0-ComfyUI|kandinsky-imagesr-2.0-bf16.safetensors|7.95GB
 vae/ae.safetensors|kandinskylab/Kandinsky-ImageSR-2.0|vae/diffusion_pytorch_model.safetensors|167.7MB

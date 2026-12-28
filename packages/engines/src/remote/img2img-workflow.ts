@@ -198,7 +198,7 @@ export function buildQwenImageWorkflow(options: BuildG02Img2ImgWorkflowOptions):
 
 export const buildG02Img2ImgWorkflow = buildQwenImageWorkflow;
 
-export interface BuildA02Upscale4kOptions {
+export interface BuildA01Upscale4kOptions {
   sourceImageName: string;
   aspectRatio: AssetAspectRatio;
   creativity?: number;
@@ -206,18 +206,18 @@ export interface BuildA02Upscale4kOptions {
   filenamePrefix?: string;
 }
 
-export interface BuiltA02Workflow {
-  workflowId: 'A02';
+export interface BuiltA01Workflow {
+  workflowId: 'A01';
   workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
   width: number;
   height: number;
 }
 
 /**
- * Builds an API-format ComfyUI workflow for A02 (Kandinsky ImageSR 2.0 4K upscale).
+ * Builds an API-format ComfyUI workflow for A01 (Kandinsky ImageSR 2.0 4K upscale).
  * Targets 2x the G01/G02 2K delivery dimensions (e.g. 16:9 -> 3840x2160).
  */
-export function buildA02Upscale4kWorkflow(options: BuildA02Upscale4kOptions): BuiltA02Workflow {
+export function buildA01Upscale4kWorkflow(options: BuildA01Upscale4kOptions): BuiltA01Workflow {
   const baseSpec = G02_ASPECT_RATIO_MAP[options.aspectRatio] ?? G02_ASPECT_RATIO_MAP['16:9'];
   const width = baseSpec.width * 2;
   const height = baseSpec.height * 2;
@@ -275,7 +275,7 @@ export function buildA02Upscale4kWorkflow(options: BuildA02Upscale4kOptions): Bu
       class_type: 'GemSaveImageAdvanced',
       inputs: {
         images: ['6', 0],
-        filename_prefix: options.filenamePrefix ?? 'hq/A02-kandinsky',
+        filename_prefix: options.filenamePrefix ?? 'hq/A01-kandinsky',
         format: 'jpg',
         bit_depth: '8-bit',
         input_color_space: 'sRGB',
@@ -297,7 +297,7 @@ export function buildA02Upscale4kWorkflow(options: BuildA02Upscale4kOptions): Bu
   };
 
   return {
-    workflowId: 'A02',
+    workflowId: 'A01',
     workflow,
     width,
     height,

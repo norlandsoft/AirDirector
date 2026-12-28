@@ -597,7 +597,7 @@
         "Node name for S&R": "GemSaveImageAdvanced"
       },
       "widgets_values": [
-        "hq/A02-kandinsky",
+        "hq/A01-kandinsky",
         "jpg",
         "8-bit",
         "sRGB",
@@ -610,7 +610,7 @@
         true
       ],
       "widgets_values_named": {
-        "filename_prefix": "hq/A02-kandinsky",
+        "filename_prefix": "hq/A01-kandinsky",
         "format": "jpg",
         "bit_depth": "8-bit",
         "input_color_space": "sRGB",

@@ -165,7 +165,7 @@
   },
   "class_type": "ImageScale",
   "_meta": {
-   "title": "交付尺寸（ImageScale；4K 走外部 A01/A02 像素放大）"
+   "title": "交付尺寸（ImageScale；4K 走外部 A01 像素放大）"
   }
  }
 }

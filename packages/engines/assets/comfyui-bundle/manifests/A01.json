@@ -1,6 +1,6 @@
 {
- "id": "A02",
- "workflow": "A02-图片4K放大Kandinsky",
+ "id": "A01",
+ "workflow": "A01-图片4K放大",
  "version": 1,
  "primary": true,
  "internal": true,

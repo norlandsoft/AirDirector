@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 自定义节点安装脚本（幂等）。范围：A02 图片 4K 放大（Kandinsky + 存图）、
+# 自定义节点安装脚本（幂等）。范围：A01 图片 4K 放大（Kandinsky + 存图）、
 # V78/V80 视频链路（KJNodes 稀疏注意力、VideoHelperSuite 封装）、
 # A21 音色克隆（Qwen3-TTS 零样本克隆）。
 # G01-文生图 / G02-参考生图 只用 ComfyUI 内置节点。
@@ -18,7 +18,7 @@ REPOS=(
   "ComfyUI-Qwen-TTS|https://github.com/flybirdxx/ComfyUI-Qwen-TTS"
   # V78/V80 尾步 sigma 精化（H3SigmaRefiner）
   "ComfyUI-YCNodes-MiniMax-H3|https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3"
-  # A02 图片 4K 放大：Kandinsky ImageSR 2.0（单文件权重，不依赖 diffusers）+ ItsGemTools（高质量存图）
+  # A01 图片 4K 放大：Kandinsky ImageSR 2.0（单文件权重，不依赖 diffusers）+ ItsGemTools（高质量存图）
   # 必须与 provision-service.ts CUSTOM_NODES 保持一致，否则「一键部署」会漏装
   "ComfyUI-Kandinsky-ImageSR2|https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2"
   "ItsGemTools|https://github.com/gemBeBetter/ComfyUI-ItsGemTools"

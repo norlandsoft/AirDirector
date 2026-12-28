@@ -86,7 +86,7 @@ import {
   GpuJobScheduler,
   TelaEngineAdapter,
   balanceTakeAudioFile,
-  buildA02Upscale4kWorkflow,
+  buildA01Upscale4kWorkflow,
   buildDshRuntimePatchYaml,
   buildG02Img2ImgWorkflow,
   buildShotVideoWorkflow,
@@ -3643,10 +3643,10 @@ function registerIpcHandlers(): void {
                   try {
                     await client.freeVram();
                   } catch {
-                    // Non-fatal VRAM clear before A02
+                    // Non-fatal VRAM clear before A01
                   }
 
-                  const srcName = `ad_${jobId}_a02_src.png`;
+                  const srcName = `ad_${jobId}_a01_src.png`;
                   const uploadedSrc = await client.uploadImage(
                     srcName,
                     finalBuffer,
@@ -3654,28 +3654,28 @@ function registerIpcHandlers(): void {
                     controller.signal
                   );
 
-                  const a02 = buildA02Upscale4kWorkflow({
+                  const a01 = buildA01Upscale4kWorkflow({
                     sourceImageName: uploadedSrc,
                     aspectRatio: input.aspectRatio,
-                    filenamePrefix: `hq/ad_a02_${jobId.slice(-6)}`,
+                    filenamePrefix: `hq/ad_a01_${jobId.slice(-6)}`,
                   });
 
-                  const a02ClientId = `ad-a02-${jobId}`;
-                  const a02SubmittedAt = Date.now();
-                  const a02PromptId = await client.submitPrompt(a02.workflow, a02ClientId);
+                  const a01ClientId = `ad-a01-${jobId}`;
+                  const a01SubmittedAt = Date.now();
+                  const a01PromptId = await client.submitPrompt(a01.workflow, a01ClientId);
 
                   emitAssetGenProgress({
                     jobId,
                     stage: 'upscaling',
                     percent: 80,
-                    message: `正在超分至 4K (${a02.width}×${a02.height})…`,
+                    message: `正在超分至 4K (${a01.width}×${a01.height})…`,
                   });
 
-                  const a02Outputs = await client.waitForPrompt(a02PromptId, {
-                    clientId: a02ClientId,
+                  const a01Outputs = await client.waitForPrompt(a01PromptId, {
+                    clientId: a01ClientId,
                     timeoutMs: 600_000,
                     signal: controller.signal,
-                    getCrashDiagnostic: makeImgCrashDiag(a02SubmittedAt),
+                    getCrashDiagnostic: makeImgCrashDiag(a01SubmittedAt),
                     onProgress: (step, maxSteps) => {
                       const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
                       emitAssetGenProgress({
@@ -3689,8 +3689,8 @@ function registerIpcHandlers(): void {
                     },
                   });
 
-                  const a02File = pickComfyImageOutputs(a02Outputs)[0];
-                  if (!a02File) {
+                  const a01File = pickComfyImageOutputs(a01Outputs)[0];
+                  if (!a01File) {
                     throw new Error('4K 超分完成但未检测到输出图像文件');
                   }
 
@@ -3701,16 +3701,16 @@ function registerIpcHandlers(): void {
                     message: '正在回传 4K 超分图像…',
                   });
 
-                  finalBuffer = await client.downloadOutput(a02File, controller.signal);
-                  finalFileName = a02File.filename;
-                  finalWidth = a02.width;
-                  finalHeight = a02.height;
+                  finalBuffer = await client.downloadOutput(a01File, controller.signal);
+                  finalFileName = a01File.filename;
+                  finalWidth = a01.width;
+                  finalHeight = a01.height;
                   upscaled4k = true;
                 } catch (err) {
                   if (controller.signal.aborted) {
                     throw err;
                   }
-                  // Graceful degradation per ENGINE_DESIGN: preserve 2K output if A02 fails
+                  // Graceful degradation per ENGINE_DESIGN: preserve 2K output if A01 fails
                   upscaled4k = false;
                   upscaleError = err instanceof Error ? err.message : String(err);
                 }
@@ -3775,7 +3775,7 @@ function registerIpcHandlers(): void {
                   : sheetType === 'portrait_3zone_4k'
                     ? 'comfyui:portrait_3zone_4k'
                     : upscaled4k
-                      ? `comfyui:${effectiveWorkflowId}+A02`
+                      ? `comfyui:${effectiveWorkflowId}+A01`
                       : `comfyui:${effectiveWorkflowId}`,
               workflowId: effectiveWorkflowId,
               ...(sheetType

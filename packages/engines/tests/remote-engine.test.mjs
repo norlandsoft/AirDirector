@@ -8,7 +8,7 @@ import {
   GpuJobScheduler,
   TelaEngineAdapter,
   WATCHDOG_COOLDOWN_MS,
-  buildA02Upscale4kWorkflow,
+  buildA01Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
   computeWorkflowShape,
   extractProbeSemver,
@@ -490,19 +490,19 @@ describe('G02 img2img workflow builder & output picker', () => {
     assert.equal(builtG01.workflow['43']?.inputs.filename_prefix, 'ad_t2i');
   });
 
-  it('builds A02 Kandinsky 4K upscale workflow at 2x target dimensions', () => {
-    const a02 = buildA02Upscale4kWorkflow({
+  it('builds A01 Kandinsky 4K upscale workflow at 2x target dimensions', () => {
+    const a01 = buildA01Upscale4kWorkflow({
       sourceImageName: 'ad_src.png',
       aspectRatio: '16:9',
       filenamePrefix: 'ad_4k_test',
     });
-    assert.equal(a02.workflowId, 'A02');
-    assert.equal(a02.width, 3840);
-    assert.equal(a02.height, 2160);
-    assert.equal(a02.workflow['2']?.inputs.image, 'ad_src.png');
-    assert.equal(a02.workflow['4']?.inputs.width, 3840);
-    assert.equal(a02.workflow['4']?.inputs.height, 2160);
-    assert.equal(a02.workflow['5']?.inputs.filename_prefix, 'ad_4k_test');
+    assert.equal(a01.workflowId, 'A01');
+    assert.equal(a01.width, 3840);
+    assert.equal(a01.height, 2160);
+    assert.equal(a01.workflow['2']?.inputs.image, 'ad_src.png');
+    assert.equal(a01.workflow['4']?.inputs.width, 3840);
+    assert.equal(a01.workflow['4']?.inputs.height, 2160);
+    assert.equal(a01.workflow['5']?.inputs.filename_prefix, 'ad_4k_test');
   });
 
   it('picks only non-temp/non-input image outputs from ComfyUI history', () => {

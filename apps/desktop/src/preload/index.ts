@@ -10,6 +10,7 @@ import {
 } from '@airdirector/shared';
 
 const api: AirDirectorBridgeApi = {
+  getAppVersionInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION_INFO),
   listProjects: () => ipcRenderer.invoke(IPC_CHANNELS.APP_LIST_PROJECTS),
   getActiveProject: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_ACTIVE_PROJECT),
   getDefaultProjectsDir: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_DEFAULT_PROJECTS_DIR),

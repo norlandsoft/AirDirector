@@ -986,8 +986,25 @@ export class AgentClient {
       raw.lastUpdate && typeof raw.lastUpdate === 'object'
         ? (raw.lastUpdate as Record<string, unknown>)
         : null;
+    const agentRaw = typeof raw.agent === 'string' ? raw.agent : 'unknown';
+    const semverMatch = agentRaw.match(/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/);
+    const agentVersion =
+      typeof raw.agentVersion === 'string' && raw.agentVersion.trim()
+        ? raw.agentVersion.trim()
+        : semverMatch?.[1] ?? null;
+    const telaBridgeVersion =
+      typeof raw.telaBridgeVersion === 'string' && raw.telaBridgeVersion.trim()
+        ? raw.telaBridgeVersion.trim()
+        : null;
+    const telaVersion =
+      typeof raw.telaVersion === 'string' && raw.telaVersion.trim()
+        ? raw.telaVersion.trim()
+        : null;
     return {
-      agent: typeof raw.agent === 'string' ? raw.agent : 'unknown',
+      agent: agentRaw,
+      agentVersion,
+      telaBridgeVersion,
+      telaVersion,
       uptimeSec: typeof raw.uptimeSec === 'number' ? raw.uptimeSec : undefined,
       hasBackup:
         typeof raw.hasBackup === 'boolean'

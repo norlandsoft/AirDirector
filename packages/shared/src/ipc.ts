@@ -73,6 +73,7 @@ import type {
   AgentRollbackResult,
   AgentStatusInfo,
   AgentUpdateResult,
+  AppVersionInfo,
   DeleteRemoteModelResult,
   DisplaySettings,
   PlatformWorkspaceSubdir,
@@ -95,6 +96,7 @@ import type {
 } from './settings.js';
 
 export const IPC_CHANNELS = {
+  APP_GET_VERSION_INFO: 'app:getVersionInfo',
   APP_LIST_PROJECTS: 'app:listProjects',
   APP_GET_ACTIVE_PROJECT: 'app:getActiveProject',
   APP_GET_DEFAULT_PROJECTS_DIR: 'app:getDefaultProjectsDir',
@@ -218,6 +220,7 @@ export const IPC_CHANNELS = {
 } as const;
 
 export interface AirDirectorBridgeApi {
+  getAppVersionInfo(): Promise<AppVersionInfo>;
   listProjects(): Promise<ProjectSummary[]>;
   getActiveProject(): Promise<ProjectSummary | null>;
   getDefaultProjectsDir(): Promise<string>;

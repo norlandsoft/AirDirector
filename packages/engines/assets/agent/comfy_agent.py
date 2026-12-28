@@ -56,7 +56,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airfactory-agent/1.4.0"
+AGENT_VERSION = "airdirector-agent/1.5.0"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -2808,7 +2808,24 @@ class AgentOps:
         if rt.get("last_update_at"):
             last = {"at": rt.get("last_update_at"), "files": rt.get("last_update_files"),
                     "source": rt.get("last_update_source")}
+        agent_ver = AGENT_VERSION.split("/", 1)[-1] if "/" in AGENT_VERSION else AGENT_VERSION
+        tela_bridge_ver = None
+        tela_ver = None
+        if hasattr(self.app, "tm"):
+            try:
+                probe = self.app.tm.probe_health(timeout=1.5)
+                health = probe.get("health") if isinstance(probe.get("health"), dict) else None
+                if health:
+                    if isinstance(health.get("bridge_version"), str) and health["bridge_version"].strip():
+                        tela_bridge_ver = health["bridge_version"].strip()
+                    if isinstance(health.get("version"), str) and health["version"].strip():
+                        tela_ver = health["version"].strip()
+            except Exception:
+                pass
         return {"agent": AGENT_VERSION,
+                "agentVersion": agent_ver,
+                "telaBridgeVersion": tela_bridge_ver,
+                "telaVersion": tela_ver,
                 "uptimeSec": int(time.time() - self.app.started_at),
                 "agentDir": self.dir, "pid": os.getpid(), "python": sys.executable,
                 "configPath": self.app.cfg.path,

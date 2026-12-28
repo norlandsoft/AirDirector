@@ -11,7 +11,9 @@ import {
   buildA02Upscale4kWorkflow,
   buildG02Img2ImgWorkflow,
   computeWorkflowShape,
+  extractProbeSemver,
   formatComfyCrashDiagnostic,
+  getBundledAgentVersionInfo,
   normalizeReferenceTags,
   packAgentBundle,
   pickComfyImageOutputs,
@@ -366,6 +368,18 @@ describe('Agent bundle packager', () => {
     // ZIP magic bytes: PK\x03\x04
     assert.equal(buf[0], 0x50);
     assert.equal(buf[1], 0x4b);
+  });
+
+  it('extracts bundled Agent & Tela Bridge semver versions from assets/agent scripts', () => {
+    const agentDir = path.resolve(import.meta.dirname, '../assets/agent');
+    const info = getBundledAgentVersionInfo(agentDir);
+    assert.match(info.agentRaw, /^airdirector-agent\/\d+\.\d+\.\d+/);
+    assert.match(info.agentVersion, /^\d+\.\d+\.\d+/);
+    assert.match(info.bridgeVersion, /^\d+\.\d+\.\d+/);
+    assert.ok(info.files.includes('comfy_agent.py'));
+    assert.ok(info.files.includes('tela_serve_bridge.py'));
+    assert.equal(extractProbeSemver('airfactory-agent/1.4.0'), '1.4.0');
+    assert.equal(extractProbeSemver('airdirector-agent/1.5.0'), '1.5.0');
   });
 });
 

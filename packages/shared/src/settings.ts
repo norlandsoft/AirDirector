@@ -231,8 +231,31 @@ export interface ServerResourcesSnapshot {
   collectedAt: string;
 }
 
+export interface BundledProbeVersionInfo {
+  agentRaw: string;
+  agentVersion: string;
+  bridgeVersion: string;
+  files: string[];
+}
+
+export interface AppVersionInfo {
+  appName: string;
+  appVersion: string;
+  gitCommit: string | null;
+  gitBranch: string | null;
+  electronVersion: string;
+  nodeVersion: string;
+  chromeVersion: string;
+  platform: string;
+  arch: string;
+  bundledProbe: BundledProbeVersionInfo;
+}
+
 export interface AgentStatusInfo {
   agent: string;
+  agentVersion?: string | null;
+  telaBridgeVersion?: string | null;
+  telaVersion?: string | null;
   uptimeSec?: number;
   hasBackup?: boolean;
   lastUpdateAt?: string | null;

@@ -46,6 +46,7 @@ try:
 except Exception:  # noqa: BLE001
     PILImage = None
 
+BRIDGE_VERSION = "1.5.0"
 MAX_BODY_BYTES = 64 * 1024 * 1024
 STREAM_CHUNK = 64 * 1024
 K_REF_MAX_SHORT_EDGE = 2048
@@ -869,6 +870,7 @@ class TelaBridgeServer:
             "ready": True,
             "status": "ok",
             "version": self.version,
+            "bridge_version": BRIDGE_VERSION,
             "abi_version": self.abi_version,
             "backend": "libtela-bridge",
             "gpu": self._gpu_name,

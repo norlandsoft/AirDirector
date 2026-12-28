@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bot,
   Database,
@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { UI_MESSAGES, type AppLanguage } from '../i18n';
+import { AboutSection } from './AboutSection';
 import { AgentsSection } from './AgentsSection';
 import { ModalDialog, useModalDragHandle } from './ModalDialog';
 import { ModelStorageSection } from './ModelStorageSection';
@@ -104,6 +105,26 @@ function SettingsSidebarDragTitle({ title }: { title: string }): React.JSX.Eleme
 export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.Element | null {
   const [activeSection, setActiveSection] = useState<SettingsSection>('display');
   const [query, setQuery] = useState('');
+  const [appVersionLabel, setAppVersionLabel] = useState<string>('');
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void window.airDirector
+      ?.getAppVersionInfo()
+      .then((info) => {
+        if (!active) return;
+        setAppVersionLabel(
+          `v${info.appVersion}${info.gitCommit ? ` · ${info.gitCommit}` : ''}`
+        );
+      })
+      .catch(() => {
+        // Ignore preview mode
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   const language = useAppStore((s) => s.language);
   const setLanguage = useAppStore((s) => s.setLanguage);
@@ -238,6 +259,19 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               </div>
             ))}
           </nav>
+
+          {appVersionLabel && (
+            <button
+              type="button"
+              onClick={() => setActiveSection('about')}
+              className="mono flex items-center justify-between border-t px-4 py-2 text-[10px] text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+              style={{ borderColor: 'var(--border-subtle)' }}
+              title={t.sections.about}
+            >
+              <span>AirDirector</span>
+              <span className="text-slate-300">{appVersionLabel}</span>
+            </button>
+          )}
         </aside>
 
         {/* Right Content Pane */}
@@ -431,6 +465,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               <ModelStorageSection />
             ) : activeSection === 'storage' ? (
               <StorageSection />
+            ) : activeSection === 'about' ? (
+              <AboutSection />
             ) : (
               <div
                 className="rounded-xl border border-dashed p-8 text-center"

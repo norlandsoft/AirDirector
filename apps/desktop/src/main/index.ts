@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,6 +56,7 @@ import {
   type AgentCliAuthStatus,
   type AgentCliProfile,
   type AgentCliProvider,
+  type AppVersionInfo,
   type AssetGenerationProgress,
   type DisplaySettings,
   type GenerateAssetImg2ImgResult,
@@ -93,6 +94,7 @@ import {
   computeWorkflowShape,
   detectPortraitSheetLayout,
   formatComfyCrashDiagnostic,
+  getBundledAgentVersionInfo,
   inspectWorkstationResources,
   isStylePromptOnlyAsset,
   normalizeH3ReferenceTags,
@@ -733,6 +735,58 @@ function registerAirMediaProtocol(): void {
 }
 
 function registerIpcHandlers(): void {
+  let cachedGitMeta: { commit: string | null; branch: string | null } | null = null;
+  const readGitMeta = (): { commit: string | null; branch: string | null } => {
+    if (cachedGitMeta) return cachedGitMeta;
+    const repoDir = resolveAppRoot();
+    let commit: string | null = null;
+    let branch: string | null = null;
+    try {
+      commit =
+        execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+          cwd: repoDir,
+          encoding: 'utf8',
+          timeout: 1500,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim() || null;
+      branch =
+        execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+          cwd: repoDir,
+          encoding: 'utf8',
+          timeout: 1500,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim() || null;
+    } catch {
+      // Running outside a git checkout or git unavailable
+    }
+    cachedGitMeta = { commit, branch };
+    return cachedGitMeta;
+  };
+
+  ipcMain.handle(IPC_CHANNELS.APP_GET_VERSION_INFO, (): AppVersionInfo => {
+    const git = readGitMeta();
+    const agentDirCandidates = [
+      resolveAgentAssetsDir(),
+      path.join(resolveAppRoot(), 'packages', 'engines', 'assets', 'agent'),
+      path.resolve(app.getAppPath(), '../../packages/engines/assets/agent'),
+    ];
+    const agentDir =
+      agentDirCandidates.find((p) => p && fs.existsSync(path.join(p, 'comfy_agent.py'))) ??
+      agentDirCandidates[0];
+    return {
+      appName: app.getName() || 'AirDirector',
+      appVersion: app.getVersion() || '0.1.0',
+      gitCommit: git.commit,
+      gitBranch: git.branch,
+      electronVersion: process.versions.electron ?? '',
+      nodeVersion: process.versions.node ?? '',
+      chromeVersion: process.versions.chrome ?? '',
+      platform: process.platform,
+      arch: process.arch,
+      bundledProbe: getBundledAgentVersionInfo(agentDir),
+    };
+  });
+
   ipcMain.handle(IPC_CHANNELS.APP_LIST_PROJECTS, () => {
     const map = new Map<string, ProjectSummary>();
     const workspaceProjectsDir = getWorkspaceLayout().projectsDir;

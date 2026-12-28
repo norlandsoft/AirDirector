@@ -17,11 +17,14 @@ import {
   Wrench,
 } from 'lucide-react';
 import type {
+  AgentStatusInfo,
+  BundledProbeVersionInfo,
   RemoteServiceAction,
   WorkstationInput,
   WorkstationProvider,
   WorkstationRecord,
 } from '@airdirector/shared';
+import { isProbeUpdateAvailable } from './AboutSection';
 import { FloatingToast } from './FloatingToast';
 import { ModalDialog } from './ModalDialog';
 import { WorkstationProvisionModal } from './WorkstationProvisionModal';
@@ -52,6 +55,8 @@ export function WorkstationsSection(): React.JSX.Element {
   const zh = language === 'zh';
 
   const [items, setItems] = useState<WorkstationRecord[]>([]);
+  const [bundledProbe, setBundledProbe] = useState<BundledProbeVersionInfo | null>(null);
+  const [agentStatuses, setAgentStatuses] = useState<Record<string, AgentStatusInfo | null>>({});
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
@@ -73,6 +78,23 @@ export function WorkstationsSection(): React.JSX.Element {
     }
   };
 
+  const loadAgentVersions = useCallback(async (list: WorkstationRecord[]) => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    const withAgent = list.filter((ws) => Boolean(ws.agentUrl));
+    if (withAgent.length === 0) return;
+    await Promise.all(
+      withAgent.map(async (ws) => {
+        try {
+          const st = await bridge.getWorkstationAgentStatus(ws.id);
+          setAgentStatuses((prev) => ({ ...prev, [ws.id]: st }));
+        } catch {
+          setAgentStatuses((prev) => ({ ...prev, [ws.id]: null }));
+        }
+      })
+    );
+  }, []);
+
   const load = useCallback(async () => {
     const bridge = window.airDirector;
     if (!bridge) {
@@ -80,14 +102,21 @@ export function WorkstationsSection(): React.JSX.Element {
       return;
     }
     try {
-      const list = await bridge.listWorkstations();
+      const [list, verInfo] = await Promise.all([
+        bridge.listWorkstations(),
+        bridge.getAppVersionInfo().catch(() => null),
+      ]);
       setItems(list);
+      if (verInfo) {
+        setBundledProbe(verInfo.bundledProbe);
+      }
+      void loadAgentVersions(list);
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadAgentVersions]);
 
   useEffect(() => {
     void load();
@@ -213,6 +242,11 @@ export function WorkstationsSection(): React.JSX.Element {
     try {
       const res = await bridge.updateWorkstationAgent(ws.id);
       setFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+      if (res.ok) {
+        window.setTimeout(() => {
+          void loadAgentVersions([ws]);
+        }, 3500);
+      }
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -228,6 +262,11 @@ export function WorkstationsSection(): React.JSX.Element {
     try {
       const res = await bridge.rollbackWorkstationAgent(ws.id);
       setFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+      if (res.ok) {
+        window.setTimeout(() => {
+          void loadAgentVersions([ws]);
+        }, 3500);
+      }
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -387,6 +426,46 @@ export function WorkstationsSection(): React.JSX.Element {
                         ? 'Tela: 内嵌'
                         : 'Tela: Embedded'}
                   </span>
+                  {ws.agentUrl &&
+                    (() => {
+                      const st = agentStatuses[ws.id];
+                      if (!st) return null;
+                      const diff = isProbeUpdateAvailable(
+                        st,
+                        bundledProbe?.agentVersion,
+                        bundledProbe?.bridgeVersion
+                      );
+                      const verText = st.agentVersion
+                        ? `v${st.agentVersion}`
+                        : st.agent;
+                      const tip = [
+                        `Agent: ${st.agent}`,
+                        `Tela Bridge: ${st.telaBridgeVersion ? `v${st.telaBridgeVersion}` : zh ? '未上报/旧版' : 'legacy'}`,
+                        bundledProbe
+                          ? `${zh ? '本地内置' : 'Bundled'}: v${bundledProbe.agentVersion}`
+                          : '',
+                        st.lastUpdateAt ? `${zh ? '最近升级' : 'Updated'}: ${st.lastUpdateAt}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      return (
+                        <span
+                          title={tip}
+                          className={`mono rounded-md border px-2 py-0.5 text-[11px] ${
+                            diff.needsUpdate
+                              ? 'border-amber-500/40 bg-amber-500/12 text-amber-300'
+                              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                          }`}
+                        >
+                          {zh ? `探针 ${verText}` : `Probe ${verText}`}
+                          {diff.needsUpdate && bundledProbe
+                            ? zh
+                              ? ` · 可升 v${bundledProbe.agentVersion}`
+                              : ` → v${bundledProbe.agentVersion}`
+                            : ''}
+                        </span>
+                      );
+                    })()}
                   {ws.hourlyRateCny > 0 && (
                     <span className="mono rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-300">
                       ¥{ws.hourlyRateCny.toFixed(2)}/h
@@ -573,30 +652,58 @@ export function WorkstationsSection(): React.JSX.Element {
                   )}
                 </div>
 
-                {ws.agentUrl && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={busyId === ws.id}
-                      onClick={() => void handleUpdateAgent(ws)}
-                      title={zh ? '打包并在线升级 Agent' : 'Online Update Agent'}
-                      className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#1d222e] px-2 py-1 text-[11px] text-blue-300 transition hover:bg-blue-500/15 disabled:opacity-50"
-                    >
-                      <ArrowUpCircle className="h-3 w-3" />
-                      <span>{zh ? '升级 Agent' : 'Update Agent'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === ws.id}
-                      onClick={() => void handleRollbackAgent(ws)}
-                      title={zh ? '回滚 Agent 到上一版本' : 'Rollback Agent'}
-                      className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#1d222e] px-2 py-1 text-[11px] text-amber-300 transition hover:bg-amber-500/15 disabled:opacity-50"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      <span>{zh ? '回滚' : 'Rollback'}</span>
-                    </button>
-                  </div>
-                )}
+                {ws.agentUrl && (() => {
+                  const st = agentStatuses[ws.id];
+                  const diff = isProbeUpdateAvailable(
+                    st,
+                    bundledProbe?.agentVersion,
+                    bundledProbe?.bridgeVersion
+                  );
+                  return (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyId === ws.id}
+                        onClick={() => void handleUpdateAgent(ws)}
+                        title={
+                          bundledProbe
+                            ? zh
+                              ? `打包并在线升级探针至 v${bundledProbe.agentVersion}`
+                              : `Online Update Probe to v${bundledProbe.agentVersion}`
+                            : zh
+                              ? '打包并在线升级 Agent'
+                              : 'Online Update Agent'
+                        }
+                        className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition disabled:opacity-50 ${
+                          diff.needsUpdate
+                            ? 'border-amber-500/45 bg-amber-500/15 font-medium text-amber-200 hover:bg-amber-500/25'
+                            : 'border-white/10 bg-[#1d222e] text-blue-300 hover:bg-blue-500/15'
+                        }`}
+                      >
+                        <ArrowUpCircle className="h-3 w-3" />
+                        <span>
+                          {diff.needsUpdate && bundledProbe
+                            ? zh
+                              ? `升级探针 v${bundledProbe.agentVersion}`
+                              : `Update Probe v${bundledProbe.agentVersion}`
+                            : zh
+                              ? '升级探针'
+                              : 'Update Probe'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === ws.id}
+                        onClick={() => void handleRollbackAgent(ws)}
+                        title={zh ? '回滚探针到上一版本' : 'Rollback Probe'}
+                        className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#1d222e] px-2 py-1 text-[11px] text-amber-300 transition hover:bg-amber-500/15 disabled:opacity-50"
+                      >
+                        <Undo2 className="h-3 w-3" />
+                        <span>{zh ? '回滚' : 'Rollback'}</span>
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           ))}

@@ -286,7 +286,7 @@ export function TasksView(): React.JSX.Element {
             </div>
             <div>
               <h1 className="text-sm font-semibold leading-tight text-slate-100">
-                {isZh ? '后台任务中心' : 'Background Task Center'}
+                {isZh ? '任务中心' : 'Task Center'}
               </h1>
               <p className="text-[11px] text-slate-400">
                 {isZh

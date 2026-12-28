@@ -121,7 +121,7 @@ export function TaskCenterPopover({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        title={isZh ? '全局后台任务中心' : 'Background Task Center'}
+        title={isZh ? '任务中心' : 'Task Center'}
         style={activeTasks.length > 0 || isOnTasksPage ? undefined : pillStyle}
         className={`flex items-center gap-1.5 ${triggerRadius} border px-2.5 py-1 text-[11px] font-medium transition ${
           activeTasks.length > 0
@@ -172,7 +172,7 @@ export function TaskCenterPopover({
             <div className="flex items-center gap-2">
               <Activity className="h-3.5 w-3.5 text-blue-400" />
               <span className="text-xs font-semibold text-slate-100">
-                {isZh ? '后台任务中心' : 'Background Tasks'}
+                {isZh ? '任务中心' : 'Task Center'}
               </span>
               {activeTasks.length > 0 && (
                 <span className="mono rounded-full bg-blue-500/20 px-1.5 py-0.5 text-[10px] text-blue-300">
@@ -308,7 +308,7 @@ export function TaskCenterPopover({
             >
               <span>
                 {isZh
-                  ? `打开后台任务中心${tasks.length > 0 ? ` (${tasks.length})` : ''}`
+                  ? `打开任务中心${tasks.length > 0 ? ` (${tasks.length})` : ''}`
                   : `Open Task Center${tasks.length > 0 ? ` (${tasks.length})` : ''}`}
               </span>
               <ArrowUpRight className="h-3 w-3 shrink-0" />

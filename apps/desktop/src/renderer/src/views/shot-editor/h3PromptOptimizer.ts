@@ -537,7 +537,7 @@ export function buildH3OptimizationInstruction(ctx: H3OptimizeContext): string {
     if (v2SheetTags) {
       sheetRuleParts.push(
         [
-          `   - STRICT 3-ZONE 4K CHARACTER SHEET MAPPING (${v2SheetTags}, 4:3:3): In \`subject_definitions:\`, explicitly extract character features by zone and discard the composite layout/divider lines so ONLY ONE continuous living person appears:`,
+          `   - STRICT 3-ZONE 4K CHARACTER SHEET MAPPING (${v2SheetTags}, 4:3:3): In \`subject_definitions:\`, explicitly attach the exact \`<Picture N>\` tag to EVERY zone mention (\`LEFT ZONE of <Picture N>\`, \`CENTER ZONE of <Picture N>\`, \`RIGHT ZONE of <Picture N>\`) and state that ONLY ONE continuous living person exists (zero duplicate instances, zero semi-transparent ghosts or background clones):`,
           `       • LEFT ZONE of ${v2SheetTags} (0-40%, Front Chest-Up Close-Up): extract exact front facial bone structure, eyes, brows, nose, lips, natural matte skin texture, front hairstyle, earrings, necklace, collar, and upper chest tailoring.`,
           `       • CENTER ZONE of ${v2SheetTags} (40-70%, Full-Body Front with Blurred Face Mask): extract exact head-to-toe body proportions, complete upper/lower front wardrobe, sleeves, wrist accessories/watch, and front footwear (face is intentionally Gaussian-blurred in this panel so face identity stays exclusively locked to LEFT ZONE — never render any blur on the living character).`,
           `       • RIGHT ZONE of ${v2SheetTags} (70-100%, Full-Body Back): extract exact back-of-head hairstyle drape, rear garment tailoring/cut, back silhouette, and rear footwear.`,

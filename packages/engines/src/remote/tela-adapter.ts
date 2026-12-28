@@ -425,11 +425,11 @@ export function buildTelaShotVideoRequest(
     options.loras
   );
   const spark = options.spark ?? 'on';
-  const sparkWarmup = options.sparkWarmup ?? 0.35;
   const crf = options.crf ?? 12;
 
   // Resolve 2-stage 3D latent upscaler (V78/V80 1080p parity: 960x544 -> 1920x1088)
   let latentUpscaler: string | null = null;
+  let autoTwoStage = false;
   if (options.latentUpscaler !== undefined) {
     const rawUp = options.latentUpscaler.trim();
     if (rawUp && rawUp.toLowerCase() !== 'off' && rawUp.toLowerCase() !== 'none') {
@@ -447,9 +447,15 @@ export function buildTelaShotVideoRequest(
     if (upFile) {
       const s1 = Math.ceil(recipe.steps / 2);
       const s2 = recipe.steps - s1;
-      latentUpscaler = `${upFile}:${s1}+${s2}:size=1920x1088`;
+      // Keep Stage 1 (960x544) 100% dense via top-level spark-warmup=1.0 so subject count and
+      // spatial trajectories lock cleanly without sparse-attention ghosting, while Stage 2
+      // (1920x1088) keeps 0.35 warmup for fast Blackwell Spark execution.
+      latentUpscaler = `${upFile}:${s1}+${s2}:size=1920x1088:spark-warmup=0.35`;
+      autoTwoStage = true;
     }
   }
+
+  const sparkWarmup = options.sparkWarmup ?? (autoTwoStage ? 1.0 : 0.35);
 
   const size = options.size ?? (latentUpscaler ? '960x544' : '1280x736');
 

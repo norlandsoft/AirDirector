@@ -1179,74 +1179,127 @@ export function rewriteH3PromptForExpandedSheets(
       entry.newIndices.map((idx) => `<Picture ${idx}>: ${val.trim()}`).join('\n')
     );
 
-    // Map explicit zone phrases directly to the exact cropped zone slot!
+    const leftLabel = isLegacy
+      ? `(front face close-up)`
+      : `(front chest-up close-up)`;
+    const centerLabel = isLegacy
+      ? `(45-degree side profile)`
+      : `(full-body front outfit, face masked)`;
+    const rightLabelAll3 = isLegacy ? `(full-body front)` : `(full-body back)`;
+
+    // Map explicit `LEFT/CENTER/RIGHT ZONE of __AD_PIC_N__` phrases first (works anywhere in prompt)
     if (entry.mode === 'all3') {
       const [leftIdx, centerIdx, rightIdx] = entry.newIndices;
-      if (isLegacy) {
-        text = text.replace(
-          new RegExp(`(?:LEFT\\s+(?:ZONE|THIRD)|左区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${leftIdx}> (front face close-up)`
-        );
-        text = text.replace(
-          new RegExp(`(?:CENTER\\s+(?:ZONE|THIRD)|中区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${centerIdx}> (45-degree side profile)`
-        );
-        text = text.replace(
-          new RegExp(`(?:RIGHT\\s+(?:ZONE|THIRD)|右区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${rightIdx}> (full-body front)`
-        );
-      } else {
-        text = text.replace(
-          new RegExp(`(?:LEFT\\s+(?:ZONE|THIRD)|左区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${leftIdx}> (front chest-up close-up)`
-        );
-        text = text.replace(
-          new RegExp(`(?:CENTER\\s+(?:ZONE|THIRD)|中区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${centerIdx}> (full-body front outfit, face masked)`
-        );
-        text = text.replace(
-          new RegExp(`(?:RIGHT\\s+(?:ZONE|THIRD)|右区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${rightIdx}> (full-body back)`
-        );
-      }
       text = text.replace(
-        new RegExp(token, 'g'),
-        `<Picture ${leftIdx}>, <Picture ${centerIdx}>, and <Picture ${rightIdx}>`
+        new RegExp(`(?:LEFT\\s+(?:ZONE|THIRD)|左区)\\s*(?:of\\s*)?${token}(?:\\s*\\([^)]*\\))?`, 'gi'),
+        `<Picture ${leftIdx}> ${leftLabel}`
+      );
+      text = text.replace(
+        new RegExp(`(?:CENTER\\s+(?:ZONE|THIRD)|中区)\\s*(?:of\\s*)?${token}(?:\\s*\\([^)]*\\))?`, 'gi'),
+        `<Picture ${centerIdx}> ${centerLabel}`
+      );
+      text = text.replace(
+        new RegExp(`(?:RIGHT\\s+(?:ZONE|THIRD)|右区)\\s*(?:of\\s*)?${token}(?:\\s*\\([^)]*\\))?`, 'gi'),
+        `<Picture ${rightIdx}> ${rightLabelAll3}`
       );
     } else if (entry.mode === 'pair2') {
       const [firstIdx, secondIdx] = entry.newIndices;
-      if (isLegacy) {
-        text = text.replace(
-          new RegExp(`(?:LEFT\\s+(?:ZONE|THIRD)|左区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${firstIdx}> (front face close-up)`
-        );
-        text = text.replace(
-          new RegExp(`(?:CENTER\\s+(?:ZONE|THIRD)|中区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${firstIdx}> and <Picture ${secondIdx}>`
-        );
-        text = text.replace(
-          new RegExp(`(?:RIGHT\\s+(?:ZONE|THIRD)|右区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${secondIdx}> (full-body front)`
-        );
-      } else {
-        text = text.replace(
-          new RegExp(`(?:LEFT\\s+(?:ZONE|THIRD)|左区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${firstIdx}> (front chest-up close-up)`
-        );
-        text = text.replace(
-          new RegExp(`(?:CENTER\\s+(?:ZONE|THIRD)|中区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${secondIdx}> (full-body front outfit, face masked)`
-        );
-        text = text.replace(
-          new RegExp(`(?:RIGHT\\s+(?:ZONE|THIRD)|右区)\\s*(?:of\\s*)?${token}`, 'gi'),
-          `<Picture ${firstIdx}> and <Picture ${secondIdx}>`
-        );
-      }
       text = text.replace(
-        new RegExp(token, 'g'),
-        `<Picture ${firstIdx}> and <Picture ${secondIdx}>`
+        new RegExp(`(?:LEFT\\s+(?:ZONE|THIRD)|左区)\\s*(?:of\\s*)?${token}(?:\\s*\\([^)]*\\))?`, 'gi'),
+        `<Picture ${firstIdx}> ${leftLabel}`
+      );
+      text = text.replace(
+        new RegExp(`(?:CENTER\\s+(?:ZONE|THIRD)|中区)\\s*(?:of\\s*)?${token}(?:\\s*\\([^)]*\\))?`, 'gi'),
+        isLegacy
+          ? `<Picture ${firstIdx}> and <Picture ${secondIdx}>`
+          : `<Picture ${secondIdx}> ${centerLabel}`
+      );
+      text = text.replace(
+        new RegExp(`(?:RIGHT\\s+(?:ZONE|THIRD)|右区)\\s*(?:of\\s*)?${token}(?:\\s*\\([^)]*\\))?`, 'gi'),
+        isLegacy
+          ? `<Picture ${secondIdx}> (full-body front)`
+          : `<Picture ${firstIdx}> and <Picture ${secondIdx}>`
       );
     }
+
+    // Rewrite line-scoped bare `LEFT/CENTER/RIGHT ZONE (0-40%...)` and stale `3-zone sheet` wording
+    // on lines belonging to this expanded subject so H3 never receives unmapped multi-zone instructions
+    // that trigger character duplication / semi-transparent background ghosting.
+    text = text
+      .split('\n')
+      .map((line) => {
+        if (!line.includes(token)) return line;
+        let out = line;
+
+        if (entry.mode === 'all3') {
+          const [leftIdx, centerIdx, rightIdx] = entry.newIndices;
+          // Remove stale "3-zone sheet ... discarding all divider lines" phrasing
+          out = out.replace(
+            new RegExp(
+              `from\\s+(?:the\\s+)?(?:strict\\s+)?(?:4K\\s+)?(?:3-zone|three-zone)(?:\\s+16:9)?(?:\\s+character)?(?:\\s+casting)?\\s+sheet\\s+${token}(?:,\\s*discarding\\s+all\\s+divider\\s+lines(?:\\s+and\\s+composite\\s+framing)?)?`,
+              'gi'
+            ),
+            `depicted as one single person across <Picture ${leftIdx}> ${leftLabel}, <Picture ${centerIdx}> ${centerLabel}, and <Picture ${rightIdx}> ${rightLabelAll3} (all three depict the exact same single person—never duplicate or render background ghosts)`
+          );
+          out = out.replace(
+            /\b(?:LEFT\s+(?:ZONE|THIRD)|左区)(?:\s*\([^)]*\))?/gi,
+            `<Picture ${leftIdx}> ${leftLabel}`
+          );
+          out = out.replace(
+            /\b(?:CENTER\s+(?:ZONE|THIRD)|中区)(?:\s*\([^)]*\))?/gi,
+            `<Picture ${centerIdx}> ${centerLabel}`
+          );
+          out = out.replace(
+            /\b(?:RIGHT\s+(?:ZONE|THIRD)|右区)(?:\s*\([^)]*\))?/gi,
+            `<Picture ${rightIdx}> ${rightLabelAll3}`
+          );
+          out = out.replace(
+            new RegExp(token, 'g'),
+            `<Picture ${leftIdx}>, <Picture ${centerIdx}>, and <Picture ${rightIdx}>`
+          );
+        } else if (entry.mode === 'pair2') {
+          const [firstIdx, secondIdx] = entry.newIndices;
+          out = out.replace(
+            new RegExp(
+              `from\\s+(?:the\\s+)?(?:strict\\s+)?(?:4K\\s+)?(?:3-zone|three-zone)(?:\\s+16:9)?(?:\\s+character)?(?:\\s+casting)?\\s+sheet\\s+${token}(?:,\\s*discarding\\s+all\\s+divider\\s+lines(?:\\s+and\\s+composite\\s+framing)?)?`,
+              'gi'
+            ),
+            isLegacy
+              ? `depicted as one single person across <Picture ${firstIdx}> ${leftLabel} and <Picture ${secondIdx}> (full-body front) (both depict the exact same single person—never duplicate or render background ghosts)`
+              : `depicted as one single person across <Picture ${firstIdx}> ${leftLabel} and <Picture ${secondIdx}> ${centerLabel} (both depict the exact same single person—never duplicate or render background ghosts)`
+          );
+          out = out.replace(
+            /\b(?:LEFT\s+(?:ZONE|THIRD)|左区)(?:\s*\([^)]*\))?/gi,
+            `<Picture ${firstIdx}> ${leftLabel}`
+          );
+          out = out.replace(
+            /\b(?:CENTER\s+(?:ZONE|THIRD)|中区)(?:\s*\([^)]*\))?/gi,
+            isLegacy
+              ? `<Picture ${firstIdx}> and <Picture ${secondIdx}>`
+              : `<Picture ${secondIdx}> ${centerLabel} (locking her sharp live face exclusively to <Picture ${firstIdx}>)`
+          );
+          // In pair2 v2_433 mode, the back-view panel is not sent—avoid phantom RIGHT ZONE mentions
+          if (!isLegacy) {
+            out = out.replace(
+              /\b(?:come|comes|drawn|taken|derived)\s+from\s+(?:the\s+)?(?:RIGHT\s+(?:ZONE|THIRD)|右区)(?:\s*\([^)]*\))?/gi,
+              `remain naturally consistent with <Picture ${firstIdx}> and <Picture ${secondIdx}>`
+            );
+          }
+          out = out.replace(
+            /\b(?:RIGHT\s+(?:ZONE|THIRD)|右区)(?:\s*\([^)]*\))?/gi,
+            isLegacy
+              ? `<Picture ${secondIdx}> (full-body front)`
+              : `<Picture ${firstIdx}> and <Picture ${secondIdx}>`
+          );
+          out = out.replace(
+            new RegExp(token, 'g'),
+            `<Picture ${firstIdx}> and <Picture ${secondIdx}>`
+          );
+        }
+
+        return out;
+      })
+      .join('\n');
   }
 
   // Stage 3: restore remaining passthrough tokens with their shifted new index

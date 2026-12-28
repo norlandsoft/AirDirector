@@ -254,6 +254,40 @@ describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, alignment, face blur, spli
     assert.match(rewrittenPair2, /<Picture 1> \(front chest-up close-up\)/);
     assert.match(rewrittenPair2, /<Picture 2> \(full-body front outfit, face masked\)/);
     assert.match(rewrittenPair2, /<Picture 1> and <Picture 2> full back/);
+
+    // Regression test for real multi-character prompt where LLM writes bare `LEFT ZONE (0-40%)`,
+    // `CENTER ZONE (40-70%, ...)`, `RIGHT ZONE (70-100%)` without repeating `of <Picture N>`:
+    // all stale 3-zone / phantom RIGHT ZONE mentions must be eliminated to prevent character ghosting.
+    const realTwoCharPrompt = [
+      'subject_definitions:',
+      '<Subject 1> is the living room from <Picture 1>.',
+      '<Subject 2> is one continuous living woman from the 3-zone sheet <Picture 2>, discarding all divider lines and composite framing: her face and collar come from LEFT ZONE (0-40%); her outfit comes from CENTER ZONE (40-70%, ignoring the Gaussian face blur so her live face remains sharp); her back hair drape and rear silhouette come from RIGHT ZONE (70-100%).',
+      '<Subject 3> is one continuous living woman from the 3-zone sheet <Picture 3>, discarding all divider lines and composite framing: her face comes from LEFT ZONE (0-40%); her dress comes from CENTER ZONE (40-70%); her back hair comes from RIGHT ZONE (70-100%).',
+      'retention_analysis:',
+      '<Picture 1>: fully_preserved',
+      '<Picture 2>: fully_preserved',
+      '<Picture 3>: fully_preserved',
+    ].join('\n');
+    const twoCharPlan = planPortraitSheetExpansion([false, true, true]);
+    const rewrittenTwoChar = rewriteH3PromptForExpandedSheets(realTwoCharPrompt, twoCharPlan);
+    assert.doesNotMatch(rewrittenTwoChar, /3-zone sheet/i);
+    assert.doesNotMatch(rewrittenTwoChar, /LEFT ZONE|CENTER ZONE|RIGHT ZONE/i);
+    assert.match(
+      rewrittenTwoChar,
+      /<Subject 2>.*<Picture 2> \(front chest-up close-up\).*<Picture 3> \(full-body front outfit, face masked\).*never duplicate or render background ghosts/
+    );
+    assert.match(
+      rewrittenTwoChar,
+      /<Subject 3>.*<Picture 4> \(front chest-up close-up\).*<Picture 5> \(full-body front outfit, face masked\)/
+    );
+    assert.match(
+      rewrittenTwoChar,
+      /remain naturally consistent with <Picture 2> and <Picture 3>/
+    );
+    assert.match(
+      rewrittenTwoChar,
+      /remain naturally consistent with <Picture 4> and <Picture 5>/
+    );
   });
 
   it('stitches exact 3840x2160 4:3:3 (1536/1152/1152) 4K sheet and splits back into native panels via FFmpeg', async () => {

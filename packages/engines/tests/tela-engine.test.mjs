@@ -88,10 +88,10 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(v78Req.size, '960x544');
     assert.equal(
       v78Req.latentUpscaler,
-      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:4+4:size=1920x1088'
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:4+4:size=1920x1088:spark-warmup=0.35'
     );
     assert.equal(v78Req.payload.crf, 12);
-    assert.equal(v78Req.payload['spark-warmup'], 0.35);
+    assert.equal(v78Req.payload['spark-warmup'], 1.0);
     assert.deepEqual(v78Req.payload.options, [
       'lora=minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors:1:fold',
     ]);

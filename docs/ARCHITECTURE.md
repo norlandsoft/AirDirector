@@ -216,7 +216,7 @@ CREATE TABLE chapters (
     continuity_note   TEXT NOT NULL DEFAULT '',
     source_unit_id    TEXT,
     source_unit_title TEXT,
-    storyline_json    TEXT NOT NULL DEFAULT '',       -- 当前场景图文故事线 JSON（含节拍叙事、校验后的相对图片路径与清洗后 SVG）
+    storyline_json    TEXT NOT NULL DEFAULT '',       -- 当前场景图文故事线 JSON（含节拍叙事、场景布局/人物站位/透视视角结构、清洗后 16:9 素描线条 SVG，及校验后的手稿 PNG / Blender 白模 .py/.blend/渲染图 / 4K 参考图相对路径）
     sort_order        INTEGER NOT NULL,
     cache_status      TEXT NOT NULL DEFAULT 'reencode' CHECK (cache_status IN ('cached', 'reencode')),
     cache_rel_path    TEXT CHECK (cache_rel_path IS NULL OR (cache_rel_path NOT LIKE '/%' AND cache_rel_path NOT LIKE '%..%')),

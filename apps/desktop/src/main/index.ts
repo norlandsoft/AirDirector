@@ -3106,9 +3106,12 @@ function registerIpcHandlers(): void {
             fs.mkdirSync(path.dirname(absOut), { recursive: true });
             fs.writeFileSync(absOut, videoBuffer);
 
-            const audioBalance = await balanceTakeAudioFile(absOut, controller.signal).catch(
-              () => ({ balanced: false })
-            );
+            const audioBalance =
+              engine === 'tela' && telaQuality === 'draft'
+                ? { balanced: false }
+                : await balanceTakeAudioFile(absOut, controller.signal).catch(() => ({
+                    balanced: false,
+                  }));
             if (audioBalance.balanced) {
               paramsMeta.audioBalanced = true;
             }

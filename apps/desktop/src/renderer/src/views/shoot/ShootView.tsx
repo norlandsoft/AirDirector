@@ -88,8 +88,8 @@ const TELA_QUALITY_OPTIONS: Array<{
     id: 'draft',
     zh: '极速',
     en: 'Fast',
-    hintZh: '单段 540p · 快速验证动态构图',
-    hintEn: '1-stage 540p · Fast blocking',
+    hintZh: '512×288 · 4步静音 · 极速验构图运镜',
+    hintEn: '512×288 · 4-step silent · Fastest preview',
   },
   {
     id: '1080p',

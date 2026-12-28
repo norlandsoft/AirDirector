@@ -153,7 +153,7 @@ AirDirector 统一通过 `TelaEngineAdapter` 驱动 Tela，并以 **模式 B：�
 
 - **成本计量适配**：AutoDL 远程 5090 实例按**机时计费**（如 ¥X/小时），区别于云端按次计费 API。`cost_ledger` 同时支持记录「云端按次费用（Gemini / 云 API）」与「AutoDL 按秒折算算力成本（`duration_sec * hourly_rate / 3600`）」，统一纳入顶部成本护栏与 Recipe Hash 去重缓存（命中本地已有成品同样 **¥0.00、0 秒等待**）。
 - **Tela 拍摄两档预设（拍摄页可按镜切换，持久化至 `brief.telaQuality`，兼容旧值 `standard`/`master` 自动归入 `1080p`）**：
-  - **`draft`（极速）**：单段 `960×544 → 960×540`，优先 4 步 Turbo LoRA（仅有 8 步时降 6 步并启用 `spectral=on`），`spark-warmup=0.35`、`crf=18`，用于极速验证构图与动态；
+  - **`draft`（极速）**：单段精确 16:9 `512×288`（零后处理缩放）、优先 4 步 LoRA（Ref2VA 用 `ref2v_turbo_4step` / FL2VA 用 `pdmd_4nfe`）、参考图强制 `match` 缩放、关闭音频分支（`audio=none` 且跳过本地音轨均衡）、`spark-warmup=0`、`crf=23`，以最快速度预览构图、走位与运镜；
   - **`1080p`（最高画质，默认）**：一采对齐精确 16:9 `1024×576`，自动注入与 ComfyUI `BasicScheduler(beta, 0.6, 0.6)` + `MiniMaxH3SigmaShift` 等价的显式 `--knots` 曲线；两段 3D 潜空间放大 `4+4`（≤10s Ref2VA 扩至 `1920×1088`，`>10s` 长镜头与 FL2VA 自动降载至 `1536×864` 防 OOM），一采 `spark-warmup=1.0` 全稠密防重影、二采 `0.35`，最终输出精确 `1920×1080`（`crf=12`）；
   - **`prompt_only` 风格参考分离**：角色/场景/道具/服装及 4K 三区定妆卡走全量参考（Video VAE + Qwen3-VL），色卡（`palettes`/`luts`）与纯光影氛围参考自动标记 `prompt_only: true`（`prompt-refs=sN`），降低无效 latent 与人物重影。
 - **默认四级路由策略**：

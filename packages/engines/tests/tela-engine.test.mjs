@@ -215,7 +215,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(isStylePromptOnlyAsset({ category: 'characters', title: '女主三区4K定妆卡' }), false);
     assert.equal(isStylePromptOnlyAsset({ category: 'locations', title: '雨夜巷口' }), false);
 
-    // Draft preset: single-stage fast mode, prefers 4-step LoRA, no latent-upscaler, crf=18
+    // Draft preset: fastest blocking/camera preview (512x288 exact 16:9, 4-step, silent, match refs, spark-warmup=0, crf=23)
     const draftReq = buildTelaShotVideoRequest({
       mode: 'ingredients',
       quality: 'draft',
@@ -245,12 +245,33 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(draftReq.quality, 'draft');
     assert.equal(draftReq.latentUpscaler, null);
     assert.equal(draftReq.steps, 4);
-    assert.equal(draftReq.size, '960x544');
-    assert.equal(draftReq.outputSize, '960x540');
-    assert.equal(draftReq.payload.crf, 18);
+    assert.equal(draftReq.size, '512x288');
+    assert.equal(draftReq.outputSize, null);
+    assert.equal(draftReq.payload.audio, 'none');
+    assert.equal(draftReq.payload['spark-warmup'], undefined);
+    assert.equal(draftReq.payload.crf, 23);
     assert.equal(draftReq.payload.upscaler, undefined);
     assert.equal(draftReq.payload.refs?.[0].data, '/root/autodl-tmp/tela-refs/abc.png');
+    assert.equal(draftReq.payload.refs?.[0].size, 'match');
     assert.equal(draftReq.payload.refs?.[1].prompt_only, true);
+
+    // FL2VA Draft auto-picks installed 4-step PDMD LoRA
+    const flDraftReq = buildTelaShotVideoRequest({
+      mode: 'frames',
+      quality: 'draft',
+      prompt: '首尾帧快速运镜预览',
+      durationSec: 5,
+      seed: 12,
+      startFrame: { fileName: 's.png', mimeType: 'image/png', data: imgBuf },
+      availableLoras: [
+        'dmad_minimax_h3_8step_full_critic_comfyui.safetensors',
+        'minimax_h3_pdmd_4nfe_comfyui_v6.safetensors',
+      ],
+    });
+    assert.equal(flDraftReq.steps, 4);
+    assert.equal(flDraftReq.size, '512x288');
+    assert.equal(flDraftReq.payload.audio, 'none');
+    assert.ok(flDraftReq.loras[0]?.includes('pdmd_4nfe'));
 
     // 1080p preset (best quality): exact 16:9 Stage-1 1024x576 + Beta sigma knots + 2-stage 1080p
     const hdReq = buildTelaShotVideoRequest({

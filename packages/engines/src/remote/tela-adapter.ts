@@ -285,6 +285,14 @@ const FL2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
 ];
 
 const FL2VA_DRAFT_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
+  {
+    file: 'minimax_h3_pdmd_4nfe_comfyui_v6.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 4,
+    shift: '6/3',
+    cfg: 1.0,
+  },
   FL2VA_LORA_RECIPES[2],
   FL2VA_LORA_RECIPES[0],
   FL2VA_LORA_RECIPES[1],
@@ -542,7 +550,7 @@ export function resolveTelaSamplingRecipe(
       hitFile.toLowerCase().includes('ref2v_turbo_8step')
         ? 0.88
         : matched.strength;
-    const steps = quality === 'draft' && matched.steps > 6 ? 6 : matched.steps;
+    const steps = quality === 'draft' && matched.steps > 5 ? 5 : matched.steps;
     return {
       loras: [`${hitFile}:${effectiveStrength}:${applyMode}`],
       sampler: matched.sampler,
@@ -660,10 +668,10 @@ export function buildTelaShotVideoRequest(
     quality
   );
   const spark = options.spark ?? 'on';
-  const crf = options.crf ?? (quality === 'draft' ? 18 : 12);
+  const crf = options.crf ?? (quality === 'draft' ? 23 : 12);
   const explicitUpscaler = options.upscaler?.trim() || '';
 
-  // Resolve 2-stage 3D latent upscaler (disabled in `draft` for 3x-5x speed)
+  // Resolve 2-stage 3D latent upscaler (disabled in `draft` for maximum preview speed)
   let latentUpscaler: string | null = null;
   let autoTwoStage = false;
   if (options.latentUpscaler !== undefined) {
@@ -694,18 +702,21 @@ export function buildTelaShotVideoRequest(
     }
   }
 
+  // Draft uses spark-warmup=0 (immediate sparse attention from step 0) for fastest previews
   const sparkWarmup =
-    options.sparkWarmup ?? (autoTwoStage ? 1.0 : quality === '1080p' ? 0.5 : 0.35);
+    options.sparkWarmup ?? (quality === 'draft' ? 0 : autoTwoStage ? 1.0 : 0.5);
 
+  // Draft renders at exact 16:9 512x288 (16x9 patches -> ~3.5x fewer spatial tokens than 960x544,
+  // zero ffmpeg crop/scale filter needed) to maximize blocking & camera-motion preview speed.
   const defaultStage1Size =
     quality === 'draft'
-      ? '960x544'
+      ? '512x288'
       : latentUpscaler
         ? '1024x576'
         : '1280x736';
   const size = options.size ?? defaultStage1Size;
 
-  // Normalize 2-stage 1080p renders to exact 16:9 1920x1080 (center crop or Lanczos)
+  // Normalize 2-stage 1080p renders to exact 16:9 1920x1080; draft is already exact 16:9 512x288
   const outputSize =
     options.outputSize !== undefined
       ? options.outputSize
@@ -713,9 +724,7 @@ export function buildTelaShotVideoRequest(
         ? null
         : latentUpscaler
           ? '1920x1080'
-          : quality === 'draft'
-            ? '960x540'
-            : null;
+          : null;
 
   // 1080p preset uses ComfyUI-aligned Beta(0.6, 0.6) + Flow-Shift sigma knots when no
   // specialized LoRA knots (e.g. Pika) are prescribed.
@@ -735,7 +744,8 @@ export function buildTelaShotVideoRequest(
     shift: recipe.shift,
     cfg: recipe.cfg,
     crf,
-    audio: 'generate',
+    // Draft skips audio branch & Audio VAE completely for maximum framing/motion preview speed
+    audio: quality === 'draft' ? 'none' : 'generate',
     spark,
   };
 
@@ -761,8 +771,6 @@ export function buildTelaShotVideoRequest(
     payload['latent-upscaler'] = latentUpscaler;
   } else if (options.spectral && options.spectral !== 'off') {
     payload.spectral = options.spectral;
-  } else if (quality === 'draft' && recipe.steps >= 6 && !explicitUpscaler) {
-    payload.spectral = 'on';
   }
 
   if (explicitUpscaler) {
@@ -775,7 +783,7 @@ export function buildTelaShotVideoRequest(
   if (options.refmods && options.refmods.length > 0) {
     payload.refmods = options.refmods.map((r) => r.trim()).filter(Boolean);
   }
-  if (options.audioRefPath?.trim()) {
+  if (options.audioRefPath?.trim() && quality !== 'draft') {
     payload['audio-ref'] = options.audioRefPath.trim();
   }
   if (options.guideVideoPath?.trim()) {
@@ -783,7 +791,9 @@ export function buildTelaShotVideoRequest(
   }
 
   if (workflowId === 'V78') {
-    const refSizeModifier = refImages.length > 6 ? 'match' : 'max';
+    // Draft forces `match` so ref images scale down to 512x288 (~85-90% fewer ref tokens)
+    const refSizeModifier =
+      quality === 'draft' || refImages.length > 6 ? 'match' : 'max';
     payload.refs = refImages.map((img) => {
       const item: TelaRefItem = {
         data: encodeMediaSource(img),

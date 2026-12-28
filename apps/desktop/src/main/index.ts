@@ -21,6 +21,7 @@ import {
   AgentCliRunRequestSchema,
   AgentCliSettingsPatchSchema,
   AssetQueryInputSchema,
+  ChapterStorylineDocSchema,
   CommitSplitUnitsInputSchema,
   CreateProjectInputSchema,
   CreateScriptUnitInputSchema,
@@ -870,6 +871,27 @@ function registerIpcHandlers(): void {
         chapterId,
         continuityNote.slice(0, 4000)
       );
+      if (updated) {
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return updated;
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.CHAPTER_UPDATE_STORYLINE,
+    async (_event, chapterId: unknown, rawStoryline: unknown) => {
+      if (!activeProjectDb || !activeProjectId) {
+        throw new Error('No active project.');
+      }
+      if (typeof chapterId !== 'string' || !chapterId.trim()) {
+        throw new Error('chapterId is required.');
+      }
+      const parsedStoryline =
+        rawStoryline === null || rawStoryline === undefined
+          ? null
+          : ChapterStorylineDocSchema.parse(rawStoryline);
+      const updated = await activeProjectDb.updateChapterStoryline(chapterId, parsedStoryline);
       if (updated) {
         mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
       }

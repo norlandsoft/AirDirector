@@ -43,6 +43,7 @@ import type {
 } from './timeline.js';
 import type {
   ChapterRecord,
+  ChapterStorylineDoc,
   ProjectScriptDoc,
   ProjectScriptDocInput,
   ProjectSummary,
@@ -104,6 +105,7 @@ export const IPC_CHANNELS = {
   CHAPTER_DELETE: 'chapter:delete',
   CHAPTER_REORDER: 'chapter:reorder',
   CHAPTER_UPDATE_CONTINUITY: 'chapter:updateContinuity',
+  CHAPTER_UPDATE_STORYLINE: 'chapter:updateStoryline',
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
   SHOT_LIST_ALL: 'shot:listAll',
   SHOT_CREATE: 'shot:create',
@@ -222,6 +224,10 @@ export interface AirDirectorBridgeApi {
   deleteChapter(chapterId: string): Promise<boolean>;
   reorderChapters(orderedIds: string[]): Promise<ChapterRecord[]>;
   updateChapterContinuity(chapterId: string, continuityNote: string): Promise<ChapterRecord | null>;
+  updateChapterStoryline(
+    chapterId: string,
+    storyline: ChapterStorylineDoc | null
+  ): Promise<ChapterRecord | null>;
   listShotsByChapter(chapterId: string): Promise<ShotRecord[]>;
   listAllShots(): Promise<ShotRecord[]>;
   createShot(input: {

@@ -1,21 +1,24 @@
 import { createRequire } from 'node:module';
-import type {
-  AssetCategory,
-  AssetIntegrityState,
-  AssetProjectRef,
-  CacheStatus,
-  ChapterRecord,
-  EngineTier,
-  GlobalAssetCategory,
-  GlobalAssetRecord,
-  LinkRecord,
-  ProjectAssetCategory,
-  ShotBriefMeta,
-  ShotRecord,
-  ShotStatus,
-  StoryboardImportPayload,
-  StoryboardImportResult,
-  TakeRecord,
+import {
+  ChapterStorylineDocSchema,
+  sanitizeStorylineSvg,
+  type AssetCategory,
+  type AssetIntegrityState,
+  type AssetProjectRef,
+  type CacheStatus,
+  type ChapterRecord,
+  type ChapterStorylineDoc,
+  type EngineTier,
+  type GlobalAssetCategory,
+  type GlobalAssetRecord,
+  type LinkRecord,
+  type ProjectAssetCategory,
+  type ShotBriefMeta,
+  type ShotRecord,
+  type ShotStatus,
+  type StoryboardImportPayload,
+  type StoryboardImportResult,
+  type TakeRecord,
 } from '@airdirector/shared';
 import { RelativePathGuard } from './path-guard.js';
 
@@ -326,6 +329,20 @@ export class ProjectDB {
     if (!cols.some((c) => c.name === 'source_unit_title')) {
       this.db.exec('ALTER TABLE chapters ADD COLUMN source_unit_title TEXT');
     }
+    if (!cols.some((c) => c.name === 'storyline_json')) {
+      this.db.exec("ALTER TABLE chapters ADD COLUMN storyline_json TEXT NOT NULL DEFAULT ''");
+    }
+  }
+
+  private parseChapterStoryline(raw: unknown): ChapterStorylineDoc | null {
+    if (typeof raw !== 'string' || !raw.trim()) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      const result = ChapterStorylineDocSchema.safeParse(parsed);
+      return result.success ? result.data : null;
+    } catch {
+      return null;
+    }
   }
 
   private parseShotBrief(raw: unknown): ShotBriefMeta | undefined {
@@ -398,7 +415,7 @@ export class ProjectDB {
   listChapters(): ChapterRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT id, code, title, continuity_note, source_unit_id, source_unit_title, sort_order, cache_status, cache_rel_path, cache_hash, updated_at
+        `SELECT id, code, title, continuity_note, source_unit_id, source_unit_title, storyline_json, sort_order, cache_status, cache_rel_path, cache_hash, updated_at
          FROM chapters ORDER BY sort_order ASC`
       )
       .all() as Array<Record<string, unknown>>;
@@ -409,12 +426,49 @@ export class ProjectDB {
       continuityNote: String(r.continuity_note ?? ''),
       sourceUnitId: r.source_unit_id ? String(r.source_unit_id) : null,
       sourceUnitTitle: r.source_unit_title ? String(r.source_unit_title) : null,
+      storyline: this.parseChapterStoryline(r.storyline_json),
       sortOrder: Number(r.sort_order),
       cacheStatus: r.cache_status as CacheStatus,
       cacheRelPath: r.cache_rel_path ? String(r.cache_rel_path) : null,
       cacheHash: r.cache_hash ? String(r.cache_hash) : null,
       updatedAt: String(r.updated_at),
     }));
+  }
+
+  async updateChapterStoryline(
+    chapterId: string,
+    storyline: ChapterStorylineDoc | null
+  ): Promise<ChapterRecord | null> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.db
+        .prepare('SELECT id FROM chapters WHERE id = ?')
+        .get(chapterId) as { id: string } | undefined;
+      if (!existing) return null;
+
+      let serialized = '';
+      if (storyline !== null) {
+        const parsed = ChapterStorylineDocSchema.parse(storyline);
+        const sanitizedBeats = parsed.beats.map((beat) => {
+          if (beat.imageRelPath) {
+            RelativePathGuard.assertValidRelPath(beat.imageRelPath);
+          }
+          return {
+            ...beat,
+            sketchSvg: beat.sketchSvg ? sanitizeStorylineSvg(beat.sketchSvg) : '',
+          };
+        });
+        serialized = JSON.stringify({
+          ...parsed,
+          beats: sanitizedBeats,
+        });
+      }
+
+      const now = new Date().toISOString();
+      this.db
+        .prepare('UPDATE chapters SET storyline_json = ?, updated_at = ? WHERE id = ?')
+        .run(serialized, now, chapterId);
+      return this.listChapters().find((c) => c.id === chapterId) ?? null;
+    });
   }
 
   async updateChapterContinuity(

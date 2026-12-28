@@ -106,6 +106,37 @@ export interface ProjectSummary {
   updatedAt: string;
 }
 
+export const ChapterStorylineBeatSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  beatNo: z.number().int().positive(),
+  title: z.string().trim().min(1).max(160),
+  phase: z.string().trim().max(48).optional().default(''),
+  emotionTag: z.string().trim().max(64).optional().default(''),
+  durationHint: z.string().trim().max(64).optional().default(''),
+  narrative: z.string().trim().min(1).max(4000),
+  visualDirection: z.string().trim().max(1200).optional().default(''),
+  keyDialogue: z.string().trim().max(1000).optional().default(''),
+  linkedShotNos: z.array(z.number().int().positive()).max(32).optional().default([]),
+  illustrationPrompt: z.string().trim().max(2000).optional().default(''),
+  imageRelPath: PosixRelPathSchema.nullable().optional().default(null),
+  imageSource: z.enum(['local', 'global_link']).optional(),
+  imageCaption: z.string().trim().max(240).optional().default(''),
+  sketchSvg: z.string().max(48000).optional().default(''),
+});
+export type ChapterStorylineBeat = z.infer<typeof ChapterStorylineBeatSchema>;
+
+export const ChapterStorylineDocSchema = z.object({
+  version: z.literal('1.0').default('1.0'),
+  headline: z.string().trim().min(1).max(200),
+  synopsis: z.string().trim().max(3000).optional().default(''),
+  moodArc: z.array(z.string().trim().min(1).max(64)).max(12).optional().default([]),
+  visualTone: z.string().trim().max(800).optional().default(''),
+  beats: z.array(ChapterStorylineBeatSchema).min(1).max(24),
+  generatedByAgent: z.string().trim().max(64).optional().default(''),
+  generatedAt: z.string().trim().max(64).optional().default(''),
+});
+export type ChapterStorylineDoc = z.infer<typeof ChapterStorylineDocSchema>;
+
 export interface ChapterRecord {
   id: string;
   code: string;
@@ -113,6 +144,7 @@ export interface ChapterRecord {
   continuityNote: string;
   sourceUnitId?: string | null;
   sourceUnitTitle?: string | null;
+  storyline?: ChapterStorylineDoc | null;
   sortOrder: number;
   cacheStatus: CacheStatus;
   cacheRelPath: string | null;

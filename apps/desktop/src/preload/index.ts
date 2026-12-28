@@ -22,6 +22,8 @@ const api: AirDirectorBridgeApi = {
   reorderChapters: (orderedIds) => ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_REORDER, orderedIds),
   updateChapterContinuity: (chapterId, continuityNote) =>
     ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_UPDATE_CONTINUITY, chapterId, continuityNote),
+  updateChapterStoryline: (chapterId, storyline) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_UPDATE_STORYLINE, chapterId, storyline),
   listShotsByChapter: (chapterId) =>
     ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_BY_CHAPTER, chapterId),
   listAllShots: () => ipcRenderer.invoke(IPC_CHANNELS.SHOT_LIST_ALL),

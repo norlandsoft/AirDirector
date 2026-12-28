@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   AudioWaveform,
+  BookOpen,
   Check,
   Clock,
   FileText,
@@ -34,8 +35,10 @@ import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/Si
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
 import { toThumbUrl } from '../../utils/mediaUrl';
+import { SceneStorylinePanel } from './SceneStorylinePanel';
 
 type ProjectsViewMode = 'grid' | 'list';
+type StoryboardRightTab = 'story' | 'shots';
 const PROJECTS_VIEW_KEY = 'airdirector.homeProjectsView';
 
 function formatSceneDisplayTitle(raw: string): string {
@@ -154,6 +157,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const [projectsView, setProjectsView] = useState<ProjectsViewMode>(loadProjectsViewMode);
+  const [rightTab, setRightTab] = useState<StoryboardRightTab>('shots');
   const [addingChapter, setAddingChapter] = useState(false);
   const [newChapterTitle, setNewChapterTitle] = useState('');
   const [creatingChapter, setCreatingChapter] = useState(false);
@@ -1027,7 +1031,85 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
 
       {/* Main Canvas */}
       <section className="relative flex flex-1 flex-col min-w-0">
-        {/* M1.3: Storyboard Shot Sheet Grid (live from project.db) */}
+        {/* Right-Pane Tab Bar: 故事 (Story) & 镜头 (Shots) */}
+        <div
+          className="flex h-10 shrink-0 items-center justify-between border-b px-5"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#0d1119] p-0.5">
+            <button
+              type="button"
+              onClick={() => setRightTab('story')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
+                rightTab === 'story'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>{isZh ? '故事' : 'Story'}</span>
+              {activeChapter?.storyline && (
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('shots')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
+                rightTab === 'shots'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>{isZh ? '镜头' : 'Shots'}</span>
+              <span
+                className={`mono rounded px-1.5 py-0.2 text-[10px] ${
+                  rightTab === 'shots'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white/8 text-slate-400'
+                }`}
+              >
+                {chapterShots.length}
+              </span>
+            </button>
+          </div>
+
+          {activeChapter && (
+            <div className="hidden items-center gap-2 text-[11px] text-slate-400 sm:flex">
+              <span className="mono rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
+                {activeChapterCode}
+              </span>
+              <span className="max-w-[260px] truncate text-slate-300">
+                {formatSceneDisplayTitle(activeChapter.title)}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {rightTab === 'story' ? (
+          <SceneStorylinePanel
+            projectId={activeProject.projectId}
+            projectTitle={activeProject.title}
+            preset={preset}
+            chapter={activeChapter ?? chapters[0] ?? null}
+            displayCode={activeChapterCode}
+            displayTitle={
+              activeChapter
+                ? formatSceneDisplayTitle(activeChapter.title)
+                : isZh
+                  ? '全部镜头'
+                  : 'All Shots'
+            }
+            shots={chapterShots}
+            isZh={isZh}
+            onOpenShotEditor={handleOpenShotEditor}
+            onChapterUpdated={(updated) => {
+              setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
+            }}
+          />
+        ) : (
+        /* M1.3: Storyboard Shot Sheet Grid (live from project.db) */
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {shotError && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -1436,6 +1518,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             )}
           </div>
         </div>
+        )}
       </section>
       </div>
 

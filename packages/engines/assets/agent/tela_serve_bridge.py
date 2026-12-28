@@ -46,7 +46,7 @@ try:
 except Exception:  # noqa: BLE001
     PILImage = None
 
-BRIDGE_VERSION = "1.6.1"
+BRIDGE_VERSION = "1.7.0"
 MAX_BODY_BYTES = 64 * 1024 * 1024
 STREAM_CHUNK = 64 * 1024
 K_REF_MAX_SHORT_EDGE = 2048
@@ -662,6 +662,98 @@ def encode_mp4_stream(
     return final_w, final_h
 
 
+def encode_png_frame(
+    frames_ptr,
+    width: int,
+    height: int,
+    out_path: str,
+    tmp_dir: str,
+    target_w: int = 0,
+    target_h: int = 0,
+) -> tuple[int, int]:
+    """Encodes frame 0 from a libtela RGB24 ctypes pointer directly into a lossless PNG.
+    Supports lossless centered crop for minor 32-px alignment padding (e.g. 1920x1088 -> 1920x1080,
+    3840x2176 -> 3840x2160) and Lanczos cover-scale + center crop for arbitrary target sizes."""
+    base_addr = ctypes.cast(frames_ptr, ctypes.c_void_p).value
+    if not base_addr:
+        raise RuntimeError("libtela returned null frames pointer for image")
+    frame_nbytes = width * height * 3
+    rgb = ctypes.string_at(base_addr, frame_nbytes)
+    tmp_png = out_path + ".tmp.png"
+
+    final_w = target_w if (target_w > 0 and target_h > 0) else width
+    final_h = target_h if (target_w > 0 and target_h > 0) else height
+
+    if PILImage is not None:
+        im = PILImage.frombytes("RGB", (width, height), rgb)
+        if target_w > 0 and target_h > 0 and (width != target_w or height != target_h):
+            if (
+                width >= target_w
+                and height >= target_h
+                and (width - target_w) <= 32
+                and (height - target_h) <= 32
+            ):
+                x = (width - target_w) // 2
+                y = (height - target_h) // 2
+                im = im.crop((x, y, x + target_w, y + target_h))
+            else:
+                scale = max(float(target_w) / float(width), float(target_h) / float(height))
+                rw = max(target_w, int(round(width * scale)))
+                rh = max(target_h, int(round(height * scale)))
+                resampling = getattr(PILImage, "Resampling", PILImage).LANCZOS
+                im = im.resize((rw, rh), resampling)
+                x = (rw - target_w) // 2
+                y = (rh - target_h) // 2
+                im = im.crop((x, y, x + target_w, y + target_h))
+        im.save(tmp_png, format="PNG", compress_level=4)
+        os.replace(tmp_png, out_path)
+        return final_w, final_h
+
+    ffmpeg_bin = os.environ.get("TELA_FFMPEG", "ffmpeg")
+    cmd = [
+        ffmpeg_bin, "-y", "-v", "error",
+        "-f", "rawvideo", "-pix_fmt", "rgb24",
+        "-s", f"{width}x{height}",
+        "-i", "pipe:0",
+    ]
+    vf = build_output_vf(width, height, target_w, target_h)
+    if vf:
+        cmd += ["-vf", vf]
+    cmd += ["-frames:v", "1", "-c:v", "png", tmp_png]
+    proc = subprocess.run(cmd, input=rgb, capture_output=True, timeout=120, check=False)
+    if proc.returncode != 0:
+        err_text = proc.stderr.decode("utf-8", errors="replace").strip()
+        try:
+            os.remove(tmp_png)
+        except OSError:
+            pass
+        raise RuntimeError(f"ffmpeg PNG encode failed (exit {proc.returncode}): {err_text}")
+    os.replace(tmp_png, out_path)
+    return final_w, final_h
+
+
+def encode_png_bytes(
+    frame_bytes: bytes,
+    width: int,
+    height: int,
+    out_path: str,
+    tmp_dir: str,
+    target_w: int = 0,
+    target_h: int = 0,
+) -> tuple[int, int]:
+    """Direct bytes wrapper for tests."""
+    arr = (ctypes.c_uint8 * len(frame_bytes)).from_buffer_copy(frame_bytes)
+    return encode_png_frame(
+        frames_ptr=arr,
+        width=width,
+        height=height,
+        out_path=out_path,
+        tmp_dir=tmp_dir,
+        target_w=target_w,
+        target_h=target_h,
+    )
+
+
 def encode_mp4(
     frames_bytes: bytes,
     frame_count: int,
@@ -833,7 +925,8 @@ class TelaBridgeServer:
         for rec in self.jobs.values():
             snapshot.append({
                 "id": rec["id"],
-                "object": "video",
+                "object": rec.get("object", "video"),
+                "kind": rec.get("kind", "video"),
                 "status": rec["status"],
                 "stage": rec.get("stage", "queued"),
                 "progress": rec["progress"],
@@ -937,26 +1030,39 @@ class TelaBridgeServer:
             return {"ok": True, "freed": True, "already_free": True}
 
     def enqueue_video(self, body: dict) -> dict:
+        return self._enqueue_job(body, kind="video")
+
+    def enqueue_image(self, body: dict) -> dict:
+        return self._enqueue_job(body, kind="image")
+
+    def _enqueue_job(self, body: dict, kind: str = "video") -> dict:
         prompt = str(body.get("prompt") or "").strip()
         if not prompt:
             raise ValueError("Missing required 'prompt' field")
 
-        job_id = f"vid_{int(time.time())}_{uuid.uuid4().hex[:8]}"
+        is_image = kind == "image"
+        prefix = "img" if is_image else "vid"
+        ext = "png" if is_image else "mp4"
+        job_id = f"{prefix}_{int(time.time())}_{uuid.uuid4().hex[:8]}"
         now = int(time.time())
-        size_str = str(body.get("size") or "1280x736")
-        frames = int(body.get("frames") or 0)
-        if frames <= 0 and body.get("seconds"):
-            frames = max(5, int(round(float(body["seconds"]) * 24.0)))
+        size_str = str(body.get("size") or ("1920x1088" if is_image else "1280x736"))
+        if is_image:
+            frames = 1
+        else:
+            frames = int(body.get("frames") or 0)
+            if frames <= 0 and body.get("seconds"):
+                frames = max(5, int(round(float(body["seconds"]) * 24.0)))
         model = str(body.get("model") or self.args.checkpoint or "")
 
         rec = {
             "id": job_id,
-            "object": "video",
+            "object": "image" if is_image else "video",
+            "kind": "image" if is_image else "video",
             "status": "queued",
             "stage": "queued",
             "progress": 0,
             "step": 0,
-            "steps": int(body.get("steps") or 0),
+            "steps": int(body.get("steps") or (6 if is_image else 0)),
             "created_at": now,
             "completed_at": None,
             "expires_at": None,
@@ -973,7 +1079,7 @@ class TelaBridgeServer:
             "event_seq": 0,
             "payload": body,
             "remix_base": _strip_large_payload_fields(body),
-            "output_path": os.path.join(self.work_dir, f"{job_id}.mp4"),
+            "output_path": os.path.join(self.work_dir, f"{job_id}.{ext}"),
             "cancelled": False,
         }
         with self.jobs_lock:
@@ -997,9 +1103,13 @@ class TelaBridgeServer:
             raise ValueError("Remix requires a non-empty 'prompt'")
         return self.enqueue_video(merged)
 
-    def list_jobs(self, limit: int = 100) -> list[dict]:
+    def list_jobs(self, limit: int = 100, kind: str | None = None) -> list[dict]:
         with self.jobs_lock:
-            items = sorted(self.jobs.values(), key=lambda r: int(r.get("created_at") or 0), reverse=True)
+            items = [
+                r for r in self.jobs.values()
+                if kind is None or r.get("kind", "video") == kind
+            ]
+            items.sort(key=lambda r: int(r.get("created_at") or 0), reverse=True)
             return [self._public_job(r) for r in items[:max(1, min(500, limit))]]
 
     def get_job(self, job_id: str) -> dict | None:
@@ -1057,7 +1167,7 @@ class TelaBridgeServer:
             elapsed = round(time.monotonic() - rec["started_mono"], 3)
         return {
             "id": rec["id"],
-            "object": "video",
+            "object": rec.get("object", "video"),
             "status": rec["status"],
             "stage": rec.get("stage", rec["status"]),
             "progress": rec["progress"],
@@ -1087,8 +1197,9 @@ class TelaBridgeServer:
                 self.events_cond.notify_all()
 
     def _build_options_and_media(
-        self, payload: dict, tmp_dir: str
+        self, payload: dict, tmp_dir: str, kind: str = "video"
     ) -> tuple[list[str], list[dict], int, int, int, int, str | None, float]:
+        is_image = kind == "image"
         opts: list[str] = [
             f"models={self.args.models}",
             f"spill-dir={self.spill_dir}",
@@ -1103,6 +1214,7 @@ class TelaBridgeServer:
         model = str(payload.get("model") or self.args.checkpoint or "").strip()
         if model and model.lower() not in ("default", "tela"):
             opts.append(f"checkpoint={model}")
+        is_h3_image_model = is_image or ("h3_image" in model.lower()) or ("h3-image" in model.lower())
 
         for q in (self.args.quant or []):
             opts.append(f"quant={q}")
@@ -1121,6 +1233,13 @@ class TelaBridgeServer:
             opts.append(f"spark-warmup={payload['spark-warmup']}")
         elif payload.get("spark_warmup") is not None:
             opts.append(f"spark-warmup={payload['spark_warmup']}")
+
+        # H3-Image uses dedicated image VAE (`image-vae=auto`) and disables audio generation
+        image_vae = payload.get("image-vae") or payload.get("image_vae")
+        if image_vae is not None and str(image_vae).strip() != "":
+            opts.append(f"image-vae={str(image_vae).strip()}")
+        elif is_h3_image_model:
+            opts.append("image-vae=auto")
 
         for key_json, key_opt in (
             ("sampler", "sampler"),
@@ -1146,6 +1265,8 @@ class TelaBridgeServer:
                     )
                     continue
                 opts.append(f"{key_opt}={val}")
+            elif key_opt == "audio" and is_h3_image_model:
+                opts.append("audio=none")
 
         if not payload.get("knots") and payload.get("steps") is not None:
             opts.append(f"steps={int(payload['steps'])}")
@@ -1289,6 +1410,7 @@ class TelaBridgeServer:
             out_path = rec["output_path"]
             frames = rec["frames"]
             prompt = rec["prompt"]
+            kind = str(rec.get("kind") or "video")
 
         started = time.monotonic()
         self._update_job(job_id, status="in_progress", stage="preparing", progress=2, started_mono=started)
@@ -1296,7 +1418,7 @@ class TelaBridgeServer:
 
         try:
             eff_opts, decoded_sheets, width, height, target_w, target_h, prompt_neg, cfg_scale = (
-                self._build_options_and_media(payload, tmp_dir)
+                self._build_options_and_media(payload, tmp_dir, kind=kind)
             )
             self._update_job(job_id, stage="encoding", progress=5)
 
@@ -1449,23 +1571,34 @@ class TelaBridgeServer:
                         audio_bytes = ctypes.string_at(out.audio, audio_nbytes)
 
                     self._update_job(job_id, stage="muxing", progress=97)
-                    crf = int(payload.get("crf")) if payload.get("crf") is not None else 12
                     mux_started = time.monotonic()
-                    final_w, final_h = encode_mp4_stream(
-                        frames_ptr=out.frames,
-                        frame_count=out_fc,
-                        width=out_w,
-                        height=out_h,
-                        fps=fps,
-                        audio_bytes=audio_bytes,
-                        audio_rate=audio_rate,
-                        crf=crf,
-                        out_path=out_path,
-                        tmp_dir=tmp_dir,
-                        target_w=target_w,
-                        target_h=target_h,
-                        preset=self.args.video_preset,
-                    )
+                    if kind == "image":
+                        final_w, final_h = encode_png_frame(
+                            frames_ptr=out.frames,
+                            width=out_w,
+                            height=out_h,
+                            out_path=out_path,
+                            tmp_dir=tmp_dir,
+                            target_w=target_w,
+                            target_h=target_h,
+                        )
+                    else:
+                        crf = int(payload.get("crf")) if payload.get("crf") is not None else 12
+                        final_w, final_h = encode_mp4_stream(
+                            frames_ptr=out.frames,
+                            frame_count=out_fc,
+                            width=out_w,
+                            height=out_h,
+                            fps=fps,
+                            audio_bytes=audio_bytes,
+                            audio_rate=audio_rate,
+                            crf=crf,
+                            out_path=out_path,
+                            tmp_dir=tmp_dir,
+                            target_w=target_w,
+                            target_h=target_h,
+                            preset=self.args.video_preset,
+                        )
                     mux_ms = round((time.monotonic() - mux_started) * 1000.0, 1)
 
                     metrics = {
@@ -1675,14 +1808,19 @@ def make_handler(bridge: TelaBridgeServer):
             if path == "/v1/videos":
                 qs = urllib.parse.parse_qs(parsed.query)
                 limit = int(qs.get("limit", ["100"])[0])
-                self._send_json(200, {"object": "list", "data": bridge.list_jobs(limit)})
+                self._send_json(200, {"object": "list", "data": bridge.list_jobs(limit, kind="video")})
                 return
-            m_events = re.fullmatch(r"/v1/videos/([^/]+)/events", path)
+            if path == "/v1/images":
+                qs = urllib.parse.parse_qs(parsed.query)
+                limit = int(qs.get("limit", ["100"])[0])
+                self._send_json(200, {"object": "list", "data": bridge.list_jobs(limit, kind="image")})
+                return
+            m_events = re.fullmatch(r"/v1/(?:videos|images)/([^/]+)/events", path)
             if m_events:
                 job_id = urllib.parse.unquote(m_events.group(1))
                 self._stream_job_events(job_id)
                 return
-            m_preview = re.fullmatch(r"/v1/videos/([^/]+)/preview", path)
+            m_preview = re.fullmatch(r"/v1/(?:videos|images)/([^/]+)/preview", path)
             if m_preview:
                 job_id = urllib.parse.unquote(m_preview.group(1))
                 jpeg = bridge.get_job_preview(job_id)
@@ -1697,17 +1835,19 @@ def make_handler(bridge: TelaBridgeServer):
                 self.end_headers()
                 self.wfile.write(jpeg)
                 return
-            m_content = re.fullmatch(r"/v1/videos/([^/]+)/content", path)
+            m_content = re.fullmatch(r"/v1/(videos|images)/([^/]+)/content", path)
             if m_content:
-                job_id = urllib.parse.unquote(m_content.group(1))
+                res_kind = m_content.group(1)
+                job_id = urllib.parse.unquote(m_content.group(2))
                 out_path, err = bridge.get_job_output_path(job_id)
                 if not out_path:
                     status = 404 if err == "not_found" else 409
-                    self._send_json(status, {"error": {"message": f"Video not ready ({err})"}})
+                    self._send_json(status, {"error": {"message": f"Output not ready ({err})"}})
                     return
                 size = os.path.getsize(out_path)
+                ctype = "image/png" if (res_kind == "images" or out_path.endswith(".png")) else "video/mp4"
                 self.send_response(200)
-                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(size))
                 self.send_header("Connection", "close")
                 self.end_headers()
@@ -1718,7 +1858,7 @@ def make_handler(bridge: TelaBridgeServer):
                             break
                         self.wfile.write(chunk)
                 return
-            m_job = re.fullmatch(r"/v1/videos/([^/]+)", path)
+            m_job = re.fullmatch(r"/v1/(?:videos|images)/([^/]+)", path)
             if m_job:
                 job_id = urllib.parse.unquote(m_job.group(1))
                 job = bridge.get_job(job_id)
@@ -1744,6 +1884,16 @@ def make_handler(bridge: TelaBridgeServer):
                 except Exception as exc:
                     self._send_json(500, {"error": {"code": "server_error", "message": str(exc)}})
                 return
+            if path in ("/v1/images", "/v1/images/generations"):
+                try:
+                    body = self._read_json()
+                    job = bridge.enqueue_image(body)
+                    self._send_json(202, job)
+                except ValueError as exc:
+                    self._send_json(400, {"error": {"code": "invalid_request", "message": str(exc)}})
+                except Exception as exc:
+                    self._send_json(500, {"error": {"code": "server_error", "message": str(exc)}})
+                return
             m_remix = re.fullmatch(r"/v1/videos/([^/]+)/remix", path)
             if m_remix:
                 source_id = urllib.parse.unquote(m_remix.group(1))
@@ -1762,7 +1912,7 @@ def make_handler(bridge: TelaBridgeServer):
 
         def do_DELETE(self) -> None:
             path = urllib.parse.urlparse(self.path).path.rstrip("/") or "/"
-            m_job = re.fullmatch(r"/v1/videos/([^/]+)", path)
+            m_job = re.fullmatch(r"/v1/(?:videos|images)/([^/]+)", path)
             if m_job:
                 job_id = urllib.parse.unquote(m_job.group(1))
                 deleted = bridge.delete_job(job_id)

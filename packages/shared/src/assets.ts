@@ -322,16 +322,20 @@ export const StoryVisualPlanSchema = z.object({
 });
 export type StoryVisualPlan = z.infer<typeof StoryVisualPlanSchema>;
 
+export const ImageGenerationEngineSchema = z.enum(['comfyui', 'tela']);
+export type ImageGenerationEngine = z.infer<typeof ImageGenerationEngineSchema>;
+
 export const GenerateAssetImg2ImgInputSchema = z.object({
   jobId: z.string().trim().min(1).max(128).optional(),
   scope: z.enum(['global', 'project']),
   workstationId: z.string().trim().min(1).max(128).optional(),
+  engine: ImageGenerationEngineSchema.optional().default('comfyui'),
   category: z.string().trim().min(1).max(64),
   prompt: z.string().trim().min(1, '请输入提示词').max(8000),
   negativePrompt: z.string().trim().max(4000).optional().default(''),
   references: z
     .array(AssetImg2ImgReferenceSchema)
-    .max(6, '最多支持 6 张参考图')
+    .max(9, '最多支持 9 张参考图')
     .optional()
     .default([]),
   aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
@@ -372,7 +376,8 @@ export interface AssetGenerationProgress {
 
 export interface GenerateAssetImg2ImgResult {
   jobId: string;
-  workflowId: 'G01' | 'G02';
+  workflowId: 'G01' | 'G02' | 'H3-IMAGE';
+  engine?: ImageGenerationEngine;
   scope: 'global' | 'project';
   sha256: string;
   relPath: string;

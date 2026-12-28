@@ -1,4 +1,5 @@
 import type {
+  AssetAspectRatio,
   ChannelProbeStatus,
   ShootMode,
   TelaMode,
@@ -176,6 +177,102 @@ export interface BuiltTelaShotVideoRequest {
   workflowShape: string;
   payload: TelaVideoRequestPayload;
 }
+
+export interface TelaImageRequestPayload {
+  prompt: string;
+  model?: string;
+  size?: string;
+  'output-size'?: string;
+  frames?: number;
+  seed?: number;
+  steps?: number;
+  cfg?: number;
+  audio?: 'none';
+  sampler?: string;
+  shift?: string;
+  spark?: 'on' | 'off';
+  'image-vae'?: string;
+  refs?: TelaRefItem[];
+  'prompt-neg'?: string;
+  options?: string[];
+  [key: string]: unknown;
+}
+
+export interface BuildTelaImageRequestOptions {
+  prompt: string;
+  seed: number;
+  aspectRatio?: AssetAspectRatio;
+  /** When true, renders directly at native 4K (up to 16MP) via MiniMax-H3-Image without external upscaler. */
+  upscale4k?: boolean;
+  /** Ordered reference images (0 = txt2img, 1–9 = multi-ref img2img / instruction edit). */
+  refImages?: TelaMediaBuffer[];
+  /** Installed checkpoints from `GET /v1/models` for smart selection. */
+  availableModels?: string[];
+  /** Optional explicit checkpoint override. */
+  model?: string;
+  /** Optional explicit steps override (H3-Image is natively 6-step distilled). */
+  steps?: number;
+  /** Optional explicit size override (`WxH`). */
+  size?: string;
+  /** Optional explicit final PNG output size (`WxH`). */
+  outputSize?: string | null;
+  /** Optional negative prompt (only sent if `cfg > 1.0`). */
+  negativePrompt?: string;
+  /** Guidance scale (default `1.0` for distilled H3-Image). */
+  cfg?: number;
+}
+
+export interface BuiltTelaImageRequest {
+  workflowId: 'H3-IMAGE';
+  model: string;
+  sampler: string;
+  steps: number;
+  shift: string;
+  cfg: number;
+  size: string;
+  outputSize: string | null;
+  width: number;
+  height: number;
+  upscaled4k: boolean;
+  normalizedPrompt: string;
+  workflowShape: string;
+  payload: TelaImageRequestPayload;
+}
+
+const DEFAULT_H3_IMAGE_MODELS = [
+  'minimax_h3_image_pruned_int8_convrot.safetensors',
+  'minimax-h3-image-int4.safetensors',
+  'minimax-h3-image-nvfp4.safetensors',
+] as const;
+
+interface TelaImageSizeSpec {
+  renderWidth: number;
+  renderHeight: number;
+  outputWidth: number;
+  outputHeight: number;
+}
+
+export const TELA_H3_IMAGE_2K_SIZES: Record<AssetAspectRatio, TelaImageSizeSpec> = {
+  '16:9': { renderWidth: 1920, renderHeight: 1088, outputWidth: 1920, outputHeight: 1080 },
+  '9:16': { renderWidth: 1088, renderHeight: 1920, outputWidth: 1080, outputHeight: 1920 },
+  '4:3': { renderWidth: 1664, renderHeight: 1248, outputWidth: 1664, outputHeight: 1248 },
+  '3:4': { renderWidth: 1248, renderHeight: 1664, outputWidth: 1248, outputHeight: 1664 },
+  '3:2': { renderWidth: 1728, renderHeight: 1152, outputWidth: 1728, outputHeight: 1152 },
+  '2:3': { renderWidth: 1152, renderHeight: 1728, outputWidth: 1152, outputHeight: 1728 },
+  '1:1': { renderWidth: 1536, renderHeight: 1536, outputWidth: 1536, outputHeight: 1536 },
+  '21:9': { renderWidth: 2048, renderHeight: 864, outputWidth: 2048, outputHeight: 864 },
+};
+
+export const TELA_H3_IMAGE_4K_SIZES: Record<AssetAspectRatio, TelaImageSizeSpec> = {
+  '16:9': { renderWidth: 3840, renderHeight: 2176, outputWidth: 3840, outputHeight: 2160 },
+  '9:16': { renderWidth: 2176, renderHeight: 3840, outputWidth: 2160, outputHeight: 3840 },
+  '4:3': { renderWidth: 3328, renderHeight: 2496, outputWidth: 3328, outputHeight: 2496 },
+  '3:4': { renderWidth: 2496, renderHeight: 3328, outputWidth: 2496, outputHeight: 3328 },
+  '3:2': { renderWidth: 3456, renderHeight: 2304, outputWidth: 3456, outputHeight: 2304 },
+  '2:3': { renderWidth: 2304, renderHeight: 3456, outputWidth: 2304, outputHeight: 3456 },
+  '1:1': { renderWidth: 3072, renderHeight: 3072, outputWidth: 3072, outputHeight: 3072 },
+  '21:9': { renderWidth: 4096, renderHeight: 1728, outputWidth: 4096, outputHeight: 1728 },
+};
 
 const DEFAULT_REF2VA_MODELS = [
   'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
@@ -633,6 +730,126 @@ function parseShiftVideo(shiftSpec: string): number {
 }
 
 /**
+ * Selects the best installed MiniMax-H3-Image checkpoint from `GET /v1/models`.
+ */
+export function pickTelaImageCheckpoint(
+  availableModels: readonly string[] = [],
+  explicitModel?: string
+): string {
+  if (explicitModel?.trim()) {
+    return explicitModel.trim();
+  }
+  if (availableModels.length === 0) {
+    return DEFAULT_H3_IMAGE_MODELS[0];
+  }
+  const lowerToOriginal = new Map<string, string>();
+  for (const id of availableModels) {
+    lowerToOriginal.set(id.toLowerCase(), id);
+  }
+  for (const cand of DEFAULT_H3_IMAGE_MODELS) {
+    const exact = lowerToOriginal.get(cand.toLowerCase());
+    if (exact) return exact;
+  }
+  const fuzzy = availableModels.find((id) => {
+    const low = id.toLowerCase();
+    return low.includes('h3_image') || low.includes('h3-image');
+  });
+  return fuzzy ?? DEFAULT_H3_IMAGE_MODELS[0];
+}
+
+/**
+ * Builds a `POST /v1/images` payload for Tela MiniMax-H3-Image (native 6-step distilled
+ * txt2img / multi-reference img2img / instruction-based image editing, up to native 4K / 16MP).
+ */
+export function buildTelaImageRequest(
+  options: BuildTelaImageRequestOptions
+): BuiltTelaImageRequest {
+  const refImages = (options.refImages ?? []).slice(0, 9);
+  const refShaOrder = refImages.map((r) => r.sha256 ?? '');
+  const normalizedPrompt = normalizeH3ReferenceTags(options.prompt.trim(), refShaOrder);
+
+  if (!normalizedPrompt) {
+    throw new Error('生图提示词不能为空。');
+  }
+
+  const aspect: AssetAspectRatio = options.aspectRatio ?? '16:9';
+  const upscaled4k = Boolean(options.upscale4k);
+  const sizeSpec = upscaled4k
+    ? (TELA_H3_IMAGE_4K_SIZES[aspect] ?? TELA_H3_IMAGE_4K_SIZES['16:9'])
+    : (TELA_H3_IMAGE_2K_SIZES[aspect] ?? TELA_H3_IMAGE_2K_SIZES['16:9']);
+
+  const model = pickTelaImageCheckpoint(options.availableModels, options.model);
+  const steps = Math.max(1, Math.min(25, Math.round(options.steps ?? 6)));
+  const cfg = typeof options.cfg === 'number' && options.cfg >= 1 ? options.cfg : 1.0;
+  const sampler = 'euler';
+  const shift = '3/3';
+  const size = options.size ?? `${sizeSpec.renderWidth}x${sizeSpec.renderHeight}`;
+  const defaultOutputSize =
+    sizeSpec.renderWidth !== sizeSpec.outputWidth || sizeSpec.renderHeight !== sizeSpec.outputHeight
+      ? `${sizeSpec.outputWidth}x${sizeSpec.outputHeight}`
+      : null;
+  const outputSize = options.outputSize !== undefined ? options.outputSize : defaultOutputSize;
+
+  const payload: TelaImageRequestPayload = {
+    model,
+    prompt: normalizedPrompt,
+    size,
+    frames: 1,
+    seed: options.seed,
+    steps,
+    sampler,
+    shift,
+    cfg,
+    audio: 'none',
+    spark: 'on',
+    'image-vae': 'auto',
+    options: ['lora=none'],
+  };
+
+  if (outputSize) {
+    payload['output-size'] = outputSize;
+  }
+
+  // Only pass prompt-neg when cfg > 1.0 (distilled H3-Image runs at cfg=1.0)
+  if (cfg > 1.0 && options.negativePrompt?.trim()) {
+    payload['prompt-neg'] = options.negativePrompt.trim();
+  }
+
+  if (refImages.length > 0) {
+    const refSizeModifier = refImages.length > 6 ? 'match' : 'max';
+    payload.refs = refImages.map((img) => {
+      const item: TelaRefItem = {
+        data: encodeMediaSource(img),
+        size: refSizeModifier,
+      };
+      if (img.promptOnly) {
+        item.prompt_only = true;
+      }
+      return item;
+    });
+  }
+
+  const workflowShape = computeTelaWorkflowShape(model, []);
+
+  return {
+    workflowId: 'H3-IMAGE',
+    model,
+    sampler,
+    steps,
+    shift,
+    cfg,
+    size,
+    outputSize,
+    width: sizeSpec.outputWidth,
+    height: sizeSpec.outputHeight,
+    upscaled4k,
+    normalizedPrompt,
+    workflowShape,
+    payload,
+  };
+}
+
+/**
  * Builds a `POST /v1/videos` payload for `tela serve` / `libtela.so` bridge aligned with
  * ComfyUI V78/V80 quality recipes and 2-tier director presets (`draft` / `1080p`):
  * - `draft`: fast 1-stage `960x544 -> 960x540` blocking/motion preview.
@@ -692,9 +909,10 @@ export function buildTelaShotVideoRequest(
     if (upFile) {
       const s1 = Math.ceil(recipe.steps / 2);
       const s2 = recipe.steps - s1;
-      // Match ComfyUI V78 (>10s) & V80 (FL2VA) memory-safe 1536x864 Stage-2 target
+      // Short FL2VA clips (<=8s) run native 1920x1088 Stage 2 (~28GB peak VRAM on 5090, zero upscale blur);
+      // longer clips (>10s Ref2VA, >8s FL2VA) step down to memory-safe 1536x864.
       const stage2Size =
-        durationSec > 10 || workflowId === 'V80' ? '1536x864' : '1920x1088';
+        durationSec > 10 || (workflowId === 'V80' && durationSec > 8) ? '1536x864' : '1920x1088';
       // Keep Stage 1 100% dense via top-level spark-warmup=1.0 so subject count and spatial
       // trajectories lock cleanly without sparse-attention ghosting, while Stage 2 uses 0.35.
       latentUpscaler = `${upFile}:${s1}+${s2}:size=${stage2Size}:spark-warmup=0.35`;
@@ -1435,6 +1653,253 @@ export class TelaEngineAdapter {
       );
     } catch {
       // Best-effort remote temp cleanup
+    }
+  }
+
+  async submitImage(
+    payload: TelaImageRequestPayload,
+    signal?: AbortSignal
+  ): Promise<TelaVideoJob> {
+    const res = await this.fetchWithTimeout(
+      '/v1/images',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      120000,
+      signal
+    );
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new Error(
+        extractTelaErrorMessage(body, `Tela POST /v1/images failed (HTTP ${res.status})`)
+      );
+    }
+    const job = parseTelaJobObject(body);
+    if (!job.id) {
+      throw new Error('Tela POST /v1/images 未返回任务 ID。');
+    }
+    return job;
+  }
+
+  async getImageJob(
+    jobId: string,
+    signal?: AbortSignal
+  ): Promise<{ state: 'ok'; job: TelaVideoJob } | { state: 'unknown'; reason: string }> {
+    try {
+      const res = await this.fetchWithTimeout(
+        `/v1/images/${encodeURIComponent(jobId)}`,
+        { method: 'GET' },
+        20000,
+        signal
+      );
+      if (res.status === 502 || res.status === 503 || res.status === 504 || res.status === 404) {
+        return { state: 'unknown', reason: `Transient HTTP ${res.status}` };
+      }
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        return {
+          state: 'unknown',
+          reason: extractTelaErrorMessage(body, `HTTP ${res.status}`),
+        };
+      }
+      return {
+        state: 'ok',
+        job: parseTelaJobObject(body, jobId),
+      };
+    } catch (err) {
+      if (signal?.aborted) {
+        throw new Error('已取消 Tela 图像生成任务');
+      }
+      return {
+        state: 'unknown',
+        reason: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  private async tryStreamImageEvents(
+    jobId: string,
+    deadline: number,
+    options?: {
+      signal?: AbortSignal;
+      onJobEvent: (job: TelaVideoJob) => Promise<void>;
+    }
+  ): Promise<TelaVideoJob | null> {
+    const url = this.resolveEndpoint(`/v1/images/${encodeURIComponent(jobId)}/events`);
+    if (!url) return null;
+
+    const controller = new AbortController();
+    const remainingMs = Math.max(5000, deadline - Date.now());
+    const timer = setTimeout(() => controller.abort(), remainingMs);
+    const onAbort = (): void => controller.abort();
+    options?.signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: this.headers({ Accept: 'text/event-stream' }),
+        signal: controller.signal,
+      });
+      const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+      if (!res.ok || !ct.includes('text/event-stream') || !res.body) {
+        return null;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (Date.now() < deadline) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split('\n\n');
+        buffer = chunks.pop() ?? '';
+        for (const chunk of chunks) {
+          const dataLines = chunk
+            .split('\n')
+            .filter((l) => l.startsWith('data:'))
+            .map((l) => l.slice(5).trim());
+          if (dataLines.length === 0) continue;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          const job = parseTelaJobObject(parsed, jobId);
+          await options?.onJobEvent(job);
+          if (job.status === 'completed') return job;
+          if (job.status === 'failed') {
+            throw new Error(extractTelaErrorMessage({ error: job.error }, 'Tela 图像生成失败'));
+          }
+        }
+      }
+      return null;
+    } catch (err) {
+      if (options?.signal?.aborted) {
+        throw new Error('已取消 Tela 图像生成任务');
+      }
+      if (err instanceof Error && err.message.startsWith('Tela 图像生成失败')) {
+        throw err;
+      }
+      return null;
+    } finally {
+      clearTimeout(timer);
+      options?.signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  async waitForImage(
+    jobId: string,
+    options?: {
+      pollIntervalMs?: number;
+      timeoutMs?: number;
+      useSse?: boolean;
+      signal?: AbortSignal;
+      onProgress?: (
+        progress: number,
+        status: string,
+        elapsedSec?: number,
+        detail?: TelaProgressUpdate
+      ) => void;
+    }
+  ): Promise<TelaVideoJob> {
+    const pollMs = Math.max(250, options?.pollIntervalMs ?? 800);
+    const timeoutMs = options?.timeoutMs ?? 600_000;
+    const deadline = Date.now() + timeoutMs;
+
+    const handleUpdate = async (job: TelaVideoJob): Promise<void> => {
+      const prog = Math.max(0, Math.min(100, Math.round(job.progress || 0)));
+      options?.onProgress?.(prog, job.status, job.elapsed_s, {
+        progress: prog,
+        status: job.status,
+        stage: job.stage,
+        step: job.step,
+        steps: job.steps,
+        elapsedSec: job.elapsed_s,
+      });
+    };
+
+    if (options?.useSse) {
+      const sseDone = await this.tryStreamImageEvents(jobId, deadline, {
+        signal: options.signal,
+        onJobEvent: handleUpdate,
+      });
+      if (sseDone) return sseDone;
+    }
+
+    let consecutiveUnknown = 0;
+    while (Date.now() < deadline) {
+      if (options?.signal?.aborted) {
+        throw new Error('已取消 Tela 图像生成任务');
+      }
+      const poll = await this.getImageJob(jobId, options?.signal);
+      if (poll.state === 'unknown') {
+        consecutiveUnknown += 1;
+        if (consecutiveUnknown >= 15) {
+          throw new Error(`Tela 图像任务状态轮询连续失败（${poll.reason}）`);
+        }
+        await sleepWithAbort(pollMs, options?.signal);
+        continue;
+      }
+      consecutiveUnknown = 0;
+      const job = poll.job;
+      await handleUpdate(job);
+      if (job.status === 'completed') return job;
+      if (job.status === 'failed') {
+        throw new Error(extractTelaErrorMessage({ error: job.error }, 'Tela 图像生成失败'));
+      }
+      await sleepWithAbort(pollMs, options?.signal);
+    }
+
+    throw new Error(`Tela 图像生成超时（>${Math.round(timeoutMs / 1000)}s）`);
+  }
+
+  async downloadImage(jobId: string, signal?: AbortSignal): Promise<Buffer> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (signal?.aborted) {
+        throw new Error('已取消图像下载');
+      }
+      try {
+        const res = await this.fetchWithTimeout(
+          `/v1/images/${encodeURIComponent(jobId)}/content`,
+          { method: 'GET' },
+          300_000,
+          signal
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new Error(
+            extractTelaErrorMessage(body, `Tela 下载图像失败 (HTTP ${res.status})`)
+          );
+        }
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length === 0) {
+          throw new Error('Tela 返回了空的图像文件。');
+        }
+        return buf;
+      } catch (err) {
+        lastError = err;
+        if (signal?.aborted || attempt >= 3) break;
+        await sleepWithAbort(1000 * attempt, signal);
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('Tela 下载图像失败');
+  }
+
+  async deleteImage(jobId: string): Promise<void> {
+    try {
+      await this.fetchWithTimeout(
+        `/v1/images/${encodeURIComponent(jobId)}`,
+        { method: 'DELETE' },
+        10000
+      );
+    } catch {
+      // Best-effort remote cleanup
     }
   }
 }

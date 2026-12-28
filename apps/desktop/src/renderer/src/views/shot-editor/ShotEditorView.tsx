@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   resolveShotShootMode,
+  type GenerateAssetImg2ImgResult,
   type ProjectAssetRecord,
   type ShootMode,
   type ShotBriefMeta,
@@ -33,6 +34,11 @@ import { ModalDialog } from '../../components/ModalDialog';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
 import { toThumbUrl } from '../../utils/mediaUrl';
+import {
+  FrameStudioModal,
+  type FrameStudioIntent,
+  type FrameStudioTarget,
+} from './FrameStudioModal';
 import {
   analyzeShotReferences,
   buildH3OptimizationInstruction,
@@ -129,6 +135,52 @@ export function ShotEditorView(): React.JSX.Element {
   const [pickerAssets, setPickerAssets] = useState<ProjectAssetRecord[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerSearch, setPickerSearch] = useState('');
+
+  // Tela H3-Image Start/End Frame drawing & editing studio modal
+  const [frameStudio, setFrameStudio] = useState<{
+    open: boolean;
+    target: FrameStudioTarget;
+    intent: FrameStudioIntent;
+  }>({ open: false, target: 'start', intent: 'create' });
+
+  const handleApplyGeneratedFrame = async (
+    result: GenerateAssetImg2ImgResult,
+    target: FrameStudioTarget
+  ): Promise<void> => {
+    const nextSource: 'local' | 'global_link' = result.scope === 'global' ? 'global_link' : 'local';
+    if (target === 'start') {
+      setStartFrameRelPath(result.relPath);
+      setStartFrameSource(nextSource);
+    } else {
+      setEndFrameRelPath(result.relPath);
+      setEndFrameSource(nextSource);
+    }
+    setShootMode('frames');
+    const bridge = window.airDirector;
+    if (bridge && shot) {
+      await bridge.updateShotBrief(shot.id, {
+        shootMode: 'frames',
+        ...(target === 'start'
+          ? { startFrameRelPath: result.relPath, startFrameSource: nextSource }
+          : { endFrameRelPath: result.relPath, endFrameSource: nextSource }),
+      });
+      void bridge
+        .queryProjectAssets()
+        .then((res) => setAllProjectAssets(res.assets))
+        .catch(() => {});
+    }
+    setSaveNotice({
+      tone: 'ok',
+      text:
+        target === 'start'
+          ? isZh
+            ? '已绑定新生成的首帧并切换为首尾帧模式'
+            : 'Start frame bound & switched to Frames mode'
+          : isZh
+            ? '已绑定新生成的尾帧并切换为首尾帧模式'
+            : 'End frame bound & switched to Frames mode',
+    });
+  };
 
   // Preload all project assets for @mention and hover previews
   useEffect(() => {
@@ -812,18 +864,30 @@ export function ShotEditorView(): React.JSX.Element {
                     <span className="font-medium text-slate-300">
                       {isZh ? '首帧参考图 (Start Frame)' : 'Start Frame'}
                     </span>
-                    {startFrameRelPath && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setStartFrameRelPath(null);
-                          setDirty(true);
-                        }}
-                        className="text-rose-400 hover:underline"
+                        onClick={() =>
+                          setFrameStudio({ open: true, target: 'start', intent: 'create' })
+                        }
+                        className="flex items-center gap-1 text-blue-400 hover:text-blue-300"
                       >
-                        {isZh ? '清除' : 'Clear'}
+                        <Wand2 className="h-3 w-3" />
+                        <span>{isZh ? 'H3-Image 绘制' : 'Draw'}</span>
                       </button>
-                    )}
+                      {startFrameRelPath && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStartFrameRelPath(null);
+                            setDirty(true);
+                          }}
+                          className="text-rose-400 hover:underline"
+                        >
+                          {isZh ? '清除' : 'Clear'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {startPreviewUrl ? (
                     <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
@@ -832,33 +896,56 @@ export function ShotEditorView(): React.JSX.Element {
                         alt="Start Frame"
                         className="h-full w-full object-cover"
                       />
-                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 py-2">
+                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 py-2">
                         <span className="mono truncate text-[10px] text-slate-200">
                           {startFrameRelPath?.split('/').pop()}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void openAssetPicker('start')}
-                          className="shrink-0 rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
-                        >
-                          {isZh ? '更换' : 'Replace'}
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFrameStudio({ open: true, target: 'start', intent: 'edit' })
+                            }
+                            className="rounded bg-blue-500/80 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur hover:bg-blue-500"
+                          >
+                            {isZh ? '改图' : 'Edit'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openAssetPicker('start')}
+                            className="rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
+                          >
+                            {isZh ? '更换' : 'Replace'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => void openAssetPicker('start')}
-                      className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 bg-black/15 text-slate-400 transition hover:border-blue-500/50 hover:bg-blue-500/5 hover:text-blue-300"
-                    >
-                      <ImagePlus className="h-5 w-5" />
-                      <span className="text-xs font-medium">
-                        {isZh ? '从项目资产库选择首帧' : 'Select Start Frame'}
-                      </span>
+                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-black/15 p-3 text-slate-400">
+                      <ImagePlus className="h-5 w-5 text-slate-500" />
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFrameStudio({ open: true, target: 'start', intent: 'create' })
+                          }
+                          className="flex items-center gap-1 rounded-lg bg-blue-600/90 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-500"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          <span>{isZh ? 'Tela 绘制首帧' : 'Draw Start Frame'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openAssetPicker('start')}
+                          className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
+                        >
+                          {isZh ? '资产库选择' : 'Pick Asset'}
+                        </button>
+                      </div>
                       <span className="text-[10px] text-slate-500">
-                        {isZh ? '定妆照 / 空白场景 / 关键帧' : 'Makeup / Blank Scene / Keyframe'}
+                        {isZh ? '支持多图融合绘制或从资产库绑定' : 'Draw with H3-Image or pick from library'}
                       </span>
-                    </button>
+                    </div>
                   )}
                 </div>
 
@@ -868,18 +955,42 @@ export function ShotEditorView(): React.JSX.Element {
                     <span className="font-medium text-slate-300">
                       {isZh ? '尾帧参考图 (End Frame)' : 'End Frame'}
                     </span>
-                    {endFrameRelPath && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setEndFrameRelPath(null);
-                          setDirty(true);
-                        }}
-                        className="text-rose-400 hover:underline"
+                        onClick={() =>
+                          setFrameStudio({
+                            open: true,
+                            target: 'end',
+                            intent: startFrameRelPath ? 'derive_end' : 'create',
+                          })
+                        }
+                        className="flex items-center gap-1 text-blue-400 hover:text-blue-300"
                       >
-                        {isZh ? '清除' : 'Clear'}
+                        <Wand2 className="h-3 w-3" />
+                        <span>
+                          {startFrameRelPath
+                            ? isZh
+                              ? '基于首帧改图'
+                              : 'Derive from Start'
+                            : isZh
+                              ? 'H3-Image 绘制'
+                              : 'Draw'}
+                        </span>
                       </button>
-                    )}
+                      {endFrameRelPath && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEndFrameRelPath(null);
+                            setDirty(true);
+                          }}
+                          className="text-rose-400 hover:underline"
+                        >
+                          {isZh ? '清除' : 'Clear'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {endPreviewUrl ? (
                     <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
@@ -888,33 +999,68 @@ export function ShotEditorView(): React.JSX.Element {
                         alt="End Frame"
                         className="h-full w-full object-cover"
                       />
-                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 py-2">
+                      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-2.5 py-2">
                         <span className="mono truncate text-[10px] text-slate-200">
                           {endFrameRelPath?.split('/').pop()}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void openAssetPicker('end')}
-                          className="shrink-0 rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
-                        >
-                          {isZh ? '更换' : 'Replace'}
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFrameStudio({ open: true, target: 'end', intent: 'edit' })
+                            }
+                            className="rounded bg-blue-500/80 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur hover:bg-blue-500"
+                          >
+                            {isZh ? '改图' : 'Edit'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openAssetPicker('end')}
+                            className="rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
+                          >
+                            {isZh ? '更换' : 'Replace'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => void openAssetPicker('end')}
-                      className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/15 bg-black/15 text-slate-400 transition hover:border-blue-500/50 hover:bg-blue-500/5 hover:text-blue-300"
-                    >
-                      <ImagePlus className="h-5 w-5" />
-                      <span className="text-xs font-medium">
-                        {isZh ? '从项目资产库选择尾帧' : 'Select End Frame'}
-                      </span>
+                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-black/15 p-3 text-slate-400">
+                      <ImagePlus className="h-5 w-5 text-slate-500" />
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFrameStudio({
+                              open: true,
+                              target: 'end',
+                              intent: startFrameRelPath ? 'derive_end' : 'create',
+                            })
+                          }
+                          className="flex items-center gap-1 rounded-lg bg-blue-600/90 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-500"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          <span>
+                            {startFrameRelPath
+                              ? isZh
+                                ? '由首帧改出尾帧'
+                                : 'Derive End Frame'
+                              : isZh
+                                ? 'Tela 绘制尾帧'
+                                : 'Draw End Frame'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openAssetPicker('end')}
+                          className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
+                        >
+                          {isZh ? '资产库选择' : 'Pick Asset'}
+                        </button>
+                      </div>
                       <span className="text-[10px] text-slate-500">
-                        {isZh ? '可选 · 用于首尾帧过渡控制' : 'Optional · End-state guidance'}
+                        {isZh ? '可选 · 用于首尾帧起止状态精准控制' : 'Optional · End-state guidance'}
                       </span>
-                    </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -1165,6 +1311,24 @@ export function ShotEditorView(): React.JSX.Element {
               )}
             </div>
       </ModalDialog>
+      <FrameStudioModal
+        open={frameStudio.open}
+        target={frameStudio.target}
+        intent={frameStudio.intent}
+        isZh={isZh}
+        projectId={activeProject?.projectId ?? null}
+        shotLabel={`${sceneCode ? `${sceneCode}-` : ''}S${String(shot.shotNo).padStart(2, '0')}`}
+        shotTitle={title}
+        shotPrompt={prompt}
+        startFrameRelPath={startFrameRelPath}
+        startFrameSource={startFrameSource}
+        endFrameRelPath={endFrameRelPath}
+        endFrameSource={endFrameSource}
+        shotReferences={referenceAssets}
+        projectAssets={allProjectAssets}
+        onClose={() => setFrameStudio((prev) => ({ ...prev, open: false }))}
+        onApplyFrame={handleApplyGeneratedFrame}
+      />
     </div>
   );
 }

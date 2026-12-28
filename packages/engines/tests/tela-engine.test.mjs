@@ -10,6 +10,7 @@ import {
   GpuJobScheduler,
   TelaEngineAdapter,
   buildInstallTelaCommand,
+  buildTelaImageRequest,
   buildTelaShotVideoRequest,
   computeComfyBetaKnots,
   computeTelaWorkflowShape,
@@ -17,6 +18,7 @@ import {
   isStylePromptOnlyAsset,
   packAgentBundle,
   pickTelaCheckpoint,
+  pickTelaImageCheckpoint,
   resolveAgentAssetsDir,
   resolveComfyBundleDir,
   snapH3Frames,
@@ -145,7 +147,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.deepEqual(heavyRefReq.payload.options, ['lora=none']);
     assert.ok(heavyRefReq.payload['prompt-neg']);
 
-    // V80 FL2VA frames mode auto-picks DMAD 8-step LoRA and uses 1536x864 Stage 2 -> 1920x1080 output
+    // V80 FL2VA short clip (<=8s) runs native 1920x1088 Stage 2 -> 1920x1080 output
     const flReq = buildTelaShotVideoRequest({
       mode: 'frames',
       prompt: '镜头从首帧平滑推进到尾帧',
@@ -161,7 +163,7 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(flReq.sampler, 'euler');
     assert.equal(
       flReq.latentUpscaler,
-      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:4+4:size=1536x864:spark-warmup=0.35'
+      'minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors:4+4:size=1920x1088:spark-warmup=0.35'
     );
     assert.equal(flReq.outputSize, '1920x1080');
     assert.deepEqual(flReq.payload.options, [
@@ -170,6 +172,18 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     ]);
     assert.ok(flReq.payload['first-frame']?.startsWith('data:image/png;base64,'));
     assert.ok(flReq.payload['last-frame']?.startsWith('data:image/png;base64,'));
+
+    // Longer FL2VA clip (>8s) drops Stage 2 to 1536x864 for 32GB VRAM safety
+    const longFlReq = buildTelaShotVideoRequest({
+      mode: 'frames',
+      prompt: '12秒首尾帧长镜',
+      durationSec: 12,
+      seed: 100,
+      startFrame: { fileName: 'start.png', mimeType: 'image/png', data: imgBuf },
+      availableLoras: ['dmad_minimax_h3_8step_full_critic_comfyui.safetensors'],
+      availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
+    });
+    assert.ok(longFlReq.latentUpscaler?.includes('size=1536x864'));
 
     // Long clip (>10s) Ref2VA auto-downscales Stage 2 to 1536x864 to prevent container OOM
     const longV78 = buildTelaShotVideoRequest({
@@ -291,6 +305,60 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(hdReq.payload.knots, hdReq.knots);
     assert.equal(hdReq.payload.steps, undefined);
     assert.equal(hdReq.payload.upscaler, undefined);
+  });
+
+  it('builds MiniMax-H3-Image 2K and native 4K requests for txt2img, multi-ref img2img, and start/end frame editing', () => {
+    const imgBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    assert.equal(
+      pickTelaImageCheckpoint([
+        'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+        'minimax_h3_image_pruned_int8_convrot.safetensors',
+      ]),
+      'minimax_h3_image_pruned_int8_convrot.safetensors'
+    );
+
+    const img2k = buildTelaImageRequest({
+      prompt: '保持图1的场景和<image2>人物特征，生成中近景首帧',
+      seed: 42,
+      aspectRatio: '16:9',
+      upscale4k: false,
+      refImages: [
+        { fileName: 'room.png', mimeType: 'image/png', data: imgBuf, remotePath: '/root/autodl-tmp/tela-refs/r1.png' },
+        { fileName: 'hero.png', mimeType: 'image/png', data: imgBuf },
+      ],
+      availableModels: ['minimax_h3_image_pruned_int8_convrot.safetensors'],
+    });
+    assert.equal(img2k.workflowId, 'H3-IMAGE');
+    assert.equal(img2k.model, 'minimax_h3_image_pruned_int8_convrot.safetensors');
+    assert.equal(img2k.steps, 6);
+    assert.equal(img2k.cfg, 1.0);
+    assert.equal(img2k.size, '1920x1088');
+    assert.equal(img2k.outputSize, '1920x1080');
+    assert.equal(img2k.width, 1920);
+    assert.equal(img2k.height, 1080);
+    assert.equal(img2k.upscaled4k, false);
+    assert.equal(img2k.normalizedPrompt, '保持<Picture 1>的场景和<Picture 2>人物特征，生成中近景首帧');
+    assert.equal(img2k.payload.frames, 1);
+    assert.equal(img2k.payload.audio, 'none');
+    assert.equal(img2k.payload['image-vae'], 'auto');
+    assert.deepEqual(img2k.payload.options, ['lora=none']);
+    assert.equal(img2k.payload.refs?.[0].data, '/root/autodl-tmp/tela-refs/r1.png');
+    assert.equal(img2k.payload.refs?.[0].size, 'max');
+    assert.ok(img2k.workflowShape.startsWith('tela:minimax_h3_image'));
+
+    // Native 4K 16:9 direct output (3840x2176 -> 3840x2160) without external upscaler
+    const img4k = buildTelaImageRequest({
+      prompt: '电影 4K 尾帧',
+      seed: 99,
+      aspectRatio: '16:9',
+      upscale4k: true,
+    });
+    assert.equal(img4k.size, '3840x2176');
+    assert.equal(img4k.outputSize, '3840x2160');
+    assert.equal(img4k.width, 3840);
+    assert.equal(img4k.height, 2160);
+    assert.equal(img4k.upscaled4k, true);
+    assert.equal(img4k.payload.refs, undefined);
   });
 });
 
@@ -475,6 +543,60 @@ describe('TelaEngineAdapter HTTP execution lifecycle & gateway resilience', () =
       assert.equal(rec.state, 'completed');
       assert.equal(rec.source, 'archive');
       assert.deepEqual(rec.buffer, fakeMp4);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('runs Tela H3-Image /v1/images submit -> SSE wait -> PNG download -> delete lifecycle', async () => {
+    const originalFetch = globalThis.fetch;
+    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const calls = [];
+
+    globalThis.fetch = async (url, init) => {
+      const s = String(url);
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${s}`);
+      if (s.endsWith('/api/proxy/tela/v1/images') && method === 'POST') {
+        return new Response(JSON.stringify({ id: 'img_001', object: 'image', status: 'queued', progress: 0 }), {
+          status: 202,
+        });
+      }
+      if (s.endsWith('/api/proxy/tela/v1/images/img_001/events')) {
+        const sse =
+          `event: progress\ndata: ${JSON.stringify({ id: 'img_001', status: 'in_progress', stage: 'sampling', step: 3, steps: 6, progress: 54 })}\n\n` +
+          `event: completed\ndata: ${JSON.stringify({ id: 'img_001', status: 'completed', stage: 'completed', progress: 100, metrics: { output_width: 1920, output_height: 1080 } })}\n\n`;
+        return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      if (s.endsWith('/api/proxy/tela/v1/images/img_001/content')) {
+        return new Response(fakePng, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      if (s.endsWith('/api/proxy/tela/v1/images/img_001') && method === 'DELETE') {
+        return new Response(JSON.stringify({ id: 'img_001', deleted: true }), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    try {
+      const adapter = new TelaEngineAdapter({
+        mode: 'standalone',
+        comfyUrl: 'https://demo.seetacloud.com:6006',
+        agentUrl: 'https://demo.seetacloud.com:6008',
+      });
+      const sub = await adapter.submitImage({ prompt: 'test still', frames: 1, 'image-vae': 'auto' });
+      assert.equal(sub.id, 'img_001');
+      const seen = [];
+      const done = await adapter.waitForImage(sub.id, {
+        useSse: true,
+        onProgress: (p) => seen.push(p),
+      });
+      assert.equal(done.status, 'completed');
+      assert.equal(done.metrics?.output_width, 1920);
+      assert.deepEqual(seen, [54, 100]);
+      const png = await adapter.downloadImage(sub.id);
+      assert.deepEqual(png, fakePng);
+      await adapter.deleteImage(sub.id);
+      assert.ok(calls.includes('DELETE https://demo.seetacloud.com:6008/api/proxy/tela/v1/images/img_001'));
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -714,6 +836,16 @@ act, delta = mod.compute_tela_set_delta(st, vol, ["checkpoint=fl2va.safetensors"
 assert act == "incremental" and delta == ["first-frame=/tmp/c.png"]
 act2, delta2 = mod.compute_tela_set_delta(st, vol, ["checkpoint=ref2va.safetensors", "first-frame=/tmp/c.png", "last-frame=/tmp/b.png"])
 assert act2 == "reset" and delta2[0] == "reset=on"
+
+# Verify lossless PNG frame encoding & exact 32-px centered crop for H3-Image
+with tempfile.TemporaryDirectory() as img_td:
+    raw_rgb = bytes([120, 80, 40] * (8 * 6))
+    png_out = os.path.join(img_td, "out.png")
+    fw, fh = mod.encode_png_bytes(raw_rgb, 8, 6, png_out, img_td, target_w=8, target_h=4)
+    assert (fw, fh) == (8, 4)
+    assert os.path.isfile(png_out) and os.path.getsize(png_out) > 20
+    with open(png_out, "rb") as pf:
+        assert pf.read(8) == b"\\x89PNG\\r\\n\\x1a\\n"
 
 # Verify comfy_agent.py TelaRequestGate & SHA-256 ref cache validation
 spec2 = importlib.util.spec_from_file_location("comfy_agent", sys.argv[2])

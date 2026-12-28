@@ -23,6 +23,7 @@ import {
   type AssetImg2ImgReference,
   type ConceptAssetRole,
   type GenerateAssetImg2ImgResult,
+  type ImageGenerationEngine,
   type WorkstationRecord,
 } from '@airdirector/shared';
 import { FloatingToast } from '../../components/FloatingToast';
@@ -129,8 +130,10 @@ export function AssetGenerationSidebar({
   const [negativePrompt, setNegativePrompt] = useState('');
   const [showNegative, setShowNegative] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
+  const [imageEngine, setImageEngine] = useState<ImageGenerationEngine>('tela');
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
   const [derivedFrom, setDerivedFrom] = useState<AssetGenerationPresetRequest['derivedFrom']>(undefined);
+  const maxRefCount = !isPortraitCategory && imageEngine === 'tela' ? 9 : 6;
 
   const globalTasks = useAppStore((s) => s.tasks);
   const activeGlobalAssetTask =
@@ -262,7 +265,7 @@ export function AssetGenerationSidebar({
 
     setErrorText(null);
     const previews = await Promise.all(
-      imageFiles.slice(0, 6).map(async (absPath) => ({
+      imageFiles.slice(0, maxRefCount).map(async (absPath) => ({
         absPath,
         thumbUrl: await bridge.readLocalImagePreview(absPath).catch(() => null),
       }))
@@ -271,7 +274,7 @@ export function AssetGenerationSidebar({
     onChangeReferences((prev) => {
       const next = [...prev];
       for (const { absPath, thumbUrl } of previews) {
-        if (next.length >= 6) break;
+        if (next.length >= maxRefCount) break;
         if (next.some((r) => r.kind === 'local_file' && r.absPath === absPath)) continue;
         const fileName = absPath.split(/[\\/]/).pop() ?? absPath;
         next.push({
@@ -519,7 +522,7 @@ export function AssetGenerationSidebar({
   const handleUseResultAsReference = (res: GenerateAssetImg2ImgResult): void => {
     const thumbUrl = buildResultMediaUrl(res, activeProjectId);
     onChangeReferences((prev) => {
-      if (prev.length >= 6) {
+      if (prev.length >= maxRefCount) {
         return [
           {
             id: `${res.scope}:${res.relPath}`,
@@ -679,9 +682,14 @@ export function AssetGenerationSidebar({
       jobId,
       stage: 'queued',
       percent: 4,
-      message: isZh
-        ? `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
-        : 'Preparing generation job…',
+      message:
+        imageEngine === 'tela'
+          ? isZh
+            ? '正在准备 Tela H3-Image 任务…'
+            : 'Preparing Tela H3-Image job…'
+          : isZh
+            ? `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
+            : 'Preparing generation job…',
     });
 
     try {
@@ -694,12 +702,14 @@ export function AssetGenerationSidebar({
         jobId,
         scope,
         workstationId: wsId,
+        engine: imageEngine,
         category: targetCategory,
         prompt: prompt.trim(),
         negativePrompt: effectiveNegative,
         references: payloadRefs,
         aspectRatio,
         upscale4k,
+        ...(imageEngine === 'tela' ? { steps: 6 } : {}),
         ...(derivedFrom
           ? {
               title: `${deriveBaseActorTitle()} · ${
@@ -833,18 +843,57 @@ export function AssetGenerationSidebar({
           )}
         </div>
 
-        {/* Reference Images (1-6) */}
+        {/* Engine Selector (hidden in 4K 3-zone portrait casting sheet mode which uses ComfyUI) */}
+        {!isPortraitCategory && (
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-medium text-slate-300">
+              {isZh ? '生图引擎' : 'Image Engine'}
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setImageEngine('tela')}
+                className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
+                  imageEngine === 'tela'
+                    ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
+                    : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+                }`}
+              >
+                <div className="text-xs font-medium">Tela · H3-Image</div>
+                <div className="text-[10px] text-slate-400">
+                  {isZh ? '6步极速 · 改图 / 原生4K' : '6-step · Edit / Native 4K'}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setImageEngine('comfyui')}
+                className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
+                  imageEngine === 'comfyui'
+                    ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
+                    : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+                }`}
+              >
+                <div className="text-xs font-medium">ComfyUI · Qwen 2.1</div>
+                <div className="text-[10px] text-slate-400">
+                  {isZh ? '胶片 LoRA · 精细构图' : 'Film LoRA · Fine control'}
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Reference Images */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-[11px] font-medium text-slate-300">
               {isZh
-                ? `参考图 (${references.length}/6)`
-                : `Reference Images (${references.length}/6)`}
+                ? `参考图 (${references.length}/${maxRefCount})`
+                : `Reference Images (${references.length}/${maxRefCount})`}
             </label>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={references.length >= 6}
+                disabled={references.length >= maxRefCount}
                 onClick={() => void handlePickLocalFiles()}
                 className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 transition hover:bg-[#242a38] disabled:opacity-40"
               >
@@ -860,8 +909,8 @@ export function AssetGenerationSidebar({
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
             >
               {isZh
-                ? '点击左侧资产卡片的「+ 参考」按钮或上传本地图片（1–6 张）进行图生图；不添加参考图则直接文生图。'
-                : 'Click "+ Ref" on any asset card or upload local images (1–6) for img2img; leave empty for text-to-image.'}
+                ? `点击左侧资产卡片的「+ 参考」按钮或上传本地图片（1–${maxRefCount} 张）进行图生图/改图；不添加参考图则直接文生图。`
+                : `Click "+ Ref" on any asset card or upload local images (1–${maxRefCount}) for img2img/editing; leave empty for text-to-image.`}
             </div>
           ) : (
             <div className="grid grid-cols-4 gap-1.5">
@@ -1100,9 +1149,23 @@ export function AssetGenerationSidebar({
                       : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
                   }`}
                 >
-                  <div className="text-xs font-medium">{isZh ? '4K 超分' : '4K Upscale'}</div>
+                  <div className="text-xs font-medium">
+                    {imageEngine === 'tela'
+                      ? isZh
+                        ? '4K 原生直出'
+                        : 'Native 4K'
+                      : isZh
+                        ? '4K 超分'
+                        : '4K Upscale'}
+                  </div>
                   <div className="text-[10px] text-slate-400">
-                    {isZh ? '2x 高保真放大' : '2x High-Fidelity SR'}
+                    {imageEngine === 'tela'
+                      ? isZh
+                        ? 'H3-Image 16MP 直出'
+                        : 'Direct H3-Image 4K'
+                      : isZh
+                        ? '2x 高保真放大'
+                        : '2x High-Fidelity SR'}
                   </div>
                 </button>
               </div>
@@ -1169,13 +1232,15 @@ export function AssetGenerationSidebar({
                       </div>
                       <div className="mono flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
                         <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-blue-300">
-                          {item.workflowId === 'G02'
-                            ? isZh
-                              ? '参考图生图'
-                              : 'Img2Img'
-                            : isZh
-                              ? '文生图'
-                              : 'Txt2Img'}
+                          {item.workflowId === 'H3-IMAGE'
+                            ? 'Tela H3-Image'
+                            : item.workflowId === 'G02'
+                              ? isZh
+                                ? '参考图生图'
+                                : 'Img2Img'
+                              : isZh
+                                ? '文生图'
+                                : 'Txt2Img'}
                         </span>
                         {item.upscaled4k && (
                           <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">

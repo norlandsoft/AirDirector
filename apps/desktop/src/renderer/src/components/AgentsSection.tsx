@@ -29,6 +29,7 @@ import {
   DEFAULT_AGENT_CLI_PROFILES,
   PRESET_AGENT_CLI_MODELS,
   createDefaultAgentCliSettings,
+  extractModelIdEffortSuffix,
   type AgentCliAuthMode,
   type AgentCliAuthStatus,
   type AgentCliModelOption,
@@ -80,11 +81,48 @@ function getReasoningEffortLabel(effort: AgentCliReasoningEffort, zh: boolean): 
   }
 }
 
+function matchModelOption(
+  models: readonly AgentCliModelOption[],
+  modelId: string
+): { option: AgentCliModelOption; variantEffort: AgentCliReasoningEffort | null } | null {
+  const trimmed = modelId.trim();
+  if (!trimmed) return null;
+  for (const m of models) {
+    if (m.effortVariants) {
+      for (const [effort, variantId] of Object.entries(m.effortVariants)) {
+        if (variantId === trimmed) {
+          return { option: m, variantEffort: effort as AgentCliReasoningEffort };
+        }
+      }
+    }
+    if (m.id === trimmed) {
+      return { option: m, variantEffort: null };
+    }
+  }
+  return null;
+}
+
+function pickEffortVariant(
+  variants: Partial<Record<AgentCliReasoningEffort, string>>,
+  preferred?: AgentCliReasoningEffort | null
+): { effort: AgentCliReasoningEffort; modelId: string } | null {
+  if (preferred && variants[preferred]) {
+    return { effort: preferred, modelId: variants[preferred]! };
+  }
+  for (const fallback of ['high', 'medium', 'low', 'xhigh', 'minimal', 'max', 'none'] as const) {
+    if (variants[fallback]) {
+      return { effort: fallback, modelId: variants[fallback]! };
+    }
+  }
+  const first = Object.entries(variants).find(([, v]) => Boolean(v));
+  return first ? { effort: first[0] as AgentCliReasoningEffort, modelId: first[1]! } : null;
+}
+
 function getModelRuntimeHint(provider: AgentCliProvider, zh: boolean): string {
   if (provider === 'antigravity') {
     return zh
-      ? '留空则沿用 agy CLI 默认配置；指定后自动通过 --model / --effort 传入（手动写在下方参数中的同名项优先）。'
-      : 'Leave default to follow agy CLI settings; when set, passed via --model / --effort (explicit flags in args take precedence).';
+      ? '留空则沿用 agy CLI 默认配置；选定带思考档位的模型时，思考级别会自动映射到对应模型版本（--model），不会重复传递 --effort。'
+      : 'Leave default to follow agy CLI settings; for tiered models, thinking effort maps directly to the matching --model variant without duplicating --effort.';
   }
   if (provider === 'dsh') {
     return zh
@@ -176,7 +214,7 @@ function toDraft(
   knownModels: readonly AgentCliModelOption[] = []
 ): ProfileDraft {
   const defaultModel = (profile.defaultModel ?? '').trim();
-  const matchesKnown = !defaultModel || knownModels.some((m) => m.id === defaultModel);
+  const matched = matchModelOption(knownModels, defaultModel);
   return {
     executable: profile.executable,
     argsText: formatArgsText(profile.args),
@@ -185,7 +223,7 @@ function toDraft(
     authEnvVar: profile.authEnvVar,
     defaultModel,
     reasoningEffort: profile.reasoningEffort ?? '',
-    customModelMode: Boolean(defaultModel && !matchesKnown),
+    customModelMode: Boolean(defaultModel && !matched),
     timeoutSec: String(profile.timeoutSec),
     enabled: profile.enabled,
   };
@@ -277,7 +315,7 @@ export function AgentsSection(): React.JSX.Element {
       setDraft((prev) => {
         if (!prev || expandedId !== agentId) return prev;
         const current = prev.defaultModel.trim();
-        if (current && res.models.some((m) => m.id === current)) {
+        if (current && matchModelOption(res.models, current)) {
           return { ...prev, customModelMode: false };
         }
         return prev;
@@ -742,19 +780,24 @@ export function AgentsSection(): React.JSX.Element {
                           </span>
                         )}
 
-                        {profile.reasoningEffort && (
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-300"
-                            title={
-                              zh
-                                ? `思考级别: ${getReasoningEffortLabel(profile.reasoningEffort, true)}`
-                                : `Reasoning Effort: ${getReasoningEffortLabel(profile.reasoningEffort, false)}`
-                            }
-                          >
-                            <Brain className="h-2.5 w-2.5 shrink-0" />
-                            {zh ? `思考: ${profile.reasoningEffort}` : `Effort: ${profile.reasoningEffort}`}
-                          </span>
-                        )}
+                        {profile.reasoningEffort &&
+                          !(
+                            id === 'antigravity' &&
+                            profile.defaultModel &&
+                            extractModelIdEffortSuffix(profile.defaultModel)
+                          ) && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-300"
+                              title={
+                                zh
+                                  ? `思考级别: ${getReasoningEffortLabel(profile.reasoningEffort, true)}`
+                                  : `Reasoning Effort: ${getReasoningEffortLabel(profile.reasoningEffort, false)}`
+                              }
+                            >
+                              <Brain className="h-2.5 w-2.5 shrink-0" />
+                              {zh ? `思考: ${profile.reasoningEffort}` : `Effort: ${profile.reasoningEffort}`}
+                            </span>
+                          )}
                       </div>
                     </div>
 
@@ -961,57 +1004,125 @@ export function AgentsSection(): React.JSX.Element {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                            {zh ? '缺省模型' : 'Default Model'}
-                          </label>
-                          {(() => {
-                            const knownModels = modelsByAgent[id] ?? [];
-                            const isKnown =
-                              !draft.defaultModel ||
-                              knownModels.some((m) => m.id === draft.defaultModel);
-                            const selectValue = draft.customModelMode || !isKnown
-                              ? CUSTOM_MODEL_SENTINEL
-                              : draft.defaultModel;
-                            const modelOptions = [
-                              {
-                                value: '',
-                                label: zh ? '跟随 CLI 默认' : 'Follow CLI Default',
-                              },
-                              ...knownModels.map((m) => ({
-                                value: m.id,
-                                label: m.label,
-                                description: m.label !== m.id ? m.id : undefined,
-                              })),
-                              {
-                                value: CUSTOM_MODEL_SENTINEL,
-                                label: zh ? '自定义模型 ID…' : 'Custom Model ID…',
-                              },
-                            ];
-                            return (
+                      {(() => {
+                        const knownModels = modelsByAgent[id] ?? [];
+                        const matched = draft.customModelMode
+                          ? null
+                          : matchModelOption(knownModels, draft.defaultModel);
+                        const isCustom =
+                          draft.customModelMode || (Boolean(draft.defaultModel) && !matched);
+                        const selectModelValue = isCustom
+                          ? CUSTOM_MODEL_SENTINEL
+                          : matched
+                            ? matched.option.id
+                            : '';
+                        const modelOptions = [
+                          {
+                            value: '',
+                            label: zh ? '跟随 CLI 默认' : 'Follow CLI Default',
+                          },
+                          ...knownModels.map((m) => ({
+                            value: m.id,
+                            label: m.label,
+                            description: m.label !== m.id ? m.id : undefined,
+                          })),
+                          {
+                            value: CUSTOM_MODEL_SENTINEL,
+                            label: zh ? '自定义模型 ID…' : 'Custom Model ID…',
+                          },
+                        ];
+
+                        const activeVariants = matched?.option.effortVariants;
+                        const variantEfforts = activeVariants
+                          ? (Object.keys(activeVariants) as AgentCliReasoningEffort[])
+                          : [];
+                        const isFixedModel =
+                          id === 'antigravity' && Boolean(matched) && !activeVariants;
+                        const customEmbeddedEffort =
+                          id === 'antigravity' && isCustom
+                            ? extractModelIdEffortSuffix(draft.defaultModel)
+                            : null;
+
+                        return (
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                                {zh ? '缺省模型' : 'Default Model'}
+                              </label>
                               <div className="space-y-1.5">
                                 <SelectMenu
-                                  value={selectValue}
+                                  value={selectModelValue}
                                   onChange={(val) => {
                                     if (val === CUSTOM_MODEL_SENTINEL) {
                                       setDraft({ ...draft, customModelMode: true });
                                       return;
                                     }
+                                    const bridge = window.airDirector;
+                                    if (!val) {
+                                      setDraft({
+                                        ...draft,
+                                        defaultModel: '',
+                                        customModelMode: false,
+                                      });
+                                      if (bridge) {
+                                        void bridge
+                                          .setAgentCliSettings({
+                                            agents: { [id]: { defaultModel: '' } },
+                                          })
+                                          .then((updated) => setSettings(updated));
+                                      }
+                                      return;
+                                    }
+
+                                    const chosen = knownModels.find((m) => m.id === val);
+                                    if (chosen?.effortVariants) {
+                                      const preferred =
+                                        matched?.variantEffort ??
+                                        (draft.reasoningEffort || null);
+                                      const picked = pickEffortVariant(
+                                        chosen.effortVariants,
+                                        preferred
+                                      );
+                                      const resolvedModelId = picked?.modelId ?? val;
+                                      setDraft({
+                                        ...draft,
+                                        defaultModel: resolvedModelId,
+                                        reasoningEffort: '',
+                                        customModelMode: false,
+                                      });
+                                      if (bridge) {
+                                        void bridge
+                                          .setAgentCliSettings({
+                                            agents: {
+                                              [id]: {
+                                                defaultModel: resolvedModelId,
+                                                reasoningEffort: '',
+                                              },
+                                            },
+                                          })
+                                          .then((updated) => setSettings(updated));
+                                      }
+                                      return;
+                                    }
+
+                                    const clearEffort = id === 'antigravity';
                                     setDraft({
                                       ...draft,
                                       defaultModel: val,
+                                      ...(clearEffort ? { reasoningEffort: '' } : {}),
                                       customModelMode: false,
                                     });
-                                    const bridge = window.airDirector;
                                     if (bridge) {
                                       void bridge
                                         .setAgentCliSettings({
-                                          agents: { [id]: { defaultModel: val } },
+                                          agents: {
+                                            [id]: {
+                                              defaultModel: val,
+                                              ...(clearEffort ? { reasoningEffort: '' } : {}),
+                                            },
+                                          },
                                         })
-                                        .then((updated) => {
-                                          setSettings(updated);
-                                        });
+                                        .then((updated) => setSettings(updated));
                                     }
                                   }}
                                   ariaLabel={zh ? '缺省模型' : 'Default Model'}
@@ -1019,7 +1130,7 @@ export function AgentsSection(): React.JSX.Element {
                                   options={modelOptions}
                                   triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#181d27] px-2.5 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
                                 />
-                                {(draft.customModelMode || !isKnown) && (
+                                {isCustom && (
                                   <input
                                     type="text"
                                     value={draft.defaultModel}
@@ -1041,40 +1152,91 @@ export function AgentsSection(): React.JSX.Element {
                                   />
                                 )}
                               </div>
-                            );
-                          })()}
-                        </div>
+                            </div>
 
-                        <div>
-                          <label className="mb-1 block text-[11px] font-medium text-slate-300">
-                            {zh ? '思考级别' : 'Thinking / Reasoning Effort'}
-                          </label>
-                          <SelectMenu
-                            value={draft.reasoningEffort}
-                            onChange={(val) => {
-                              const nextEffort = val as AgentCliReasoningEffort;
-                              setDraft({ ...draft, reasoningEffort: nextEffort });
-                              const bridge = window.airDirector;
-                              if (bridge) {
-                                void bridge
-                                  .setAgentCliSettings({
-                                    agents: { [id]: { reasoningEffort: nextEffort } },
-                                  })
-                                  .then((updated) => {
-                                    setSettings(updated);
-                                  });
-                              }
-                            }}
-                            ariaLabel={zh ? '思考级别' : 'Thinking Effort'}
-                            minMenuWidth={200}
-                            options={AGENT_CLI_REASONING_EFFORTS[id].map((effort) => ({
-                              value: effort,
-                              label: getReasoningEffortLabel(effort, zh),
-                            }))}
-                            triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#181d27] px-2.5 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
-                          />
-                        </div>
-                      </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                                {zh ? '思考级别' : 'Thinking / Reasoning Effort'}
+                              </label>
+                              {activeVariants && variantEfforts.length > 0 ? (
+                                <SelectMenu
+                                  value={
+                                    matched?.variantEffort ??
+                                    pickEffortVariant(activeVariants)?.effort ??
+                                    ''
+                                  }
+                                  onChange={(val) => {
+                                    const nextEffort = val as AgentCliReasoningEffort;
+                                    const nextModelId = activeVariants[nextEffort];
+                                    if (!nextModelId) return;
+                                    setDraft({
+                                      ...draft,
+                                      defaultModel: nextModelId,
+                                      reasoningEffort: '',
+                                    });
+                                    const bridge = window.airDirector;
+                                    if (bridge) {
+                                      void bridge
+                                        .setAgentCliSettings({
+                                          agents: {
+                                            [id]: {
+                                              defaultModel: nextModelId,
+                                              reasoningEffort: '',
+                                            },
+                                          },
+                                        })
+                                        .then((updated) => setSettings(updated));
+                                    }
+                                  }}
+                                  ariaLabel={zh ? '思考级别' : 'Thinking Effort'}
+                                  minMenuWidth={200}
+                                  options={variantEfforts.map((effort) => ({
+                                    value: effort,
+                                    label: getReasoningEffortLabel(effort, zh),
+                                    description: activeVariants[effort],
+                                  }))}
+                                  triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#181d27] px-2.5 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                                />
+                              ) : isFixedModel ? (
+                                <div className="flex h-[30px] items-center rounded-lg border border-white/10 bg-[#181d27]/50 px-2.5 text-xs text-slate-400">
+                                  {zh ? '该模型不区分思考级别' : 'Fixed by selected model'}
+                                </div>
+                              ) : customEmbeddedEffort ? (
+                                <div className="flex h-[30px] items-center rounded-lg border border-white/10 bg-[#181d27]/50 px-2.5 text-xs text-slate-400">
+                                  {zh
+                                    ? `已由模型 ID 指定 (${customEmbeddedEffort})`
+                                    : `Embedded in model ID (${customEmbeddedEffort})`}
+                                </div>
+                              ) : (
+                                <SelectMenu
+                                  value={draft.reasoningEffort}
+                                  onChange={(val) => {
+                                    const nextEffort = val as AgentCliReasoningEffort;
+                                    setDraft({ ...draft, reasoningEffort: nextEffort });
+                                    const bridge = window.airDirector;
+                                    if (bridge) {
+                                      void bridge
+                                        .setAgentCliSettings({
+                                          agents: { [id]: { reasoningEffort: nextEffort } },
+                                        })
+                                        .then((updated) => {
+                                          setSettings(updated);
+                                        });
+                                    }
+                                  }}
+                                  ariaLabel={zh ? '思考级别' : 'Thinking Effort'}
+                                  minMenuWidth={200}
+                                  options={AGENT_CLI_REASONING_EFFORTS[id].map((effort) => ({
+                                    value: effort,
+                                    label: getReasoningEffortLabel(effort, zh),
+                                  }))}
+                                  triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#181d27] px-2.5 py-1.5 text-xs text-slate-100 hover:border-white/20 focus:border-blue-500"
+                                />
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <div className="text-[10px] text-slate-400">
                         {getModelRuntimeHint(id, zh)}

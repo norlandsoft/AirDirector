@@ -489,6 +489,19 @@ export type AgentCliReasoningEffort = z.infer<typeof AgentCliReasoningEffortSche
 export interface AgentCliModelOption {
   id: string;
   label: string;
+  /**
+   * When a CLI exposes thinking/effort levels as separate model IDs
+   * (e.g. `gemini-4-neon-medium`), maps each effort level to its exact CLI model ID.
+   */
+  effortVariants?: Partial<Record<AgentCliReasoningEffort, string>>;
+}
+
+const MODEL_EFFORT_SUFFIX_RE = /-(none|minimal|low|medium|high|xhigh|max)$/i;
+
+export function extractModelIdEffortSuffix(modelId: string): AgentCliReasoningEffort | null {
+  const match = modelId.trim().match(MODEL_EFFORT_SUFFIX_RE);
+  if (!match) return null;
+  return match[1].toLowerCase() as AgentCliReasoningEffort;
 }
 
 export interface AgentCliModelsResult {

@@ -5,12 +5,14 @@ import path from 'node:path';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   PRESET_AGENT_CLI_MODELS,
+  extractModelIdEffortSuffix,
   type AgentCliInstallResult,
   type AgentCliModelOption,
   type AgentCliModelsResult,
   type AgentCliProbeResult,
   type AgentCliProfile,
   type AgentCliProvider,
+  type AgentCliReasoningEffort,
   type AgentCliRunResult,
 } from '@airdirector/shared';
 
@@ -287,10 +289,22 @@ export function buildDshRuntimePatchYaml(
   return lines.join('\n');
 }
 
+const CANONICAL_EFFORT_ORDER: readonly AgentCliReasoningEffort[] = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+];
+
+const LABEL_EFFORT_SUFFIX_RE = /\s*\((none|minimal|low|medium|high|xhigh|max)\)\s*$/i;
+
 export function parseAgyModelsOutput(raw: string): AgentCliModelOption[] {
   const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '');
-  const seen = new Set<string>();
-  const models: AgentCliModelOption[] = [];
+  const seenIds = new Set<string>();
+  const rawEntries: Array<{ id: string; label: string }> = [];
 
   for (const rawLine of raw.split('\n')) {
     // Strip terminal spinner segments separated by carriage returns
@@ -305,12 +319,70 @@ export function parseAgyModelsOutput(raw: string): AgentCliModelOption[] {
     if (!match) continue;
     const id = match[1].trim();
     const label = match[2].trim();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    models.push({ id, label: label || id });
+    if (!id || seenIds.has(id)) continue;
+    seenIds.add(id);
+    rawEntries.push({ id, label: label || id });
   }
 
-  return models;
+  // Group effort-suffixed variants (e.g. `gemini-4-neon-high` / `Gemini Neon (High)`)
+  // into a single base model option with `effortVariants`, avoiding duplication with the
+  // thinking-effort selector in Settings.
+  const groupedOrder: string[] = [];
+  const groupedMap = new Map<
+    string,
+    {
+      id: string;
+      label: string;
+      effortVariants?: Partial<Record<AgentCliReasoningEffort, string>>;
+    }
+  >();
+
+  for (const entry of rawEntries) {
+    const idEffort = extractModelIdEffortSuffix(entry.id);
+    const labelMatch = entry.label.match(LABEL_EFFORT_SUFFIX_RE);
+    const labelEffort = labelMatch
+      ? (labelMatch[1].toLowerCase() as AgentCliReasoningEffort)
+      : null;
+
+    if (idEffort && labelEffort && idEffort === labelEffort) {
+      const baseId = entry.id.slice(0, -(idEffort.length + 1));
+      const baseLabel = entry.label.replace(LABEL_EFFORT_SUFFIX_RE, '').trim() || baseId;
+      let group = groupedMap.get(baseId);
+      if (!group) {
+        group = { id: baseId, label: baseLabel, effortVariants: {} };
+        groupedMap.set(baseId, group);
+        groupedOrder.push(baseId);
+      }
+      if (!group.effortVariants) {
+        group.effortVariants = {};
+      }
+      group.effortVariants[idEffort] = entry.id;
+    } else {
+      if (!groupedMap.has(entry.id)) {
+        groupedMap.set(entry.id, { id: entry.id, label: entry.label });
+        groupedOrder.push(entry.id);
+      }
+    }
+  }
+
+  return groupedOrder.map((key) => {
+    const item = groupedMap.get(key)!;
+    if (!item.effortVariants) {
+      return { id: item.id, label: item.label };
+    }
+    const orderedVariants: Partial<Record<AgentCliReasoningEffort, string>> = {};
+    for (const effort of CANONICAL_EFFORT_ORDER) {
+      const variantId = item.effortVariants[effort];
+      if (variantId) {
+        orderedVariants[effort] = variantId;
+      }
+    }
+    return {
+      id: item.id,
+      label: item.label,
+      effortVariants: orderedVariants,
+    };
+  });
 }
 
 export function buildCliInvocation(
@@ -327,7 +399,10 @@ export function buildCliInvocation(
     if (defaultModel && !hasCliFlag(baseArgs, ['--model', '-m'])) {
       injected.push('--model', defaultModel);
     }
-    if (effort && !hasCliFlag(baseArgs, ['--effort'])) {
+    // Avoid passing a duplicate/conflicting --effort when the chosen model ID
+    // already encodes an effort suffix (e.g. `gemini-4-neon-medium`).
+    const modelEncodesEffort = Boolean(defaultModel && extractModelIdEffortSuffix(defaultModel));
+    if (effort && !modelEncodesEffort && !hasCliFlag(baseArgs, ['--effort'])) {
       const normalized = effort === 'minimal' ? 'low' : effort;
       injected.push('--effort', normalized);
     }

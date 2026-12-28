@@ -44,7 +44,8 @@ describe('AgentCliRunner', () => {
   });
 
   it('injects defaultModel and reasoningEffort flags without overriding explicit user args', () => {
-    const agyInv = buildCliInvocation(
+    // Effort-suffixed model ID should NOT duplicate --effort
+    const agyTieredInv = buildCliInvocation(
       {
         id: 'antigravity',
         name: 'Antigravity',
@@ -54,17 +55,55 @@ describe('AgentCliRunner', () => {
         promptMode: 'arg',
         authMode: 'oauth_login',
         authEnvVar: 'GEMINI_API_KEY',
-        defaultModel: 'gemini-4-neon-high',
+        defaultModel: 'gemini-4-neon-medium',
         reasoningEffort: 'xhigh',
         timeoutSec: 60,
       },
       'review script'
     );
-    assert.deepEqual(agyInv.args, [
+    assert.deepEqual(agyTieredInv.args, ['--model', 'gemini-4-neon-medium', '-p', 'review script']);
+
+    // Effort without model (follow CLI default model) passes --effort
+    const agyEffortOnlyInv = buildCliInvocation(
+      {
+        id: 'antigravity',
+        name: 'Antigravity',
+        enabled: true,
+        executable: 'agy',
+        args: ['-p', '{{prompt}}'],
+        promptMode: 'arg',
+        authMode: 'oauth_login',
+        authEnvVar: 'GEMINI_API_KEY',
+        defaultModel: '',
+        reasoningEffort: 'xhigh',
+        timeoutSec: 60,
+      },
+      'review script'
+    );
+    assert.deepEqual(agyEffortOnlyInv.args, ['--effort', 'xhigh', '-p', 'review script']);
+
+    // Custom non-suffixed model + effort passes both
+    const agyCustomInv = buildCliInvocation(
+      {
+        id: 'antigravity',
+        name: 'Antigravity',
+        enabled: true,
+        executable: 'agy',
+        args: ['-p', '{{prompt}}'],
+        promptMode: 'arg',
+        authMode: 'oauth_login',
+        authEnvVar: 'GEMINI_API_KEY',
+        defaultModel: 'gemini-2.5-pro',
+        reasoningEffort: 'high',
+        timeoutSec: 60,
+      },
+      'review script'
+    );
+    assert.deepEqual(agyCustomInv.args, [
       '--model',
-      'gemini-4-neon-high',
+      'gemini-2.5-pro',
       '--effort',
-      'xhigh',
+      'high',
       '-p',
       'review script',
     ]);
@@ -79,7 +118,7 @@ describe('AgentCliRunner', () => {
         promptMode: 'arg',
         authMode: 'oauth_login',
         authEnvVar: 'GEMINI_API_KEY',
-        defaultModel: 'gemini-4-neon-high',
+        defaultModel: 'gemini-2.5-pro',
         reasoningEffort: 'high',
         timeoutSec: 60,
       },
@@ -154,12 +193,33 @@ describe('AgentCliRunner', () => {
 
     const parsed = parseAgyModelsOutput(
       '\r⠋ Fetching available models...\rgemini-4-neon-high            Gemini Neon (High)\n' +
+        'gemini-4-neon-low\tGemini Neon (Low)\n' +
+        'gemini-4-neon-medium\tGemini Neon (Medium)\n' +
+        'gemini-pro-orchestrator-neon\tOrchestrator (Neon)\n' +
         'claude-sonnet-5-5-high\tClaude Sonnet 5.5 (High)\n' +
         'gemini-4-neon-high            Duplicate Ignored\n'
     );
     assert.deepEqual(parsed, [
-      { id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' },
-      { id: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)' },
+      {
+        id: 'gemini-4-neon',
+        label: 'Gemini Neon',
+        effortVariants: {
+          low: 'gemini-4-neon-low',
+          medium: 'gemini-4-neon-medium',
+          high: 'gemini-4-neon-high',
+        },
+      },
+      {
+        id: 'gemini-pro-orchestrator-neon',
+        label: 'Orchestrator (Neon)',
+      },
+      {
+        id: 'claude-sonnet-5-5',
+        label: 'Claude Sonnet 5.5',
+        effortVariants: {
+          high: 'claude-sonnet-5-5-high',
+        },
+      },
     ]);
   });
 

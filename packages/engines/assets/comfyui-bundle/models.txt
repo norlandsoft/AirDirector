@@ -7,8 +7,6 @@ loras/krea2_film.safetensors|HuggingbaseHuggingbase/FlixTest|Lora-Fetch/krea2_fi
 diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3-Image|diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors|20.98GB
 vae/minimax_h3_image_vae_fp16.safetensors|Comfy-Org/MiniMax-H3-Image|vae/minimax_h3_image_vae_fp16.safetensors|1.17GB
 vae/minimax_h3_video_vae_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|vae/minimax_h3_video_vae_int8_convrot.safetensors|2.81GB
-# Tela 高保真 FP16 Video VAE 解码器（存在时自动启用 --quant vae-video-dec=fp16，提升肤色色阶与细发丝质感）
-vae/minimax_h3_video_vae_fp16.safetensors|Comfy-Org/MiniMax-H3|vae/minimax_h3_video_vae_fp16.safetensors|5.21GB
 vae/minimax_h3_audio_vae_fp32.safetensors|Comfy-Org/MiniMax-H3|vae/minimax_h3_audio_vae_fp32.safetensors|0.61GB
 text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors|Comfy-Org/MiniMax-H3|text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors|15.69GB
 latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors|LBH-123-AI/Minimax_h3_latent_Upscaler|minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors|0.69GB

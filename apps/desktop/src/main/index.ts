@@ -2723,12 +2723,7 @@ function registerIpcHandlers(): void {
                 });
               }
 
-              const qualityLabel =
-                telaQuality === 'draft'
-                  ? '极速'
-                  : telaQuality === 'cinema'
-                    ? 'Cinema'
-                    : '1080p';
+              const qualityLabel = telaQuality === 'draft' ? '极速' : '1080p';
 
               emitShootProgress({
                 jobId,
@@ -2793,18 +2788,11 @@ function registerIpcHandlers(): void {
                 muxing: '封装 1080p MP4',
               };
 
-              const telaTimeoutMs =
-                telaQuality === 'draft'
-                  ? 600_000
-                  : telaQuality === 'cinema'
-                    ? 2_400_000
-                    : 1_200_000;
-
               let completedJob: Awaited<ReturnType<typeof telaAdapter.waitForVideo>>;
               try {
                 completedJob = await telaAdapter.waitForVideo(submitted.id, {
                   pollIntervalMs: 1000,
-                  timeoutMs: telaTimeoutMs,
+                  timeoutMs: 900_000,
                   useSse: true,
                   fetchPreviews: true,
                   signal: controller.signal,

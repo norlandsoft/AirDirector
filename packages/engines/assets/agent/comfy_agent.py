@@ -56,7 +56,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/1.6.0"
+AGENT_VERSION = "airdirector-agent/1.6.1"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -1563,13 +1563,7 @@ class TelaManager:
         if chosen_ckpt:
             argv += ["--checkpoint", chosen_ckpt]
 
-        vae_dir = os.path.join(models_dir, "vae")
-        vae_dec_quant = (
-            "fp16"
-            if os.path.isfile(os.path.join(vae_dir, "minimax_h3_video_vae_fp16.safetensors"))
-            else "int8"
-        )
-        argv += ["--quant", "dit=int8", "--quant", f"vae-video-dec={vae_dec_quant}"]
+        argv += ["--quant", "dit=int8", "--quant", "vae-video-dec=int8"]
         if os.path.isfile(os.path.join(te_dir, "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors")):
             argv += ["--quant", "text=nvfp4a8"]
         elif os.path.isfile(os.path.join(te_dir, "qwen3vl_32b_minimax_h3_int4.safetensors")):
@@ -1583,13 +1577,7 @@ class TelaManager:
         if 10 <= self.cfg.tela_gpu_limit < 100:
             argv += ["--gpu-limit", str(self.cfg.tela_gpu_limit)]
         argv += list(self.cfg.tela_extra_args)
-        return {
-            "argv": argv,
-            "env": env,
-            "modelsDir": models_dir,
-            "workDir": work_dir,
-            "vaeVideoDecQuant": vae_dec_quant,
-        }
+        return {"argv": argv, "env": env, "modelsDir": models_dir, "workDir": work_dir}
 
     def _watch_exit(self, proc) -> None:
         code = proc.wait()

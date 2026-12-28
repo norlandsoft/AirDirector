@@ -207,8 +207,8 @@ export const ShotReferenceAssetSchema = z.object({
 export type ShotReferenceAsset = z.infer<typeof ShotReferenceAssetSchema>;
 
 export const TelaQualityPresetSchema = z.preprocess(
-  (val) => (val === 'standard' || val === 'master' ? '1080p' : val),
-  z.enum(['draft', '1080p', 'cinema'])
+  (val) => (val === 'standard' || val === 'master' || val === 'cinema' ? '1080p' : val),
+  z.enum(['draft', '1080p'])
 );
 export type TelaQualityPreset = z.infer<typeof TelaQualityPresetSchema>;
 

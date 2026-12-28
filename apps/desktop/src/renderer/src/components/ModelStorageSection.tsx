@@ -234,7 +234,7 @@ export function ModelStorageSection(): React.JSX.Element {
       {/* Top Toolbar: Workstation Selector + Refresh + Summary */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="w-64 max-w-full">
+          <div className="w-[420px] max-w-full min-w-0">
             <SelectMenu
               value={selectedWsId}
               onChange={setSelectedWsId}
@@ -251,7 +251,7 @@ export function ModelStorageSection(): React.JSX.Element {
             type="button"
             disabled={loading || !selectedWsId}
             onClick={() => void loadModels(selectedWsId)}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-[#242a38] disabled:opacity-50"
+            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-[#242a38] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{zh ? '刷新' : 'Refresh'}</span>

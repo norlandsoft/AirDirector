@@ -3263,7 +3263,7 @@ function registerIpcHandlers(): void {
       const sheetNamePattern = /三区4k定妆卡|三区定妆母版|定妆母版|portrait_3zone_4k|3zone_4k/i;
       const knownAssetsForSheetDetect = [
         ...(activeProjectDb ? queryProjectAssets(activeProjectDb, getLibraryDb()).assets : []),
-        ...queryGlobalAssets(getLibraryDb(), {}),
+        ...queryGlobalAssets(getLibraryDb(), {}).assets,
       ];
       for (let i = 0; i < input.references.length; i++) {
         const ref = input.references[i];

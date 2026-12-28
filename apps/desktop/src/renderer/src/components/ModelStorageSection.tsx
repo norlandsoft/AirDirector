@@ -4,6 +4,8 @@ import {
   ArrowDownWideNarrow,
   ArrowUpAZ,
   Check,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   Database,
   FileBox,
@@ -26,8 +28,14 @@ import type {
 import { useAppStore } from '../stores/useAppStore';
 import { FloatingToast, type FloatingToastMessage } from './FloatingToast';
 import { SelectMenu } from './SelectMenu';
+import { Tree, type TreeNode } from './Tree';
 
 type SortMode = 'size' | 'name';
+
+interface FolderTreeMeta {
+  count: number;
+  bytes: number;
+}
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -53,6 +61,9 @@ export function ModelStorageSection(): React.JSX.Element {
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [confirmDeletePath, setConfirmDeletePath] = useState<string | null>(null);
   const [deletingPath, setDeletingPath] = useState<string | null>(null);
+  const [confirmDeleteFolder, setConfirmDeleteFolder] = useState<string | null>(null);
+  const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [toast, setToast] = useState<FloatingToastMessage | null>(null);
 
   const loadWorkstations = useCallback(async () => {
@@ -88,6 +99,7 @@ export function ModelStorageSection(): React.JSX.Element {
       }
       setLoading(true);
       setConfirmDeletePath(null);
+      setConfirmDeleteFolder(null);
       try {
         const res = await bridge.listWorkstationModels(wsId);
         setData(res);
@@ -107,6 +119,7 @@ export function ModelStorageSection(): React.JSX.Element {
   useEffect(() => {
     if (selectedWsId) {
       setSelectedFolder('__all__');
+      setCollapsedFolders(new Set());
       void loadModels(selectedWsId);
     } else {
       setData(null);
@@ -144,6 +157,86 @@ export function ModelStorageSection(): React.JSX.Element {
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [data]);
+
+  const { folderTree, expandableFolderIds } = useMemo(() => {
+    const nodeMap = new Map<string, TreeNode<FolderTreeMeta>>();
+    const roots: TreeNode<FolderTreeMeta>[] = [];
+
+    const ensureNode = (fullPath: string): TreeNode<FolderTreeMeta> => {
+      const existing = nodeMap.get(fullPath);
+      if (existing) return existing;
+
+      const segments = fullPath.split('/');
+      const label = segments[segments.length - 1] ?? fullPath;
+      const stat = folderStats.get(fullPath) ?? { count: 0, bytes: 0 };
+      const node: TreeNode<FolderTreeMeta> = {
+        id: fullPath,
+        label,
+        title: fullPath,
+        children: [],
+        data: stat,
+      };
+      nodeMap.set(fullPath, node);
+
+      if (segments.length > 1) {
+        const parentPath = segments.slice(0, -1).join('/');
+        const parent = ensureNode(parentPath);
+        parent.children!.push(node);
+      } else {
+        roots.push(node);
+      }
+      return node;
+    };
+
+    for (const folder of sortedFolders) {
+      ensureNode(folder);
+    }
+
+    const expandable: string[] = [];
+    const sortRecursive = (list: TreeNode<FolderTreeMeta>[]): void => {
+      list.sort((a, b) => a.label.localeCompare(b.label));
+      for (const node of list) {
+        if (node.children && node.children.length > 0) {
+          expandable.push(node.id);
+          sortRecursive(node.children);
+        }
+      }
+    };
+    sortRecursive(roots);
+
+    return { folderTree: roots, expandableFolderIds: expandable };
+  }, [sortedFolders, folderStats]);
+
+  const expandedFolders = useMemo(() => {
+    const set = new Set<string>();
+    for (const id of expandableFolderIds) {
+      if (!collapsedFolders.has(id)) set.add(id);
+    }
+    return set;
+  }, [expandableFolderIds, collapsedFolders]);
+
+  const allFoldersExpanded =
+    expandableFolderIds.length > 0 && expandableFolderIds.every((id) => !collapsedFolders.has(id));
+
+  const toggleFolderExpand = useCallback((folderId: string) => {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) {
+        next.delete(folderId);
+      } else {
+        next.add(folderId);
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleExpandAllFolders = useCallback(() => {
+    if (allFoldersExpanded) {
+      setCollapsedFolders(new Set(expandableFolderIds));
+    } else {
+      setCollapsedFolders(new Set());
+    }
+  }, [allFoldersExpanded, expandableFolderIds]);
 
   const visibleItems = useMemo<RemoteModelFile[]>(() => {
     if (!data) return [];
@@ -199,6 +292,32 @@ export function ModelStorageSection(): React.JSX.Element {
       setToast({ tone: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setDeletingPath(null);
+    }
+  };
+
+  const handleDeleteFolder = async (folderPath: string): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !selectedWsId) return;
+    setDeletingFolder(folderPath);
+    try {
+      const res = await bridge.deleteWorkstationModel(selectedWsId, folderPath);
+      if (!res.ok) {
+        setToast({ tone: 'err', text: res.message });
+      } else {
+        setToast({
+          tone: 'ok',
+          text: zh ? `已删除空文件夹：${folderPath}` : `Deleted empty folder: ${folderPath}`,
+        });
+        setConfirmDeleteFolder(null);
+        setSelectedFolder((prev) =>
+          prev === folderPath || prev.startsWith(`${folderPath}/`) ? '__all__' : prev
+        );
+        await loadModels(selectedWsId);
+      }
+    } catch (err) {
+      setToast({ tone: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setDeletingFolder(null);
     }
   };
 
@@ -364,7 +483,7 @@ export function ModelStorageSection(): React.JSX.Element {
         </div>
       ) : data ? (
         <div
-          className="grid min-h-[340px] flex-1 grid-cols-1 overflow-hidden rounded-xl border lg:grid-cols-[235px_1fr]"
+          className="grid min-h-[340px] flex-1 grid-cols-1 overflow-hidden rounded-xl border lg:grid-cols-[268px_1fr]"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           {/* Left: Directory Tree */}
@@ -377,7 +496,31 @@ export function ModelStorageSection(): React.JSX.Element {
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <span>{zh ? '模型目录结构' : 'DIRECTORIES'}</span>
-              <span className="mono">{sortedFolders.length}</span>
+              <div className="flex items-center gap-1.5">
+                {expandableFolderIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleExpandAllFolders}
+                    title={
+                      allFoldersExpanded
+                        ? zh
+                          ? '全部折叠'
+                          : 'Collapse all'
+                        : zh
+                          ? '全部展开'
+                          : 'Expand all'
+                    }
+                    className="rounded p-0.5 text-slate-400 transition hover:bg-white/10 hover:text-slate-200"
+                  >
+                    {allFoldersExpanded ? (
+                      <ChevronsDownUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronsUpDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
+                <span className="mono">{sortedFolders.length}</span>
+              </div>
             </div>
             <div className="max-h-[380px] flex-1 space-y-0.5 overflow-y-auto p-2">
               <button
@@ -396,40 +539,80 @@ export function ModelStorageSection(): React.JSX.Element {
                 <span className="mono shrink-0 text-[10px] opacity-75">{data.items.length}</span>
               </button>
 
-              {sortedFolders.map((folder) => {
-                const depth = folder.split('/').length - 1;
-                const label = folder.split('/').pop() ?? folder;
-                const stat = folderStats.get(folder) ?? { count: 0, bytes: 0 };
-                const active = selectedFolder === folder;
-                return (
-                  <button
-                    key={folder}
-                    type="button"
-                    title={folder}
-                    onClick={() => setSelectedFolder(folder)}
-                    style={{ paddingLeft: `${8 + depth * 12}px` }}
-                    className={`flex w-full items-center justify-between gap-1.5 rounded-lg py-1.5 pr-2 text-left text-xs transition ${
-                      active
-                        ? 'border border-blue-500/35 bg-blue-500/15 font-medium text-blue-300'
-                        : stat.count === 0
-                          ? 'border border-transparent text-slate-500 hover:bg-white/5'
-                          : 'border border-transparent text-slate-300 hover:bg-white/5'
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      {active ? (
-                        <FolderOpen className="h-3.5 w-3.5 shrink-0" />
-                      ) : (
-                        <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+              <Tree<FolderTreeMeta>
+                nodes={folderTree}
+                selectedId={selectedFolder === '__all__' ? undefined : selectedFolder}
+                expandedIds={expandedFolders}
+                onSelect={(node) => setSelectedFolder(node.id)}
+                onToggleExpand={toggleFolderExpand}
+                getRowClassName={(node, state) => {
+                  const count = node.data?.count ?? 0;
+                  if (state.selected) {
+                    return 'border border-blue-500/35 bg-blue-500/15 font-medium text-blue-300';
+                  }
+                  if (count === 0) {
+                    return 'border border-transparent text-slate-500 hover:bg-white/5';
+                  }
+                  return 'border border-transparent text-slate-300 hover:bg-white/5';
+                }}
+                renderIcon={(_node, state) =>
+                  state.selected || state.expanded ? (
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                  )
+                }
+                renderLabel={(node) => (
+                  <span className="mono block truncate text-[11px]">{node.label}</span>
+                )}
+                renderActions={(node, state) => {
+                  const count = node.data?.count ?? 0;
+                  const canDelete = count === 0 && !state.hasChildren;
+                  const isConfirming = confirmDeleteFolder === node.id;
+                  const isDeleting = deletingFolder === node.id;
+
+                  if (isConfirming) {
+                    return (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => void handleDeleteFolder(node.id)}
+                          className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-rose-500 disabled:opacity-50"
+                        >
+                          {isDeleting ? '…' : zh ? '确认' : 'OK'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => setConfirmDeleteFolder(null)}
+                          className="rounded border border-white/10 px-1 py-0.5 text-[10px] text-slate-300 hover:bg-white/5"
+                        >
+                          {zh ? '取消' : 'No'}
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteFolder(node.id)}
+                          title={zh ? '删除空文件夹' : 'Delete empty folder'}
+                          className="rounded p-0.5 text-slate-500 opacity-50 transition hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
                       )}
-                      <span className="mono truncate text-[11px]">{label}</span>
-                    </span>
-                    <span className="mono shrink-0 text-[10px] opacity-75">
-                      {stat.count > 0 ? `${stat.count}` : '0'}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span className="mono shrink-0 text-[10px] opacity-75">
+                        {count > 0 ? `${count}` : '0'}
+                      </span>
+                    </>
+                  );
+                }}
+              />
             </div>
           </div>
 

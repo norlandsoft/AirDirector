@@ -31,6 +31,7 @@ comfy_agent.py —— AirFactory 执行面 ComfyUI Agent（单文件 · 纯标�
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import hmac
 import http.client
@@ -56,7 +57,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/1.7.0"
+AGENT_VERSION = "airdirector-agent/1.7.1"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -2268,25 +2269,37 @@ def list_models(cfg: Config) -> dict:
 
 
 def delete_model(cfg: Config, rt: RuntimeState, rel_path: str) -> dict:
-    """删除 models/ 内单个模型文件；relPath 相对 models 目录（对齐契约与平台 DTO）。"""
+    """删除 models/ 内单个模型文件或空文件夹；relPath 相对 models 目录（对齐契约与平台 DTO）。"""
     norm = safe_rel(rel_path)
     if not norm:
         raise HttpError(400, "bad_request", "relPath 不能为空")
     models_dir = os.path.realpath(os.path.join(cfg.comfy_dir, "models"))
     if not os.path.isdir(models_dir):
         raise HttpError(404, "not_found", "models 目录不存在")
-    full = os.path.realpath(os.path.join(models_dir, norm))
+    raw_full = os.path.join(models_dir, norm)
+    full = os.path.realpath(raw_full)
     if not (full == models_dir or full.startswith(models_dir + os.sep)):
         raise HttpError(403, "path_denied", "路径超出 models 目录范围")
-    if not os.path.lexists(full):
-        raise HttpError(404, "not_found", f"模型不存在：{rel_path}")
+    if full == models_dir:
+        raise HttpError(400, "bad_request", "不能删除 models 根目录")
+    if not os.path.lexists(raw_full):
+        raise HttpError(404, "not_found", f"目标不存在：{rel_path}")
+    if os.path.isdir(raw_full) and not os.path.islink(raw_full):
+        try:
+            os.rmdir(full)
+        except OSError as exc:
+            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                raise HttpError(400, "dir_not_empty", "只能删除空文件夹（目录内仍有文件或子目录）")
+            raise HttpError(500, "delete_failed", f"删除文件夹失败：{exc}")
+        jlog("info", "空模型目录已删除", path=f"models/{norm}")
+        return {"deleted": True, "path": norm, "kind": "dir"}
     if not os.path.isfile(full):
-        raise HttpError(400, "bad_request", "目标不是文件")
+        raise HttpError(400, "bad_request", "目标不是文件或空文件夹")
     os.remove(full)
     with _sha_lock:
         _sha_cache.clear()
     jlog("info", "模型已删除", path=f"models/{norm}")
-    return {"deleted": True, "path": norm}
+    return {"deleted": True, "path": norm, "kind": "file"}
 
 
 # ---------------------------------------------------------------------------

@@ -327,6 +327,17 @@ def test_models_io(r: Runner) -> None:
     # 模型删除
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "loras/lora-big.bin"})
     r.check("models/delete 删除成功", status == 200 and data.get("deleted") is True, (status, data))
+    # 非空目录拒绝删除（仍含 tiny.txt）
+    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "loras"})
+    r.check("models/delete 非空目录 400", status == 400 and data.get("error", {}).get("code") == "dir_not_empty", (status, data))
+    # 空目录允许删除
+    os.makedirs(os.path.join(r.models_real, "models/empty_dir/nested_empty"), exist_ok=True)
+    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "empty_dir"})
+    r.check("models/delete 含子目录的目录 400", status == 400 and data.get("error", {}).get("code") == "dir_not_empty", (status, data))
+    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "empty_dir/nested_empty"})
+    r.check("models/delete 删除空子目录成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
+    status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "empty_dir"})
+    r.check("models/delete 删除空目录成功", status == 200 and data.get("deleted") is True and data.get("kind") == "dir", (status, data))
     status, data = r.jreq("POST", "/api/models/delete", payload={"relPath": "../etc"})
     r.check("models/delete 恶意路径 400", status == 400, (status, data))
     # IO 视图（input/output 默认目录）

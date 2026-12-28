@@ -1083,7 +1083,7 @@ export class AgentClient {
   }
 
   /**
-   * Deletes a single model file relative to `models/` via `POST /api/models/delete`.
+   * Deletes a single model file or empty folder relative to `models/` via `POST /api/models/delete`.
    */
   async deleteModel(relPath: string): Promise<DeleteRemoteModelResult> {
     const res = await this.request(
@@ -1097,13 +1097,19 @@ export class AgentClient {
     );
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
+      const nestedErr =
+        body.error && typeof body.error === 'object'
+          ? (body.error as Record<string, unknown>).message
+          : undefined;
       return {
         ok: false,
         relPath,
         message:
-          typeof body.message === 'string'
-            ? body.message
-            : `Delete model failed (HTTP ${res.status})`,
+          typeof nestedErr === 'string' && nestedErr
+            ? nestedErr
+            : typeof body.message === 'string' && body.message
+              ? body.message
+              : `Delete model failed (HTTP ${res.status})`,
       };
     }
     return {

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   detectPortraitSheetLayout,
+  extractPortraitSheetLeftZoneForTarget,
   measureStudioSubjectBounds,
   planPortraitSheetExpansion,
   rewriteH3PromptForExpandedSheets,
@@ -425,6 +426,74 @@ describe('4K 3-Zone (4:3:3) Portrait Sheet stitching, alignment, face blur, spli
         torsoRange > 160,
         `Expected Center torso outfit region to remain crisp & unblurred (high luma range), got ${torsoRange}`
       );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('extracts legacy 37.5% (1440x2160) left zone into exact 1536x2160 with studio padding and zero aspect distortion', async () => {
+    // Create a 3840x2160 mock legacy 37.5% sheet with a centered 400x400 dark square inside the 1440x2160 left zone
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-leftpad-test-'));
+    try {
+      const sheetFile = path.join(dir, 'legacy.png');
+      execFileSync('/opt/homebrew/bin/ffmpeg', [
+        '-y',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0xc8c8c8:s=3840x2160',
+        '-vf',
+        'drawbox=x=520:y=880:w=400:h=400:color=0x101010:t=fill,drawbox=x=1440:y=0:w=2400:h=2160:color=0x2060a0:t=fill',
+        '-frames:v',
+        '1',
+        sheetFile,
+      ]);
+      const padded = await extractPortraitSheetLeftZoneForTarget(
+        fs.readFileSync(sheetFile),
+        1536,
+        2160,
+        { layout: 'legacy_375' }
+      );
+      assert.deepEqual(probeSize(padded), { w: 1536, h: 2160 });
+
+      // Write padded output and verify the 400x400 square stayed 1:1 (400px wide, 400px tall) and shifted +48px right
+      const outFile = path.join(dir, 'padded.png');
+      fs.writeFileSync(outFile, padded);
+      const raw = execFileSync('/opt/homebrew/bin/ffmpeg', [
+        '-v',
+        'error',
+        '-i',
+        outFile,
+        '-frames:v',
+        '1',
+        '-f',
+        'rawvideo',
+        '-pix_fmt',
+        'rgb24',
+        '-',
+      ], { maxBuffer: 1536 * 2160 * 3 + 4096 });
+      let minX = 1536;
+      let maxX = -1;
+      let minY = 2160;
+      let maxY = -1;
+      for (let y = 800; y < 1360; y += 2) {
+        for (let x = 400; x < 1136; x += 2) {
+          const idx = (y * 1536 + x) * 3;
+          if (raw[idx] < 50 && raw[idx + 1] < 50 && raw[idx + 2] < 50) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      const boxW = maxX - minX + 1;
+      const boxH = maxY - minY + 1;
+      assert.ok(Math.abs(boxW - 400) <= 4, `Expected unstretched box width ~400, got ${boxW}`);
+      assert.ok(Math.abs(boxH - 400) <= 4, `Expected unstretched box height ~400, got ${boxH}`);
+      assert.ok(Math.abs(minX - (520 + 48)) <= 4, `Expected centered padding +48px (minX ~568), got ${minX}`);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

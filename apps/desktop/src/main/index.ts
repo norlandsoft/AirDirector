@@ -94,6 +94,7 @@ import {
   buildTelaShotVideoRequest,
   computeWorkflowShape,
   detectPortraitSheetLayout,
+  extractPortraitSheetLeftZoneForTarget,
   formatComfyCrashDiagnostic,
   getBundledAgentVersionInfo,
   inspectWorkstationResources,
@@ -3256,7 +3257,14 @@ function registerIpcHandlers(): void {
         data: Buffer;
         sha256: string;
         remotePath?: string | null;
+        isPortraitSheet?: boolean;
+        sheetLayout?: 'v2_433' | 'legacy_375';
       }> = [];
+      const sheetNamePattern = /三区4k定妆卡|三区定妆母版|定妆母版|portrait_3zone_4k|3zone_4k/i;
+      const knownAssetsForSheetDetect = [
+        ...(activeProjectDb ? queryProjectAssets(activeProjectDb, getLibraryDb()).assets : []),
+        ...queryGlobalAssets(getLibraryDb(), {}),
+      ];
       for (let i = 0; i < input.references.length; i++) {
         const ref = input.references[i];
         let absPath: string;
@@ -3284,7 +3292,34 @@ function registerIpcHandlers(): void {
         const fileName = ref.fileName || path.basename(absPath);
         const mimeType = detectMimeType(absPath);
         const sha256 = crypto.createHash('sha256').update(data).digest('hex');
-        refBuffers.push({ fileName, mimeType, data, sha256 });
+
+        const matchedAsset = knownAssetsForSheetDetect.find((a) => a.sha256 === sha256);
+        let isPortraitSheet = false;
+        let sheetLayout: 'v2_433' | 'legacy_375' | undefined;
+        if (matchedAsset?.metadataJson) {
+          try {
+            const meta = JSON.parse(matchedAsset.metadataJson) as Record<string, unknown>;
+            if (meta.sheetType === 'portrait_3zone_4k') {
+              isPortraitSheet = true;
+              sheetLayout = detectPortraitSheetLayout(matchedAsset.metadataJson);
+            }
+          } catch {
+            // ignore
+          }
+        }
+        if (!isPortraitSheet) {
+          const hay = [
+            fileName,
+            ref.kind !== 'local_file' ? ref.relPath : '',
+            matchedAsset?.title ?? '',
+            ...(matchedAsset?.tags ?? []),
+          ].join(' ');
+          if (sheetNamePattern.test(hay)) {
+            isPortraitSheet = true;
+            sheetLayout = detectPortraitSheetLayout(matchedAsset?.metadataJson);
+          }
+        }
+        refBuffers.push({ fileName, mimeType, data, sha256, isPortraitSheet, sheetLayout });
       }
 
       const seed =
@@ -3349,7 +3384,13 @@ function registerIpcHandlers(): void {
           prompt: isPortraitSheetJob ? input.portraitSheetPrompts!.closeup : input.prompt,
           seed,
           aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
-          upscale4k: isPortraitSheetJob ? true : input.upscale4k,
+          upscale4k: isPortraitSheetJob ? false : input.upscale4k,
+          ...(isPortraitSheetJob
+            ? {
+                size: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${Math.ceil(PORTRAIT_SHEET_4K_SPEC.zones.left.height / 32) * 32}`,
+                outputSize: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${PORTRAIT_SHEET_4K_SPEC.zones.left.height}`,
+              }
+            : {}),
           refImages: refBuffers,
           availableModels: telaImgModels,
           steps: effectiveSteps,
@@ -3536,7 +3577,8 @@ function registerIpcHandlers(): void {
                   stageIndex: number;
                   stageLabel: string;
                   aspectRatio: '3:4' | '9:16';
-                  panelUpscale4k: boolean;
+                  panelSize: string;
+                  panelOutputSize: string;
                   promptText: string;
                   negativePrompt: string;
                   panelSeed: number;
@@ -3554,7 +3596,9 @@ function registerIpcHandlers(): void {
                     prompt: panelOpts.promptText,
                     negativePrompt: panelOpts.negativePrompt,
                     aspectRatio: panelOpts.aspectRatio,
-                    upscale4k: panelOpts.panelUpscale4k,
+                    upscale4k: false,
+                    size: panelOpts.panelSize,
+                    outputSize: panelOpts.panelOutputSize,
                     seed: panelOpts.panelSeed,
                     steps: effectiveSteps,
                     refImages: panelOpts.panelRefs.slice(0, 9),
@@ -3611,16 +3655,45 @@ function registerIpcHandlers(): void {
                   }
                 };
 
-                // 1/3: Left Zone (40% · Front Chest-Up Close-Up, 3:4 at native 4K 2496x3328 for supersampled 1536x2160 face fidelity)
+                const { left: leftZoneSpec, center: centerZoneSpec, right: rightZoneSpec } =
+                  PORTRAIT_SHEET_4K_SPEC.zones;
+                const align32 = (n: number): number => Math.ceil(n / 32) * 32;
+
+                // If any user reference is an existing 3-zone casting sheet (e.g. legacy 1440x2160 2:3 left panel),
+                // pre-extract its left close-up zone with aspect-preserving studio padding into exact 1536x2160
+                // for Panel 1 so H3-Image never stretches a 2:3 face horizontally into the 40% zone.
+                // Panel 2 & 3 keep the full original user references so outfit/shoes/accessories stay intact.
+                const panel1Refs = await Promise.all(
+                  refBuffers.map(async (rf, idx) => {
+                    if (!rf.isPortraitSheet || isClaySheetJob) return rf;
+                    try {
+                      const paddedBuf = await extractPortraitSheetLeftZoneForTarget(
+                        rf.data,
+                        leftZoneSpec.width,
+                        leftZoneSpec.height,
+                        { layout: rf.sheetLayout }
+                      );
+                      return await uploadTelaAnchor(
+                        paddedBuf,
+                        `tela_${jobId}_ref${idx + 1}_leftpad.png`
+                      );
+                    } catch {
+                      return rf;
+                    }
+                  })
+                );
+
+                // 1/3: Left Zone (40% · exact 1:1 native 1536x2160 rendered at 1536x2176 -> 1536x2160)
                 const leftCloseup = await runTelaPanel({
                   stageIndex: 1,
-                  stageLabel: isClaySheetJob ? '左区·胸部以上白模特写(4K)' : '左区·正面胸部以上特写(4K)',
+                  stageLabel: isClaySheetJob ? '左区·胸部以上白模特写' : '左区·正面胸部以上特写',
                   aspectRatio: '3:4',
-                  panelUpscale4k: true,
+                  panelSize: `${align32(leftZoneSpec.width)}x${align32(leftZoneSpec.height)}`,
+                  panelOutputSize: `${leftZoneSpec.width}x${leftZoneSpec.height}`,
                   promptText: sheetPrompts.closeup,
                   negativePrompt: sheetPrompts.negativeCloseup ?? sheetPrompts.negative,
                   panelSeed: seed,
-                  panelRefs: refBuffers,
+                  panelRefs: panel1Refs,
                   pctStart: 20,
                   pctEnd: 45,
                 });
@@ -3629,12 +3702,13 @@ function registerIpcHandlers(): void {
                   `tela_${jobId}_anchor_closeup.png`
                 );
 
-                // 2/3: Center Zone (30% · Uniform-Height Full-Body Front, 9:16 2K 1080x1920 locked to <Picture 1>)
+                // 2/3: Center Zone (30% · exact 1:1 native 1152x2160 rendered at 1152x2176 -> 1152x2160 locked to <Picture 1>)
                 const centerFullFront = await runTelaPanel({
                   stageIndex: 2,
                   stageLabel: isClaySheetJob ? '中区·全身正面（去头）白模' : '中区·全身正面照',
                   aspectRatio: '9:16',
-                  panelUpscale4k: false,
+                  panelSize: `${align32(centerZoneSpec.width)}x${align32(centerZoneSpec.height)}`,
+                  panelOutputSize: `${centerZoneSpec.width}x${centerZoneSpec.height}`,
                   promptText: sheetPrompts.fullFront,
                   negativePrompt: sheetPrompts.negativeFullFront ?? sheetPrompts.negative,
                   panelSeed: seed + 1,
@@ -3647,12 +3721,13 @@ function registerIpcHandlers(): void {
                   `tela_${jobId}_anchor_full_front.png`
                 );
 
-                // 3/3: Right Zone (30% · Uniform-Height Full-Body Back, 9:16 2K 1080x1920 locked to <Picture 1> + <Picture 2>)
+                // 3/3: Right Zone (30% · exact 1:1 native 1152x2160 rendered at 1152x2176 -> 1152x2160 locked to <Picture 1> + <Picture 2>)
                 const rightFullBack = await runTelaPanel({
                   stageIndex: 3,
                   stageLabel: isClaySheetJob ? '右区·全身背面白模' : '右区·全身背面照',
                   aspectRatio: '9:16',
-                  panelUpscale4k: false,
+                  panelSize: `${align32(rightZoneSpec.width)}x${align32(rightZoneSpec.height)}`,
+                  panelOutputSize: `${rightZoneSpec.width}x${rightZoneSpec.height}`,
                   promptText: sheetPrompts.fullBack,
                   negativePrompt: sheetPrompts.negativeFullBack ?? sheetPrompts.negative,
                   panelSeed: seed + 2,

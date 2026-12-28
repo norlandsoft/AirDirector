@@ -898,9 +898,9 @@ export async function stitchPortraitSheet4k(
     }
 
     const filter = [
-      `[0:v]scale=${left.width}:${left.height}:force_original_aspect_ratio=increase,crop=${left.width}:${left.height}[l]`,
-      `[1:v]scale=${center.width}:${center.height}:force_original_aspect_ratio=increase,crop=${center.width}:${center.height}[c]`,
-      `[2:v]scale=${right.width}:${right.height}:force_original_aspect_ratio=increase,crop=${right.width}:${right.height}[r]`,
+      `[0:v]scale=${left.width}:${left.height}:force_original_aspect_ratio=increase,crop=${left.width}:${left.height},setsar=1[l]`,
+      `[1:v]scale=${center.width}:${center.height}:force_original_aspect_ratio=increase,crop=${center.width}:${center.height},setsar=1[c]`,
+      `[2:v]scale=${right.width}:${right.height}:force_original_aspect_ratio=increase,crop=${right.width}:${right.height},setsar=1[r]`,
       `[l][c][r]hstack=inputs=3,drawbox=x=${left.width - 1}:y=0:w=2:h=${left.height}:color=0x9a9a9a@0.45:t=fill,drawbox=x=${left.width + center.width - 1}:y=0:w=2:h=${left.height}:color=0x9a9a9a@0.45:t=fill`,
     ].join(';');
 
@@ -925,6 +925,104 @@ export async function stitchPortraitSheet4k(
         outPath,
       ],
       { timeout: 60_000 }
+    );
+
+    return fs.readFileSync(outPath);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Extracts the left close-up zone from an existing 3-zone casting sheet (`legacy_375` 1440x2160
+ * or `v2_433` 1536x2160) and fits it proportionally into `targetWidth x targetHeight` with
+ * seamless studio-background padding (zero horizontal stretching / vertical squashing).
+ * Prevents pixel-aligned editors such as MiniMax-H3-Image from warping a 2:3 left panel
+ * edge-to-edge into a wider canvas.
+ */
+export async function extractPortraitSheetLeftZoneForTarget(
+  sheetBuffer: Buffer,
+  targetWidth: number,
+  targetHeight: number,
+  options?: { layout?: PortraitSheetLayoutVersion; ffmpegPath?: string }
+): Promise<Buffer> {
+  const ffmpeg = resolveFfmpegBin(options?.ffmpegPath);
+  const ffprobe = resolveFfprobeBin(options?.ffmpegPath);
+  const layout: PortraitSheetLayoutVersion = options?.layout ?? 'v2_433';
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-portrait-leftpad-'));
+  try {
+    const srcPath = path.join(tmpDir, 'sheet.img');
+    const outPath = path.join(tmpDir, 'left_padded.png');
+    fs.writeFileSync(srcPath, sheetBuffer);
+
+    const dims = await probeImageDimensions(srcPath, ffprobe);
+    if (!dims || dims.width <= dims.height) {
+      return sheetBuffer;
+    }
+
+    const leftRatio = layout === 'legacy_375' ? 0.375 : 0.4;
+    const leftW = Math.max(64, Math.min(dims.width, Math.round(dims.width * leftRatio)));
+
+    // Sample top-left 16x16 studio corner pixels to pad seamlessly
+    let bgHex = '0xc8c8c8';
+    try {
+      const { stdout } = await execFileAsync(
+        ffmpeg,
+        [
+          '-v',
+          'error',
+          '-i',
+          srcPath,
+          '-vf',
+          'crop=16:16:4:4',
+          '-frames:v',
+          '1',
+          '-f',
+          'rawvideo',
+          '-pix_fmt',
+          'rgb24',
+          '-',
+        ],
+        { timeout: 15_000, encoding: 'buffer', maxBuffer: 16 * 16 * 3 + 1024 }
+      );
+      const raw = stdout as unknown as Buffer;
+      if (Buffer.isBuffer(raw) && raw.length >= 16 * 16 * 3) {
+        const rs: number[] = [];
+        const gs: number[] = [];
+        const bs: number[] = [];
+        for (let i = 0; i < 16 * 16; i++) {
+          rs.push(raw[i * 3]!);
+          gs.push(raw[i * 3 + 1]!);
+          bs.push(raw[i * 3 + 2]!);
+        }
+        bgHex = `0x${toHexByte(medianNumber(rs))}${toHexByte(medianNumber(gs))}${toHexByte(medianNumber(bs))}`;
+      }
+    } catch {
+      // Fallback to neutral studio grey
+    }
+
+    const vf = [
+      `crop=${leftW}:${dims.height}:0:0`,
+      `scale=${targetWidth}:${targetHeight}:flags=lanczos:force_original_aspect_ratio=decrease`,
+      `pad=${targetWidth}:${targetHeight}:(ow-iw)/2:(oh-ih)/2:color=${bgHex}`,
+      'setsar=1',
+    ].join(',');
+
+    await execFileAsync(
+      ffmpeg,
+      [
+        '-y',
+        '-loglevel',
+        'error',
+        '-i',
+        srcPath,
+        '-vf',
+        vf,
+        '-frames:v',
+        '1',
+        outPath,
+      ],
+      { timeout: 30_000 }
     );
 
     return fs.readFileSync(outPath);

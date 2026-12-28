@@ -882,7 +882,7 @@ print("OK")
     assert.equal(out.trim(), 'OK');
   });
 
-  it('builds synchronized 3-zone 4K casting & clay sheet panel requests with H3-Image reference normalization', () => {
+  it('builds synchronized 3-zone 4K casting & clay sheet panel requests with exact 1:1 zone sizes and H3-Image reference normalization', () => {
     const models = [
       'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
       'minimax_h3_image_pruned_int8_convrot.safetensors',
@@ -890,16 +890,17 @@ print("OK")
     const left = buildTelaImageRequest({
       availableModels: models,
       aspectRatio: '3:4',
-      upscale4k: true,
+      upscale4k: false,
+      size: '1536x2176',
+      outputSize: '1536x2160',
       seed: 1001,
       steps: 6,
       prompt: '严格继承图1人物面部骨相与服装，单人正面胸部以上特写定妆照',
-      refImages: [{ remotePath: '/tmp/user_ref1.png', sha256: 'a'.repeat(64) }],
+      refImages: [{ remotePath: '/tmp/user_ref1_leftpad.png', sha256: 'a'.repeat(64) }],
     });
-    assert.equal(left.size, '2496x3328');
-    assert.equal(left.width, 2496);
-    assert.equal(left.height, 3328);
-    assert.equal(left.upscaled4k, true);
+    assert.equal(left.size, '1536x2176');
+    assert.equal(left.outputSize, '1536x2160');
+    assert.equal(left.payload['output-size'], '1536x2160');
     assert.equal(left.payload['image-vae'], 'auto');
     assert.match(left.normalizedPrompt, /<Picture 1>/);
 
@@ -907,6 +908,8 @@ print("OK")
       availableModels: models,
       aspectRatio: '9:16',
       upscale4k: false,
+      size: '1152x2176',
+      outputSize: '1152x2160',
       seed: 1002,
       steps: 6,
       prompt: '严格锁定图1（正面胸部以上特写）并承接图2服装版型，延展为正面全身站立定妆照',
@@ -915,8 +918,8 @@ print("OK")
         { remotePath: '/tmp/user_ref1.png', sha256: 'a'.repeat(64) },
       ],
     });
-    assert.equal(center.size, '1088x1920');
-    assert.equal(center.outputSize, '1080x1920');
+    assert.equal(center.size, '1152x2176');
+    assert.equal(center.outputSize, '1152x2160');
     assert.equal(center.payload.refs?.length, 2);
     assert.match(center.normalizedPrompt, /<Picture 1>.*<Picture 2>/);
 
@@ -924,6 +927,8 @@ print("OK")
       availableModels: models,
       aspectRatio: '9:16',
       upscale4k: false,
+      size: '1152x2176',
+      outputSize: '1152x2160',
       seed: 1003,
       steps: 6,
       prompt: '严格锁定图1发长与图2身高比例，同时尊重图3至图9细节，180度纯背面全身站立',
@@ -932,6 +937,8 @@ print("OK")
         sha256: String(i + 1).repeat(64),
       })),
     });
+    assert.equal(right.size, '1152x2176');
+    assert.equal(right.outputSize, '1152x2160');
     assert.equal(right.payload.refs?.length, 9);
     assert.equal(right.payload.refs?.[0]?.size, 'match');
     assert.match(right.normalizedPrompt, /<Picture 1>.*<Picture 2>.*<Picture 3>.*<Picture 9>/);

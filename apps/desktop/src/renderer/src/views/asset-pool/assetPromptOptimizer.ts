@@ -387,8 +387,8 @@ export function buildPortraitSheetPanelPrompts(params: {
   const closeupRefPrefix =
     params.referenceCount > 0
       ? params.referenceCount === 1
-        ? '仅继承图1人物的五官骨相、瞳色、发型、妆容、耳饰、项链与上衣领口及胸部以上造型，完全舍弃图1原有构图景别、全身布局、杂乱背景或多视角分栏，严格重构为单人正面胸部以上特写；'
-        : `仅继承图1至图${params.referenceCount}中定义的人物面部五官、发型、耳饰、项链与上衣领口及胸部以上造型，完全舍弃原图全身布局、杂乱背景或多视角分栏，严格重构为单人正面胸部以上特写；`
+        ? '仅继承图1人物的五官骨相、瞳色、发型、妆容、耳饰、项链与上衣领口及胸部以上造型，严格保持自然真实的头脸纵横比例（严禁横向拉宽或纵向压扁面部），完全舍弃图1原有构图景别、全身布局、杂乱背景或多视角分栏，严格重构为单人正面胸部以上特写；'
+        : `仅继承图1至图${params.referenceCount}中定义的人物面部五官、发型、耳饰、项链与上衣领口及胸部以上造型，严格保持自然真实的头脸纵横比例（严禁横向拉宽或纵向压扁面部），完全舍弃原图全身布局、杂乱背景或多视角分栏，严格重构为单人正面胸部以上特写；`
       : '';
   const closeup = renderPromptTemplate(
     'asset_portrait_direct',

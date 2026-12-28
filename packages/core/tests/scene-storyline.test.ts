@@ -60,25 +60,7 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
     expect(safe).not.toContain('https://evil.example');
   });
 
-  it('parses Agent CLI storyline JSON, blocks unknown/traversal paths, and auto-attaches shot visuals', () => {
-    const allowedRelPaths = new Map<string, 'local' | 'global_link'>([
-      ['01_brief/assets/blank_scenes/study.jpg', 'local'],
-      ['01_brief/assets/makeup/lead.jpg', 'local'],
-    ]);
-    const shotFallbackImages = new Map<
-      number,
-      { relPath: string; source: 'local' | 'global_link'; caption?: string }
-    >([
-      [
-        2,
-        {
-          relPath: '01_brief/assets/makeup/lead.jpg',
-          source: 'local',
-          caption: '主角特写定妆',
-        },
-      ],
-    ]);
-
+  it('parses Agent CLI storyline JSON strictly from story content and strips any injected image paths', () => {
     const raw = [
       '```json',
       JSON.stringify({
@@ -125,21 +107,19 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
 
     const doc = parseChapterStorylineOutput(raw, {
       agentId: 'dsh',
-      allowedRelPaths,
-      shotFallbackImages,
     });
 
     expect(doc.headline).toBe('雨夜书房的最后通牒');
     expect(doc.moodArc).toEqual(['潜入试探', '线索浮现', '真相逆转']);
     expect(doc.beats).toHaveLength(2);
-    expect(doc.beats[0]!.imageRelPath).toBe('01_brief/assets/blank_scenes/study.jpg');
+    // Storyline visuals must never inherit shot reference images or arbitrary paths from LLM output
+    expect(doc.beats[0]!.imageRelPath).toBeNull();
     expect(doc.beats[0]!.sketchSvg).toContain('<svg ');
-    // Traversal path was rejected and replaced by shot #2's verified fallback image
-    expect(doc.beats[1]!.imageRelPath).toBe('01_brief/assets/makeup/lead.jpg');
-    expect(doc.beats[1]!.imageCaption).toBe('主角特写定妆');
+    expect(doc.beats[1]!.imageRelPath).toBeNull();
+    expect(doc.beats[1]!.illustrationPrompt).toContain('船票');
   });
 
-  it('builds storyline prompt with scene shots, script context, and available assets', () => {
+  it('builds storyline prompt purely from story and shot text outlines without asset references', () => {
     const prompt = buildChapterStorylinePrompt({
       projectTitle: '京都雨夜',
       preset: 'film',
@@ -156,22 +136,14 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
           prompt: '广角展现雨夜书房',
         },
       ],
-      availableAssets: [
-        {
-          relPath: '01_brief/assets/blank_scenes/study.jpg',
-          source: 'local',
-          title: '老宅书房空景',
-          category: 'blank_scenes',
-        },
-      ],
       directorInstruction: '强化黑色电影悬疑感',
     });
 
     expect(prompt).toContain('京都雨夜');
     expect(prompt).toContain('SC01 · 老宅书房');
     expect(prompt).toContain('Shot 001');
-    expect(prompt).toContain('01_brief/assets/blank_scenes/study.jpg');
     expect(prompt).toContain('强化黑色电影悬疑感');
+    expect(prompt).toContain('严禁引用或依赖任何镜头参考图');
   });
 
   it('persists and clears chapter storyline_json safely in ProjectDB with WAL checkpoint', async () => {
@@ -216,14 +188,23 @@ describe('Scene Illustrated Storyline (Storyboard Story Tab)', () => {
         { agentId: 'antigravity' }
       );
 
-      const updated = await db.updateChapterStoryline(ch.id, doc);
+      const docWithRenderedArt = {
+        ...doc,
+        beats: doc.beats.map((b) => ({
+          ...b,
+          imageRelPath: '01_brief/assets/concept_drafts/story_beat_01.png',
+          imageSource: 'local' as const,
+        })),
+      };
+
+      const updated = await db.updateChapterStoryline(ch.id, docWithRenderedArt);
       expect(updated?.storyline?.headline).toBe('书房对峙');
       expect(updated?.storyline?.beats[0]?.sketchSvg).not.toContain('<script');
 
       const reloaded = db.listChapters().find((c) => c.id === ch.id);
       expect(reloaded?.storyline?.beats).toHaveLength(1);
       expect(reloaded?.storyline?.beats[0]?.imageRelPath).toBe(
-        '01_brief/assets/concept_drafts/sketch.png'
+        '01_brief/assets/concept_drafts/story_beat_01.png'
       );
 
       // Clearing storyline

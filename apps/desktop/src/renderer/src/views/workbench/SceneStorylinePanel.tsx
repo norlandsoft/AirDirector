@@ -31,7 +31,6 @@ import {
   type ChapterStorylineDoc,
   type PresetId,
   type ShotRecord,
-  type StorylineAssetCandidate,
   type StorylineShotSummary,
 } from '@airdirector/shared';
 import { SelectMenu } from '../../components/SelectMenu';
@@ -165,11 +164,8 @@ export function SceneStorylinePanel({
     setGenerating(true);
 
     try {
-      // 1. Gather linked script unit + Story Bible + project visual assets
-      const [scriptIndex, projectAssetsRes] = await Promise.all([
-        bridge.getScriptIndex().catch(() => null),
-        bridge.queryProjectAssets({ format: 'image' }).catch(() => null),
-      ]);
+      // 1. Gather linked script unit + Story Bible (story-first: never pull shot reference images)
+      const scriptIndex = await bridge.getScriptIndex().catch(() => null);
 
       let bibleExcerpt = '';
       let scriptExcerpt = '';
@@ -197,56 +193,10 @@ export function SceneStorylinePanel({
         }
       }
 
-      // 2. Build allowed relative paths & per-shot fallback images so Agent output is grounded
-      const allowedRelPaths = new Map<string, 'local' | 'global_link'>();
-      const shotFallbackImages = new Map<
-        number,
-        { relPath: string; source: 'local' | 'global_link'; caption?: string }
-      >();
-
+      // 2. Summarize shot text outlines only (no shot reference images or frames)
       const shotSummaries: StorylineShotSummary[] = shots.map((s, idx) => {
         const shotNo = s.shotNo || idx + 1;
         const brief = s.brief;
-        let imageRelPath: string | null = null;
-        let imageSource: 'local' | 'global_link' = 'local';
-        let imageCaption = s.title ?? `Shot ${String(shotNo).padStart(3, '0')}`;
-
-        if (brief?.startFrameRelPath) {
-          imageRelPath = brief.startFrameRelPath;
-          imageSource = brief.startFrameSource ?? 'local';
-          allowedRelPaths.set(imageRelPath, imageSource);
-        } else if (brief?.endFrameRelPath) {
-          imageRelPath = brief.endFrameRelPath;
-          imageSource = brief.endFrameSource ?? 'local';
-          allowedRelPaths.set(imageRelPath, imageSource);
-        } else if (brief?.referenceAssets && brief.referenceAssets.length > 0) {
-          const firstImgRef = brief.referenceAssets.find(
-            (r) => !/\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(r.relPath)
-          );
-          if (firstImgRef) {
-            imageRelPath = firstImgRef.relPath;
-            imageSource = firstImgRef.source;
-            imageCaption = firstImgRef.title;
-            allowedRelPaths.set(imageRelPath, imageSource);
-          }
-        }
-
-        if (brief?.referenceAssets) {
-          for (const ref of brief.referenceAssets) {
-            if (!/\.(wav|mp3|m4a|flac|ogg|aac)$/i.test(ref.relPath)) {
-              allowedRelPaths.set(ref.relPath, ref.source);
-            }
-          }
-        }
-
-        if (imageRelPath) {
-          shotFallbackImages.set(shotNo, {
-            relPath: imageRelPath,
-            source: imageSource,
-            caption: imageCaption,
-          });
-        }
-
         return {
           shotNo,
           title: s.title ?? `Shot ${String(shotNo).padStart(3, '0')}`,
@@ -257,24 +207,8 @@ export function SceneStorylinePanel({
           dialogue: brief?.dialogue,
           characterNames: brief?.characterNames,
           locationName: brief?.locationName,
-          imageRelPath,
-          imageSource,
-          imageCaption,
         };
       });
-
-      const availableAssets: StorylineAssetCandidate[] = [];
-      for (const asset of projectAssetsRes?.assets ?? []) {
-        if (!asset.mimeType.startsWith('image/')) continue;
-        allowedRelPaths.set(asset.relPath, asset.source);
-        availableAssets.push({
-          relPath: asset.relPath,
-          source: asset.source,
-          title: asset.title,
-          category: asset.category,
-          tags: asset.tags,
-        });
-      }
 
       // 3. Build prompt & call Agent CLI
       const prompt = buildChapterStorylinePrompt({
@@ -286,7 +220,6 @@ export function SceneStorylinePanel({
         scriptExcerpt,
         bibleExcerpt,
         shots: shotSummaries,
-        availableAssets,
         directorInstruction: directorNote,
         options: {
           promptSettings,
@@ -316,8 +249,6 @@ export function SceneStorylinePanel({
       const parsedDoc = parseChapterStorylineOutput(res.stdout, {
         agentId: selectedAgentId,
         fallbackHeadline: `${displayCode} · ${displayTitle}`,
-        allowedRelPaths,
-        shotFallbackImages,
       });
 
       const updated = await bridge.updateChapterStoryline(chapter.id, parsedDoc);
@@ -355,9 +286,15 @@ export function SceneStorylinePanel({
       );
     }
 
-    const promptText =
+    const baseStoryPrompt =
       beat.illustrationPrompt.trim() ||
-      `${displayTitle}，${beat.title}：${beat.narrative.slice(0, 200)}。${beat.visualDirection}`.trim();
+      `${displayTitle}，${beat.title}：${beat.narrative.slice(0, 220)}。${beat.visualDirection}`.trim();
+    const promptText = [
+      baseStoryPrompt,
+      currentDoc.visualTone ? `整体光影与视觉基调：${currentDoc.visualTone}` : '',
+    ]
+      .filter(Boolean)
+      .join('；');
 
     const jobId = `sl-img-${beat.beatNo}-${Date.now().toString(36)}`;
     const result = await bridge.generateAssetImg2Img({
@@ -634,8 +571,8 @@ export function SceneStorylinePanel({
               </div>
               <div className="text-[11px] text-blue-300/80">
                 {isZh
-                  ? `综合当前场景 ${shots.length} 个镜头、关联剧本与项目视觉资产，并同步绘制各节拍 16:9 电影分镜手稿。`
-                  : `Synthesizing ${shots.length} shot(s), linked script, project visuals, and 16:9 storyboard sketches.`}
+                  ? '仅基于当前场景剧情内容编排故事节拍、16:9 电影分镜手稿与独立配图提示词（不依赖镜头参考图），供后续镜头筹备与拍摄使用。'
+                  : 'Generating story beats, 16:9 sketches, and standalone art prompts purely from story content for downstream shot preparation.'}
               </div>
             </div>
           </div>
@@ -656,8 +593,8 @@ export function SceneStorylinePanel({
             </h3>
             <p className="mt-2 max-w-lg text-xs leading-relaxed text-slate-400">
               {isZh
-                ? `调用 Agent CLI 一次性将当前场景（含 ${shots.length} 个镜头${chapter.sourceUnitTitle ? `、关联剧本《${chapter.sourceUnitTitle}》` : ''}与已有视觉素材）编排为图文并茂的故事节拍：自动匹配镜头首帧/资产图、同步绘制 16:9 分镜手稿，并支持单拍或整场一键生成高清 AI 配图。`
-                : `Invoke Agent CLI to synthesize this scene (${shots.length} shots & visual assets) into an illustrated story-beat timeline with matched frames, 16:9 storyboard sketches, and optional HD AI art rendering.`}
+                ? `先在「故事」标签通过 Agent CLI 一次性基于当前场景剧情${chapter.sourceUnitTitle ? `（关联《${chapter.sourceUnitTitle}》）` : ''}生成图文并茂的故事线与 16:9 分镜手稿（故事配图仅依据故事内容生成，不引用镜头参考图）；随后可切到「镜头」标签，按故事线描述准备演员、参考图、场景与提示词并开始拍摄。`
+                : `Start in Story: invoke Agent CLI to generate an illustrated storyline and 16:9 sketches purely from story content (never referencing shot assets), then switch to Shots to prepare actors, references, scenes, and prompts for shooting.`}
             </p>
             <button
               type="button"

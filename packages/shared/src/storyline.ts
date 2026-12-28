@@ -1,7 +1,6 @@
 import { GENRE_PRESETS, type PresetId } from './presets.js';
 import {
   ChapterStorylineDocSchema,
-  PosixRelPathSchema,
   type ChapterStorylineBeat,
   type ChapterStorylineDoc,
 } from './project.js';
@@ -18,14 +17,6 @@ export interface StorylinePromptRenderOptions {
   agentId?: PromptAgentScope;
 }
 
-export interface StorylineAssetCandidate {
-  relPath: string;
-  source: 'local' | 'global_link';
-  title: string;
-  category: string;
-  tags?: string[];
-}
-
 export interface StorylineShotSummary {
   shotNo: number;
   title: string;
@@ -36,9 +27,6 @@ export interface StorylineShotSummary {
   dialogue?: string;
   characterNames?: string[];
   locationName?: string;
-  imageRelPath?: string | null;
-  imageSource?: 'local' | 'global_link';
-  imageCaption?: string;
 }
 
 const DISALLOWED_SVG_TAG_RE =
@@ -73,7 +61,6 @@ export function sanitizeStorylineSvg(rawSvg: string | null | undefined): string 
     return '';
   }
 
-  // Ensure responsive viewBox and preserveAspectRatio without fixed huge pixel locks
   cleaned = cleaned.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
     const stripped = attrs
       .replace(/\s+(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')
@@ -125,17 +112,12 @@ function cleanText(val: unknown, maxLen: number): string {
 export interface ParseStorylineOptions {
   agentId?: string;
   fallbackHeadline?: string;
-  allowedRelPaths?: Map<string, 'local' | 'global_link'>;
-  shotFallbackImages?: Map<
-    number,
-    { relPath: string; source: 'local' | 'global_link'; caption?: string }
-  >;
 }
 
 /**
  * Parses, validates, and sanitizes Agent CLI output into a persistent `ChapterStorylineDoc`.
- * Enforces zero absolute paths / zero traversal, verifies matched asset paths against known assets,
- * and auto-attaches real shot frames/references when beats link to shots with existing imagery.
+ * Story visuals are strictly generated from story content only (never bound to shot reference images):
+ * initial `imageRelPath` is always `null` until rendered directly from the story beat via T2I.
  */
 export function parseChapterStorylineOutput(
   rawOutput: string,
@@ -170,37 +152,6 @@ export function parseChapterStorylineOutput(
         ).slice(0, 32)
       : [];
 
-    // Validate agent-suggested asset path strictly (POSIX relative + must exist in allowed list when provided)
-    let imageRelPath: string | null = null;
-    let imageSource: 'local' | 'global_link' | undefined = undefined;
-    let imageCaption = cleanText(e.imageCaption, 240);
-
-    const rawRelPath = typeof e.imageRelPath === 'string' ? e.imageRelPath.trim() : '';
-    if (rawRelPath && PosixRelPathSchema.safeParse(rawRelPath).success) {
-      if (!options?.allowedRelPaths) {
-        imageRelPath = rawRelPath;
-        imageSource = e.imageSource === 'global_link' ? 'global_link' : 'local';
-      } else if (options.allowedRelPaths.has(rawRelPath)) {
-        imageRelPath = rawRelPath;
-        imageSource = options.allowedRelPaths.get(rawRelPath);
-      }
-    }
-
-    // Fallback: auto-attach real visual from the first linked shot that already has a frame/reference image
-    if (!imageRelPath && options?.shotFallbackImages && linkedShotNos.length > 0) {
-      for (const shotNo of linkedShotNos) {
-        const hit = options.shotFallbackImages.get(shotNo);
-        if (hit && PosixRelPathSchema.safeParse(hit.relPath).success) {
-          imageRelPath = hit.relPath;
-          imageSource = hit.source;
-          if (!imageCaption && hit.caption) {
-            imageCaption = hit.caption.slice(0, 240);
-          }
-          break;
-        }
-      }
-    }
-
     const sketchSvg = sanitizeStorylineSvg(typeof e.sketchSvg === 'string' ? e.sketchSvg : '');
 
     beats.push({
@@ -215,9 +166,8 @@ export function parseChapterStorylineOutput(
       keyDialogue: cleanText(e.keyDialogue, 1000),
       linkedShotNos,
       illustrationPrompt: cleanText(e.illustrationPrompt, 2000),
-      imageRelPath,
-      ...(imageSource ? { imageSource } : {}),
-      imageCaption,
+      imageRelPath: null,
+      imageCaption: cleanText(e.imageCaption, 240),
       sketchSvg,
     });
   });
@@ -254,7 +204,6 @@ export function buildChapterStorylinePrompt(params: {
   scriptExcerpt?: string;
   bibleExcerpt?: string;
   shots: StorylineShotSummary[];
-  availableAssets?: StorylineAssetCandidate[];
   directorInstruction?: string;
   options?: StorylinePromptRenderOptions;
 }): string {
@@ -275,7 +224,7 @@ export function buildChapterStorylinePrompt(params: {
 
   const shotsContextBlock =
     params.shots.length === 0
-      ? '（当前场景尚未创建具体镜头，请直接根据场景标题、关联剧本与全局设定创作 4–6 个完整故事节拍）'
+      ? '（当前场景尚未创建具体镜头，请直接根据场景标题、关联剧本与全局设定创作 4–6 个完整故事节拍，供后续镜头筹备使用）'
       : params.shots
           .map((s) => {
             const metaParts = [
@@ -287,25 +236,12 @@ export function buildChapterStorylinePrompt(params: {
             ].filter(Boolean);
             const lines = [
               `- Shot ${String(s.shotNo).padStart(3, '0')}「${s.title}」${metaParts.length ? ` (${metaParts.join(' · ')})` : ''}`,
-              s.prompt ? `  画面描述：${s.prompt.replace(/@\{\{[^|}]+\|([^}]+)\}\}/g, '@$1').slice(0, 260)}` : '',
+              s.prompt ? `  画面构想：${s.prompt.replace(/@\{\{[^|}]+\|([^}]+)\}\}/g, '$1').slice(0, 260)}` : '',
               s.dialogue ? `  对白：${s.dialogue.slice(0, 180)}` : '',
-              s.imageRelPath ? `  已有配图：${s.imageRelPath}` : '',
             ].filter(Boolean);
             return lines.join('\n');
           })
           .join('\n');
-
-  const assets = (params.availableAssets ?? []).slice(0, 24);
-  const assetsContextBlock =
-    assets.length > 0
-      ? [
-          '【项目已有视觉资产清单（仅可从中精确引用 relPath）】',
-          ...assets.map(
-            (a) =>
-              `- relPath: "${a.relPath}" | 分类: ${a.category} | 标题: ${a.title}${a.tags?.length ? ` | 标签: ${a.tags.slice(0, 4).join(',')}` : ''}`
-          ),
-        ].join('\n')
-      : '';
 
   const directorInstructionBlock = params.directorInstruction?.trim()
     ? `【导演特别要求】\n${params.directorInstruction.trim()}`
@@ -320,7 +256,6 @@ export function buildChapterStorylinePrompt(params: {
       continuityBlock,
       scriptContextBlock,
       shotsContextBlock,
-      assetsContextBlock,
       directorInstructionBlock,
     },
     {

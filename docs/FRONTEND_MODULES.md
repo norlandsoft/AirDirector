@@ -65,7 +65,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **M1.1** | 左侧章节树、Power Bins 快捷区与存储卷监控 | [m1-1-chapter-tree-sidebar.html](UI/prototypes/m1-1-chapter-tree-sidebar.html) | `useChapterStore`, `useVolumeStore` | `chapter:list`, `chapter:create`, `chapter:reorder`, `volume:statusStream` |
 | **M1.2** | 人声 / ASR 脚本驱动条与 B-Roll Gap 定位 | [m1-2-voiceover-asr-strip.html](UI/prototypes/m1-2-voiceover-asr-strip.html) | `useAsrStore`, `useWorkbenchStore` | `asr:importAudio`, `asr:getSegments`, `asr:detectGaps` |
-| **M1.3** | 分镜右侧双 Tab（`故事`：Agent CLI 图文场景故事线、16:9 线稿 SVG/实图切换与 AI 补图；`镜头`：分镜卡网格、拖拽排序与详情） | [m1-3-storyboard-canvas.html](UI/prototypes/m1-3-storyboard-canvas.html) | `useAppStore` (`chapters`, `shots`) | `chapter:updateStoryline`, `agents:runTask`, `assets:generateImg2Img`, `shot:listByChapter`, `shot:create`, `shot:reorder` |
+| **M1.3** | 分镜右侧双 Tab（先 `故事`：Agent CLI 仅按故事内容生成图文场景故事线、16:9 线稿 SVG 与纯故事文生图配图，不引用镜头参考图；后 `镜头`：按故事线准备演员/参考图/场景与提示词、分镜卡网格与拖拽排序） | [m1-3-storyboard-canvas.html](UI/prototypes/m1-3-storyboard-canvas.html) | `useAppStore` (`chapters`, `shots`) | `chapter:updateStoryline`, `agents:runTask`, `assets:generateImg2Img`, `shot:listByChapter`, `shot:create`, `shot:reorder` |
 | **M1.4** | 底部悬浮创作坞、色卡隔离约束、Tier 3/4 路由与三道防呆护栏 | [m1-4-floating-dock-guardrails.html](UI/prototypes/m1-4-floating-dock-guardrails.html) | `useDockStore`, `useBudgetStore` | `gen:estimateCost`, `gen:checkRecipeCache`, `gen:submit`, `links:attachToShot` |
 
 ### M2：镜头精修与预演对比台（`views/shot-studio/`）

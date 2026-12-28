@@ -24,6 +24,7 @@ import {
   type AgentCliProvider,
   type AssetAspectRatio,
   type CharacterClayLayout,
+  type ImageGenerationEngine,
   type ProjectScriptIndexV2,
   type StoryCharacterConcept,
   type StorySceneConcept,
@@ -82,6 +83,7 @@ export function StoryConceptModal({
   const [scriptIndex, setScriptIndex] = useState<ProjectScriptIndexV2 | null>(null);
   const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
   const [selectedWorkstationId, setSelectedWorkstationId] = useState('');
+  const [imageEngine, setImageEngine] = useState<ImageGenerationEngine>('tela');
   const [agentId, setAgentId] = useState<AgentCliProvider>(defaultAgentId);
 
   const [includeBible, setIncludeBible] = useState(true);
@@ -381,12 +383,14 @@ export function StoryConceptModal({
             jobId,
             scope: 'project',
             workstationId: wsId,
+            engine: imageEngine,
             category: 'concept_drafts',
             prompt,
             negativePrompt,
             references: [],
             aspectRatio: item.aspectRatio,
             upscale4k: false,
+            ...(imageEngine === 'tela' ? { steps: 6 } : {}),
             title: `${item.name.trim()} · ${isZh ? '场景素描' : 'Scene Sketch'}`,
             tags: ['场景素描', '概念线稿', ...item.sourceUnits.map((u) => u.toLowerCase())],
             conceptMeta: {
@@ -417,6 +421,7 @@ export function StoryConceptModal({
               jobId,
               scope: 'project',
               workstationId: wsId,
+              engine: imageEngine,
               category: 'concept_drafts',
               prompt: item.clayPrompt.trim(),
               negativePrompt: sheetPrompts.negative,
@@ -425,6 +430,7 @@ export function StoryConceptModal({
               upscale4k: true,
               portraitSheetMode: true,
               portraitSheetPrompts: sheetPrompts,
+              ...(imageEngine === 'tela' ? { steps: 6 } : {}),
               title: `${item.name.trim()} · ${isZh ? '人物白模(4K三视图)' : 'Clay Model (4K 3-View)'}`,
               tags: [
                 '人物白模',
@@ -454,12 +460,14 @@ export function StoryConceptModal({
               jobId,
               scope: 'project',
               workstationId: wsId,
+              engine: imageEngine,
               category: 'concept_drafts',
               prompt,
               negativePrompt,
               references: [],
               aspectRatio: '9:16',
               upscale4k: false,
+              ...(imageEngine === 'tela' ? { steps: 6 } : {}),
               title: `${item.name.trim()} · ${isZh ? '人物白模' : 'Clay Model'}`,
               tags: [
                 '人物白模',
@@ -623,6 +631,33 @@ export function StoryConceptModal({
           </div>
 
           <div className="flex items-center gap-2">
+            <div
+              className="inline-flex rounded-lg border border-white/10 bg-[#10141d] p-0.5 text-[11px]"
+              title={isZh ? '选择生图推理引擎' : 'Select image generation engine'}
+            >
+              <button
+                type="button"
+                onClick={() => setImageEngine('tela')}
+                className={`rounded-md px-2 py-1 font-medium transition ${
+                  imageEngine === 'tela'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Tela · H3
+              </button>
+              <button
+                type="button"
+                onClick={() => setImageEngine('comfyui')}
+                className={`rounded-md px-2 py-1 font-medium transition ${
+                  imageEngine === 'comfyui'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                ComfyUI
+              </button>
+            </div>
             {workstations.length > 0 && (
               <div className="w-44">
                 <SelectMenu

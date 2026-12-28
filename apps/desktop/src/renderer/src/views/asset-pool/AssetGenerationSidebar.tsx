@@ -133,7 +133,7 @@ export function AssetGenerationSidebar({
   const [imageEngine, setImageEngine] = useState<ImageGenerationEngine>('tela');
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
   const [derivedFrom, setDerivedFrom] = useState<AssetGenerationPresetRequest['derivedFrom']>(undefined);
-  const maxRefCount = !isPortraitCategory && imageEngine === 'tela' ? 9 : 6;
+  const maxRefCount = imageEngine === 'tela' ? (isPortraitCategory ? 7 : 9) : 6;
 
   const globalTasks = useAppStore((s) => s.tasks);
   const activeGlobalAssetTask =
@@ -634,15 +634,21 @@ export function AssetGenerationSidebar({
         jobId,
         stage: 'queued',
         percent: 4,
-        message: isZh
-          ? '正在准备一键生成 4K 16:9 三区定妆母版…'
-          : 'Preparing 4K 16:9 3-zone casting sheet…',
+        message:
+          imageEngine === 'tela'
+            ? isZh
+              ? '正在准备 Tela H3-Image 一键生成 4K 16:9 三区定妆母版…'
+              : 'Preparing Tela H3-Image 4K 16:9 3-zone casting sheet…'
+            : isZh
+              ? '正在准备一键生成 4K 16:9 三区定妆母版…'
+              : 'Preparing 4K 16:9 3-zone casting sheet…',
       });
       try {
         const result = await bridge.generateAssetImg2Img({
           jobId,
           scope,
           workstationId: wsId,
+          engine: imageEngine,
           category: targetCategory,
           prompt: prompt.trim() || sheetPrompts.closeup.slice(0, 120),
           negativePrompt: sheetPrompts.negative,
@@ -651,6 +657,7 @@ export function AssetGenerationSidebar({
           upscale4k: true,
           portraitSheetMode: true,
           portraitSheetPrompts: sheetPrompts,
+          ...(imageEngine === 'tela' ? { steps: 6 } : {}),
           title: `${baseTitle} · ${isZh ? '4K三区定妆母版' : '4K 3-Zone Casting Sheet'}`,
           tags: ['定妆母版', '三区4k定妆卡'],
           ...(derivedFrom
@@ -843,44 +850,48 @@ export function AssetGenerationSidebar({
           )}
         </div>
 
-        {/* Engine Selector (hidden in 4K 3-zone portrait casting sheet mode which uses ComfyUI) */}
-        {!isPortraitCategory && (
-          <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-slate-300">
-              {isZh ? '生图引擎' : 'Image Engine'}
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setImageEngine('tela')}
-                className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                  imageEngine === 'tela'
-                    ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
-                    : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-                }`}
-              >
-                <div className="text-xs font-medium">Tela · H3-Image</div>
-                <div className="text-[10px] text-slate-400">
-                  {isZh ? '6步极速 · 改图 / 原生4K' : '6-step · Edit / Native 4K'}
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setImageEngine('comfyui')}
-                className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                  imageEngine === 'comfyui'
-                    ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
-                    : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-                }`}
-              >
-                <div className="text-xs font-medium">ComfyUI · Qwen 2.1</div>
-                <div className="text-[10px] text-slate-400">
-                  {isZh ? '胶片 LoRA · 精细构图' : 'Film LoRA · Fine control'}
-                </div>
-              </button>
-            </div>
+        {/* Engine Selector (available for all asset categories including 4K 3-zone casting sheets) */}
+        <div className="space-y-1.5">
+          <label className="block text-[11px] font-medium text-slate-300">
+            {isZh ? '生图引擎' : 'Image Engine'}
+          </label>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setImageEngine('tela')}
+              className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
+                imageEngine === 'tela'
+                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
+                  : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+              }`}
+            >
+              <div className="text-xs font-medium">Tela · H3-Image</div>
+              <div className="text-[10px] text-slate-400">
+                {isPortraitCategory
+                  ? isZh
+                    ? '6步极速 · 真实肤质 / ~25s'
+                    : '6-step · Photoreal / ~25s'
+                  : isZh
+                    ? '6步极速 · 改图 / 原生4K'
+                    : '6-step · Edit / Native 4K'}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setImageEngine('comfyui')}
+              className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
+                imageEngine === 'comfyui'
+                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
+                  : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
+              }`}
+            >
+              <div className="text-xs font-medium">ComfyUI · Qwen 2.1</div>
+              <div className="text-[10px] text-slate-400">
+                {isZh ? '胶片 LoRA · 精细构图' : 'Film LoRA · Fine control'}
+              </div>
+            </button>
           </div>
-        )}
+        </div>
 
         {/* Reference Images */}
         <div className="space-y-2">
@@ -1032,7 +1043,15 @@ export function AssetGenerationSidebar({
             <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/30 bg-blue-500/8 px-3 py-2">
               <span className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-200">
                 <Sparkles className="h-3 w-3 text-blue-400" />
-                <span>{isZh ? '4K 16:9 三区定妆母版 · 自动一键生成' : '4K 16:9 3-Zone Casting Sheet (Auto)'}</span>
+                <span>
+                  {imageEngine === 'tela'
+                    ? isZh
+                      ? 'Tela H3-Image · 4K 16:9 三区定妆母版'
+                      : 'Tela H3-Image · 4K 16:9 3-Zone Sheet'
+                    : isZh
+                      ? '4K 16:9 三区定妆母版 · 自动一键生成'
+                      : '4K 16:9 3-Zone Casting Sheet (Auto)'}
+                </span>
               </span>
               <span className="mono rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] text-blue-200">
                 3840×2160 · 4:3:3

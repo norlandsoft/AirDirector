@@ -406,7 +406,7 @@ export function buildPortraitSheetPanelPrompts(params: {
   // Panel 2 (Center Zone · 30% · Uniform-Height Full-Body Front, 9:16; face is Gaussian-blurred at stitch time) — 图1 is Chest-Up Close-Up; user refs shift +1
   const fullFrontRefPrefix =
     params.referenceCount > 0
-      ? `严格锁定图1（正面胸部以上特写基准）的人物五官、发型、耳饰、项链与上衣领口胸部造型完全一致，同时严格承接图2至图${Math.min(6, params.referenceCount + 1)}中的完整上下装版型、腕表配饰与鞋履定义，延展为头顶留白约6-7%、脚底留白约6%、人物占画高约87%的标准等高正面全身站立照；`
+      ? `严格锁定图1（正面胸部以上特写基准）的人物五官、发型、耳饰、项链与上衣领口胸部造型完全一致，同时严格承接图2至图${Math.min(9, params.referenceCount + 1)}中的完整上下装版型、腕表配饰与鞋履定义，延展为头顶留白约6-7%、脚底留白约6%、人物占画高约87%的标准等高正面全身站立照；`
       : '严格锁定图1（正面胸部以上特写基准）的人物五官、发型、耳饰、项链与上衣领口胸部造型完全一致，延展为头顶留白约6-7%、脚底留白约6%、人物占画高约87%的标准等高正面全身站立定妆照；';
   const fullFront = renderPromptTemplate(
     'asset_portrait_direct',
@@ -424,7 +424,7 @@ export function buildPortraitSheetPanelPrompts(params: {
   // Panel 3 (Right Zone · 30% · Uniform-Height Full-Body Back, 9:16) — 图1 is Chest-Up Close-Up (hair/collar), 图2 is Full-Body Front (exact height, outfit & shoes); user refs shift +2
   const fullBackRefPrefix =
     params.referenceCount > 0
-      ? `严格锁定图1（正面胸部以上特写）的发色、发质与发型长度，以及图2（正面全身）的拍摄距离、站立身高比例与水平对齐基线（确保头顶高度、双肩水平线、腰线高度、裙裤下摆、脚踝及鞋底高度与图2严格齐平），并保持完整上下装色彩面料、袖长、裙裤长度与鞋履款式一致（同时尊重图3至图${Math.min(6, params.referenceCount + 2)}的造型细节），完全转向 180° 纯背面，重构为与图2完全等高对齐、头脚完整入画的全身背面站立照（严禁回头或露出正脸/侧脸）；`
+      ? `严格锁定图1（正面胸部以上特写）的发色、发质与发型长度，以及图2（正面全身）的拍摄距离、站立身高比例与水平对齐基线（确保头顶高度、双肩水平线、腰线高度、裙裤下摆、脚踝及鞋底高度与图2严格齐平），并保持完整上下装色彩面料、袖长、裙裤长度与鞋履款式一致（同时尊重图3至图${Math.min(9, params.referenceCount + 2)}的造型细节），完全转向 180° 纯背面，重构为与图2完全等高对齐、头脚完整入画的全身背面站立照（严禁回头或露出正脸/侧脸）；`
       : '严格锁定图1（正面胸部以上特写）的发色、发质与发型长度，以及图2（正面全身）的拍摄距离、站立身高比例与水平对齐基线（确保头顶高度、双肩水平线、腰线高度、裙裤下摆、脚踝及鞋底高度与图2严格齐平），并保持完整上下装色彩面料、袖长、裙裤长度与鞋履款式一致，完全转向 180° 纯背面，重构为与图2完全等高对齐、头脚完整入画的全身背面站立定妆照（严禁回头或露出正脸/侧脸）；';
   const fullBack = renderPromptTemplate(
     'asset_portrait_direct',

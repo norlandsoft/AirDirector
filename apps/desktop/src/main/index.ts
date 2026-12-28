@@ -3295,8 +3295,7 @@ function registerIpcHandlers(): void {
       const isPortraitSheetJob = Boolean(input.portraitSheetMode && input.portraitSheetPrompts);
       const conceptRole = input.conceptMeta?.conceptRole;
       const isClaySheetJob = Boolean(isPortraitSheetJob && conceptRole === 'character_clay');
-      const imageEngine: 'comfyui' | 'tela' =
-        input.engine === 'tela' && !isPortraitSheetJob ? 'tela' : 'comfyui';
+      const imageEngine: 'comfyui' | 'tela' = input.engine === 'tela' ? 'tela' : 'comfyui';
       const effectiveSteps =
         imageEngine === 'tela'
           ? rawInput && typeof rawInput === 'object' && 'steps' in rawInput && typeof (rawInput as Record<string, unknown>).steps === 'number'
@@ -3347,14 +3346,16 @@ function registerIpcHandlers(): void {
         const installedCards = await telaImgAdapter.listModels().catch(() => []);
         telaImgModels = installedCards.map((c) => c.id);
         builtTelaImage = buildTelaImageRequest({
-          prompt: input.prompt,
+          prompt: isPortraitSheetJob ? input.portraitSheetPrompts!.closeup : input.prompt,
           seed,
-          aspectRatio: input.aspectRatio,
-          upscale4k: input.upscale4k,
+          aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
+          upscale4k: isPortraitSheetJob ? true : input.upscale4k,
           refImages: refBuffers,
           availableModels: telaImgModels,
           steps: effectiveSteps,
-          negativePrompt: input.negativePrompt,
+          negativePrompt: isPortraitSheetJob
+            ? (input.portraitSheetPrompts!.negativeCloseup ?? input.portraitSheetPrompts!.negative)
+            : input.negativePrompt,
         });
         schedulerWorkflowShape = builtTelaImage.workflowShape;
       } else {
@@ -3375,14 +3376,15 @@ function registerIpcHandlers(): void {
       activeAssetGenJobs.set(jobId, controller);
 
       const promptPreview = (input.title?.trim() || input.prompt.trim()).slice(0, 22);
+      const telaPrefix = imageEngine === 'tela' ? 'Tela ' : '';
       const taskLabel = isClaySheetJob
-        ? `4K 三视图白模 · ${promptPreview}`
+        ? `${telaPrefix}4K 三视图白模 · ${promptPreview}`
         : isPortraitSheetJob
-          ? `4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
+          ? `${telaPrefix}4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
           : conceptRole === 'scene_sketch'
-            ? `场景素描 · ${promptPreview}`
+            ? `${telaPrefix}场景素描 · ${promptPreview}`
             : conceptRole === 'character_clay'
-              ? `人物白模 · ${promptPreview}`
+              ? `${telaPrefix}人物白模 · ${promptPreview}`
               : imageEngine === 'tela'
                 ? `Tela H3-Image${input.upscale4k ? ' 4K' : ''} · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
                 : `${input.references.length > 0 ? '参考图生图' : '文生图'} · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`;
@@ -3468,6 +3470,11 @@ function registerIpcHandlers(): void {
                 }
               }
 
+              const extFromName = (name: string): string => {
+                const m = /\.([a-z0-9]+)$/i.exec(name);
+                return m ? m[1].toLowerCase() : 'png';
+              };
+
               if (agentForTelaImg && refBuffers.length > 0) {
                 emitAssetGenProgress({
                   jobId,
@@ -3475,10 +3482,6 @@ function registerIpcHandlers(): void {
                   percent: 14,
                   message: `正在按 SHA-256 同步 ${refBuffers.length} 张参考图至 Tela 缓存…`,
                 });
-                const extFromName = (name: string): string => {
-                  const m = /\.([a-z0-9]+)$/i.exec(name);
-                  return m ? m[1].toLowerCase() : 'png';
-                };
                 for (let i = 0; i < refBuffers.length; i++) {
                   const rf = refBuffers[i];
                   const remotePath = await agentForTelaImg.ensureTelaRefUploaded(
@@ -3491,29 +3494,8 @@ function registerIpcHandlers(): void {
                     rf.remotePath = remotePath;
                   }
                 }
-                builtTelaImage = buildTelaImageRequest({
-                  prompt: input.prompt,
-                  seed,
-                  aspectRatio: input.aspectRatio,
-                  upscale4k: input.upscale4k,
-                  refImages: refBuffers,
-                  availableModels: telaImgModels,
-                  steps: effectiveSteps,
-                  negativePrompt: input.negativePrompt,
-                });
               }
 
-              emitAssetGenProgress({
-                jobId,
-                stage: 'submitting',
-                percent: 24,
-                message: `正在提交 Tela H3-Image (${builtTelaImage.width}×${builtTelaImage.height})…`,
-              });
-
-              const submitted = await telaImgAdapter.submitImage(
-                builtTelaImage.payload,
-                controller.signal
-              );
               const stageLabelMap: Record<string, string> = {
                 queued: '队列等待',
                 preparing: '准备参考图',
@@ -3524,55 +3506,269 @@ function registerIpcHandlers(): void {
                 muxing: '无损 PNG 封装',
               };
 
-              let completedImgJob: Awaited<ReturnType<typeof telaImgAdapter.waitForImage>>;
-              try {
-                completedImgJob = await telaImgAdapter.waitForImage(submitted.id, {
-                  pollIntervalMs: 800,
-                  timeoutMs: 600_000,
-                  useSse: true,
-                  signal: controller.signal,
-                  onProgress: (prog, status, elapsedSec, detail) => {
-                    const pct = Math.round(26 + (prog / 100) * 60);
-                    const stageText = detail?.stage
-                      ? stageLabelMap[detail.stage] ?? detail.stage
-                      : status === 'queued'
-                        ? '队列等待'
-                        : '推理中';
-                    const stepText =
-                      detail?.steps && detail.steps > 0
-                        ? ` (${detail.step ?? 0}/${detail.steps})`
-                        : '';
-                    emitAssetGenProgress({
-                      jobId,
-                      stage: 'running',
-                      percent: pct,
-                      step: detail?.step ?? prog,
-                      maxSteps: detail?.steps && detail.steps > 0 ? detail.steps : builtTelaImage!.steps,
-                      message: `Tela ${stageText}${stepText} ${prog}%${typeof elapsedSec === 'number' ? ` · ${elapsedSec.toFixed(1)}s` : ''}…`,
+              if (isPortraitSheetJob && input.portraitSheetPrompts) {
+                const sheetPrompts = input.portraitSheetPrompts;
+                const panelMetrics: Array<Record<string, unknown>> = [];
+
+                const uploadTelaAnchor = async (
+                  buf: Buffer,
+                  fileName: string
+                ): Promise<{
+                  fileName: string;
+                  mimeType: string;
+                  data: Buffer;
+                  sha256: string;
+                  remotePath?: string | null;
+                }> => {
+                  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+                  const remotePath = agentForTelaImg
+                    ? await agentForTelaImg.ensureTelaRefUploaded(
+                        sha256,
+                        'png',
+                        buf,
+                        controller.signal
+                      )
+                    : null;
+                  return { fileName, mimeType: 'image/png', data: buf, sha256, remotePath };
+                };
+
+                const runTelaPanel = async (panelOpts: {
+                  stageIndex: number;
+                  stageLabel: string;
+                  aspectRatio: '3:4' | '9:16';
+                  panelUpscale4k: boolean;
+                  promptText: string;
+                  negativePrompt: string;
+                  panelSeed: number;
+                  panelRefs: Array<{
+                    fileName: string;
+                    mimeType: string;
+                    data: Buffer;
+                    sha256: string;
+                    remotePath?: string | null;
+                  }>;
+                  pctStart: number;
+                  pctEnd: number;
+                }): Promise<Buffer> => {
+                  const panelReq = buildTelaImageRequest({
+                    prompt: panelOpts.promptText,
+                    negativePrompt: panelOpts.negativePrompt,
+                    aspectRatio: panelOpts.aspectRatio,
+                    upscale4k: panelOpts.panelUpscale4k,
+                    seed: panelOpts.panelSeed,
+                    steps: effectiveSteps,
+                    refImages: panelOpts.panelRefs.slice(0, 9),
+                    availableModels: telaImgModels,
+                    model: builtTelaImage!.model,
+                  });
+                  emitAssetGenProgress({
+                    jobId,
+                    stage: 'running',
+                    percent: panelOpts.pctStart,
+                    message: `(${panelOpts.stageIndex}/3) Tela H3-Image 正在生成${panelOpts.stageLabel}…`,
+                  });
+                  const sub = await telaImgAdapter.submitImage(panelReq.payload, controller.signal);
+                  try {
+                    const done = await telaImgAdapter.waitForImage(sub.id, {
+                      pollIntervalMs: 600,
+                      timeoutMs: 600_000,
+                      useSse: true,
+                      signal: controller.signal,
+                      onProgress: (prog, status, elapsedSec, detail) => {
+                        const pct = Math.round(
+                          panelOpts.pctStart +
+                            (prog / 100) * (panelOpts.pctEnd - panelOpts.pctStart)
+                        );
+                        const stageText = detail?.stage
+                          ? stageLabelMap[detail.stage] ?? detail.stage
+                          : status === 'queued'
+                            ? '队列等待'
+                            : '采样中';
+                        const stepText =
+                          detail?.steps && detail.steps > 0
+                            ? ` (${detail.step ?? 0}/${detail.steps})`
+                            : '';
+                        emitAssetGenProgress({
+                          jobId,
+                          stage: 'running',
+                          percent: pct,
+                          step: detail?.step ?? prog,
+                          maxSteps:
+                            detail?.steps && detail.steps > 0 ? detail.steps : panelReq.steps,
+                          message: `(${panelOpts.stageIndex}/3) ${panelOpts.stageLabel} · Tela ${stageText}${stepText} ${prog}%${typeof elapsedSec === 'number' ? ` · ${elapsedSec.toFixed(1)}s` : ''}…`,
+                        });
+                      },
                     });
-                  },
+                    if (done.metrics) {
+                      panelMetrics.push({
+                        panel: panelOpts.stageIndex,
+                        ...(done.metrics as unknown as Record<string, unknown>),
+                      });
+                    }
+                    return await telaImgAdapter.downloadImage(sub.id, controller.signal);
+                  } finally {
+                    await telaImgAdapter.deleteImage(sub.id);
+                  }
+                };
+
+                // 1/3: Left Zone (40% · Front Chest-Up Close-Up, 3:4 at native 4K 2496x3328 for supersampled 1536x2160 face fidelity)
+                const leftCloseup = await runTelaPanel({
+                  stageIndex: 1,
+                  stageLabel: isClaySheetJob ? '左区·胸部以上白模特写(4K)' : '左区·正面胸部以上特写(4K)',
+                  aspectRatio: '3:4',
+                  panelUpscale4k: true,
+                  promptText: sheetPrompts.closeup,
+                  negativePrompt: sheetPrompts.negativeCloseup ?? sheetPrompts.negative,
+                  panelSeed: seed,
+                  panelRefs: refBuffers,
+                  pctStart: 20,
+                  pctEnd: 45,
+                });
+                const anchorCloseupRef = await uploadTelaAnchor(
+                  leftCloseup,
+                  `tela_${jobId}_anchor_closeup.png`
+                );
+
+                // 2/3: Center Zone (30% · Uniform-Height Full-Body Front, 9:16 2K 1080x1920 locked to <Picture 1>)
+                const centerFullFront = await runTelaPanel({
+                  stageIndex: 2,
+                  stageLabel: isClaySheetJob ? '中区·全身正面（去头）白模' : '中区·全身正面照',
+                  aspectRatio: '9:16',
+                  panelUpscale4k: false,
+                  promptText: sheetPrompts.fullFront,
+                  negativePrompt: sheetPrompts.negativeFullFront ?? sheetPrompts.negative,
+                  panelSeed: seed + 1,
+                  panelRefs: [anchorCloseupRef, ...refBuffers],
+                  pctStart: 47,
+                  pctEnd: 70,
+                });
+                const anchorFullFrontRef = await uploadTelaAnchor(
+                  centerFullFront,
+                  `tela_${jobId}_anchor_full_front.png`
+                );
+
+                // 3/3: Right Zone (30% · Uniform-Height Full-Body Back, 9:16 2K 1080x1920 locked to <Picture 1> + <Picture 2>)
+                const rightFullBack = await runTelaPanel({
+                  stageIndex: 3,
+                  stageLabel: isClaySheetJob ? '右区·全身背面白模' : '右区·全身背面照',
+                  aspectRatio: '9:16',
+                  panelUpscale4k: false,
+                  promptText: sheetPrompts.fullBack,
+                  negativePrompt: sheetPrompts.negativeFullBack ?? sheetPrompts.negative,
+                  panelSeed: seed + 2,
+                  panelRefs: [anchorCloseupRef, anchorFullFrontRef, ...refBuffers],
+                  pctStart: 72,
+                  pctEnd: 92,
                 });
 
                 emitAssetGenProgress({
                   jobId,
-                  stage: 'downloading',
-                  percent: 88,
-                  message: '正在从 Tela 回传无损 PNG 图像…',
+                  stage: 'upscaling',
+                  percent: 94,
+                  message: isClaySheetJob
+                    ? '正在按 4:3:3 严格分区拼接 Tela 4K 16:9（3840×2160）三视图人物白模…'
+                    : '正在统一正背面全身高度、对正面面部施加高斯模糊遮罩并按 4:3:3 拼接 Tela 4K 定妆母版…',
                 });
 
-                finalBuffer = await telaImgAdapter.downloadImage(submitted.id, controller.signal);
-              } finally {
-                await telaImgAdapter.deleteImage(submitted.id);
-              }
+                finalBuffer = await stitchPortraitSheet4k(
+                  {
+                    leftCloseup,
+                    centerFullFront,
+                    rightFullBack,
+                  },
+                  {
+                    alignFullBodyHeight: !isClaySheetJob,
+                    blurCenterFace: !isClaySheetJob,
+                  }
+                );
+                finalFileName = isClaySheetJob
+                  ? `clay_3zone_4k_${jobId.slice(-6)}.jpg`
+                  : `portrait_3zone_4k_${jobId.slice(-6)}.jpg`;
+                finalWidth = PORTRAIT_SHEET_4K_SPEC.width;
+                finalHeight = PORTRAIT_SHEET_4K_SPEC.height;
+                upscaled4k = true;
+                effectiveWorkflowId = 'H3-IMAGE';
+                normalizedPromptForMeta = sheetPrompts.closeup;
+                sheetType = isClaySheetJob ? 'clay_3zone_4k' : 'portrait_3zone_4k';
+                telaImageModelName = builtTelaImage.model;
+                telaImageMetrics = panelMetrics.length > 0 ? { panels: panelMetrics } : null;
+              } else {
+                if (refBuffers.length > 0) {
+                  builtTelaImage = buildTelaImageRequest({
+                    prompt: input.prompt,
+                    seed,
+                    aspectRatio: input.aspectRatio,
+                    upscale4k: input.upscale4k,
+                    refImages: refBuffers,
+                    availableModels: telaImgModels,
+                    steps: effectiveSteps,
+                    negativePrompt: input.negativePrompt,
+                  });
+                }
 
-              finalFileName = `tela_h3_image_${jobId.slice(-6)}.png`;
-              finalWidth = completedImgJob.metrics?.output_width ?? builtTelaImage.width;
-              finalHeight = completedImgJob.metrics?.output_height ?? builtTelaImage.height;
-              upscaled4k = builtTelaImage.upscaled4k;
-              effectiveWorkflowId = 'H3-IMAGE';
-              normalizedPromptForMeta = builtTelaImage.normalizedPrompt;
-              telaImageModelName = builtTelaImage.model;
-              telaImageMetrics = completedImgJob.metrics ?? null;
+                emitAssetGenProgress({
+                  jobId,
+                  stage: 'submitting',
+                  percent: 24,
+                  message: `正在提交 Tela H3-Image (${builtTelaImage.width}×${builtTelaImage.height})…`,
+                });
+
+                const submitted = await telaImgAdapter.submitImage(
+                  builtTelaImage.payload,
+                  controller.signal
+                );
+
+                let completedImgJob: Awaited<ReturnType<typeof telaImgAdapter.waitForImage>>;
+                try {
+                  completedImgJob = await telaImgAdapter.waitForImage(submitted.id, {
+                    pollIntervalMs: 800,
+                    timeoutMs: 600_000,
+                    useSse: true,
+                    signal: controller.signal,
+                    onProgress: (prog, status, elapsedSec, detail) => {
+                      const pct = Math.round(26 + (prog / 100) * 60);
+                      const stageText = detail?.stage
+                        ? stageLabelMap[detail.stage] ?? detail.stage
+                        : status === 'queued'
+                          ? '队列等待'
+                          : '推理中';
+                      const stepText =
+                        detail?.steps && detail.steps > 0
+                          ? ` (${detail.step ?? 0}/${detail.steps})`
+                          : '';
+                      emitAssetGenProgress({
+                        jobId,
+                        stage: 'running',
+                        percent: pct,
+                        step: detail?.step ?? prog,
+                        maxSteps:
+                          detail?.steps && detail.steps > 0 ? detail.steps : builtTelaImage!.steps,
+                        message: `Tela ${stageText}${stepText} ${prog}%${typeof elapsedSec === 'number' ? ` · ${elapsedSec.toFixed(1)}s` : ''}…`,
+                      });
+                    },
+                  });
+
+                  emitAssetGenProgress({
+                    jobId,
+                    stage: 'downloading',
+                    percent: 88,
+                    message: '正在从 Tela 回传无损 PNG 图像…',
+                  });
+
+                  finalBuffer = await telaImgAdapter.downloadImage(submitted.id, controller.signal);
+                } finally {
+                  await telaImgAdapter.deleteImage(submitted.id);
+                }
+
+                finalFileName = `tela_h3_image_${jobId.slice(-6)}.png`;
+                finalWidth = completedImgJob.metrics?.output_width ?? builtTelaImage.width;
+                finalHeight = completedImgJob.metrics?.output_height ?? builtTelaImage.height;
+                upscaled4k = builtTelaImage.upscaled4k;
+                effectiveWorkflowId = 'H3-IMAGE';
+                normalizedPromptForMeta = builtTelaImage.normalizedPrompt;
+                telaImageModelName = builtTelaImage.model;
+                telaImageMetrics = completedImgJob.metrics ?? null;
+              }
             } else {
               if (previousShape?.startsWith('tela:') && (targetWs.agentUrl || targetWs.telaUrl)) {
                 const tela = new TelaEngineAdapter({
@@ -3974,9 +4170,13 @@ function registerIpcHandlers(): void {
             const metadata = {
               generator:
                 sheetType === 'clay_3zone_4k'
-                  ? 'comfyui:clay_3zone_4k'
+                  ? imageEngine === 'tela'
+                    ? 'tela:clay_3zone_4k'
+                    : 'comfyui:clay_3zone_4k'
                   : sheetType === 'portrait_3zone_4k'
-                    ? 'comfyui:portrait_3zone_4k'
+                    ? imageEngine === 'tela'
+                      ? 'tela:portrait_3zone_4k'
+                      : 'comfyui:portrait_3zone_4k'
                     : effectiveWorkflowId === 'H3-IMAGE'
                       ? 'tela:h3-image'
                       : upscaled4k

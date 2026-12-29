@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS shot_frames (
     id              TEXT PRIMARY KEY,
     chapter_id      TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
     shot_id         TEXT NOT NULL REFERENCES shots(id) ON DELETE CASCADE,
-    slot            TEXT NOT NULL CHECK (slot IN ('start', 'end')),
+    slot            TEXT NOT NULL CHECK (slot IN ('scene_ref', 'start', 'end')),
     rel_path        TEXT NOT NULL CHECK (rel_path LIKE '02_frames/%' AND rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
     sha256          TEXT NOT NULL,
     seed            INTEGER NOT NULL DEFAULT 0,
@@ -236,6 +236,35 @@ CREATE TABLE IF NOT EXISTS shot_frames (
 
 CREATE INDEX IF NOT EXISTS idx_shot_frames_scene_shot ON shot_frames(chapter_id, shot_id, slot, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_shot_frames_sha256 ON shot_frames(sha256);
+`;
+
+const PROJECT_MIGRATION_V4_SHOT_FRAMES = `
+PRAGMA foreign_keys = OFF;
+BEGIN TRANSACTION;
+CREATE TABLE shot_frames_v4 (
+    id              TEXT PRIMARY KEY,
+    chapter_id      TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+    shot_id         TEXT NOT NULL REFERENCES shots(id) ON DELETE CASCADE,
+    slot            TEXT NOT NULL CHECK (slot IN ('scene_ref', 'start', 'end')),
+    rel_path        TEXT NOT NULL CHECK (rel_path LIKE '02_frames/%' AND rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
+    sha256          TEXT NOT NULL,
+    seed            INTEGER NOT NULL DEFAULT 0,
+    width           INTEGER,
+    height          INTEGER,
+    file_size_bytes INTEGER NOT NULL DEFAULT 0,
+    mime_type       TEXT NOT NULL DEFAULT 'image/png',
+    engine          TEXT NOT NULL DEFAULT 'tela',
+    prompt          TEXT NOT NULL DEFAULT '',
+    metadata_json   TEXT NOT NULL DEFAULT '{}',
+    created_at      TEXT NOT NULL
+);
+INSERT INTO shot_frames_v4 SELECT * FROM shot_frames;
+DROP TABLE shot_frames;
+ALTER TABLE shot_frames_v4 RENAME TO shot_frames;
+CREATE INDEX IF NOT EXISTS idx_shot_frames_scene_shot ON shot_frames(chapter_id, shot_id, slot, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shot_frames_sha256 ON shot_frames(sha256);
+COMMIT;
+PRAGMA foreign_keys = ON;
 `;
 
 const LIBRARY_SCHEMA_V1 = `
@@ -329,6 +358,12 @@ export class ProjectDB {
       this.db
         .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
         .run(3, now);
+    }
+    if (this.getSchemaVersion() < 4) {
+      this.db.exec(PROJECT_MIGRATION_V4_SHOT_FRAMES);
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+        .run(4, now);
     }
     this.ensureShotBriefColumn();
     this.ensureChapterContinuityColumn();
@@ -691,6 +726,9 @@ export class ProjectDB {
     sortOrder: number;
     brief?: ShotBriefMeta;
   }): Promise<ShotRecord> {
+    if (input.brief?.sceneRefRelPath) {
+      RelativePathGuard.assertShotFrameRelPath(input.brief.sceneRefRelPath);
+    }
     if (input.brief?.startFrameRelPath) {
       RelativePathGuard.assertShotFrameRelPath(input.brief.startFrameRelPath);
       if (input.brief.startFrameSource === 'global_link') {
@@ -775,6 +813,9 @@ export class ProjectDB {
     shotId: string,
     patch: Partial<ShotBriefMeta> & { title?: string }
   ): Promise<ShotRecord | null> {
+    if (patch.sceneRefRelPath) {
+      RelativePathGuard.assertValidRelPath(patch.sceneRefRelPath);
+    }
     if (patch.startFrameRelPath) {
       RelativePathGuard.assertValidRelPath(patch.startFrameRelPath);
     }
@@ -799,7 +840,13 @@ export class ProjectDB {
       const { title: nextTitleInput, ...briefPatch } = patch;
       const prevBrief = this.parseShotBrief(existing.brief_json) ?? {};
 
-      // Enforce strict storage isolation whenever binding a new start/end frame path
+      // Enforce strict storage isolation whenever binding a new staging image path
+      if (
+        typeof briefPatch.sceneRefRelPath === 'string' &&
+        briefPatch.sceneRefRelPath !== prevBrief.sceneRefRelPath
+      ) {
+        RelativePathGuard.assertShotFrameRelPath(briefPatch.sceneRefRelPath);
+      }
       if (
         typeof briefPatch.startFrameRelPath === 'string' &&
         briefPatch.startFrameRelPath !== prevBrief.startFrameRelPath
@@ -831,6 +878,9 @@ export class ProjectDB {
         RelativePathGuard.isShotFrameRelPath(briefPatch.endFrameRelPath)
       ) {
         nextBrief.endFrameSource = 'local';
+      }
+      if (briefPatch.sceneRefRelPath === null) {
+        delete nextBrief.sceneRefRelPath;
       }
       if (briefPatch.startFrameRelPath === null) {
         delete nextBrief.startFrameRelPath;

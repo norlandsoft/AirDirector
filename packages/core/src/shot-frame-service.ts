@@ -192,6 +192,9 @@ export async function deleteShotFrameResource(
   const shot = projectDb.listShotsByChapter(deleted.chapterId).find((s) => s.id === deleted.shotId);
   if (shot?.brief) {
     const patch: Record<string, unknown> = {};
+    if (shot.brief.sceneRefRelPath === deleted.relPath) {
+      patch.sceneRefRelPath = null;
+    }
     if (shot.brief.startFrameRelPath === deleted.relPath) {
       patch.startFrameRelPath = null;
     }

@@ -608,6 +608,7 @@ export function ShootView(): React.JSX.Element {
     .replace(/@\{\{[^|}]+\|([^}]+)\}\}/g, '[$1]')
     .trim();
   const referenceAssets = brief?.referenceAssets ?? [];
+  const sceneRefRelPath = brief?.sceneRefRelPath ?? null;
   const startFrameRelPath = brief?.startFrameRelPath ?? null;
   const endFrameRelPath = brief?.endFrameRelPath ?? null;
   const engine: ShootEngine = brief?.engine === 'tela' ? 'tela' : 'comfyui';
@@ -698,6 +699,10 @@ export function ShootView(): React.JSX.Element {
       ? '尚未选择镜头'
       : 'No shot selected';
 
+  const sceneRefPreviewUrl = buildShotFrameMediaUrl(
+    activeProject?.projectId ?? null,
+    sceneRefRelPath
+  );
   const startPreviewUrl = buildShotFrameMediaUrl(
     activeProject?.projectId ?? null,
     startFrameRelPath
@@ -1331,18 +1336,38 @@ export function ShootView(): React.JSX.Element {
 
             {/* Read-only Reference Assets or Start/End Frames */}
             {mode === 'ingredients' ? (
-              <div className="space-y-1.5">
-                <div className="text-[10px] text-slate-400">
-                  {isZh
-                    ? `参考素材 (${referenceAssets.length})`
-                    : `Reference Assets (${referenceAssets.length})`}
-                </div>
-                {referenceAssets.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-white/10 px-2.5 py-2 text-[10px] text-slate-500">
-                    {isZh ? '未在分镜中绑定参考素材' : 'No reference assets attached'}
+              <div className="space-y-2">
+                {sceneRefPreviewUrl && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] text-sky-300">
+                      {isZh ? '布景参考场景' : 'Staged Scene Ref'}
+                    </div>
+                    <div className="overflow-hidden rounded-lg border border-sky-500/35 bg-[#10141c]">
+                      <div className="aspect-video w-full overflow-hidden bg-black/40">
+                        <img
+                          src={sceneRefPreviewUrl}
+                          alt="Staged scene reference"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                      <div className="truncate px-1.5 py-1 text-[9px] text-slate-300">
+                        {sceneRefRelPath?.split('/').pop()}
+                      </div>
+                    </div>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-4 gap-1.5">
+                )}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] text-slate-400">
+                    {isZh
+                      ? `参考素材 (${referenceAssets.length})`
+                      : `Reference Assets (${referenceAssets.length})`}
+                  </div>
+                  {referenceAssets.length === 0 && !sceneRefPreviewUrl ? (
+                    <div className="rounded-lg border border-dashed border-white/10 px-2.5 py-2 text-[10px] text-slate-500">
+                      {isZh ? '未在分镜中绑定参考素材或布景场景' : 'No reference assets or staged scene'}
+                    </div>
+                  ) : referenceAssets.length > 0 ? (
+                    <div className="grid grid-cols-4 gap-1.5">
                     {referenceAssets.map((ref, idx) => {
                       const url = buildAssetThumbUrl(
                         ref.relPath,
@@ -1389,8 +1414,9 @@ export function ShootView(): React.JSX.Element {
                         </div>
                       );
                     })}
-                  </div>
-                )}
+                    </div>
+                  ) : null}
+                </div>
               </div>
             ) : (
               <div className="space-y-1.5">

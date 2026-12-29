@@ -87,6 +87,16 @@ describe('Isolated Shot Start/End Frame Storage (02_frames/)', () => {
       expect(buildShotFrameDirRelPath(ch1.code, s1.shotNo)).toBe('02_frames/sc01/shot_001');
       expect(buildShotFrameDirRelPath(ch2.code, s2.shotNo)).toBe('02_frames/sc02/shot_002');
 
+      const s1SceneRef = await saveGeneratedShotFrame(scaffold.projectRoot, db, {
+        chapterId: ch1.id,
+        shotId: s1.id,
+        slot: 'scene_ref',
+        data: Buffer.from('shot1-scene-ref-bytes-v1'),
+        seed: 1000,
+        width: 3840,
+        height: 2160,
+        prompt: 'Shot 1 staged reference scene for ingredients video mode',
+      });
       const s1Start = await saveGeneratedShotFrame(scaffold.projectRoot, db, {
         chapterId: ch1.id,
         shotId: s1.id,
@@ -118,6 +128,8 @@ describe('Isolated Shot Start/End Frame Storage (02_frames/)', () => {
         prompt: 'Shot 2 rooftop start frame',
       });
 
+      expect(s1SceneRef.record.slot).toBe('scene_ref');
+      expect(s1SceneRef.record.relPath.startsWith('02_frames/sc01/shot_001/scene_ref_')).toBe(true);
       expect(s1Start.deduplicated).toBe(false);
       expect(s1Start.record.relPath.startsWith('02_frames/sc01/shot_001/start_')).toBe(true);
       expect(s1End.record.relPath.startsWith('02_frames/sc01/shot_001/end_')).toBe(true);
@@ -136,11 +148,11 @@ describe('Isolated Shot Start/End Frame Storage (02_frames/)', () => {
 
       // Scene + Shot lookup isolation: Shot 1 only sees Shot 1's frames, Shot 2 only sees Shot 2's
       const s1Frames = db.listShotFramesByShot(ch1.id, s1.id);
-      expect(s1Frames).toHaveLength(2);
+      expect(s1Frames).toHaveLength(3);
       expect(s1Frames.every((f) => f.chapterId === ch1.id && f.shotId === s1.id)).toBe(true);
       expect(db.listShotFramesByShot(ch1.id, s2.id)).toHaveLength(0);
       expect(db.listShotFramesByShot(ch2.id, s2.id)).toHaveLength(1);
-      expect(db.listShotFramesByChapter(ch1.id)).toHaveLength(2);
+      expect(db.listShotFramesByChapter(ch1.id)).toHaveLength(3);
       expect(db.listShotFramesByChapter(ch2.id)).toHaveLength(1);
 
       // Direction 1 Isolation: Project Asset Library NEVER contains shot frames
@@ -185,7 +197,13 @@ describe('Isolated Shot Start/End Frame Storage (02_frames/)', () => {
         })
       ).rejects.toThrow(PathGuardError);
 
-      // Direction 2 Isolation: Shot start/end frame slots CANNOT bind resource images (01_brief/assets/) or global library
+      // Direction 2 Isolation: Shot scene_ref / start / end slots CANNOT bind resource images (01_brief/assets/) or global library
+      await expect(
+        db.updateShotBrief(s1.id, {
+          sceneRefRelPath: blankVenue.relPath,
+        })
+      ).rejects.toThrow(PathGuardError);
+
       await expect(
         db.updateShotBrief(s1.id, {
           startFrameRelPath: blankVenue.relPath,
@@ -216,15 +234,28 @@ describe('Isolated Shot Start/End Frame Storage (02_frames/)', () => {
         })
       ).rejects.toThrow(PathGuardError);
 
-      // Valid binding of 02_frames/ start & end frames succeeds and sets status to keyframe
+      // Valid binding of 02_frames/ scene_ref + start & end frames succeeds
       const bound = await db.updateShotBrief(s1.id, {
+        sceneRefRelPath: s1SceneRef.record.relPath,
         startFrameRelPath: s1Start.record.relPath,
         endFrameRelPath: s1End.record.relPath,
         shootMode: 'frames',
       });
       expect(bound?.status).toBe('keyframe');
+      expect(bound?.brief?.sceneRefRelPath).toBe(s1SceneRef.record.relPath);
       expect(bound?.brief?.startFrameRelPath).toBe(s1Start.record.relPath);
       expect(bound?.brief?.endFrameRelPath).toBe(s1End.record.relPath);
+
+      // Deleting bound scene_ref removes file and unbinds sceneRefRelPath cleanly
+      const delSceneRes = await deleteShotFrameResource(
+        scaffold.projectRoot,
+        db,
+        s1SceneRef.record.id,
+        true
+      );
+      expect(delSceneRes.deleted).toBe(true);
+      const afterSceneDel = db.listShotsByChapter(ch1.id).find((s) => s.id === s1.id);
+      expect(afterSceneDel?.brief?.sceneRefRelPath).toBeUndefined();
 
       // Deleting a bound shot frame removes the physical file under 02_frames/ and unbinds the shot slot
       const delRes = await deleteShotFrameResource(scaffold.projectRoot, db, s1Start.record.id, true);

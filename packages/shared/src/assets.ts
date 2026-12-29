@@ -402,7 +402,7 @@ export const GenerateShotFrameInputSchema = z.object({
   jobId: z.string().trim().min(1).max(128).optional(),
   chapterId: z.string().trim().min(1).max(128),
   shotId: z.string().trim().min(1).max(128),
-  slot: z.enum(['start', 'end']),
+  slot: z.enum(['scene_ref', 'start', 'end']),
   workstationId: z.string().trim().min(1).max(128).optional(),
   prompt: z.string().trim().min(1, '请输入首尾帧布景提示词').max(8000),
   negativePrompt: z.string().trim().max(4000).optional().default(''),
@@ -425,7 +425,7 @@ export interface GenerateShotFrameResult {
   frameId: string;
   chapterId: string;
   shotId: string;
-  slot: 'start' | 'end';
+  slot: 'scene_ref' | 'start' | 'end';
   sha256: string;
   relPath: string;
   fileName: string;

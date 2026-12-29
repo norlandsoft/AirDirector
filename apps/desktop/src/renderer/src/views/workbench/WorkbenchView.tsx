@@ -1087,7 +1087,14 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       : 'bg-white/8 text-slate-400'
                   }`}
                 >
-                  {chapterShots.filter((s) => s.brief?.frameReviewStatus === 'frames_approved').length}/
+                  {
+                    chapterShots.filter((s) => {
+                      const m = resolveShotShootMode(s.brief);
+                      return m === 'ingredients'
+                        ? Boolean(s.brief?.sceneRefRelPath)
+                        : Boolean(s.brief?.startFrameRelPath);
+                    }).length
+                  }/
                   {chapterShots.length}
                 </span>
               )}
@@ -1194,11 +1201,16 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             {chapterShots.map((shot, shotIndex) => {
                 const brief = shot.brief;
                 const refAssets = brief?.referenceAssets ?? [];
+                const sceneRefThumbUrl = buildShotFrameMediaUrl(
+                  activeProject.projectId,
+                  brief?.sceneRefRelPath
+                );
+                const hasSceneRef = Boolean(sceneRefThumbUrl);
                 const hasFrames = Boolean(brief?.startFrameRelPath || brief?.endFrameRelPath);
                 const hasRefs = refAssets.length > 0;
                 const isIngredientsMode = resolveShotShootMode(brief) === 'ingredients';
                 const isPrepared = isIngredientsMode
-                  ? hasRefs
+                  ? hasRefs || hasSceneRef
                   : hasFrames || shot.status === 'keyframe';
                 const statusLabel =
                   shot.status === 'approved'
@@ -1206,11 +1218,13 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     : shot.status === 'reviewing'
                       ? isZh ? '待审' : 'Review'
                       : isPrepared
-                        ? isIngredientsMode && hasRefs
-                          ? isZh ? '已配图' : 'Refs OK'
+                        ? isIngredientsMode
+                          ? hasSceneRef
+                            ? isZh ? '已布景' : 'Staged'
+                            : isZh ? '已配图' : 'Refs OK'
                           : isZh ? '已定帧' : 'Keyframe'
                         : isIngredientsMode
-                          ? isZh ? '待配图' : 'No Refs'
+                          ? isZh ? '待布景' : 'Unstaged'
                           : isZh ? '待定帧' : 'Pending';
                 const statusTone =
                   shot.status === 'approved'
@@ -1352,9 +1366,22 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     )}
 
                     {isIngredientsMode ? (
-                      hasRefs ? (
+                      hasSceneRef || hasRefs ? (
                         <div className="flex items-center gap-1.5">
-                          {refAssets.slice(0, 4).map((ref, idx) => {
+                          {sceneRefThumbUrl && (
+                            <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-lg border border-sky-500/40 bg-[#0d1017]">
+                              <img
+                                src={sceneRefThumbUrl}
+                                alt="Scene Ref"
+                                loading="lazy"
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] text-sky-200">
+                                {isZh ? '参考场景' : 'Scene'}
+                              </span>
+                            </div>
+                          )}
+                          {refAssets.slice(0, sceneRefThumbUrl ? 3 : 4).map((ref, idx) => {
                             const refUrl = buildShotAssetUrl(
                               ref.relPath,
                               ref.source,
@@ -1381,16 +1408,16 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                               </div>
                             );
                           })}
-                          {refAssets.length > 4 && (
+                          {refAssets.length > (sceneRefThumbUrl ? 3 : 4) && (
                             <div className="mono flex h-16 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[11px] text-slate-300">
-                              +{refAssets.length - 4}
+                              +{refAssets.length - (sceneRefThumbUrl ? 3 : 4)}
                             </div>
                           )}
                         </div>
                       ) : (
                         <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
                           <ImagePlus className="h-3.5 w-3.5 mb-0.5" />
-                          <span>{isZh ? '尚未添加参考素材' : 'No reference assets yet'}</span>
+                          <span>{isZh ? '尚未绘制参考场景或添加素材' : 'No staged scene or refs yet'}</span>
                         </div>
                       )
                     ) : (

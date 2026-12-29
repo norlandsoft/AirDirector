@@ -31,7 +31,7 @@ import {
   isShotFrameRelPath,
 } from '../../utils/mediaUrl';
 
-export type FrameStudioTarget = 'start' | 'end';
+export type FrameStudioTarget = 'scene_ref' | 'start' | 'end';
 export type FrameStudioIntent = 'create' | 'edit' | 'derive_end';
 
 interface FrameRefItem {
@@ -443,24 +443,32 @@ export function FrameStudioModal({
 
   const modalTitle =
     intent === 'edit'
-      ? target === 'start'
+      ? target === 'scene_ref'
         ? isZh
-          ? '首帧改图微调'
-          : 'Edit Start Frame'
-        : isZh
-          ? '尾帧改图微调'
-          : 'Edit End Frame'
+          ? '参考场景改图微调'
+          : 'Edit Scene Reference'
+        : target === 'start'
+          ? isZh
+            ? '首帧改图微调'
+            : 'Edit Start Frame'
+          : isZh
+            ? '尾帧改图微调'
+            : 'Edit End Frame'
       : intent === 'derive_end'
         ? isZh
           ? '基于首帧改图生成尾帧'
           : 'Derive End Frame from Start Frame'
-        : target === 'start'
+        : target === 'scene_ref'
           ? isZh
-            ? '绘制首帧 (Start Frame)'
-            : 'Draw Start Frame'
-          : isZh
-            ? '绘制尾帧 (End Frame)'
-            : 'Draw End Frame';
+            ? '绘制参考场景图 (Scene Ref)'
+            : 'Draw Scene Reference'
+          : target === 'start'
+            ? isZh
+              ? '绘制首帧 (Start Frame)'
+              : 'Draw Start Frame'
+            : isZh
+              ? '绘制尾帧 (End Frame)'
+              : 'Draw End Frame';
 
   const selectedPreviewUrl = selectedResult
     ? buildShotFrameMediaUrl(projectId, selectedResult.relPath, selectedResult.sha256)
@@ -722,8 +730,8 @@ export function FrameStudioModal({
               <Sparkles className="h-3.5 w-3.5" />
               <span>
                 {isZh
-                  ? `Tela H3-Image 生成${target === 'start' ? '首帧' : '尾帧'}`
-                  : `Generate ${target === 'start' ? 'Start' : 'End'} Frame (Tela)`}
+                  ? `Tela H3-Image 生成${target === 'scene_ref' ? '参考场景' : target === 'start' ? '首帧' : '尾帧'}`
+                  : `Generate ${target === 'scene_ref' ? 'Scene Ref' : target === 'start' ? 'Start' : 'End'} Frame (Tela)`}
               </span>
             </button>
           )}
@@ -798,13 +806,17 @@ export function FrameStudioModal({
                 <CheckCircle2 className="h-3.5 w-3.5" />
               )}
               <span>
-                {target === 'start'
+                {target === 'scene_ref'
                   ? isZh
-                    ? '设为本镜首帧'
-                    : 'Bind as Start Frame'
-                  : isZh
-                    ? '设为本镜尾帧'
-                    : 'Bind as End Frame'}
+                    ? '设为本镜参考场景'
+                    : 'Bind as Scene Ref'
+                  : target === 'start'
+                    ? isZh
+                      ? '设为本镜首帧'
+                      : 'Bind as Start Frame'
+                    : isZh
+                      ? '设为本镜尾帧'
+                      : 'Bind as End Frame'}
               </span>
             </button>
             <button

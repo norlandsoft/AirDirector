@@ -1350,7 +1350,8 @@ function registerIpcHandlers(): void {
       const controller = new AbortController();
       activeAssetGenJobs.set(jobId, controller);
       const shotCode = `S${String(shot.shotNo).padStart(3, '0')}`;
-      const slotLabel = input.slot === 'start' ? '首帧' : '尾帧';
+      const slotLabel =
+        input.slot === 'scene_ref' ? '参考场景' : input.slot === 'start' ? '首帧' : '尾帧';
       globalTaskRegistry.register(
         {
           taskId: jobId,
@@ -1536,10 +1537,12 @@ function registerIpcHandlers(): void {
 
             if (input.autoBind) {
               await activeProjectDb!.updateShotBrief(input.shotId, {
-                shootMode: 'frames',
-                ...(input.slot === 'start'
-                  ? { startFrameRelPath: saved.record.relPath, startFrameSource: 'local' }
-                  : { endFrameRelPath: saved.record.relPath, endFrameSource: 'local' }),
+                shootMode: input.slot === 'scene_ref' ? 'ingredients' : 'frames',
+                ...(input.slot === 'scene_ref'
+                  ? { sceneRefRelPath: saved.record.relPath }
+                  : input.slot === 'start'
+                    ? { startFrameRelPath: saved.record.relPath, startFrameSource: 'local' }
+                    : { endFrameRelPath: saved.record.relPath, endFrameSource: 'local' }),
               });
             }
 
@@ -3039,8 +3042,11 @@ function registerIpcHandlers(): void {
         const imageRefs = (brief.referenceAssets ?? [])
           .filter((r) => imageExtRe.test(r.relPath))
           .slice(0, 9);
-        if (imageRefs.length === 0) {
-          throw new Error('参考图模式至少需要 1 张参考图片，请先在分镜中绑定参考图。');
+        const hasStagedSceneRef = Boolean(
+          brief.sceneRefRelPath && RelativePathGuard.isShotFrameRelPath(brief.sceneRefRelPath)
+        );
+        if (imageRefs.length === 0 && !hasStagedSceneRef) {
+          throw new Error('参考图模式至少需要 1 张参考图片或布景参考场景，请先在「布景」中绘制或绑定参考图。');
         }
 
         // Detect 4K 3-zone character casting sheets so we transparently split strict zones at native
@@ -3128,6 +3134,19 @@ function registerIpcHandlers(): void {
               ...loaded,
               sha256: r.sha256,
               promptOnly: sheetDetection[i]?.promptOnly ?? false,
+            });
+          }
+        }
+
+        // Append the shot's isolated staged reference scene (`02_frames/...`) without shifting existing asset tags
+        if (hasStagedSceneRef && brief.sceneRefRelPath && refFiles.length < 9) {
+          const loadedScene = readAssetFile(brief.sceneRefRelPath, 'local', '布景参考场景');
+          const sceneSha = crypto.createHash('sha256').update(loadedScene.data).digest('hex');
+          if (!refFiles.some((rf) => rf.sha256 === sceneSha)) {
+            refFiles.push({
+              ...loadedScene,
+              sha256: sceneSha,
+              promptOnly: false,
             });
           }
         }

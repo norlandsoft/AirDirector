@@ -261,7 +261,7 @@ export function resolveShotShootMode(brief?: ShotBriefMeta | null): ShootMode {
 export const ShotFrameRouteSchema = z.enum(['start_only', 'start_end', 'ingredients']);
 export type ShotFrameRoute = z.infer<typeof ShotFrameRouteSchema>;
 
-export const ShotFrameSlotSchema = z.enum(['start', 'end']);
+export const ShotFrameSlotSchema = z.enum(['scene_ref', 'start', 'end']);
 export type ShotFrameSlot = z.infer<typeof ShotFrameSlotSchema>;
 
 export interface ShotFrameRecord {
@@ -346,6 +346,9 @@ export const ShotBriefSchema = z.object({
   characterNames: z.array(z.string().min(1).max(64)).max(12).optional(),
   locationName: z.string().max(120).optional(),
   propNote: z.string().max(240).optional(),
+  /** Isolated staged scene reference image for Reference-mode (ingredients) video generation (`02_frames/`). */
+  sceneRefRelPath: PosixRelPathSchema.nullable().optional(),
+  sceneRefPrompt: z.string().max(4000).optional(),
   startFrameRelPath: PosixRelPathSchema.nullable().optional(),
   startFrameSource: z.enum(['local', 'global_link']).optional(),
   endFrameRelPath: PosixRelPathSchema.nullable().optional(),

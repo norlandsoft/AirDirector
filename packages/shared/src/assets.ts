@@ -762,3 +762,23 @@ export function buildVenue3DAgentPrompt(options: {
     .filter(Boolean)
     .join('\n');
 }
+
+export function buildVenue3DRepairPrompt(options: {
+  previousCode: string;
+  blenderError: string;
+  isZh?: boolean;
+}): string {
+  return [
+    options.isZh !== false
+      ? '你刚才编写的 Blender Python (bpy) 3D 场地脚本在无头 Blender 4.x/5.x 中运行报错，请直接修复并输出完整可运行的 ```python ... ``` 代码块（保留全部建模细节与 venue.glb / venue.blend / preview.png / venue_meta.json 输出契约，不要解释废话）。'
+      : 'Your previous Blender Python (bpy) venue script failed in headless Blender. Fix it and output the complete runnable ```python ... ``` block preserving venue.glb / venue.blend / preview.png / venue_meta.json exports.',
+    '',
+    '【Blender 报错信息】',
+    options.blenderError.slice(0, 1800),
+    '',
+    '【原脚本】',
+    '```python',
+    options.previousCode.slice(0, 18000),
+    '```',
+  ].join('\n');
+}

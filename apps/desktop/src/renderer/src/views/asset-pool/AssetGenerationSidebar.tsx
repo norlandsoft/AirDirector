@@ -22,6 +22,7 @@ import {
 import {
   VENUE_3D_PRESETS,
   buildVenue3DAgentPrompt,
+  buildVenue3DRepairPrompt,
   type AgentCliReferenceFile,
   type AssetAspectRatio,
   type AssetGenerationProgress,
@@ -157,7 +158,6 @@ export function AssetGenerationSidebar({
   const [venueStyleMode, setVenueStyleMode] = useState<Venue3DStyleMode>('cutaway');
   const [venueTitle, setVenueTitle] = useState('');
   const [venuePrompt, setVenuePrompt] = useState('');
-  const [venueUseAi, setVenueUseAi] = useState(true);
   const [venueCameraCount, setVenueCameraCount] = useState<number>(6);
   const [venueHistory, setVenueHistory] = useState<GenerateVenue3DResult[]>([]);
   const venueAiRunIdRef = useRef<string | null>(null);
@@ -313,90 +313,132 @@ export function AssetGenerationSidebar({
     venueCancelledRef.current = false;
 
     try {
-      let aiPythonCode: string | undefined;
-      let usedAi = false;
+      const aiRunId = `venue3d-ai-${Date.now().toString(36)}`;
+      venueAiRunIdRef.current = aiRunId;
+      setProgress({
+        jobId,
+        stage: 'running',
+        percent: 14,
+        message: isZh
+          ? 'AI 正在根据场地需求与参考图设计 3D 空间布局与 Blender 建模脚本…'
+          : 'AI is designing the 3D architectural layout & Blender bpy script…',
+      });
 
-      if (venueUseAi) {
-        const aiRunId = `venue3d-ai-${Date.now().toString(36)}`;
-        venueAiRunIdRef.current = aiRunId;
-        setProgress({
-          jobId,
-          stage: 'running',
-          percent: 14,
-          message: isZh
-            ? 'AI 正在根据场地需求与参考图设计 3D 空间布局与 Blender 建模脚本…'
-            : 'AI is designing the 3D architectural layout & Blender bpy script…',
-        });
+      const { defaultAgentId } = useAppStore.getState();
+      const refFiles: AgentCliReferenceFile[] = references.map((r, idx) => ({
+        label: `场地参考图${idx + 1} (${r.title || r.fileName})`,
+        scope: r.kind,
+        ...(r.relPath ? { relPath: r.relPath } : {}),
+        ...(r.absPath ? { absPath: r.absPath } : {}),
+      }));
 
-        const { defaultAgentId } = useAppStore.getState();
-        const refFiles: AgentCliReferenceFile[] = references.map((r, idx) => ({
-          label: `场地参考图${idx + 1} (${r.title || r.fileName})`,
-          scope: r.kind,
-          ...(r.relPath ? { relPath: r.relPath } : {}),
-          ...(r.absPath ? { absPath: r.absPath } : {}),
-        }));
+      const agentPrompt = buildVenue3DAgentPrompt({
+        preset: venuePreset,
+        styleMode: venuePreset === 'street' ? 'exterior' : venueStyleMode,
+        title: effectiveTitle,
+        prompt: venuePrompt.trim(),
+        cameraCount: venueCameraCount,
+        hasReferenceImages: refFiles.length > 0,
+        isZh,
+      });
 
-        const agentPrompt = buildVenue3DAgentPrompt({
+      const aiRes = await bridge.runAgentCliTask({
+        runId: aiRunId,
+        agentId: defaultAgentId,
+        prompt: agentPrompt,
+        referenceFiles: refFiles.length > 0 ? refFiles : undefined,
+        timeoutSec: 120,
+      });
+      venueAiRunIdRef.current = null;
+      if (aiRes.cancelled || venueCancelledRef.current) {
+        return;
+      }
+      if (!aiRes.ok || !aiRes.stdout.trim()) {
+        throw new Error(
+          aiRes.error ||
+            aiRes.stderr?.trim() ||
+            (isZh
+              ? 'AI 未返回有效的 Blender 建模脚本，请检查「设置 → Agent」中的默认 Agent 配置。'
+              : 'AI did not return a valid Blender script. Check your default Agent in Settings → Agents.')
+        );
+      }
+
+      const aiPythonCode = aiRes.stdout;
+      const effectivePromptText =
+        venuePrompt.trim() || (isZh ? presetInfo.samplePromptZh : presetInfo.samplePromptEn);
+
+      const submitToBlender = async (code: string, attemptJobId: string) =>
+        bridge.generateVenue3d({
+          jobId: attemptJobId,
+          scope,
+          category: targetCategory,
           preset: venuePreset,
           styleMode: venuePreset === 'street' ? 'exterior' : venueStyleMode,
           title: effectiveTitle,
-          prompt: venuePrompt.trim(),
+          prompt: effectivePromptText,
           cameraCount: venueCameraCount,
-          hasReferenceImages: refFiles.length > 0,
-          isZh,
+          pythonCode: code,
+          generatedBy: 'ai_blender',
+          tags: [],
         });
-
-        try {
-          const aiRes = await bridge.runAgentCliTask({
-            runId: aiRunId,
-            agentId: defaultAgentId,
-            prompt: agentPrompt,
-            referenceFiles: refFiles.length > 0 ? refFiles : undefined,
-            timeoutSec: 120,
-          });
-          venueAiRunIdRef.current = null;
-          if (aiRes.cancelled || venueCancelledRef.current) {
-            return;
-          }
-          if (aiRes.ok && aiRes.stdout.trim()) {
-            aiPythonCode = aiRes.stdout;
-            usedAi = true;
-          }
-        } catch {
-          venueAiRunIdRef.current = null;
-          if (venueCancelledRef.current) return;
-          // Gracefully continue with parametric Blender builder if Agent CLI is unavailable
-        }
-      }
-
-      if (venueCancelledRef.current) return;
 
       setProgress({
         jobId,
         stage: 'running',
-        percent: usedAi ? 48 : 25,
-        message: usedAi
-          ? isZh
-            ? 'AI 脚本就绪，正在调用本地 Blender 构建 3D 场地模型与预设机位…'
-            : 'AI script ready. Building 3D venue & cameras in local Blender…'
-          : isZh
-            ? '正在调用本地 Blender 参数化建筑引擎构建 3D 场地模型…'
-            : 'Building 3D venue model with local Blender parametric engine…',
+        percent: 48,
+        message: isZh
+          ? 'AI 脚本就绪，正在调用本地 Blender 构建 3D 场地模型与预设机位…'
+          : 'AI script ready. Building 3D venue & cameras in local Blender…',
       });
 
-      const result = await bridge.generateVenue3d({
-        jobId,
-        scope,
-        category: targetCategory,
-        preset: venuePreset,
-        styleMode: venuePreset === 'street' ? 'exterior' : venueStyleMode,
-        title: effectiveTitle,
-        prompt: venuePrompt.trim() || (isZh ? presetInfo.samplePromptZh : presetInfo.samplePromptEn),
-        cameraCount: venueCameraCount,
-        pythonCode: aiPythonCode,
-        generatedBy: usedAi ? 'ai_blender' : 'template_blender',
-        tags: [],
-      });
+      let result: GenerateVenue3DResult;
+      try {
+        result = await submitToBlender(aiPythonCode, jobId);
+      } catch (firstErr) {
+        if (venueCancelledRef.current) return;
+        const firstErrMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        // Automatic 1-round AI self-repair if the generated bpy script hits a Blender error
+        const repairRunId = `venue3d-fix-${Date.now().toString(36)}`;
+        venueAiRunIdRef.current = repairRunId;
+        setProgress({
+          jobId,
+          stage: 'running',
+          percent: 58,
+          message: isZh
+            ? 'Blender 脚本执行报错，AI 正在自动修复脚本并重新构建…'
+            : 'Blender script error detected. AI is auto-repairing and retrying…',
+        });
+
+        const repairRes = await bridge.runAgentCliTask({
+          runId: repairRunId,
+          agentId: defaultAgentId,
+          prompt: buildVenue3DRepairPrompt({
+            previousCode: aiPythonCode,
+            blenderError: firstErrMsg,
+            isZh,
+          }),
+          timeoutSec: 120,
+        });
+        venueAiRunIdRef.current = null;
+        if (repairRes.cancelled || venueCancelledRef.current) {
+          return;
+        }
+        if (!repairRes.ok || !repairRes.stdout.trim()) {
+          throw firstErr;
+        }
+
+        const retryJobId = `${jobId}-r1`;
+        setActiveJobId(retryJobId);
+        setProgress({
+          jobId: retryJobId,
+          stage: 'running',
+          percent: 72,
+          message: isZh
+            ? 'AI 已修复脚本，正在重新调用本地 Blender 构建 3D 场地…'
+            : 'Script repaired. Re-running local Blender build…',
+        });
+        result = await submitToBlender(repairRes.stdout, retryJobId);
+      }
 
       setVenueHistory((prev) => [result, ...prev.slice(0, 7)]);
       onGeneratedVenue3d?.(result);
@@ -1106,91 +1148,52 @@ export function AssetGenerationSidebar({
               </div>
             )}
 
-            {/* Engine Mode: AI + Blender vs Instant Parametric Blender */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-slate-300">
-                {isZh ? '建模方式' : 'Build Pipeline'}
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setVenueUseAi(true)}
-                  className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                    venueUseAi
-                      ? 'border-cyan-500/60 bg-cyan-500/20 text-cyan-200'
-                      : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-                  }`}
-                >
-                  <div className="text-xs font-medium">{isZh ? 'AI + Blender 定制' : 'AI + Blender'}</div>
-                  <div className="text-[10px] text-slate-400">
-                    {isZh ? 'AI 定制空间脚本 + 自动兜底' : 'Custom AI layout + Blender'}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVenueUseAi(false)}
-                  className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                    !venueUseAi
-                      ? 'border-cyan-500/60 bg-cyan-500/20 text-cyan-200'
-                      : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-                  }`}
-                >
-                  <div className="text-xs font-medium">{isZh ? 'Blender 极速模板' : 'Instant Parametric'}</div>
-                  <div className="text-[10px] text-slate-400">
-                    {isZh ? '本地秒级出模 · 离线可用' : 'Fast local preset (~2s)'}
-                  </div>
-                </button>
-              </div>
-            </div>
-
             {/* Optional Reference Floorplan / Photo for AI + Blender */}
-            {venueUseAi && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-medium text-slate-300">
-                    {isZh
-                      ? `参考户型 / 实景图 (${references.length}/4，可选)`
-                      : `Layout Reference (${references.length}/4, Optional)`}
-                  </label>
-                  <button
-                    type="button"
-                    disabled={references.length >= 4}
-                    onClick={() => void handlePickLocalFiles()}
-                    className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 transition hover:bg-[#242a38] disabled:opacity-40"
-                  >
-                    <Upload className="h-3 w-3 text-cyan-400" />
-                    <span>{isZh ? '上传参考图' : 'Upload Ref'}</span>
-                  </button>
-                </div>
-                {references.length > 0 && (
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {references.slice(0, 4).map((ref) => (
-                      <div
-                        key={ref.id}
-                        className="relative overflow-hidden rounded-lg border border-white/10 bg-[#10141c]"
-                      >
-                        <div className="aspect-square w-full overflow-hidden">
-                          {ref.thumbUrl ? (
-                            <img src={ref.thumbUrl} alt={ref.title} className="h-full w-full object-cover" />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-slate-500">
-                              <FolderOpen className="h-4 w-4" />
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveReference(ref.id)}
-                          className="absolute top-0.5 right-0.5 rounded-full bg-black/65 p-0.5 text-white hover:bg-rose-600"
-                        >
-                          <X className="h-2.5 w-2.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-medium text-slate-300">
+                  {isZh
+                    ? `参考户型 / 实景图 (${references.length}/4，可选)`
+                    : `Layout Reference (${references.length}/4, Optional)`}
+                </label>
+                <button
+                  type="button"
+                  disabled={references.length >= 4}
+                  onClick={() => void handlePickLocalFiles()}
+                  className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-1 text-[10px] text-slate-200 transition hover:bg-[#242a38] disabled:opacity-40"
+                >
+                  <Upload className="h-3 w-3 text-cyan-400" />
+                  <span>{isZh ? '上传参考图' : 'Upload Ref'}</span>
+                </button>
               </div>
-            )}
+              {references.length > 0 && (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {references.slice(0, 4).map((ref) => (
+                    <div
+                      key={ref.id}
+                      className="relative overflow-hidden rounded-lg border border-white/10 bg-[#10141c]"
+                    >
+                      <div className="aspect-square w-full overflow-hidden">
+                        {ref.thumbUrl ? (
+                          <img src={ref.thumbUrl} alt={ref.title} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-slate-500">
+                            <FolderOpen className="h-4 w-4" />
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveReference(ref.id)}
+                        className="absolute top-0.5 right-0.5 rounded-full bg-black/65 p-0.5 text-white hover:bg-rose-600"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Venue Description Prompt */}
             <div className="space-y-1.5">
@@ -1291,13 +1294,6 @@ export function AssetGenerationSidebar({
                             <span>·</span>
                             <span>{(item.durationMs / 1000).toFixed(1)}s</span>
                           </div>
-                          {item.usedFallbackTemplate && (
-                            <div className="text-[10px] text-amber-300">
-                              {isZh
-                                ? '注：AI 脚本运行异常，已自动使用参数化建筑引擎完成建模。'
-                                : 'Note: AI script failed; built with parametric fallback.'}
-                            </div>
-                          )}
                           <button
                             type="button"
                             onClick={() => onOpenVenue3dPreview?.(item)}
@@ -1783,13 +1779,7 @@ export function AssetGenerationSidebar({
           >
             <Box className="h-3.5 w-3.5" />
             <span>
-              {venueUseAi
-                ? isZh
-                  ? 'AI + Blender 生成 3D 场地'
-                  : 'Generate 3D Venue (AI + Blender)'
-                : isZh
-                  ? 'Blender 生成 3D 场地'
-                  : 'Generate 3D Venue (Blender)'}
+              {isZh ? 'AI + Blender 生成 3D 场地' : 'Generate 3D Venue (AI + Blender)'}
             </span>
           </button>
         ) : (

@@ -104,7 +104,6 @@ import {
   balanceTakeAudioFile,
   buildDefaultSceneMultiCamBpyScript,
   buildDshRuntimePatchYaml,
-  buildParametricVenueBpyScript,
   buildShotVideoWorkflow,
   buildTelaImageRequest,
   buildTelaShotVideoRequest,
@@ -4825,67 +4824,33 @@ function registerIpcHandlers(): void {
       emitAssetGenProgress({
         jobId,
         stage: 'running',
-        percent: 25,
-        message: '正在启动本地 Blender 构建 3D 场地几何、材质与机位…',
+        percent: 55,
+        message: '正在启动本地 Blender 执行 AI 建模脚本并导出 3D 场地…',
       });
 
-      let usedFallbackTemplate = false;
-      let fallbackReason: string | null = null;
-      let effectiveCode = '';
-      let effectiveGeneratedBy: 'ai_blender' | 'template_blender' = input.generatedBy;
-
-      const templateCode = buildParametricVenueBpyScript({
-        preset: input.preset,
-        styleMode: input.styleMode,
-        title: baseTitle,
-        prompt: input.prompt,
-      });
-
-      if (input.pythonCode && input.pythonCode.trim()) {
-        try {
-          effectiveCode = extractBlenderPythonScript(input.pythonCode);
-          effectiveGeneratedBy = 'ai_blender';
-        } catch (err) {
-          usedFallbackTemplate = true;
-          fallbackReason = err instanceof Error ? err.message : String(err);
-          effectiveCode = templateCode;
-          effectiveGeneratedBy = 'template_blender';
-        }
-      } else {
-        effectiveCode = templateCode;
-        effectiveGeneratedBy = 'template_blender';
+      if (!input.pythonCode || !input.pythonCode.trim()) {
+        const msg = '未收到 AI 生成的 Blender 建模脚本，请检查「设置 → Agent」配置后重试。';
+        emitAssetGenProgress({ jobId, stage: 'failed', percent: 0, message: msg });
+        throw new Error(msg);
       }
 
+      let effectiveCode: string;
       try {
-        let rendered;
-        try {
-          rendered = await runBlenderVenueStage({
-            blenderBin,
-            pythonCode: effectiveCode,
-            timeoutMs: 120_000,
-          });
-        } catch (err) {
-          if (effectiveGeneratedBy === 'ai_blender') {
-            // Graceful fallback to parametric Blender builder so user always gets a usable 3D venue
-            usedFallbackTemplate = true;
-            fallbackReason = err instanceof Error ? err.message : String(err);
-            effectiveCode = templateCode;
-            effectiveGeneratedBy = 'template_blender';
-            emitAssetGenProgress({
-              jobId,
-              stage: 'running',
-              percent: 58,
-              message: 'AI 自定义脚本执行受阻，正在使用参数化建筑引擎重试构建 3D 模型…',
-            });
-            rendered = await runBlenderVenueStage({
-              blenderBin,
-              pythonCode: templateCode,
-              timeoutMs: 120_000,
-            });
-          } else {
-            throw err;
-          }
-        }
+        effectiveCode = extractBlenderPythonScript(input.pythonCode);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        emitAssetGenProgress({ jobId, stage: 'failed', percent: 0, message: msg });
+        throw new Error(msg);
+      }
+
+      const effectiveGeneratedBy = 'ai_blender' as const;
+
+      try {
+        const rendered = await runBlenderVenueStage({
+          blenderBin,
+          pythonCode: effectiveCode,
+          timeoutMs: 120_000,
+        });
 
         emitAssetGenProgress({
           jobId,
@@ -4937,7 +4902,7 @@ function registerIpcHandlers(): void {
           blendRelPath,
           scriptRelPath,
           blenderVersion: rendered.blenderVersion,
-          aiNote: usedFallbackTemplate ? fallbackReason?.slice(0, 300) ?? null : null,
+          aiNote: null,
           updatedAt: nowIso,
         };
 
@@ -4998,8 +4963,8 @@ function registerIpcHandlers(): void {
           deduplicated: saved.deduplicated,
           assetId: saved.assetId,
           metadata,
-          usedFallbackTemplate,
-          fallbackReason,
+          usedFallbackTemplate: false,
+          fallbackReason: null,
         };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

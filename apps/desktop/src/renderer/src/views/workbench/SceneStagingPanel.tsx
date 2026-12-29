@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   Check,
   CheckCircle2,
+  ClipboardCheck,
   Eye,
   Film,
+  FolderOpen,
   ImagePlus,
   Layers,
   Loader2,
   Pencil,
   Play,
+  Plus,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -19,18 +24,29 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
+  computeAutoBindPlan,
+  extractProductionAssetNeeds,
+  matchProductionAssetNeeds,
+  planShotCamerasAndBlocking,
+  toShotReferenceAsset,
   type ChapterRecord,
   type GenerateShotFrameResult,
   type ProjectAssetRecord,
+  type SceneAnchorPack,
   type ShotFrameCandidate,
   type ShotFrameRecord,
   type ShotFrameReference,
   type ShotFrameRoute,
   type ShotRecord,
+  type ShotReferenceAsset,
   type WorkstationRecord,
 } from '@airdirector/shared';
 import { useAppStore } from '../../stores/useAppStore';
-import { buildShotFrameMediaUrl, isShotFrameRelPath } from '../../utils/mediaUrl';
+import {
+  buildResourceAssetMediaUrl,
+  buildShotFrameMediaUrl,
+  isShotFrameRelPath,
+} from '../../utils/mediaUrl';
 import {
   FrameStudioModal,
   type FrameStudioIntent,
@@ -44,9 +60,20 @@ interface SceneStagingPanelProps {
   displayTitle: string;
   shots: ShotRecord[];
   isZh: boolean;
+  onChapterUpdated: (chapter: ChapterRecord) => void;
   onShotsChanged: () => Promise<void> | void;
   onOpenShotEditor: (shotId: string, chapterId: string) => void;
   onGoToShoot: () => void;
+}
+
+function buildDefaultAnchorPack(chapter: ChapterRecord | null): SceneAnchorPack {
+  const existing = chapter?.storyline?.anchorPack;
+  return {
+    defaultReferences: existing?.defaultReferences ?? [],
+    opticalStyleSuffix: existing?.opticalStyleSuffix ?? DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
+    blenderStage: existing?.blenderStage,
+    lockedAt: existing?.lockedAt ?? null,
+  };
 }
 
 export function SceneStagingPanel({
@@ -56,11 +83,14 @@ export function SceneStagingPanel({
   displayTitle,
   shots,
   isZh,
+  onChapterUpdated,
   onShotsChanged,
   onOpenShotEditor,
   onGoToShoot,
 }: SceneStagingPanelProps): React.JSX.Element {
   const setGlobalToast = useAppStore((s) => s.setGlobalToast);
+  const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const activeProject = useAppStore((s) => s.activeProject);
   const selectedShotId = useAppStore((s) => s.selectedShotId);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
 
@@ -71,6 +101,13 @@ export function SceneStagingPanel({
   const [activeShotId, setActiveShotId] = useState<string | null>(null);
   const [chapterFrames, setChapterFrames] = useState<ShotFrameRecord[]>([]);
   const [projectAssets, setProjectAssets] = useState<ProjectAssetRecord[]>([]);
+
+  // Collapsible scene-level anchor & optical settings drawer (migrated from retired 3D Stage tab)
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showAnchorPicker, setShowAnchorPicker] = useState(false);
+  const [pack, setPack] = useState<SceneAnchorPack>(() => buildDefaultAnchorPack(chapter));
+  const [savingPack, setSavingPack] = useState(false);
+  const [syncingShots, setSyncingShots] = useState(false);
 
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgressText, setBatchProgressText] = useState<string | null>(null);
@@ -94,9 +131,151 @@ export function SceneStagingPanel({
     intent: FrameStudioIntent;
   }>({ open: false, target: 'start', intent: 'create' });
 
-  const anchorPack = chapter?.storyline?.anchorPack;
-  const cameras = anchorPack?.blenderStage?.cameras ?? [];
-  const opticalSuffix = anchorPack?.opticalStyleSuffix ?? DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX;
+  const anchorPack = pack;
+  const cameras = anchorPack.blenderStage?.cameras ?? [];
+  const opticalSuffix = anchorPack.opticalStyleSuffix ?? DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX;
+
+  useEffect(() => {
+    setPack(buildDefaultAnchorPack(chapter));
+  }, [chapter?.id, chapter?.updatedAt]);
+
+  const scenePrepSummary = useMemo(() => {
+    if (!chapter) return null;
+    const needs = extractProductionAssetNeeds({
+      chapters: [chapter],
+      shots,
+      preset: activeProject?.preset ?? 'film',
+    });
+    return matchProductionAssetNeeds(needs, projectAssets);
+  }, [chapter, shots, projectAssets, activeProject?.preset]);
+
+  const persistPack = async (next: SceneAnchorPack): Promise<ChapterRecord | null> => {
+    if (!chapter || !window.airDirector) return null;
+    setSavingPack(true);
+    try {
+      const updated = await window.airDirector.updateChapterAnchorPack(chapter.id, next);
+      if (updated) {
+        setPack(buildDefaultAnchorPack(updated));
+        onChapterUpdated(updated);
+      }
+      return updated;
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      setSavingPack(false);
+    }
+  };
+
+  const handleMountReadySceneAssets = async (): Promise<void> => {
+    if (!scenePrepSummary) return;
+    const existingSha = new Set(pack.defaultReferences.map((r) => r.sha256));
+    const merged = [...pack.defaultReferences];
+    let added = 0;
+    for (const item of scenePrepSummary.items) {
+      if (item.matchedProjectAsset && !existingSha.has(item.matchedProjectAsset.sha256) && merged.length < 12) {
+        existingSha.add(item.matchedProjectAsset.sha256);
+        merged.push(toShotReferenceAsset(item.matchedProjectAsset, item.role));
+        added += 1;
+      }
+    }
+    if (added === 0) {
+      setGlobalToast({
+        tone: 'ok',
+        text: isZh ? '本场已备资产已全部挂载到参考锚点。' : 'All ready scene assets are already mounted.',
+      });
+      return;
+    }
+    await persistPack({ ...pack, defaultReferences: merged });
+    setGlobalToast({
+      tone: 'ok',
+      text: isZh ? `已自动挂载 ${added} 项已备资产到本场参考锚点` : `Mounted ${added} ready assets to scene anchors.`,
+    });
+  };
+
+  const handleAddDefaultAnchor = async (asset: ProjectAssetRecord): Promise<void> => {
+    if (isShotFrameRelPath(asset.relPath)) return;
+    if (pack.defaultReferences.some((r) => r.sha256 === asset.sha256)) return;
+    const role: ShotReferenceAsset['role'] =
+      asset.category === 'makeup'
+        ? 'character'
+        : asset.category === 'blank_scenes'
+          ? 'scene'
+          : asset.category === 'props_wardrobe'
+            ? 'prop'
+            : 'style';
+    await persistPack({
+      ...pack,
+      defaultReferences: [
+        ...pack.defaultReferences,
+        {
+          assetId: asset.id,
+          source: asset.source,
+          sha256: asset.sha256,
+          title: asset.title,
+          relPath: asset.relPath,
+          role,
+        },
+      ].slice(0, 12),
+    });
+  };
+
+  const handleRemoveDefaultAnchor = async (sha256: string): Promise<void> => {
+    await persistPack({
+      ...pack,
+      defaultReferences: pack.defaultReferences.filter((r) => r.sha256 !== sha256),
+    });
+  };
+
+  const handleSyncPackToShots = async (): Promise<void> => {
+    if (!window.airDirector || !chapter || shots.length === 0) return;
+    setSyncingShots(true);
+    try {
+      const cameraPlan = planShotCamerasAndBlocking({ shots, cameras });
+      const cameraPlanByShotId = new Map(cameraPlan.map((p) => [p.shotId, p]));
+      const autoBind = computeAutoBindPlan({
+        chapters: [chapter],
+        shots,
+        projectAssets,
+      });
+      const autoBindByShotId = new Map(autoBind.shotUpdates.map((u) => [u.shotId, u.referenceAssets]));
+
+      let synced = 0;
+      let startEndCount = 0;
+      for (const shot of shots) {
+        const baseRefs = autoBindByShotId.get(shot.id) ?? shot.brief?.referenceAssets ?? [];
+        const mergedRefs = [...baseRefs];
+        for (const defRef of pack.defaultReferences) {
+          if (!mergedRefs.some((r) => r.sha256 === defRef.sha256)) {
+            mergedRefs.push(defRef);
+          }
+        }
+        const camPatch = cameraPlanByShotId.get(shot.id);
+        if (camPatch?.frameRoute === 'start_end') startEndCount += 1;
+
+        await window.airDirector.updateShotBrief(shot.id, {
+          referenceAssets: mergedRefs.slice(0, 12),
+          ...(camPatch?.cameraPlateId ? { cameraPlateId: camPatch.cameraPlateId } : {}),
+          ...(camPatch ? { frameRoute: camPatch.frameRoute } : {}),
+          ...(camPatch ? { inheritPrevFrame: camPatch.inheritPrevFrame } : {}),
+          ...(camPatch?.blockingNote ? { blockingNote: camPatch.blockingNote } : {}),
+        });
+        synced += 1;
+      }
+
+      await onShotsChanged();
+      setGlobalToast({
+        tone: 'ok',
+        text: isZh
+          ? `已完成 ${synced} 镜自动装配：同步参考锚点、180° 轴线机位与站位（${startEndCount} 镜首尾双帧、${synced - startEndCount} 镜单首帧）`
+          : `Auto-synced anchors, cameras & blocking for ${synced} shots.`,
+      });
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSyncingShots(false);
+    }
+  };
 
   const refreshChapterFrames = useCallback(async () => {
     if (!chapter || !window.airDirector) {
@@ -703,6 +882,22 @@ export function SceneStagingPanel({
             )}
             <span>{isZh ? '③ 全场预检' : '③ Local QA'}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+              settingsOpen
+                ? 'border-blue-500/50 bg-blue-500/20 text-blue-200'
+                : 'border-white/15 bg-[#151a25] text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-sky-400" />
+            <span>
+              {isZh
+                ? `本场参考与词尾 (${pack.defaultReferences.length})`
+                : `Scene Anchors (${pack.defaultReferences.length})`}
+            </span>
+          </button>
           {batchRunning && (
             <button
               type="button"
@@ -770,6 +965,191 @@ export function SceneStagingPanel({
           </button>
         </div>
       </div>
+
+      {/* Collapsible Scene Reference Anchors & Optical Settings Drawer */}
+      {settingsOpen && (
+        <div className="shrink-0 space-y-3 border-b border-white/10 bg-[#0d121c] px-4 py-3">
+          {scenePrepSummary && scenePrepSummary.total > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#101521] px-3 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ClipboardCheck className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="text-[11px] font-medium text-slate-200">
+                  {isZh
+                    ? `本场资产筹备 (${scenePrepSummary.readyCount}/${scenePrepSummary.total})`
+                    : `Scene Prep (${scenePrepSummary.readyCount}/${scenePrepSummary.total})`}
+                </span>
+                {scenePrepSummary.items.map((item) => (
+                  <span
+                    key={item.key}
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] ${
+                      item.status === 'ready'
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                    }`}
+                  >
+                    <span>{item.name}</span>
+                  </span>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {scenePrepSummary.readyCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={savingPack}
+                    onClick={() => void handleMountReadySceneAssets()}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/12 px-2 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-45"
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    <span>{isZh ? '挂载已备资产' : 'Mount Ready'}</span>
+                  </button>
+                )}
+                {scenePrepSummary.missingCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveRoute('project-assets')}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-500/20"
+                  >
+                    <span>{isZh ? `去资产库补齐 ${scenePrepSummary.missingCount} 项` : `Prep ${scenePrepSummary.missingCount} Missing`}</span>
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={syncingShots || shots.length === 0}
+                  onClick={() => void handleSyncPackToShots()}
+                  className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-1 text-[10px] font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                >
+                  {syncingShots ? <Loader2 className="h-3 w-3 animate-spin" /> : <Layers className="h-3 w-3" />}
+                  <span>{isZh ? `分配机位并同步 ${shots.length} 镜` : `Sync ${shots.length} Shots`}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {/* Scene Default Reference Anchors (Conditioning inputs only) */}
+            <div className="space-y-2 rounded-lg border border-white/10 bg-[#101521] p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-200">
+                  {isZh
+                    ? `本场常驻生图参考（角色定妆 / 空白场地 / 道具 · ${pack.defaultReferences.length}）`
+                    : `Scene Conditioning Anchors (${pack.defaultReferences.length})`}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowAnchorPicker((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#181e2b] px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/10"
+                  >
+                    <Plus className="h-3 w-3 text-blue-400" />
+                    <span>{isZh ? '添加参考' : 'Add Ref'}</span>
+                  </button>
+                  {!(scenePrepSummary && scenePrepSummary.total > 0) && (
+                    <button
+                      type="button"
+                      disabled={syncingShots || shots.length === 0}
+                      onClick={() => void handleSyncPackToShots()}
+                      className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                    >
+                      {syncingShots ? <Loader2 className="h-3 w-3 animate-spin" /> : <Layers className="h-3 w-3" />}
+                      <span>{isZh ? `同步 ${shots.length} 镜` : `Sync ${shots.length}`}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              {pack.defaultReferences.length === 0 ? (
+                <div className="rounded border border-dashed border-white/10 px-3 py-2 text-[10px] text-slate-500">
+                  {isZh
+                    ? '可绑定本场出场角色的定妆照与空白场地，批画首帧时将自动作为生图参考输入。'
+                    : 'Bind character makeup portraits & blank scenes as conditioning inputs for batch start frames.'}
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {pack.defaultReferences.map((ref) => {
+                    const url = buildResourceAssetMediaUrl(projectId, ref.relPath, ref.source, ref.sha256);
+                    return (
+                      <div
+                        key={ref.sha256}
+                        className="group relative flex w-24 flex-col overflow-hidden rounded-lg border border-white/10 bg-[#0b0e15]"
+                      >
+                        <div className="aspect-video w-full bg-black/40">
+                          {url ? (
+                            <img src={url} alt={ref.title} className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-slate-500">
+                              <FolderOpen className="h-3.5 w-3.5" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="truncate px-1.5 py-0.5 text-[9px] text-slate-300">{ref.title}</div>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveDefaultAnchor(ref.sha256)}
+                          className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-slate-200 opacity-0 transition hover:bg-rose-600 group-hover:opacity-100"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {showAnchorPicker && (
+                <div className="max-h-36 overflow-y-auto rounded border border-white/10 bg-[#0b0e15] p-1.5">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {projectAssets
+                      .filter((a) => /\.(png|jpe?g|webp)$/i.test(a.fileName || a.relPath))
+                      .map((asset) => {
+                        const already = pack.defaultReferences.some((r) => r.sha256 === asset.sha256);
+                        const url = buildResourceAssetMediaUrl(projectId, asset.relPath, asset.source, asset.sha256);
+                        return (
+                          <button
+                            key={asset.id}
+                            type="button"
+                            disabled={already}
+                            onClick={() => void handleAddDefaultAnchor(asset)}
+                            className={`overflow-hidden rounded border text-left transition ${
+                              already ? 'border-emerald-500/40 opacity-50' : 'border-white/10 hover:border-blue-500/60'
+                            }`}
+                          >
+                            <div className="aspect-video w-full bg-black/40">
+                              {url && <img src={url} alt={asset.title} className="h-full w-full object-cover" />}
+                            </div>
+                            <div className="truncate px-1 py-0.5 text-[9px] text-slate-300">{asset.title}</div>
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Unified Optical & Film Suffix */}
+            <div className="space-y-2 rounded-lg border border-white/10 bg-[#101521] p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-200">
+                  {isZh ? '本场统一电影光学与胶片质感词尾' : 'Unified Scene Optical & Film Suffix'}
+                </span>
+                <button
+                  type="button"
+                  disabled={savingPack}
+                  onClick={() => void persistPack(pack)}
+                  className="rounded-md bg-blue-600/20 px-2 py-0.5 text-[10px] font-medium text-blue-300 hover:bg-blue-600/30 disabled:opacity-45"
+                >
+                  {savingPack ? (isZh ? '保存中…' : 'Saving…') : isZh ? '保存词尾' : 'Save Suffix'}
+                </button>
+              </div>
+              <textarea
+                rows={2}
+                value={pack.opticalStyleSuffix}
+                onChange={(e) => setPack((p) => ({ ...p, opticalStyleSuffix: e.target.value }))}
+                className="w-full resize-none rounded-lg border border-white/10 bg-[#0b0e15] px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-100 focus:border-blue-500/60 focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Concept & Isolation Banner */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/8 bg-blue-500/5 px-4 py-1.5 text-[11px] text-slate-400">

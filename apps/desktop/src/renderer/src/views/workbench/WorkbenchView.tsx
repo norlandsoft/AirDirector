@@ -4,7 +4,6 @@ import {
   ArrowRight,
   AudioWaveform,
   BookOpen,
-  Box,
   Check,
   Clock,
   FileText,
@@ -41,7 +40,6 @@ import {
   buildResourceAssetMediaUrl,
   buildShotFrameMediaUrl,
 } from '../../utils/mediaUrl';
-import { SceneAnchorPackPanel } from './SceneAnchorPackPanel';
 import { SceneStagingPanel } from './SceneStagingPanel';
 import { SceneStorylinePanel } from './SceneStorylinePanel';
 
@@ -1072,21 +1070,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             </button>
             <button
               type="button"
-              onClick={() => setRightTab('stage')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
-                rightTab === 'stage'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Box className="h-3.5 w-3.5" />
-              <span>{isZh ? '白模 & 锚点' : '3D Stage'}</span>
-              {activeChapter?.storyline?.anchorPack?.lockedAt && (
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              )}
-            </button>
-            <button
-              type="button"
               onClick={() => setRightTab('shots')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
                 rightTab === 'shots'
@@ -1166,8 +1149,8 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
             }}
           />
-        ) : rightTab === 'stage' ? (
-          <SceneAnchorPackPanel
+        ) : rightTab === 'staging' ? (
+          <SceneStagingPanel
             projectId={activeProject.projectId}
             chapter={activeChapter ?? chapters[0] ?? null}
             displayCode={activeChapterCode}
@@ -1183,22 +1166,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             onChapterUpdated={(updated) => {
               setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
             }}
-            onOpenBatchFrames={() => setRightTab('staging')}
-          />
-        ) : rightTab === 'staging' ? (
-          <SceneStagingPanel
-            projectId={activeProject.projectId}
-            chapter={activeChapter ?? chapters[0] ?? null}
-            displayCode={activeChapterCode}
-            displayTitle={
-              activeChapter
-                ? formatSceneDisplayTitle(activeChapter.title)
-                : isZh
-                  ? '全部镜头'
-                  : 'All Shots'
-            }
-            shots={chapterShots}
-            isZh={isZh}
             onShotsChanged={async () => {
               if (!window.airDirector) return;
               const allShots = await window.airDirector.listAllShots();

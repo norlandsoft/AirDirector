@@ -90,9 +90,9 @@ export const GLOBAL_CATEGORIES: CategoryOption[] = [
   { id: 'wardrobe', zh: '服装造型', en: 'Wardrobe', icon: Shirt },
   { id: 'props', zh: '道具物件', en: 'Props', icon: Package },
   { id: 'locations', zh: '场地与场景', en: 'Locations & Sets', icon: MapPin },
+  { id: 'godot_rigs', zh: '场地模型', en: '3D Venue Models', icon: Box },
   { id: 'luts', zh: '调色查找表', en: 'LUTs & Grading', icon: Palette },
   { id: 'audio', zh: '音效与配乐', en: 'Sound & BGM', icon: AudioWaveform },
-  { id: 'godot_rigs', zh: '3D 机位与场景', en: 'Godot Rigs', icon: Box },
   { id: 'broll_archive', zh: '精选空镜库', en: 'B-Roll Archive', icon: Film },
   { id: 'palettes', zh: '名导色卡库', en: 'Style Palettes', icon: Sparkles },
   { id: 'skills', zh: '技能与知识库', en: 'Skills & Knowledge', icon: FileText },
@@ -102,6 +102,7 @@ export const PROJECT_CATEGORIES: CategoryOption[] = [
   { id: 'makeup', zh: '定妆照', en: 'Costume & Makeup', icon: UserRound },
   { id: 'props_wardrobe', zh: '服装与道具', en: 'Wardrobe & Props', icon: Shirt },
   { id: 'blank_scenes', zh: '空白场景', en: 'Blank Scenes', icon: MapPin },
+  { id: 'camera_designs', zh: '场地模型', en: '3D Venue Models', icon: Box },
   { id: 'audio_inputs', zh: '音频输入', en: 'Audio Inputs', icon: AudioWaveform },
   { id: 'other', zh: '其他输入', en: 'Other Inputs', icon: Package },
 ];

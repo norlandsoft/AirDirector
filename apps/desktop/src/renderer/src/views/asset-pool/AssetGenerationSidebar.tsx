@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Cpu,
   FolderOpen,
-  Image as ImageIcon,
   Loader2,
   Play,
   Plus,
@@ -97,6 +96,10 @@ interface AssetGenerationSidebarProps {
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
 const VISIBLE_ASPECT_RATIOS: readonly AssetAspectRatio[] = ['16:9', '9:16', '4:3', '3:4'];
 
+function isVenue3DCategory(categoryId: string): boolean {
+  return categoryId === 'camera_designs' || categoryId === 'godot_rigs';
+}
+
 function encodeRelPath(relPath: string): string {
   return relPath
     .split('/')
@@ -134,11 +137,11 @@ export function AssetGenerationSidebar({
   onGeneratedVenue3d,
   onOpenVenue3dPreview,
 }: AssetGenerationSidebarProps): React.JSX.Element {
-  const [genMode, setGenMode] = useState<'image' | 'venue3d'>('image');
   const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
   const [loadingWorkstations, setLoadingWorkstations] = useState(false);
   const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
   const [targetCategory, setTargetCategory] = useState<string>(defaultCategory);
+  const isVenue3dCategory = isVenue3DCategory(targetCategory);
   const isPortraitCategory = isCharacterPortraitCategory(targetCategory);
   const [prompt, setPrompt] = useState('');
   const [negativePrompt, setNegativePrompt] = useState('');
@@ -156,10 +159,6 @@ export function AssetGenerationSidebar({
   const [venuePrompt, setVenuePrompt] = useState('');
   const [venueUseAi, setVenueUseAi] = useState(true);
   const [venueCameraCount, setVenueCameraCount] = useState<number>(6);
-  const [venueCategory, setVenueCategory] = useState<string>(() => {
-    const preferred = scope === 'global' ? 'locations' : 'blank_scenes';
-    return categories.some((c) => c.id === preferred) ? preferred : defaultCategory;
-  });
   const [venueHistory, setVenueHistory] = useState<GenerateVenue3DResult[]>([]);
   const venueAiRunIdRef = useRef<string | null>(null);
   const venueCancelledRef = useRef(false);
@@ -266,16 +265,16 @@ export function AssetGenerationSidebar({
     return () => window.removeEventListener('focus', onFocus);
   }, []);
 
-  // Probe local Blender availability when switching to 3D Venue mode
+  // Probe local Blender availability when selecting the 3D Venue Model category
   useEffect(() => {
-    if (genMode !== 'venue3d') return;
+    if (!isVenue3dCategory) return;
     const bridge = window.airDirector;
     if (!bridge) return;
     void bridge
       .getVenue3dStatus()
       .then((st) => setBlenderStatus(st))
       .catch(() => {});
-  }, [genMode]);
+  }, [isVenue3dCategory]);
 
   const handleSelectVenuePreset = (presetId: Venue3DPresetType): void => {
     setVenuePreset(presetId);
@@ -388,7 +387,7 @@ export function AssetGenerationSidebar({
       const result = await bridge.generateVenue3d({
         jobId,
         scope,
-        category: venueCategory,
+        category: targetCategory,
         preset: venuePreset,
         styleMode: venuePreset === 'street' ? 'exterior' : venueStyleMode,
         title: effectiveTitle,
@@ -940,7 +939,7 @@ export function AssetGenerationSidebar({
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-2">
-          {genMode === 'venue3d' ? (
+          {isVenue3dCategory ? (
             <Box className="h-4 w-4 text-cyan-400" />
           ) : (
             <Sparkles className="h-4 w-4 text-blue-400" />
@@ -959,45 +958,42 @@ export function AssetGenerationSidebar({
         </button>
       </div>
 
-      {/* Mode Switch: Image Generation vs 3D Venue Model Generation */}
-      <div
-        className="shrink-0 border-b px-3.5 py-2"
-        style={{ borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-[#0f131b] p-0.5">
-          <button
-            type="button"
-            onClick={() => setGenMode('image')}
-            className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-medium transition ${
-              genMode === 'image'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <ImageIcon className="h-3.5 w-3.5" />
-            <span>{isZh ? '图片生成' : 'Image Gen'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setGenMode('venue3d')}
-            className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-medium transition ${
-              genMode === 'venue3d'
-                ? 'bg-cyan-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Box className="h-3.5 w-3.5" />
-            <span>{isZh ? '3D 场地模型' : '3D Venue Set'}</span>
-          </button>
-        </div>
-      </div>
-
       {/* Scrollable Form Body */}
       <div
         className="flex-1 overflow-y-auto p-3.5 space-y-4"
         onScroll={() => setHoveredRef(null)}
       >
-        {genMode === 'venue3d' ? (
+        {/* Top Category Selector: switches generation type and dynamic form layout */}
+        <div className="space-y-1.5">
+          <label className="block text-[11px] font-medium text-slate-300">
+            {isZh ? '分类' : 'Category'}
+          </label>
+          <SelectMenu
+            value={targetCategory}
+            onChange={(nextCat) => {
+              setTargetCategory(nextCat);
+              setErrorText(null);
+            }}
+            className="block w-full"
+            triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#0f131b] px-3 py-2 text-xs text-slate-100 transition hover:border-white/20"
+            options={categories.map((c) => {
+              const Icon = c.icon;
+              return {
+                value: c.id,
+                label: isZh ? c.zh : c.en,
+                leading: (
+                  <Icon
+                    className={`h-3.5 w-3.5 ${
+                      isVenue3DCategory(c.id) ? 'text-cyan-400' : 'text-slate-400'
+                    }`}
+                  />
+                ),
+              };
+            })}
+          />
+        </div>
+
+        {isVenue3dCategory ? (
           <>
             {/* Local Blender Environment Badge */}
             <div
@@ -1247,27 +1243,6 @@ export function AssetGenerationSidebar({
                   </button>
                 ))}
               </div>
-            </div>
-
-            {/* Save to Category */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-slate-300">
-                {isZh ? '入库分类' : 'Save to Category'}
-              </label>
-              <SelectMenu
-                value={venueCategory}
-                onChange={setVenueCategory}
-                className="block w-full"
-                triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#0f131b] px-3 py-2 text-xs text-slate-100 transition hover:border-white/20"
-                options={categories.map((c) => {
-                  const Icon = c.icon;
-                  return {
-                    value: c.id,
-                    label: isZh ? c.zh : c.en,
-                    leading: <Icon className="h-3.5 w-3.5 text-slate-400" />,
-                  };
-                })}
-              />
             </div>
 
             {/* Recent Generated 3D Venues */}
@@ -1670,27 +1645,6 @@ export function AssetGenerationSidebar({
           </>
         )}
 
-        {/* Target Category */}
-        <div className="space-y-2.5">
-          <label className="block text-[11px] font-medium text-slate-300">
-            {isZh ? '入库分类' : 'Save to Category'}
-          </label>
-          <SelectMenu
-            value={targetCategory}
-            onChange={setTargetCategory}
-            className="block w-full"
-            triggerClassName="w-full justify-between rounded-lg border border-white/10 bg-[#0f131b] px-3 py-2 text-xs text-slate-100 transition hover:border-white/20"
-            options={categories.map((c) => {
-              const Icon = c.icon;
-              return {
-                value: c.id,
-                label: isZh ? c.zh : c.en,
-                leading: <Icon className="h-3.5 w-3.5 text-slate-400" />,
-              };
-            })}
-          />
-        </div>
-
         {/* Recent Generated Results */}
         {history.length > 0 && (
           <div className="space-y-2 border-t border-white/8 pt-3">
@@ -1820,7 +1774,7 @@ export function AssetGenerationSidebar({
             <Square className="h-3.5 w-3.5 fill-current" />
             <span>{isZh ? '取消生成' : 'Cancel Generation'}</span>
           </button>
-        ) : genMode === 'venue3d' ? (
+        ) : isVenue3dCategory ? (
           <button
             type="button"
             disabled={polishing || (blenderStatus !== null && !blenderStatus.blenderAvailable)}

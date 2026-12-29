@@ -93,7 +93,7 @@ export function ConvertStoryboardModal({
       await onBeforeImport();
       const items = await collectTargetItems();
       const prefix = preset === 'film' ? 'SC' : SCRIPT_PRESET_PROFILES[preset].codePrefix;
-      const payload = buildLocalStoryboardFromUnits(items, index.bible.styleNotes, prefix);
+      const payload = buildLocalStoryboardFromUnits(items, index.bible.styleNotes, prefix, preset);
       setPreviewPayload(payload);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

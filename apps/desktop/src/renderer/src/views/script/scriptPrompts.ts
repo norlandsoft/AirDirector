@@ -1,8 +1,11 @@
 import {
   GENRE_PRESETS,
-  SCRIPT_PRESET_PROFILES,
   StoryboardImportPayloadSchema,
+  buildScreenplayFormatSpecGuide,
+  formatScreenplay,
   formatScriptBibleDocument,
+  getScreenplayCodePrefix,
+  parseScreenplay,
   renderPromptTemplate,
   type ExpansionDimension,
   type ExpansionIntensity,
@@ -352,39 +355,9 @@ export function buildScreenplayConvertPrompt(input: {
     .filter((s) => s.summary.trim())
     .map((s) => `- ${s.code}《${s.title}》：${s.summary.trim()}`);
 
-  const presetFormatGuide: Record<PresetId, string> = {
-    film: [
-      '请将本章小说改编为标准电影/短剧分场剧本：',
-      '- 按时间与空间变化拆分为多个场次，每场标题格式：`## SC01 地点名称 · 日/夜 · 内/外`',
-      '- 每场内使用 `[画面]` 描写构图、光影与环境，`[动作]` 描写人物肢体、眼神与道具交互，`[音效]` 标注关键环境音/拟音，人物对白使用 `角色名：（情绪/动作提示）\\n台词`。',
-      input.voiceoverPolicy === 'visual_first'
-        ? '- 【心理外化铁律（Show, Don\'t Tell）】：严禁把小说里的心理活动直接照搬成解释性文字！必须将人物内心挣扎、回忆与情绪转化为可拍摄的微表情、动作停顿、道具细节、环境反差或潜台词对白，尽量不使用画外音。'
-        : '- 【心理外化 + 适度画外音】：优先把心理活动转化为可视化动作与微表情；仅在最具情绪冲击力的关键内心独白处，适度保留 `角色名（画外音 V.O.）：` 呈现。',
-    ].join('\n'),
-    podcast: [
-      '请将本段素材改编为视频播客访谈台本：',
-      '- 使用 `## SEG01 议题小标题` 划分小段，标明说话人（如 `主持人：`、`嘉宾：`）及节奏停顿。',
-      '- 在适合插入视觉画面的位置明确标注 `[B-Roll 空镜提示] ...`，方便后期补齐空镜。',
-    ].join('\n'),
-    tutorial: [
-      '请将本节知识原稿改编为结构化教学视频脚本：',
-      '- 使用 `## SEC01 知识点小标题` 组织结构，并标注 `[核心知识点]`。',
-      '- 交替清晰写明 `[口播旁白]` 与 `[录屏/图示画面 Screen Cue]`，确保视听同步、逻辑清晰。',
-    ].join('\n'),
-    vlog: [
-      '请将本段游记素材改编为 Vlog 拍摄与口播脚本：',
-      '- 使用 `## SEG01 行程场景` 划分段落，写明 `[实拍画面]`、`[旁白/出镜口播]` 与 `[情绪/BGM 提示]`。',
-    ].join('\n'),
-    ad: [
-      '请将创意初稿改编为高转化短视频/广告节拍脚本：',
-      '- 按节拍组织（如 `## BEAT01 黄金3秒 Hook`、`## BEAT02 痛点冲突`、`## BEAT03 产品高光`、`## BEAT04 结尾 CTA`）。',
-      '- 每段标注建议秒数、`[画面]`、`[文案/旁白]`、`[字幕/卖点]`。',
-    ].join('\n'),
-    nature: [
-      '请将主题企划改编为 4K60 风光影像镜头脚本：',
-      '- 使用 `## REEL01 地点与时段` 组织，每镜标注 `[画面与运镜]`、`[光比/天气]` 及可选 `[极简解说]`。',
-    ].join('\n'),
-  };
+  const presetFormatGuide = buildScreenplayFormatSpecGuide(input.preset, {
+    voiceoverPolicy: input.voiceoverPolicy,
+  });
 
   const contextBlocks = [
     formatBiblePromptBlock(input.index.bible),
@@ -400,7 +373,7 @@ export function buildScreenplayConvertPrompt(input: {
       projectHeader: `项目名称：${input.index.title || '未命名'} · 题材：${presetMeta.label}（${presetMeta.aspectRatio}，${presetMeta.fps}fps）`,
       contextBlocks,
       storyText: input.storyText,
-      presetFormatGuide: presetFormatGuide[input.preset],
+      presetFormatGuide,
       customInstructionLine: input.customInstruction.trim()
         ? `导演补充要求：${input.customInstruction.trim()}`
         : '',
@@ -481,61 +454,24 @@ export interface UnitForStoryboard {
 export function buildLocalStoryboardFromUnits(
   items: UnitForStoryboard[],
   styleNotes: string,
-  defaultCodePrefix: string
+  defaultCodePrefix: string,
+  preset: PresetId = 'film'
 ): StoryboardImportPayload {
   const usedCodes = new Set<string>();
   const styleSuffix = styleNotes.trim() ? `，风格：${styleNotes.trim()}` : '';
   const chapters: StoryboardImportPayload['chapters'] = [];
 
-  const headingRegex =
-    /^(?:#{1,3}\s*|【)?(SC\d+|CH\d+|SEG\d+|SEC\d+|BEAT\d+|REEL\d+|第[一二三四五六七八九十\d]+[场幕章段节])[:：\s\-—]*(.*)$/i;
-  const mdHeadingRegex = /^#{1,3}\s+(.+)$/;
-
   for (const item of items) {
     const source = (item.scriptText.trim() || item.storyText.trim()).trim();
     if (!source) continue;
 
-    const lines = source.split(/\r?\n/);
-    const sections: Array<{ code: string; title: string; bodyLines: string[] }> = [];
-    let current: { code: string; title: string; bodyLines: string[] } | null = null;
-    let seq = 1;
+    const { document } = parseScreenplay(source, {
+      preset,
+      defaultCodePrefix,
+    });
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      const match = line.match(headingRegex);
-      if (match) {
-        if (current) sections.push(current);
-        const rawCode = match[1]!.replace(/[^a-zA-Z0-9_-]/g, '');
-        const code = rawCode
-          ? `${item.unit.code}_${rawCode}`
-          : `${item.unit.code}_${defaultCodePrefix}${String(seq).padStart(2, '0')}`;
-        const title = (match[2] || match[1]!).replace(/】$/, '').trim() || `${item.unit.title} · 场次 ${seq}`;
-        current = { code, title, bodyLines: [] };
-        seq += 1;
-        continue;
-      }
-      const mdMatch = line.match(mdHeadingRegex);
-      if (mdMatch) {
-        if (current) sections.push(current);
-        const code = `${item.unit.code}_${defaultCodePrefix}${String(seq).padStart(2, '0')}`;
-        current = { code, title: mdMatch[1]!.trim(), bodyLines: [] };
-        seq += 1;
-        continue;
-      }
-      if (!current) {
-        current = {
-          code: item.unit.code,
-          title: item.unit.title,
-          bodyLines: [],
-        };
-      }
-      current.bodyLines.push(rawLine);
-    }
-    if (current) sections.push(current);
-
-    for (let idx = 0; idx < sections.length; idx += 1) {
-      const sec = sections[idx]!;
-      let code = sec.code.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 28) || `${defaultCodePrefix}${chapters.length + 1}`;
+    for (const scene of document.scenes) {
+      let code = `${item.unit.code}_${scene.code}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 28) || `${defaultCodePrefix}${chapters.length + 1}`;
       let dup = 2;
       while (usedCodes.has(code)) {
         code = `${code.slice(0, 24)}_${dup}`;
@@ -543,34 +479,46 @@ export function buildLocalStoryboardFromUnits(
       }
       usedCodes.add(code);
 
-      const paragraphs = sec.bodyLines
-        .join('\n')
-        .split(/\n\s*\n/)
-        .map((p) => p.trim())
-        .filter(Boolean);
-      const effective = paragraphs.length > 0 ? paragraphs : [sec.title];
+      const locationLabel = [scene.venue, scene.location].filter(Boolean).join(' · ') || scene.title;
+      const continuityParts = [
+        scene.setting && scene.timeOfDay ? `${scene.setting} / ${scene.timeOfDay}` : scene.setting || scene.timeOfDay,
+        scene.weatherLight,
+        scene.ambience ? `环境音：${scene.ambience}` : '',
+        styleNotes.trim(),
+      ].filter(Boolean);
 
-      const shots = effective.map((para, sIdx) => {
-        const clean = para
-          .replace(/^\[(画面|动作|音效|口播旁白|录屏\/图示画面[^\]]*|实拍画面)\]\s*/g, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-        const dialogueMatch = para.match(/^([^：:\n\[【]{1,12})[：:]\s*(.+)$/m);
-        const dialogue = dialogueMatch ? dialogueMatch[2]!.trim() : undefined;
-        const characterNames = dialogueMatch
-          ? [dialogueMatch[1]!.replace(/[（(].*?[）)]/g, '').trim()].filter(Boolean)
-          : undefined;
+      const shotBlocks = scene.blocks.filter(
+        (b) => b.type === 'visual' || b.type === 'action' || b.type === 'dialogue' || b.type === 'broll'
+      );
+      const effectiveBlocks =
+        shotBlocks.length > 0 ? shotBlocks : [{ type: 'visual' as const, text: scene.title }];
+
+      const shots = effectiveBlocks.map((block, sIdx) => {
+        const isDialogue = block.type === 'dialogue';
+        const dialogue = isDialogue ? block.text.trim() : undefined;
+        const characterNames = isDialogue && block.character && block.character !== '旁白'
+          ? [block.character]
+          : scene.characters.length > 0
+            ? scene.characters
+            : undefined;
+        const clean = block.text.replace(/\s+/g, ' ').trim();
         const titleSnippet = clean.slice(0, 24) + (clean.length > 24 ? '…' : '');
+        const lightContext = scene.weatherLight ? `，${scene.weatherLight}` : '';
+        const locationContext = locationLabel ? `${locationLabel}，` : '';
+        const promptBase = isDialogue
+          ? `${locationContext}${block.character ?? '角色'}${block.parenthetical ? `（${block.parenthetical}）` : ''}说「${clean}」`
+          : `${locationContext}${clean}`;
+
         return {
           shotNo: sIdx + 1,
           title: titleSnippet || `镜头 ${sIdx + 1}`,
-          framing: sIdx === 0 ? 'WS' : dialogue ? 'CU' : 'MS',
+          framing: sIdx === 0 ? 'WS' : isDialogue ? 'CU' : 'MS',
           cameraMove: sIdx === 0 ? '缓慢推进' : '平稳跟拍',
-          durationSec: dialogue ? 5 : 4,
+          durationSec: scene.durationSec ? Math.max(3, Math.min(10, scene.durationSec)) : isDialogue ? 5 : 4,
           ...(dialogue ? { dialogue } : {}),
           ...(characterNames && characterNames.length > 0 ? { characterNames } : {}),
-          locationName: sec.title.slice(0, 40),
-          prompt: `${clean}${styleSuffix}`.slice(0, 3800),
+          locationName: locationLabel.slice(0, 40),
+          prompt: `${promptBase}${lightContext}${styleSuffix}`.slice(0, 3800),
           shootMode: 'ingredients' as const,
           motionStrength: 0.5,
         };
@@ -578,8 +526,8 @@ export function buildLocalStoryboardFromUnits(
 
       chapters.push({
         code,
-        title: sec.title.slice(0, 180),
-        ...(styleNotes.trim() ? { continuityNote: styleNotes.trim() } : {}),
+        title: scene.title.slice(0, 180),
+        ...(continuityParts.length > 0 ? { continuityNote: continuityParts.join('；').slice(0, 1000) } : {}),
         shots,
       });
     }
@@ -598,11 +546,14 @@ export function buildAiStoryboardPrompt(
   preset: PresetId,
   options?: ScriptPromptRenderOptions
 ): string {
-  const prefix = preset === 'film' ? 'SC' : SCRIPT_PRESET_PROFILES[preset].codePrefix;
+  const prefix = getScreenplayCodePrefix(preset);
   const combined = items
     .map((item) => {
-      const body = item.scriptText.trim() || item.storyText.trim();
-      return `=== ${item.unit.code}：${item.unit.title} ===\n${body}`;
+      const raw = item.scriptText.trim() || item.storyText.trim();
+      const parsed = parseScreenplay(raw, { preset, defaultCodePrefix: prefix });
+      const normalized =
+        parsed.document.scenes.length > 0 ? formatScreenplay(parsed.document, { preset }) : raw;
+      return `=== ${item.unit.code}：${item.unit.title} ===\n${normalized}`;
     })
     .join('\n\n');
 

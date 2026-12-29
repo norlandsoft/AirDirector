@@ -35,6 +35,7 @@ import {
   StoryboardImportPayloadSchema,
   countNonWhitespaceChars,
   formatScriptBibleDocument,
+  normalizeScreenplayText,
   parseScriptBibleDocument,
   type AgentCliProvider,
   type AgentCliSettings,
@@ -964,19 +965,27 @@ export function ScriptView(): React.JSX.Element {
         return;
       }
 
+      const { text: normalizedScript, parsed } = normalizeScreenplayText(res.stdout, { preset });
       const saved = await bridge.saveScriptUnit({
         unitId: unit.id,
         field: 'script',
-        content: res.stdout.trim(),
+        content: normalizedScript,
       });
       setIndex(saved.index);
       if (unit.id === activeUnitId) {
         setScriptDraft(saved.content.scriptText);
         setUnitDirty((prev) => ({ ...prev, script: false }));
       }
+      const sceneCount = parsed.document.scenes.length;
       setFeedback({
         type: 'ok',
-        text: zh ? `已将「${unit.title}」生成为剧本` : `Generated script for "${unit.title}".`,
+        text: zh
+          ? sceneCount > 0
+            ? `已将「${unit.title}」转换为标准剧本（共 ${sceneCount} 个场景）`
+            : `已将「${unit.title}」生成为剧本`
+          : sceneCount > 0
+            ? `Converted "${unit.title}" to screenplay (${sceneCount} scene(s)).`
+            : `Generated script for "${unit.title}".`,
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -1147,9 +1156,13 @@ export function ScriptView(): React.JSX.Element {
             });
       const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
       if (res.ok && res.stdout.trim()) {
+        const previewText =
+          mode === 'polish_script'
+            ? normalizeScreenplayText(res.stdout, { preset }).text
+            : res.stdout.trim();
         setAiPreview({
           kind: mode,
-          text: res.stdout.trim(),
+          text: previewText,
           sourceCharCount: countNonWhitespaceChars(scriptDraft),
         });
       } else {
@@ -1971,8 +1984,8 @@ export function ScriptView(): React.JSX.Element {
                 }}
                 placeholder={
                   zh
-                    ? `在这里编写或审阅${profile.scriptStageLabelZh}（推荐使用 ## SC01 场次标题，写清 [画面]、[动作]、[对白]、[音效]）...\n\n也可以在「故事」页点击「转成剧本」，由智能体一键转换。`
-                    : 'Write or review chapter screenplay here, or convert it from the Story tab...'
+                    ? `在这里编写或审阅${profile.scriptStageLabelZh}（ADSP v1.0 规范：## SC01 标题 + - 场地/位置/光影天气/人物 + [画面]/[动作]/[对白]/[音效]）...\n\n也可以在「故事」页点击「转成剧本」，由智能体按平台规范一键转换。`
+                    : 'Write or review chapter screenplay here (ADSP v1.0 format), or convert it from the Story tab...'
                 }
                 className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 pb-12 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
               />

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  Download,
   Eye,
   FolderOpen,
   ImagePlus,
@@ -1619,13 +1620,42 @@ export function ShotStagingSidebar({
               alt="Full preview"
               className="max-h-[88vh] w-auto object-contain"
             />
-            <button
-              type="button"
-              onClick={() => setLightboxUrl(null)}
-              className="absolute right-3 top-3 rounded-full border border-white/15 bg-black/75 p-1.5 text-white transition hover:bg-white/20"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="absolute right-3 top-3 flex items-center gap-1.5">
+              {boundRelPath && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await window.airDirector?.downloadAssetFile({
+                      scope: 'project',
+                      relPath: boundRelPath,
+                      suggestedFileName: boundRelPath.split('/').pop(),
+                    });
+                    if (res?.saved) {
+                      useAppStore.getState().setGlobalToast({
+                        tone: 'ok',
+                        text: isZh
+                          ? `已保存到：${res.filePath ?? boundRelPath}`
+                          : `Saved to: ${res.filePath ?? boundRelPath}`,
+                      });
+                    } else if (res?.error) {
+                      useAppStore.getState().setGlobalToast({ tone: 'err', text: res.error });
+                    }
+                  }}
+                  title={isZh ? '下载到本地' : 'Download'}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{isZh ? '下载' : 'Download'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setLightboxUrl(null)}
+                className="rounded-lg border border-white/15 bg-black/75 p-1.5 text-white transition hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
       )}

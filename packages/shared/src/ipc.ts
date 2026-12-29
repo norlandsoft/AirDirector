@@ -195,6 +195,7 @@ export const IPC_CHANNELS = {
   PROJECT_ASSETS_VERIFY_CHECKSUMS: 'projectAssets:verifyChecksums',
   PROJECT_ASSETS_RELINK_OFFLINE: 'projectAssets:relinkOffline',
   PROJECT_ASSETS_REVEAL_FILE: 'projectAssets:revealFile',
+  ASSETS_DOWNLOAD_FILE: 'assets:downloadFile',
   ASSETS_TAG_CREATE: 'assets:createTag',
   ASSETS_TAG_RENAME: 'assets:renameTag',
   ASSETS_TAG_DELETE: 'assets:deleteTag',
@@ -416,6 +417,11 @@ export interface AirDirectorBridgeApi {
   verifyProjectAssetChecksums(): Promise<VerifyChecksumsResult>;
   relinkProjectAssetsOffline(rootDir: string): Promise<RelinkOfflineResult>;
   revealProjectAssetFile(relPath: string): Promise<boolean>;
+  downloadAssetFile(input: {
+    scope: 'global' | 'project';
+    relPath: string;
+    suggestedFileName?: string;
+  }): Promise<{ saved: boolean; filePath?: string; error?: string }>;
   createAssetTag(
     scope: 'global' | 'project',
     tag: string

@@ -9,6 +9,7 @@ import {
   Check,
   Clock,
   Compass,
+  Download,
   Eye,
   Film,
   Layers,
@@ -207,7 +208,7 @@ export function SceneStorylinePanel({
   // Lightbox preview for realistic story sketches
   const [lightbox, setLightbox] = useState<
     | { kind: 'svg'; svg: string; title: string; caption: string }
-    | { kind: 'image'; url: string; title: string; caption: string }
+    | { kind: 'image'; url: string; relPath?: string; title: string; caption: string }
     | null
   >(null);
 
@@ -1398,6 +1399,7 @@ export function SceneStorylinePanel({
                                     setLightbox({
                                       kind: 'image',
                                       url: frame1FullUrl,
+                                      relPath: beat.sketchPngRelPath ?? undefined,
                                       title: `${String(beat.beatNo).padStart(2, '0')} · ${beat.title}（图1 · 起幅写实素描）`,
                                       caption:
                                         beat.imageCaption ||
@@ -1514,6 +1516,7 @@ export function SceneStorylinePanel({
                                     setLightbox({
                                       kind: 'image',
                                       url: frame2FullUrl,
+                                      relPath: beat.sketch2PngRelPath ?? undefined,
                                       title: `${String(beat.beatNo).padStart(2, '0')} · ${beat.title}（图2 · 推进写实素描）`,
                                       caption:
                                         beat.imageCaption2 ||
@@ -1930,13 +1933,44 @@ export function SceneStorylinePanel({
             onClick={(e) => e.stopPropagation()}
             className="relative max-h-[90vh] w-full max-w-5xl overflow-hidden rounded-lg border border-white/15 bg-[#0c1018] shadow-2xl"
           >
-            <button
-              type="button"
-              onClick={() => setLightbox(null)}
-              className="absolute right-3 top-3 z-10 rounded-full border border-white/15 bg-black/70 p-1.5 text-white transition hover:bg-white/20"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
+              {lightbox.kind === 'image' && lightbox.relPath && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const relPath = lightbox.relPath;
+                    if (!relPath) return;
+                    const res = await window.airDirector?.downloadAssetFile({
+                      scope: 'project',
+                      relPath,
+                      suggestedFileName: relPath.split('/').pop(),
+                    });
+                    if (res?.saved) {
+                      useAppStore.getState().setGlobalToast({
+                        tone: 'ok',
+                        text: isZh
+                          ? `已保存到：${res.filePath ?? relPath}`
+                          : `Saved to: ${res.filePath ?? relPath}`,
+                      });
+                    } else if (res?.error) {
+                      useAppStore.getState().setGlobalToast({ tone: 'err', text: res.error });
+                    }
+                  }}
+                  title={isZh ? '下载到本地' : 'Download'}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{isZh ? '下载' : 'Download'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                className="rounded-lg border border-white/15 bg-black/75 p-1.5 text-white transition hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
             {lightbox.kind === 'svg' ? (
               <div className="aspect-video max-h-[78vh] w-full bg-[#f8f6f0]">
                 <div

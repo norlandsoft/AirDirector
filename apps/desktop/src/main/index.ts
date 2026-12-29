@@ -2796,6 +2796,95 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(
+    IPC_CHANNELS.ASSETS_DOWNLOAD_FILE,
+    async (
+      _event,
+      rawInput: unknown
+    ): Promise<{ saved: boolean; filePath?: string; error?: string }> => {
+      const input = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as {
+        scope?: unknown;
+        relPath?: unknown;
+        suggestedFileName?: unknown;
+      };
+      const scope = input.scope;
+      const relPath = typeof input.relPath === 'string' ? input.relPath.trim() : '';
+      if ((scope !== 'global' && scope !== 'project') || !relPath) {
+        return { saved: false, error: '无效的文件下载参数' };
+      }
+      const rootDir =
+        scope === 'global' ? getWorkspaceLayout().libraryDir : activeProjectRoot;
+      if (!rootDir) {
+        return { saved: false, error: '当前未打开项目' };
+      }
+      let absPath: string;
+      try {
+        absPath = RelativePathGuard.resolveInsideProject(rootDir, relPath);
+      } catch {
+        return { saved: false, error: '文件路径不合法' };
+      }
+      if (!fs.existsSync(absPath)) {
+        return { saved: false, error: '本地源文件不存在' };
+      }
+
+      const rawSuggested =
+        typeof input.suggestedFileName === 'string' && input.suggestedFileName.trim()
+          ? path.basename(input.suggestedFileName.trim())
+          : path.basename(absPath);
+      const safeBase = rawSuggested.replace(/[\\/:*?"<>|]/g, '_') || path.basename(absPath);
+      const srcExt = path.extname(absPath).replace(/^\./, '').toLowerCase();
+      const baseWithExt =
+        srcExt && !path.extname(safeBase) ? `${safeBase}.${srcExt}` : safeBase;
+      const ext = path.extname(baseWithExt).replace(/^\./, '').toLowerCase() || srcExt;
+
+      const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tiff', 'tif', 'svg'].includes(ext);
+      const isVideo = ['mp4', 'mov', 'webm', 'mkv', 'avi'].includes(ext);
+      const isAudio = ['wav', 'mp3', 'm4a', 'flac', 'ogg', 'aac'].includes(ext);
+      const filters: Electron.FileFilter[] = isImage
+        ? [
+            { name: 'Image', extensions: Array.from(new Set([ext, 'png', 'jpg', 'jpeg', 'webp'])) },
+            { name: 'All Files', extensions: ['*'] },
+          ]
+        : isVideo
+          ? [
+              { name: 'Video', extensions: Array.from(new Set([ext, 'mp4', 'mov', 'webm'])) },
+              { name: 'All Files', extensions: ['*'] },
+            ]
+          : isAudio
+            ? [
+                { name: 'Audio', extensions: Array.from(new Set([ext, 'wav', 'mp3', 'm4a', 'flac'])) },
+                { name: 'All Files', extensions: ['*'] },
+              ]
+            : ext
+              ? [
+                  { name: ext.toUpperCase(), extensions: [ext] },
+                  { name: 'All Files', extensions: ['*'] },
+                ]
+              : [{ name: 'All Files', extensions: ['*'] }];
+
+      const saveOptions: Electron.SaveDialogOptions = {
+        title: '保存文件到本地',
+        defaultPath: path.join(app.getPath('downloads'), baseWithExt),
+        filters,
+      };
+      const saveRes = mainWindow
+        ? await dialog.showSaveDialog(mainWindow, saveOptions)
+        : await dialog.showSaveDialog(saveOptions);
+      if (saveRes.canceled || !saveRes.filePath) {
+        return { saved: false };
+      }
+      try {
+        await fs.promises.copyFile(absPath, saveRes.filePath);
+        return { saved: true, filePath: saveRes.filePath };
+      } catch (err) {
+        return {
+          saved: false,
+          error: err instanceof Error ? err.message : '保存文件失败',
+        };
+      }
+    }
+  );
+
+  ipcMain.handle(
     IPC_CHANNELS.ASSETS_TAG_CREATE,
     async (_event, scope: unknown, rawTag: unknown) => {
       if ((scope !== 'global' && scope !== 'project') || typeof rawTag !== 'string') {

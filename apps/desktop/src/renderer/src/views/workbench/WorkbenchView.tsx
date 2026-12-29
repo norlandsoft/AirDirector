@@ -1070,27 +1070,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             </button>
             <button
               type="button"
-              onClick={() => setRightTab('shots')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
-                rightTab === 'shots'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>{isZh ? '镜头' : 'Shots'}</span>
-              <span
-                className={`mono rounded px-1.5 py-0.2 text-[10px] ${
-                  rightTab === 'shots'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-white/8 text-slate-400'
-                }`}
-              >
-                {chapterShots.length}
-              </span>
-            </button>
-            <button
-              type="button"
               onClick={() => setRightTab('staging')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
                 rightTab === 'staging'
@@ -1112,6 +1091,27 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                   {chapterShots.length}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('shots')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
+                rightTab === 'shots'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>{isZh ? '镜头' : 'Shots'}</span>
+              <span
+                className={`mono rounded px-1.5 py-0.2 text-[10px] ${
+                  rightTab === 'shots'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white/8 text-slate-400'
+                }`}
+              >
+                {chapterShots.length}
+              </span>
             </button>
           </div>
 

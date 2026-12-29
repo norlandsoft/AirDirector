@@ -23,6 +23,7 @@ import {
   resolveShotShootMode,
   type ChapterRecord,
   type PresetId,
+  type ShotFrameSlot,
 } from '@airdirector/shared';
 import appIcon from '../../assets/icon.png';
 import airDark from '../../assets/wordmark-air-dark.svg';
@@ -40,7 +41,10 @@ import {
   buildResourceAssetMediaUrl,
   buildShotFrameMediaUrl,
 } from '../../utils/mediaUrl';
-import { SceneStagingPanel } from './SceneStagingPanel';
+import {
+  ShotStagingSidebar,
+  type ShotStagingIntent,
+} from '../shot-editor/ShotStagingSidebar';
 import { SceneStorylinePanel } from './SceneStorylinePanel';
 
 type ProjectsViewMode = 'grid' | 'list';
@@ -184,6 +188,12 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     | null
   >(null);
   const [deleting, setDeleting] = useState(false);
+  const [stagingDrawer, setStagingDrawer] = useState<{
+    shotId: string;
+    slot: ShotFrameSlot;
+    intent: ShotStagingIntent;
+    nonce: number;
+  } | null>(null);
   const t = UI_MESSAGES[language].workbench;
 
   const preset = activeProject?.preset ?? 'film';
@@ -219,10 +229,20 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     setActiveRoute('shoot');
   };
 
-  const handleOpenShotStaging = (shotId: string, chapterId: string): void => {
+  const handleOpenShotStaging = (
+    shotId: string,
+    chapterId: string,
+    slot: ShotFrameSlot = 'scene_ref',
+    intent: ShotStagingIntent = 'create'
+  ): void => {
     setSelectedChapterId(chapterId);
     setSelectedShotId(shotId);
-    setRightTab('staging');
+    setStagingDrawer((prev) => ({
+      shotId,
+      slot,
+      intent,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
   };
 
   const switchProjectsView = (mode: ProjectsViewMode): void => {
@@ -1070,37 +1090,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             </button>
             <button
               type="button"
-              onClick={() => setRightTab('staging')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
-                rightTab === 'staging'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{isZh ? '布景' : 'Staging'}</span>
-              {chapterShots.length > 0 && (
-                <span
-                  className={`mono rounded px-1.5 py-0.2 text-[10px] ${
-                    rightTab === 'staging'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-white/8 text-slate-400'
-                  }`}
-                >
-                  {
-                    chapterShots.filter((s) => {
-                      const m = resolveShotShootMode(s.brief);
-                      return m === 'ingredients'
-                        ? Boolean(s.brief?.sceneRefRelPath)
-                        : Boolean(s.brief?.startFrameRelPath);
-                    }).length
-                  }/
-                  {chapterShots.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
               onClick={() => setRightTab('shots')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
                 rightTab === 'shots'
@@ -1156,33 +1145,9 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
             }}
           />
-        ) : rightTab === 'staging' ? (
-          <SceneStagingPanel
-            projectId={activeProject.projectId}
-            chapter={activeChapter ?? chapters[0] ?? null}
-            displayCode={activeChapterCode}
-            displayTitle={
-              activeChapter
-                ? formatSceneDisplayTitle(activeChapter.title)
-                : isZh
-                  ? '全部镜头'
-                  : 'All Shots'
-            }
-            shots={chapterShots}
-            isZh={isZh}
-            onChapterUpdated={(updated) => {
-              setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
-            }}
-            onShotsChanged={async () => {
-              if (!window.airDirector) return;
-              const allShots = await window.airDirector.listAllShots();
-              setShots(allShots);
-            }}
-            onOpenShotEditor={handleOpenShotEditor}
-            onGoToShoot={() => setActiveRoute('shoot')}
-          />
         ) : (
-        /* M1.3: Storyboard Shot Sheet Grid (live from project.db) */
+        /* M1.3: Storyboard Shot Sheet Grid + Slide-Out Shot Staging Sidebar */
+        <div className="flex flex-1 min-h-0 overflow-hidden">
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {shotError && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -1289,7 +1254,9 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     } ${
                       isShotDragOverBefore || isShotDragOverAfter
                         ? 'border-blue-400/70 ring-1 ring-blue-400/50'
-                        : ''
+                        : stagingDrawer?.shotId === shot.id
+                          ? 'border-blue-500/65 ring-1 ring-blue-500/40'
+                          : ''
                     }`}
                     style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
                   >
@@ -1368,8 +1335,16 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     {isIngredientsMode ? (
                       hasSceneRef || hasRefs ? (
                         <div className="flex items-center gap-1.5">
-                          {sceneRefThumbUrl && (
-                            <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-lg border border-sky-500/40 bg-[#0d1017]">
+                          {sceneRefThumbUrl ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenShotStaging(shot.id, shot.chapterId, 'scene_ref', 'edit');
+                              }}
+                              title={isZh ? '点击在侧边栏改图或切换参考场景' : 'Click to edit Scene Ref in sidebar'}
+                              className="relative h-16 w-28 shrink-0 overflow-hidden rounded-lg border border-sky-500/40 bg-[#0d1017] text-left transition hover:border-sky-400"
+                            >
                               <img
                                 src={sceneRefThumbUrl}
                                 alt="Scene Ref"
@@ -1379,9 +1354,21 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                               <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] text-sky-200">
                                 {isZh ? '参考场景' : 'Scene'}
                               </span>
-                            </div>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenShotStaging(shot.id, shot.chapterId, 'scene_ref', 'create');
+                              }}
+                              className="flex h-16 w-24 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-sky-500/40 bg-sky-500/5 text-[10px] text-sky-300 transition hover:bg-sky-500/15"
+                            >
+                              <Sparkles className="mb-0.5 h-3 w-3" />
+                              <span>{isZh ? '生成场景' : 'Draw Scene'}</span>
+                            </button>
                           )}
-                          {refAssets.slice(0, sceneRefThumbUrl ? 3 : 4).map((ref, idx) => {
+                          {refAssets.slice(0, 3).map((ref, idx) => {
                             const refUrl = buildShotAssetUrl(
                               ref.relPath,
                               ref.source,
@@ -1408,22 +1395,36 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                               </div>
                             );
                           })}
-                          {refAssets.length > (sceneRefThumbUrl ? 3 : 4) && (
+                          {refAssets.length > 3 && (
                             <div className="mono flex h-16 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-[11px] text-slate-300">
-                              +{refAssets.length - (sceneRefThumbUrl ? 3 : 4)}
+                              +{refAssets.length - 3}
                             </div>
                           )}
                         </div>
                       ) : (
-                        <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
-                          <ImagePlus className="h-3.5 w-3.5 mb-0.5" />
-                          <span>{isZh ? '尚未绘制参考场景或添加素材' : 'No staged scene or refs yet'}</span>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenShotStaging(shot.id, shot.chapterId, 'scene_ref', 'create');
+                          }}
+                          className="flex h-16 w-full flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-400 transition hover:border-blue-500/50 hover:bg-blue-500/5 hover:text-blue-200"
+                        >
+                          <Sparkles className="mb-0.5 h-3.5 w-3.5 text-blue-400" />
+                          <span>{isZh ? '点击生成参考场景图' : 'Click to generate scene ref'}</span>
+                        </button>
                       )
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         {startThumbUrl ? (
-                          <div className="relative h-16 overflow-hidden rounded-lg border border-white/10 bg-[#0d1017]">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenShotStaging(shot.id, shot.chapterId, 'start', 'edit');
+                            }}
+                            className="relative h-16 overflow-hidden rounded-lg border border-white/10 bg-[#0d1017] text-left transition hover:border-blue-400"
+                          >
                             <img
                               src={startThumbUrl}
                               alt="Start Frame"
@@ -1432,15 +1433,29 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                             <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white">
                               {isZh ? '首帧' : 'Start'}
                             </span>
-                          </div>
+                          </button>
                         ) : (
-                          <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenShotStaging(shot.id, shot.chapterId, 'start', 'create');
+                            }}
+                            className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-400 transition hover:border-blue-500/50 hover:bg-blue-500/5 hover:text-blue-200"
+                          >
                             <ImagePlus className="h-3 w-3 mb-0.5" />
-                            <span>{isZh ? '首帧槽' : 'Start'}</span>
-                          </div>
+                            <span>{isZh ? '生成首帧' : 'Draw Start'}</span>
+                          </button>
                         )}
                         {endThumbUrl ? (
-                          <div className="relative h-16 overflow-hidden rounded-lg border border-white/10 bg-[#0d1017]">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenShotStaging(shot.id, shot.chapterId, 'end', 'edit');
+                            }}
+                            className="relative h-16 overflow-hidden rounded-lg border border-white/10 bg-[#0d1017] text-left transition hover:border-indigo-400"
+                          >
                             <img
                               src={endThumbUrl}
                               alt="End Frame"
@@ -1449,12 +1464,24 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                             <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white">
                               {isZh ? '尾帧' : 'End'}
                             </span>
-                          </div>
+                          </button>
                         ) : (
-                          <div className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-500">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenShotStaging(
+                                shot.id,
+                                shot.chapterId,
+                                'end',
+                                startThumbUrl ? 'derive_end' : 'create'
+                              );
+                            }}
+                            className="flex h-16 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-black/15 text-[10px] text-slate-400 transition hover:border-indigo-500/50 hover:bg-indigo-500/5 hover:text-indigo-200"
+                          >
                             <ImagePlus className="h-3 w-3 mb-0.5" />
-                            <span>{isZh ? '尾帧槽' : 'End'}</span>
-                          </div>
+                            <span>{isZh ? '生成尾帧' : 'Draw End'}</span>
+                          </button>
                         )}
                       </div>
                     )}
@@ -1481,12 +1508,25 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleOpenShotStaging(shot.id, shot.chapterId);
+                            handleOpenShotStaging(
+                              shot.id,
+                              shot.chapterId,
+                              isIngredientsMode ? 'scene_ref' : 'start',
+                              'create'
+                            );
                           }}
                           className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-300 hover:text-indigo-200 hover:underline"
                         >
                           <Sparkles className="h-3 w-3" />
-                          <span>{isZh ? '布景' : 'Stage'}</span>
+                          <span>
+                            {isIngredientsMode
+                              ? isZh
+                                ? '生成参考图'
+                                : 'Draw Ref'
+                              : isZh
+                                ? '生成首尾帧'
+                                : 'Draw Frames'}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -1621,6 +1661,45 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               </button>
             )}
           </div>
+        </div>
+        {stagingDrawer && (() => {
+          const drawerShot = shots.find((s) => s.id === stagingDrawer.shotId) ?? null;
+          if (!drawerShot) return null;
+          const drawerChapter =
+            chapters.find((c) => c.id === drawerShot.chapterId) ?? activeChapter ?? null;
+          const drawerChapterIdx = drawerChapter
+            ? chapters.findIndex((c) => c.id === drawerChapter.id)
+            : -1;
+          const drawerCode =
+            drawerChapterIdx >= 0
+              ? `${groupUnit}${String(drawerChapterIdx + 1).padStart(2, '0')}`
+              : activeChapterCode;
+          const sameChapter = shots.filter((s) => s.chapterId === drawerShot.chapterId);
+          const sIdx = sameChapter.findIndex((s) => s.id === drawerShot.id);
+          const prev = sIdx > 0 ? sameChapter[sIdx - 1] ?? null : null;
+          return (
+            <ShotStagingSidebar
+              projectId={activeProject.projectId}
+              chapter={drawerChapter}
+              displayCode={drawerCode}
+              shot={drawerShot}
+              prevShot={prev}
+              initialSlot={stagingDrawer.slot}
+              initialIntent={stagingDrawer.intent}
+              triggerNonce={stagingDrawer.nonce}
+              isZh={isZh}
+              onClose={() => setStagingDrawer(null)}
+              onChapterUpdated={(updated) => {
+                setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
+              }}
+              onShotUpdated={async () => {
+                if (!window.airDirector) return;
+                const allShots = await window.airDirector.listAllShots();
+                setShots(allShots);
+              }}
+            />
+          );
+        })()}
         </div>
         )}
       </section>

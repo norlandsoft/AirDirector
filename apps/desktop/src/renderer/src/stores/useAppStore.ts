@@ -22,7 +22,7 @@ export type WorkbenchRoute =
   | 'asset-pool'
   | 'tasks';
 export type AppThemeMode = 'dark' | 'light' | 'system';
-export type StoryboardRightTab = 'story' | 'shots' | 'staging';
+export type StoryboardRightTab = 'story' | 'shots';
 
 export interface StorylineJobState {
   runId: string;

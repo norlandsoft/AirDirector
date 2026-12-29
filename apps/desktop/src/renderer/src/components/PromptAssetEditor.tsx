@@ -25,6 +25,7 @@ export interface PromptAssetEditorProps {
   projectAssets: ProjectAssetRecord[];
   projectId: string | null;
   onOpenAssetPicker: () => void;
+  ingredientsHeaderContent?: React.ReactNode;
   framesContent: React.ReactNode;
   promptHeaderActions?: React.ReactNode;
   promptFooterBanner?: React.ReactNode;
@@ -176,6 +177,7 @@ export function PromptAssetEditor({
   projectAssets,
   projectId,
   onOpenAssetPicker,
+  ingredientsHeaderContent,
   framesContent,
   promptHeaderActions,
   promptFooterBanner,
@@ -706,6 +708,7 @@ export function PromptAssetEditor({
       {/* Mode-Specific Visual Input Area */}
       {isIngredientsMode ? (
         <div className="space-y-3">
+          {ingredientsHeaderContent}
           {/* Asset Filter Tabs */}
           <div className="flex items-center gap-1">
             {(

@@ -22,11 +22,13 @@ import {
 } from 'lucide-react';
 import {
   resolveShotShootMode,
+  type ChapterRecord,
   type GenerateShotFrameResult,
   type ProjectAssetRecord,
   type ShootMode,
   type ShotBriefMeta,
   type ShotFrameRecord,
+  type ShotFrameSlot,
   type ShotReferenceAsset,
   type ShotReferenceRole,
 } from '@airdirector/shared';
@@ -39,11 +41,7 @@ import {
   buildShotFrameMediaUrl,
   isShotFrameRelPath,
 } from '../../utils/mediaUrl';
-import {
-  FrameStudioModal,
-  type FrameStudioIntent,
-  type FrameStudioTarget,
-} from './FrameStudioModal';
+import { ShotStagingSidebar, type ShotStagingIntent } from './ShotStagingSidebar';
 import {
   analyzeShotReferences,
   buildH3OptimizationInstruction,
@@ -54,7 +52,7 @@ import {
 } from './h3PromptOptimizer';
 
 type PickerTarget = 'reference' | null;
-type ShotFramePickerSlot = 'start' | 'end' | null;
+type ShotFramePickerSlot = ShotFrameSlot | null;
 
 function buildAssetMediaUrl(
   relPath: string | null | undefined,
@@ -74,7 +72,8 @@ export function ShotEditorView(): React.JSX.Element {
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
-  const setStoryboardRightTab = useAppStore((s) => s.setStoryboardRightTab);
+  const setChapters = useAppStore((s) => s.setChapters);
+  const setShots = useAppStore((s) => s.setShots);
 
   const shot = useMemo(
     () => shots.find((s) => s.id === selectedShotId) ?? shots[0] ?? null,
@@ -104,6 +103,7 @@ export function ShotEditorView(): React.JSX.Element {
   const [prompt, setPrompt] = useState('');
   const [durationSec, setDurationSec] = useState(5);
   const [shootMode, setShootMode] = useState<ShootMode>('ingredients');
+  const [sceneRefRelPath, setSceneRefRelPath] = useState<string | null>(null);
   const [startFrameRelPath, setStartFrameRelPath] = useState<string | null>(null);
   const [startFrameSource, setStartFrameSource] = useState<'local' | 'global_link'>('local');
   const [endFrameRelPath, setEndFrameRelPath] = useState<string | null>(null);
@@ -135,12 +135,23 @@ export function ShotEditorView(): React.JSX.Element {
   const [shotFrames, setShotFrames] = useState<ShotFrameRecord[]>([]);
   const [shotFramePickerSlot, setShotFramePickerSlot] = useState<ShotFramePickerSlot>(null);
 
-  // Tela H3-Image Start/End Frame staging modal
-  const [frameStudio, setFrameStudio] = useState<{
-    open: boolean;
-    target: FrameStudioTarget;
-    intent: FrameStudioIntent;
-  }>({ open: false, target: 'start', intent: 'create' });
+  // Slide-out right sidebar for generating/editing Reference Scene + Start/End Frames
+  const [stagingSidebar, setStagingSidebar] = useState<{
+    slot: ShotFrameSlot;
+    intent: ShotStagingIntent;
+    nonce: number;
+  } | null>(null);
+
+  const openStagingSidebar = useCallback(
+    (slot: ShotFrameSlot, intent: ShotStagingIntent = 'create') => {
+      setStagingSidebar((prev) => ({
+        slot,
+        intent,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+    },
+    []
+  );
 
   const refreshShotFrames = useCallback(async () => {
     const bridge = window.airDirector;
@@ -156,40 +167,54 @@ export function ShotEditorView(): React.JSX.Element {
     }
   }, [shot?.chapterId, shot?.id]);
 
-  const handleApplyGeneratedFrame = async (
-    result: GenerateShotFrameResult,
-    target: FrameStudioTarget
-  ): Promise<void> => {
-    if (target === 'start') {
-      setStartFrameRelPath(result.relPath);
-      setStartFrameSource('local');
-    } else {
-      setEndFrameRelPath(result.relPath);
-      setEndFrameSource('local');
-    }
-    setShootMode('frames');
-    const bridge = window.airDirector;
-    if (bridge && shot) {
-      await bridge.updateShotBrief(shot.id, {
-        shootMode: 'frames',
-        ...(target === 'start'
-          ? { startFrameRelPath: result.relPath, startFrameSource: 'local' }
-          : { endFrameRelPath: result.relPath, endFrameSource: 'local' }),
-      });
+  const handleStagingChapterUpdated = useCallback(
+    (updated: ChapterRecord) => {
+      const cur = useAppStore.getState().chapters;
+      setChapters(cur.map((c) => (c.id === updated.id ? updated : c)));
+    },
+    [setChapters]
+  );
+
+  const handleStagingShotUpdated = useCallback(
+    async (result?: GenerateShotFrameResult) => {
+      const bridge = window.airDirector;
+      if (!bridge || !shot) return;
+      const allShots = await bridge.listAllShots();
+      setShots(allShots);
+      const latest = allShots.find((s) => s.id === shot.id);
+      if (latest) {
+        const b = latest.brief ?? {};
+        setSceneRefRelPath(b.sceneRefRelPath ?? null);
+        setStartFrameRelPath(b.startFrameRelPath ?? null);
+        setStartFrameSource(b.startFrameSource ?? 'local');
+        setEndFrameRelPath(b.endFrameRelPath ?? null);
+        setEndFrameSource(b.endFrameSource ?? 'local');
+        setShootMode(resolveShotShootMode(b));
+      }
       await refreshShotFrames();
-    }
-    setSaveNotice({
-      tone: 'ok',
-      text:
-        target === 'start'
-          ? isZh
-            ? '已绑定本镜新布景首帧（独立存入 02_frames/）'
-            : 'Start frame bound (stored in 02_frames/)'
-          : isZh
-            ? '已绑定本镜新布景尾帧（独立存入 02_frames/）'
-            : 'End frame bound (stored in 02_frames/)',
-    });
-  };
+      if (result) {
+        const label =
+          result.slot === 'scene_ref'
+            ? isZh
+              ? '参考场景图'
+              : 'reference scene'
+            : result.slot === 'start'
+              ? isZh
+                ? '首帧'
+                : 'start frame'
+              : isZh
+                ? '尾帧'
+                : 'end frame';
+        setSaveNotice({
+          tone: 'ok',
+          text: isZh
+            ? `已生成并绑定本镜${label}（独立存入 02_frames/）`
+            : `Generated & bound ${label} (stored in 02_frames/)`,
+        });
+      }
+    },
+    [isZh, refreshShotFrames, setShots, shot]
+  );
 
   // Preload all project assets for @mention and hover previews
   useEffect(() => {
@@ -210,6 +235,7 @@ export function ShotEditorView(): React.JSX.Element {
     const clampedDuration = Math.min(15, Math.max(3, Math.round(b.durationSec ?? 5)));
     setDurationSec(clampedDuration);
     setShootMode(resolveShotShootMode(b));
+    setSceneRefRelPath(b.sceneRefRelPath ?? null);
     setStartFrameRelPath(b.startFrameRelPath ?? null);
     setStartFrameSource(b.startFrameSource ?? 'local');
     setEndFrameRelPath(b.endFrameRelPath ?? null);
@@ -286,7 +312,11 @@ export function ShotEditorView(): React.JSX.Element {
   };
 
   const handleSelectShotFrame = (frame: ShotFrameRecord): void => {
-    if (shotFramePickerSlot === 'start') {
+    if (shotFramePickerSlot === 'scene_ref') {
+      setSceneRefRelPath(frame.relPath);
+      setShootMode('ingredients');
+      setDirty(true);
+    } else if (shotFramePickerSlot === 'start') {
       setStartFrameRelPath(frame.relPath);
       setStartFrameSource('local');
       setShootMode('frames');
@@ -298,14 +328,6 @@ export function ShotEditorView(): React.JSX.Element {
       setDirty(true);
     }
     setShotFramePickerSlot(null);
-  };
-
-  const handleGoToStoryboardStaging = (): void => {
-    if (!shot) return;
-    setSelectedChapterId(shot.chapterId);
-    setSelectedShotId(shot.id);
-    setStoryboardRightTab('staging');
-    setActiveRoute('workbench');
   };
 
   const persistShotBrief = useCallback(
@@ -325,6 +347,7 @@ export function ShotEditorView(): React.JSX.Element {
       const effectiveOriginalPrompt =
         overrides?.originalPrompt !== undefined ? overrides.originalPrompt : originalPrompt;
 
+      const hadSceneRef = Boolean(shot.brief?.sceneRefRelPath);
       const hadStartFrame = Boolean(shot.brief?.startFrameRelPath);
       const hadEndFrame = Boolean(shot.brief?.endFrameRelPath);
       const hadOriginalPrompt = typeof shot.brief?.originalPrompt === 'string';
@@ -339,6 +362,11 @@ export function ShotEditorView(): React.JSX.Element {
           ? { originalPrompt: effectiveOriginalPrompt }
           : hadOriginalPrompt
             ? { originalPrompt: null }
+            : {}),
+        ...(sceneRefRelPath && isShotFrameRelPath(sceneRefRelPath)
+          ? { sceneRefRelPath }
+          : !sceneRefRelPath && hadSceneRef
+            ? { sceneRefRelPath: null }
             : {}),
         ...(startFrameRelPath && isShotFrameRelPath(startFrameRelPath)
           ? { startFrameRelPath, startFrameSource: 'local' as const }
@@ -403,6 +431,7 @@ export function ShotEditorView(): React.JSX.Element {
       prompt,
       referenceAssets,
       saving,
+      sceneRefRelPath,
       shootMode,
       shot,
       startFrameRelPath,
@@ -677,6 +706,10 @@ export function ShotEditorView(): React.JSX.Element {
     shotLightingNote: shot?.brief?.lighting,
   });
 
+  const sceneRefPreviewUrl = buildShotFrameMediaUrl(
+    activeProject?.projectId ?? null,
+    sceneRefRelPath
+  );
   const startPreviewUrl = buildShotFrameMediaUrl(
     activeProject?.projectId ?? null,
     startFrameRelPath
@@ -684,6 +717,10 @@ export function ShotEditorView(): React.JSX.Element {
   const endPreviewUrl = buildShotFrameMediaUrl(
     activeProject?.projectId ?? null,
     endFrameRelPath
+  );
+  const shotSceneRefFrames = useMemo(
+    () => shotFrames.filter((f) => f.slot === 'scene_ref'),
+    [shotFrames]
   );
   const shotStartFrames = useMemo(
     () => shotFrames.filter((f) => f.slot === 'start'),
@@ -776,6 +813,43 @@ export function ShotEditorView(): React.JSX.Element {
           )}
           <button
             type="button"
+            onClick={() =>
+              stagingSidebar
+                ? setStagingSidebar(null)
+                : openStagingSidebar(
+                    shootMode === 'frames' ? 'start' : 'scene_ref',
+                    shootMode === 'frames'
+                      ? startFrameRelPath
+                        ? 'edit'
+                        : 'create'
+                      : sceneRefRelPath
+                        ? 'edit'
+                        : 'create'
+                  )
+            }
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              stagingSidebar
+                ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
+                : 'border-white/10 bg-[#1d222e] text-slate-200 hover:bg-[#242a38]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-blue-400" />
+            <span>
+              {stagingSidebar
+                ? isZh
+                  ? '收起生图侧边栏'
+                  : 'Close Staging'
+                : shootMode === 'frames'
+                  ? isZh
+                    ? '生成首尾帧'
+                    : 'Stage Frames'
+                  : isZh
+                    ? '生成参考图'
+                    : 'Stage Scene'}
+            </span>
+          </button>
+          <button
+            type="button"
             disabled={saving || !dirty}
             onClick={() => void handleSave()}
             className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-[#242a38] disabled:opacity-40"
@@ -794,11 +868,11 @@ export function ShotEditorView(): React.JSX.Element {
         </div>
       </header>
 
-      {/* Main Two-Column Editor Body */}
-      <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_340px]">
-        {/* Left: Visual Inputs (Start/End Frames + Reference Images) & Script/Prompt */}
-        <div className="overflow-y-auto p-5 space-y-5">
-          {/* Card 1: Unified Generation Input (Frames OR Reference Assets) + Prompt Editor Below */}
+      {/* Main Editor Body + Slide-Out Right Staging Sidebar */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        {/* Left: Visual Inputs (Reference Scene / Start-End Frames + Reference Assets) & Script/Prompt */}
+        <div className="min-w-0 flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Card 1: Unified Generation Input (Reference Scene + Assets OR Start/End Frames) + Prompt Editor Below */}
           <PromptAssetEditor
             mode={shootMode}
             onChangeMode={(nextMode) => {
@@ -819,6 +893,95 @@ export function ShotEditorView(): React.JSX.Element {
             projectId={activeProject?.projectId ?? null}
             onOpenAssetPicker={() => void openAssetPicker('reference')}
             isZh={isZh}
+            ingredientsHeaderContent={
+              <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <Sparkles className="h-3.5 w-3.5 text-blue-400" />
+                    <span className="font-medium text-slate-200">
+                      {isZh ? '镜头参考场景图（布景）' : 'Shot Reference Scene (Staging)'}
+                    </span>
+                    <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-400">
+                      {isZh ? '独立存于 02_frames/' : 'Isolated in 02_frames/'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openStagingSidebar('scene_ref', sceneRefRelPath ? 'edit' : 'create')
+                      }
+                      className="flex items-center gap-1 rounded-md bg-blue-600/90 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-500"
+                    >
+                      <Wand2 className="h-3 w-3" />
+                      <span>
+                        {sceneRefRelPath
+                          ? isZh
+                            ? '改图 / 重绘'
+                            : 'Edit / Redraw'
+                          : isZh
+                            ? '生成参考图'
+                            : 'Generate Reference'}
+                      </span>
+                    </button>
+                    {shotSceneRefFrames.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShotFramePickerSlot('scene_ref')}
+                        className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
+                      >
+                        {isZh
+                          ? `切换 (${shotSceneRefFrames.length})`
+                          : `Switch (${shotSceneRefFrames.length})`}
+                      </button>
+                    )}
+                    {sceneRefRelPath && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSceneRefRelPath(null);
+                          setDirty(true);
+                        }}
+                        className="rounded-md px-1.5 py-1 text-[11px] text-rose-400 transition hover:bg-rose-500/10"
+                      >
+                        {isZh ? '清除' : 'Clear'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {sceneRefPreviewUrl ? (
+                  <div className="mt-2.5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <button
+                      type="button"
+                      onClick={() => openStagingSidebar('scene_ref', 'edit')}
+                      className="group relative aspect-video w-full max-w-[240px] shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0d1017] text-left"
+                    >
+                      <img
+                        src={sceneRefPreviewUrl}
+                        alt="Shot Reference Scene"
+                        className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
+                      />
+                    </button>
+                    <div className="min-w-0 flex-1 space-y-1 text-[11px] text-slate-400">
+                      <div className="mono truncate text-slate-200">
+                        {sceneRefRelPath?.split('/').pop()}
+                      </div>
+                      <p className="leading-relaxed">
+                        {isZh
+                          ? '本镜专属参考场景图，拍摄参考图模式（V78）时将自动作为主场景参考图注入，与下方角色/道具/空白场地资产相互独立。'
+                          : 'Dedicated shot reference scene injected automatically into Reference-mode (V78) video generation, isolated from resource assets below.'}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-[11px] text-slate-400">
+                    {isZh
+                      ? '尚未为本镜生成参考场景图。点击右上角「生成参考图」在右侧边栏结合故事素描/白模与角色定妆照直接绘制。'
+                      : 'No shot reference scene yet. Click "Generate Reference" to open the staging sidebar and draw from story sketch/clay & character refs.'}
+                  </p>
+                )}
+              </div>
+            }
             promptHeaderActions={
               <>
                 {originalPrompt !== null && !optimizing && (
@@ -893,13 +1056,11 @@ export function ShotEditorView(): React.JSX.Element {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setFrameStudio({ open: true, target: 'start', intent: 'create' })
-                        }
+                        onClick={() => openStagingSidebar('start', 'create')}
                         className="flex items-center gap-1 text-blue-400 hover:text-blue-300"
                       >
                         <Wand2 className="h-3 w-3" />
-                        <span>{isZh ? 'H3-Image 绘制' : 'Draw'}</span>
+                        <span>{isZh ? '侧边栏生成' : 'Generate'}</span>
                       </button>
                       {startFrameRelPath && (
                         <button
@@ -929,9 +1090,7 @@ export function ShotEditorView(): React.JSX.Element {
                         <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
-                            onClick={() =>
-                              setFrameStudio({ open: true, target: 'start', intent: 'edit' })
-                            }
+                            onClick={() => openStagingSidebar('start', 'edit')}
                             className="rounded bg-blue-500/80 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur hover:bg-blue-500"
                           >
                             {isZh ? '改图' : 'Edit'}
@@ -954,29 +1113,19 @@ export function ShotEditorView(): React.JSX.Element {
                       <div className="flex flex-wrap items-center justify-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() =>
-                            setFrameStudio({ open: true, target: 'start', intent: 'create' })
-                          }
+                          onClick={() => openStagingSidebar('start', 'create')}
                           className="flex items-center gap-1 rounded-lg bg-blue-600/90 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-500"
                         >
                           <Sparkles className="h-3 w-3" />
-                          <span>{isZh ? '首帧布景生成' : 'Stage Start Frame'}</span>
+                          <span>{isZh ? '生成首帧' : 'Generate Start Frame'}</span>
                         </button>
-                        {shotStartFrames.length > 0 ? (
+                        {shotStartFrames.length > 0 && (
                           <button
                             type="button"
                             onClick={() => setShotFramePickerSlot('start')}
                             className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
                           >
                             {isZh ? `本镜首帧库 (${shotStartFrames.length})` : `Shot Frames (${shotStartFrames.length})`}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={handleGoToStoryboardStaging}
-                            className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
-                          >
-                            {isZh ? '前往分镜布景' : 'Open Staging Tab'}
                           </button>
                         )}
                       </div>
@@ -997,11 +1146,12 @@ export function ShotEditorView(): React.JSX.Element {
                       <button
                         type="button"
                         onClick={() =>
-                          setFrameStudio({
-                            open: true,
-                            target: 'end',
-                            intent: startFrameRelPath ? 'derive_end' : 'create',
-                          })
+                          openStagingSidebar(
+                            'end',
+                            startFrameRelPath && isShotFrameRelPath(startFrameRelPath)
+                              ? 'derive_end'
+                              : 'create'
+                          )
                         }
                         className="flex items-center gap-1 text-blue-400 hover:text-blue-300"
                       >
@@ -1012,8 +1162,8 @@ export function ShotEditorView(): React.JSX.Element {
                               ? '基于首帧改图'
                               : 'Derive from Start'
                             : isZh
-                              ? 'H3-Image 绘制'
-                              : 'Draw'}
+                              ? '侧边栏生成'
+                              : 'Generate'}
                         </span>
                       </button>
                       {endFrameRelPath && (
@@ -1044,9 +1194,7 @@ export function ShotEditorView(): React.JSX.Element {
                         <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
-                            onClick={() =>
-                              setFrameStudio({ open: true, target: 'end', intent: 'edit' })
-                            }
+                            onClick={() => openStagingSidebar('end', 'edit')}
                             className="rounded bg-blue-500/80 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur hover:bg-blue-500"
                           >
                             {isZh ? '改图' : 'Edit'}
@@ -1070,11 +1218,12 @@ export function ShotEditorView(): React.JSX.Element {
                         <button
                           type="button"
                           onClick={() =>
-                            setFrameStudio({
-                              open: true,
-                              target: 'end',
-                              intent: startFrameRelPath && isShotFrameRelPath(startFrameRelPath) ? 'derive_end' : 'create',
-                            })
+                            openStagingSidebar(
+                              'end',
+                              startFrameRelPath && isShotFrameRelPath(startFrameRelPath)
+                                ? 'derive_end'
+                                : 'create'
+                            )
                           }
                           className="flex items-center gap-1 rounded-lg bg-blue-600/90 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-500"
                         >
@@ -1085,8 +1234,8 @@ export function ShotEditorView(): React.JSX.Element {
                                 ? '由首帧改出尾帧'
                                 : 'Derive End Frame'
                               : isZh
-                                ? '尾帧布景生成'
-                                : 'Stage End Frame'}
+                                ? '生成尾帧'
+                                : 'Generate End Frame'}
                           </span>
                         </button>
                         {shotEndFrames.length > 0 && (
@@ -1110,11 +1259,27 @@ export function ShotEditorView(): React.JSX.Element {
           />
         </div>
 
-        {/* Right: Generation Parameters Inspector (Duration + Seed) */}
-        <aside
-          className="overflow-y-auto border-t p-4 space-y-5 lg:border-l lg:border-t-0"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-        >
+        {/* Right: Slide-out Shot Staging Sidebar OR Generation Parameters Inspector */}
+        {stagingSidebar ? (
+          <ShotStagingSidebar
+            projectId={activeProject?.projectId ?? null}
+            chapter={activeChapter}
+            displayCode={sceneCode}
+            shot={shot}
+            prevShot={prevShot}
+            initialSlot={stagingSidebar.slot}
+            initialIntent={stagingSidebar.intent}
+            triggerNonce={stagingSidebar.nonce}
+            isZh={isZh}
+            onClose={() => setStagingSidebar(null)}
+            onChapterUpdated={handleStagingChapterUpdated}
+            onShotUpdated={handleStagingShotUpdated}
+          />
+        ) : (
+          <aside
+            className="hidden w-[340px] shrink-0 overflow-y-auto border-l p-4 space-y-5 lg:block"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
           {/* Generation Controls (ComfyUI: V78 for Ingredients / V80 for Frames) */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wider text-slate-400">
@@ -1222,6 +1387,7 @@ export function ShotEditorView(): React.JSX.Element {
             </div>
           )}
         </aside>
+        )}
       </div>
 
       {/* Project Asset Picker Modal (Strictly for Reference/Ingredients Mode) */}
@@ -1350,27 +1516,36 @@ export function ShotEditorView(): React.JSX.Element {
         closeLabel={isZh ? '关闭' : 'Close'}
         panelClassName="flex max-h-[78vh] max-w-3xl flex-col"
         title={
-          shotFramePickerSlot === 'start'
+          shotFramePickerSlot === 'scene_ref'
             ? isZh
-              ? '选择本镜首帧（独立布景库）'
-              : 'Select Shot Start Frame (Isolated)'
-            : isZh
-              ? '选择本镜尾帧（独立布景库）'
-              : 'Select Shot End Frame (Isolated)'
+              ? '选择本镜参考场景图（独立布景库）'
+              : 'Select Shot Reference Scene (Isolated)'
+            : shotFramePickerSlot === 'start'
+              ? isZh
+                ? '选择本镜首帧（独立布景库）'
+                : 'Select Shot Start Frame (Isolated)'
+              : isZh
+                ? '选择本镜尾帧（独立布景库）'
+                : 'Select Shot End Frame (Isolated)'
         }
         subtitle={
           isZh
-            ? '仅显示当前场景与当前镜头下已生成的首尾帧（02_frames/），与资源图片库完全隔离。'
-            : 'Shows only start/end frames staged for this exact scene & shot (02_frames/).'
+            ? '仅显示当前场景与当前镜头下已生成的参考场景/首尾帧（02_frames/），与资源图片库完全隔离。'
+            : 'Shows only reference scenes & start/end frames staged for this exact scene & shot (02_frames/).'
         }
       >
         <div className="flex-1 overflow-y-auto p-5">
           {(() => {
-            const items = shotFramePickerSlot === 'end' ? shotEndFrames : shotStartFrames;
+            const items =
+              shotFramePickerSlot === 'scene_ref'
+                ? shotSceneRefFrames
+                : shotFramePickerSlot === 'end'
+                  ? shotEndFrames
+                  : shotStartFrames;
             if (items.length === 0) {
               return (
                 <div className="rounded-xl border border-dashed border-white/10 py-10 text-center text-xs text-slate-400">
-                  {isZh ? '本镜尚无已生成的首尾帧，请先进行布景生成。' : 'No staged frames for this shot yet.'}
+                  {isZh ? '本镜尚无已生成的布景图，请点击生成在右侧边栏绘制。' : 'No staged frames for this shot yet.'}
                 </div>
               );
             }
@@ -1383,6 +1558,7 @@ export function ShotEditorView(): React.JSX.Element {
                     frame.sha256
                   );
                   const active =
+                    (shotFramePickerSlot === 'scene_ref' && sceneRefRelPath === frame.relPath) ||
                     (shotFramePickerSlot === 'start' && startFrameRelPath === frame.relPath) ||
                     (shotFramePickerSlot === 'end' && endFrameRelPath === frame.relPath);
                   return (
@@ -1427,25 +1603,6 @@ export function ShotEditorView(): React.JSX.Element {
           })()}
         </div>
       </ModalDialog>
-
-      <FrameStudioModal
-        open={frameStudio.open}
-        target={frameStudio.target}
-        intent={frameStudio.intent}
-        isZh={isZh}
-        projectId={activeProject?.projectId ?? null}
-        chapterId={shot.chapterId}
-        shotId={shot.id}
-        shotLabel={`${sceneCode ? `${sceneCode}-` : ''}S${String(shot.shotNo).padStart(2, '0')}`}
-        shotTitle={title}
-        shotPrompt={prompt}
-        startFrameRelPath={startFrameRelPath}
-        endFrameRelPath={endFrameRelPath}
-        shotReferences={referenceAssets}
-        projectAssets={allProjectAssets}
-        onClose={() => setFrameStudio((prev) => ({ ...prev, open: false }))}
-        onApplyFrame={handleApplyGeneratedFrame}
-      />
     </div>
   );
 }

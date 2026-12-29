@@ -302,6 +302,26 @@ body,
 [data-theme="light"] .text-rose-200,
 [data-theme="light"] .text-rose-300 { color: #be123c !important; }
 
+/* Preserve dark-surface contrast inside always-dark overlays (e.g. fullscreen lightboxes) in Light mode */
+[data-theme="light"] .dark-overlay .bg-white\/5 { background-color: rgba(255, 255, 255, 0.05) !important; }
+[data-theme="light"] .dark-overlay .bg-white\/10 { background-color: rgba(255, 255, 255, 0.1) !important; }
+[data-theme="light"] .dark-overlay .bg-white\/15 { background-color: rgba(255, 255, 255, 0.15) !important; }
+[data-theme="light"] .dark-overlay .hover\:bg-white\/10:hover { background-color: rgba(255, 255, 255, 0.1) !important; }
+[data-theme="light"] .dark-overlay .hover\:bg-white\/20:hover { background-color: rgba(255, 255, 255, 0.2) !important; }
+[data-theme="light"] .dark-overlay .border-white\/10 { border-color: rgba(255, 255, 255, 0.1) !important; }
+[data-theme="light"] .dark-overlay .border-white\/15 { border-color: rgba(255, 255, 255, 0.15) !important; }
+[data-theme="light"] .dark-overlay .bg-\[\#12161f\] { background-color: #12161f !important; }
+[data-theme="light"] .dark-overlay .text-slate-100 { color: #f1f5f9 !important; }
+[data-theme="light"] .dark-overlay .text-slate-200 { color: #e2e8f0 !important; }
+[data-theme="light"] .dark-overlay .text-slate-300 { color: #cbd5e1 !important; }
+[data-theme="light"] .dark-overlay .text-slate-400 { color: #94a3b8 !important; }
+[data-theme="light"] .dark-overlay .text-slate-500 { color: #94a3b8 !important; }
+[data-theme="light"] .dark-overlay .hover\:text-slate-100:hover,
+[data-theme="light"] .dark-overlay .hover\:text-slate-200:hover,
+[data-theme="light"] .dark-overlay .hover\:text-white:hover,
+[data-theme="light"] .dark-overlay .text-slate-300.hover\:text-white:hover,
+[data-theme="light"] .dark-overlay .text-slate-400.hover\:text-white:hover { color: #ffffff !important; }
+
 /* Full-bleed banner preset cards (Dark & Light) */
 .preset-card {
   background: #141820;

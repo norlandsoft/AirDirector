@@ -1607,7 +1607,7 @@ export function ShotStagingSidebar({
       {/* Fullscreen Lightbox */}
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          className="dark-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
           onClick={() => setLightboxUrl(null)}
         >
           <div
@@ -1622,7 +1622,7 @@ export function ShotStagingSidebar({
             <button
               type="button"
               onClick={() => setLightboxUrl(null)}
-              className="absolute right-3 top-3 rounded-full bg-black/75 p-1.5 text-slate-200 hover:bg-black"
+              className="absolute right-3 top-3 rounded-full border border-white/15 bg-black/75 p-1.5 text-white transition hover:bg-white/20"
             >
               <X className="h-4 w-4" />
             </button>

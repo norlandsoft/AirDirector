@@ -1812,7 +1812,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
 
             return (
               <div
-                className="titlebar-no-drag fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md"
+                className="dark-overlay titlebar-no-drag fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md"
                 onClick={() => setPreviewAsset(null)}
               >
                 {/* Top Bar */}
@@ -1857,7 +1857,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 <button
                   type="button"
                   onClick={() => void handleRevealFile(previewAsset)}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/20"
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/20"
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
                   <span>{isZh ? '访达' : 'Reveal'}</span>
@@ -1866,7 +1866,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   type="button"
                   onClick={() => setPreviewAsset(null)}
                   title="Esc"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-slate-200 transition hover:bg-white/20 hover:text-white"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
                 >
                   <X className="h-4 w-4" />
                 </button>

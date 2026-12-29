@@ -1924,7 +1924,7 @@ export function SceneStorylinePanel({
       {lightbox && (
         <div
           onClick={() => setLightbox(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          className="dark-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1933,7 +1933,7 @@ export function SceneStorylinePanel({
             <button
               type="button"
               onClick={() => setLightbox(null)}
-              className="absolute right-3 top-3 z-10 rounded-full bg-black/70 p-1.5 text-slate-200 hover:bg-black"
+              className="absolute right-3 top-3 z-10 rounded-full border border-white/15 bg-black/70 p-1.5 text-white transition hover:bg-white/20"
             >
               <X className="h-4 w-4" />
             </button>

@@ -97,11 +97,11 @@ export const GLOBAL_CATEGORIES: CategoryOption[] = [
 ];
 
 export const PROJECT_CATEGORIES: CategoryOption[] = [
-  { id: 'concept_drafts', zh: '素描与白模', en: 'Sketches & Clay', icon: PenTool },
   { id: 'makeup', zh: '定妆照', en: 'Costume & Makeup', icon: UserRound },
-  { id: 'blank_scenes', zh: '空白场景', en: 'Blank Scenes', icon: MapPin },
-  { id: 'camera_designs', zh: '机位设计', en: 'Camera Designs', icon: Camera },
   { id: 'props_wardrobe', zh: '服装与道具', en: 'Wardrobe & Props', icon: Shirt },
+  { id: 'blank_scenes', zh: '空白场景', en: 'Blank Scenes', icon: MapPin },
+  { id: 'concept_drafts', zh: '素描与白模', en: 'Sketches & Clay', icon: PenTool },
+  { id: 'camera_designs', zh: '机位设计', en: 'Camera Designs', icon: Camera },
   { id: 'audio_inputs', zh: '音频输入', en: 'Audio Inputs', icon: AudioWaveform },
   { id: 'other', zh: '其他输入', en: 'Other Inputs', icon: Package },
 ];

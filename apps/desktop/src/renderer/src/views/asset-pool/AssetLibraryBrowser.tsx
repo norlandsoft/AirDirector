@@ -695,6 +695,15 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               <span>{isZh ? '导入' : 'Import'}</span>
             </HeroActionButton>
             {scope === 'project' && (
+              <HeroActionButton
+                onClick={() => setActiveRoute('asset-pool')}
+                title={isZh ? '从全局素材库引用素材' : 'Link from Global Library'}
+              >
+                <Library className="h-3.5 w-3.5 text-indigo-400" />
+                <span>{isZh ? '全局素材引用' : 'Link Global'}</span>
+              </HeroActionButton>
+            )}
+            {scope === 'project' && (
               <HeroActionButton onClick={() => setPrepModalOpen(true)}>
                 <ClipboardCheck className="h-3.5 w-3.5 text-sky-400" />
                 <span>{isZh ? '筹备清单' : 'Prep Checklist'}</span>
@@ -722,7 +731,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         />
       ) : (
       <aside
-        className="flex w-60 shrink-0 flex-col border-r"
+        className="flex w-60 shrink-0 min-h-0 flex-col border-r"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div
@@ -735,12 +744,12 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           <SidebarCollapseButton onCollapse={toggleSidebar} isZh={isZh} />
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 space-y-4">
+        <div className="flex flex-1 min-h-0 flex-col gap-4 overflow-hidden p-3">
         {scope === 'global' && (
           <button
             type="button"
             onClick={() => setActiveRoute(activeProject ? 'project-assets' : 'workbench')}
-            className="flex w-full items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-2.5 py-1.5 text-xs text-slate-200 transition hover:bg-[#242a38]"
+            className="flex w-full shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-2.5 py-1.5 text-xs text-slate-200 transition hover:bg-[#242a38]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>
@@ -756,7 +765,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         )}
 
         {/* Categories */}
-        <div className="space-y-1">
+        <div className="shrink-0 max-h-[52%] overflow-y-auto space-y-1 pr-0.5">
 
           <button
             type="button"
@@ -804,8 +813,8 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         </div>
 
         {/* Smart Tags */}
-        <div className="space-y-1.5 pt-2 border-t border-white/8">
-          <div className="flex items-center justify-between gap-1 px-2">
+        <div className="flex flex-1 min-h-0 flex-col gap-1.5 pt-2 border-t border-white/8">
+          <div className="flex shrink-0 items-center justify-between gap-1 px-2">
             <span className="truncate text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
               {isZh ? '智能标签 SMART TAGS' : 'SMART TAGS'}
             </span>
@@ -836,7 +845,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               {isZh ? '导入或编辑资产添加标签后将在此聚合。' : 'Tags appear here once added.'}
             </div>
           ) : (
-            <div className="space-y-0.5 max-h-56 overflow-y-auto pr-0.5">
+            <div className="flex-1 min-h-0 space-y-0.5 overflow-y-auto pr-0.5">
               {tagCounts.map(({ tag, count }) => {
                 const active = selectedTags.includes(tag);
                 return (
@@ -862,10 +871,10 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           )}
         </div>
 
-        {/* Bottom Context Card */}
-        <div className="mt-auto space-y-2 pt-2 border-t border-white/8">
-          {scope === 'global' ? (
-            activeProject ? (
+        {/* Bottom Context Card (Global Scope Only) */}
+        {scope === 'global' && (
+          <div className="shrink-0 space-y-2 pt-2 border-t border-white/8">
+            {activeProject ? (
               <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-2.5 text-[10px] leading-relaxed text-blue-300">
                 <div className="flex items-center gap-1 font-medium">
                   <Link2 className="h-3 w-3" />
@@ -879,21 +888,9 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   ? '全局素材库独立运行，打开任意项目后即可一键逻辑引用。'
                   : 'Open any project to link global assets with zero copy.'}
               </div>
-            )
-          ) : (
-            <button
-              type="button"
-              onClick={() => setActiveRoute('asset-pool')}
-              className="flex w-full items-center justify-between rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-2 text-[11px] font-medium text-blue-300 transition hover:bg-blue-500/20"
-            >
-              <span className="flex items-center gap-1.5">
-                <Library className="h-3.5 w-3.5" />
-                <span>{isZh ? '从全局素材库引用' : 'Link from Global Library'}</span>
-              </span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
         </div>
       </aside>
       )}

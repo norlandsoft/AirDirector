@@ -21,7 +21,7 @@ describe('ProvisionService bundle loading & safety guards', () => {
     const bundleDir = resolveComfyBundleDir();
     const workflows = loadBundleWorkflows(bundleDir);
     const models = loadBundleModels(bundleDir);
-    assert.ok(workflows.length >= 7, `expected >= 7 workflows, got ${workflows.length}`);
+    assert.ok(workflows.length >= 5, `expected >= 5 workflows, got ${workflows.length}`);
     assert.ok(models.length >= 15, `expected >= 15 models, got ${models.length}`);
     for (const wf of workflows) {
       assert.ok(wf.ui, `workflow ${wf.name} should include UI format`);
@@ -34,8 +34,8 @@ describe('ProvisionService bundle loading & safety guards', () => {
 
   it('blocks path traversal and absolute paths in model relative paths', () => {
     assert.equal(
-      assertSafeModelRelPath('diffusion_models/qwen_image_2.1_int8_convrot.safetensors'),
-      'diffusion_models/qwen_image_2.1_int8_convrot.safetensors'
+      assertSafeModelRelPath('diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors'),
+      'diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors'
     );
     assert.throws(() => assertSafeModelRelPath('../etc/passwd'));
     assert.throws(() => assertSafeModelRelPath('/root/models/a.safetensors'));
@@ -122,7 +122,7 @@ describe('ProvisionService 4-dimensional inspection & idempotent sync', () => {
         );
       }
       if (s.includes('/api/files/stat')) {
-        const isFirstModel = s.includes('qwen_image_2.1_int8_convrot.safetensors');
+        const isFirstModel = s.includes('minimax_h3_image_pruned_int8_convrot.safetensors');
         return new Response(
           JSON.stringify(isFirstModel ? { exists: true, type: 'file', size: 123456 } : { exists: false }),
           { status: 200 }

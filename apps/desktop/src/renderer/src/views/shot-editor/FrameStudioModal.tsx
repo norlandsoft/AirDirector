@@ -6,7 +6,6 @@ import {
   FolderOpen,
   ImagePlus,
   Loader2,
-  Plus,
   RefreshCw,
   Search,
   Sparkles,
@@ -20,7 +19,6 @@ import {
   type AssetGenerationProgress,
   type AssetImg2ImgReference,
   type GenerateAssetImg2ImgResult,
-  type ImageGenerationEngine,
   type ProjectAssetRecord,
   type ShotReferenceAsset,
   type WorkstationRecord,
@@ -133,7 +131,6 @@ export function FrameStudioModal({
 }: FrameStudioModalProps): React.JSX.Element | null {
   const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
   const [selectedWsId, setSelectedWsId] = useState('');
-  const [engine, setEngine] = useState<ImageGenerationEngine>('tela');
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>(defaultAspectRatio);
   const [upscale4k, setUpscale4k] = useState(false);
   const [refs, setRefs] = useState<FrameRefItem[]>([]);
@@ -150,7 +147,7 @@ export function FrameStudioModal({
   const [applying, setApplying] = useState(false);
 
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
-  const maxRefs = engine === 'tela' ? 9 : 6;
+  const maxRefs = 9;
 
   // Load enabled workstations when modal opens
   useEffect(() => {
@@ -390,14 +387,9 @@ export function FrameStudioModal({
       jobId,
       stage: 'queued',
       percent: 4,
-      message:
-        engine === 'tela'
-          ? isZh
-            ? '正在准备 Tela H3-Image 首尾帧绘制…'
-            : 'Preparing Tela H3-Image render…'
-          : isZh
-            ? '正在准备 ComfyUI Qwen 2.1 绘制…'
-            : 'Preparing ComfyUI Qwen 2.1 render…',
+      message: isZh
+        ? '正在准备 Tela H3-Image 首尾帧绘制…'
+        : 'Preparing Tela H3-Image render…',
     });
 
     const payloadRefs: AssetImg2ImgReference[] = refs.slice(0, maxRefs).map((r) =>
@@ -414,15 +406,15 @@ export function FrameStudioModal({
         jobId,
         scope: 'project',
         workstationId: wsId,
-        engine,
+        engine: 'tela',
         category: 'camera_designs',
         prompt: prompt.trim(),
         references: payloadRefs,
         aspectRatio,
         upscale4k,
-        ...(engine === 'tela' ? { steps: 6 } : { steps: 30 }),
+        steps: 6,
         title: `${shotLabel} · ${isZh ? frameRoleZh : frameRoleEn}${intent === 'edit' ? (isZh ? '（改图）' : ' (Edit)') : ''}`,
-        tags: [target === 'start' ? '首帧' : '尾帧', engine === 'tela' ? 'h3-image' : 'qwen21'],
+        tags: [target === 'start' ? '首帧' : '尾帧', 'h3-image'],
       });
       setHistory((prev) => [res, ...prev.slice(0, 7)]);
       setSelectedResult(res);
@@ -488,7 +480,7 @@ export function FrameStudioModal({
       subtitle={`${shotLabel}${shotTitle ? ` · ${shotTitle}` : ''}`}
       badge={
         <span className="mono rounded-full border border-blue-500/35 bg-blue-500/15 px-2 py-0.5 text-[10px] text-blue-300">
-          {engine === 'tela' ? 'Tela · H3-Image (6-Step)' : 'ComfyUI · Qwen 2.1'}
+          Tela · H3-Image (6-Step)
         </span>
       }
       panelClassName="max-w-5xl max-h-[88vh] flex flex-col"
@@ -496,40 +488,7 @@ export function FrameStudioModal({
     >
       {/* Left: Controls & Reference Inputs */}
       <div className="flex flex-col gap-3.5 overflow-y-auto border-b border-white/10 p-4 lg:border-b-0 lg:border-r">
-        {/* Engine + Workstation + Resolution Row */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={generating}
-            onClick={() => setEngine('tela')}
-            className={`rounded-xl border px-3 py-2 text-left transition ${
-              engine === 'tela'
-                ? 'border-blue-500/60 bg-blue-500/15 text-blue-100'
-                : 'border-white/10 bg-[#11151e] text-slate-300 hover:bg-white/5'
-            }`}
-          >
-            <div className="text-xs font-semibold">Tela · H3-Image</div>
-            <div className="mt-0.5 text-[10px] text-slate-400">
-              {isZh ? '6步极速 · 多图融合/改图 · 共享32B编码器' : '6-step fast · Edit / Shared 32B TE'}
-            </div>
-          </button>
-          <button
-            type="button"
-            disabled={generating}
-            onClick={() => setEngine('comfyui')}
-            className={`rounded-xl border px-3 py-2 text-left transition ${
-              engine === 'comfyui'
-                ? 'border-blue-500/60 bg-blue-500/15 text-blue-100'
-                : 'border-white/10 bg-[#11151e] text-slate-300 hover:bg-white/5'
-            }`}
-          >
-            <div className="text-xs font-semibold">ComfyUI · Qwen 2.1</div>
-            <div className="mt-0.5 text-[10px] text-slate-400">
-              {isZh ? '内置胶片 LoRA · 适合从零构图' : 'Built-in Film LoRA · Ground-up stills'}
-            </div>
-          </button>
-        </div>
-
+        {/* Workstation + Resolution Row */}
         <div className="grid grid-cols-[1fr_auto] items-end gap-2">
           <div className="space-y-1">
             <label className="text-[10px] font-medium text-slate-400">

@@ -2,7 +2,6 @@
 # 自定义节点安装脚本（幂等）。范围：A01 图片 4K 放大（Kandinsky + 存图）、
 # V78/V80 视频链路（KJNodes 稀疏注意力、VideoHelperSuite 封装）、
 # A21 音色克隆（Qwen3-TTS 零样本克隆）。
-# G01-文生图 / G02-参考生图 只用 ComfyUI 内置节点。
 # 用法：在 ComfyUI 目录执行 bash custom-nodes.sh
 # 作者：ChaiMingXu  创建：2026-11-10
 set -u

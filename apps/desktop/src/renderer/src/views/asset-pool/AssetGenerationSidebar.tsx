@@ -23,7 +23,6 @@ import {
   type AssetImg2ImgReference,
   type ConceptAssetRole,
   type GenerateAssetImg2ImgResult,
-  type ImageGenerationEngine,
   type WorkstationRecord,
 } from '@airdirector/shared';
 import { FloatingToast } from '../../components/FloatingToast';
@@ -130,10 +129,9 @@ export function AssetGenerationSidebar({
   const [negativePrompt, setNegativePrompt] = useState('');
   const [showNegative, setShowNegative] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
-  const [imageEngine, setImageEngine] = useState<ImageGenerationEngine>('tela');
   const [upscale4k, setUpscale4k] = useState<boolean>(false);
   const [derivedFrom, setDerivedFrom] = useState<AssetGenerationPresetRequest['derivedFrom']>(undefined);
-  const maxRefCount = imageEngine === 'tela' ? (isPortraitCategory ? 7 : 9) : 6;
+  const maxRefCount = isPortraitCategory ? 7 : 9;
 
   const globalTasks = useAppStore((s) => s.tasks);
   const activeGlobalAssetTask =
@@ -550,8 +548,6 @@ export function AssetGenerationSidebar({
     });
   };
 
-  const activeWorkflowId: 'G01' | 'G02' = references.length > 0 ? 'G02' : 'G01';
-
   const resolveEnabledWorkstationId = async (): Promise<string | null> => {
     const bridge = window.airDirector;
     if (!bridge) return null;
@@ -634,21 +630,16 @@ export function AssetGenerationSidebar({
         jobId,
         stage: 'queued',
         percent: 4,
-        message:
-          imageEngine === 'tela'
-            ? isZh
-              ? '正在准备 Tela H3-Image 一键生成 4K 16:9 三区定妆母版…'
-              : 'Preparing Tela H3-Image 4K 16:9 3-zone casting sheet…'
-            : isZh
-              ? '正在准备一键生成 4K 16:9 三区定妆母版…'
-              : 'Preparing 4K 16:9 3-zone casting sheet…',
+        message: isZh
+          ? '正在准备 Tela H3-Image 一键生成 4K 16:9 三区定妆母版…'
+          : 'Preparing Tela H3-Image 4K 16:9 3-zone casting sheet…',
       });
       try {
         const result = await bridge.generateAssetImg2Img({
           jobId,
           scope,
           workstationId: wsId,
-          engine: imageEngine,
+          engine: 'tela',
           category: targetCategory,
           prompt: prompt.trim() || sheetPrompts.closeup.slice(0, 120),
           negativePrompt: sheetPrompts.negative,
@@ -657,7 +648,7 @@ export function AssetGenerationSidebar({
           upscale4k: true,
           portraitSheetMode: true,
           portraitSheetPrompts: sheetPrompts,
-          ...(imageEngine === 'tela' ? { steps: 6 } : {}),
+          steps: 6,
           title: `${baseTitle} · ${isZh ? '4K三区定妆母版' : '4K 3-Zone Casting Sheet'}`,
           tags: ['定妆母版', '三区4k定妆卡'],
           ...(derivedFrom
@@ -689,14 +680,7 @@ export function AssetGenerationSidebar({
       jobId,
       stage: 'queued',
       percent: 4,
-      message:
-        imageEngine === 'tela'
-          ? isZh
-            ? '正在准备 Tela H3-Image 任务…'
-            : 'Preparing Tela H3-Image job…'
-          : isZh
-            ? `正在准备 ${activeWorkflowId === 'G02' ? '图生图' : '文生图'}任务…`
-            : 'Preparing generation job…',
+      message: isZh ? '正在准备 Tela H3-Image 任务…' : 'Preparing Tela H3-Image job…',
     });
 
     try {
@@ -709,14 +693,14 @@ export function AssetGenerationSidebar({
         jobId,
         scope,
         workstationId: wsId,
-        engine: imageEngine,
+        engine: 'tela',
         category: targetCategory,
         prompt: prompt.trim(),
         negativePrompt: effectiveNegative,
         references: payloadRefs,
         aspectRatio,
         upscale4k,
-        ...(imageEngine === 'tela' ? { steps: 6 } : {}),
+        steps: 6,
         ...(derivedFrom
           ? {
               title: `${deriveBaseActorTitle()} · ${
@@ -848,49 +832,6 @@ export function AssetGenerationSidebar({
               }))}
             />
           )}
-        </div>
-
-        {/* Engine Selector (available for all asset categories including 4K 3-zone casting sheets) */}
-        <div className="space-y-1.5">
-          <label className="block text-[11px] font-medium text-slate-300">
-            {isZh ? '生图引擎' : 'Image Engine'}
-          </label>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setImageEngine('tela')}
-              className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                imageEngine === 'tela'
-                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
-                  : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-              }`}
-            >
-              <div className="text-xs font-medium">Tela · H3-Image</div>
-              <div className="text-[10px] text-slate-400">
-                {isPortraitCategory
-                  ? isZh
-                    ? '6步极速 · 真实肤质 / ~25s'
-                    : '6-step · Photoreal / ~25s'
-                  : isZh
-                    ? '6步极速 · 改图 / 原生4K'
-                    : '6-step · Edit / Native 4K'}
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setImageEngine('comfyui')}
-              className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                imageEngine === 'comfyui'
-                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
-                  : 'border-white/10 bg-[#141821] text-slate-300 hover:bg-white/5'
-              }`}
-            >
-              <div className="text-xs font-medium">ComfyUI · Qwen 2.1</div>
-              <div className="text-[10px] text-slate-400">
-                {isZh ? '胶片 LoRA · 精细构图' : 'Film LoRA · Fine control'}
-              </div>
-            </button>
-          </div>
         </div>
 
         {/* Reference Images */}
@@ -1044,13 +985,9 @@ export function AssetGenerationSidebar({
               <span className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-200">
                 <Sparkles className="h-3 w-3 text-blue-400" />
                 <span>
-                  {imageEngine === 'tela'
-                    ? isZh
-                      ? 'Tela H3-Image · 4K 16:9 三区定妆母版'
-                      : 'Tela H3-Image · 4K 16:9 3-Zone Sheet'
-                    : isZh
-                      ? '4K 16:9 三区定妆母版 · 自动一键生成'
-                      : '4K 16:9 3-Zone Casting Sheet (Auto)'}
+                  {isZh
+                    ? 'Tela H3-Image · 4K 16:9 三区定妆母版'
+                    : 'Tela H3-Image · 4K 16:9 3-Zone Sheet'}
                 </span>
               </span>
               <span className="mono rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] text-blue-200">
@@ -1169,22 +1106,10 @@ export function AssetGenerationSidebar({
                   }`}
                 >
                   <div className="text-xs font-medium">
-                    {imageEngine === 'tela'
-                      ? isZh
-                        ? '4K 原生直出'
-                        : 'Native 4K'
-                      : isZh
-                        ? '4K 超分'
-                        : '4K Upscale'}
+                    {isZh ? '4K 原生直出' : 'Native 4K'}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    {imageEngine === 'tela'
-                      ? isZh
-                        ? 'H3-Image 16MP 直出'
-                        : 'Direct H3-Image 4K'
-                      : isZh
-                        ? '2x 高保真放大'
-                        : '2x High-Fidelity SR'}
+                    {isZh ? 'H3-Image 16MP 直出' : 'Direct H3-Image 4K'}
                   </div>
                 </button>
               </div>

@@ -1,9 +1,4 @@
-diffusion_models/qwen_image_2.1_int8_convrot.safetensors|Comfy-Org/Qwen-Image-2.1|diffusion_models/qwen_image_2.1_int8_convrot.safetensors|7.26GB
-text_encoders/qwen3vl_8b_int8_convrot.safetensors|Comfy-Org/Qwen-Image-2.1|text_encoders/qwen3vl_8b_int8_convrot.safetensors|9.35GB
-vae/qwen_image_2.1_vae_bf16.safetensors|Comfy-Org/Qwen-Image-2.1|vae/qwen_image_2.1_vae_bf16.safetensors|0.68GB
-# G02 可选风格 LoRA（Qwen-Image 2.1，35mm 胶片质感；默认关闭，设置 → 画面风格可开启）
-loras/krea2_film.safetensors|HuggingbaseHuggingbase/FlixTest|Lora-Fetch/krea2_film_texture_qwen21_r64_000002500.safetensors|304.05MB
-# ===== MiniMax H3-Image 模型（G11/G12 工作流已删除；模型保留登记）：文本编码器复用 H3 视频的 32B NVFP4 =====
+# ===== MiniMax H3-Image 模型（生图统一由 Tela H3-Image 推理；文本编码器复用 H3 视频的 32B NVFP4）=====
 diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3-Image|diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors|20.98GB
 vae/minimax_h3_image_vae_fp16.safetensors|Comfy-Org/MiniMax-H3-Image|vae/minimax_h3_image_vae_fp16.safetensors|1.17GB
 vae/minimax_h3_video_vae_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|vae/minimax_h3_video_vae_int8_convrot.safetensors|2.81GB

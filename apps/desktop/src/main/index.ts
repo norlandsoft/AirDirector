@@ -90,10 +90,8 @@ import {
   TelaEngineAdapter,
   analyzeShotFramePairQa,
   balanceTakeAudioFile,
-  buildA01Upscale4kWorkflow,
   buildDefaultSceneMultiCamBpyScript,
   buildDshRuntimePatchYaml,
-  buildG02Img2ImgWorkflow,
   buildShotVideoWorkflow,
   buildTelaImageRequest,
   buildTelaShotVideoRequest,
@@ -106,7 +104,6 @@ import {
   isStylePromptOnlyAsset,
   normalizeH3ReferenceTags,
   packAgentBundle,
-  pickComfyImageOutputs,
   pickComfyVideoOutputs,
   planPortraitSheetExpansion,
   resolveAgentAssetsDir,
@@ -3556,16 +3553,14 @@ function registerIpcHandlers(): void {
       const isPortraitSheetJob = Boolean(input.portraitSheetMode && input.portraitSheetPrompts);
       const conceptRole = input.conceptMeta?.conceptRole;
       const isClaySheetJob = Boolean(isPortraitSheetJob && conceptRole === 'character_clay');
-      const imageEngine: 'comfyui' | 'tela' = input.engine === 'tela' ? 'tela' : 'comfyui';
+      const imageEngine = 'tela' as const;
       const effectiveSteps =
-        imageEngine === 'tela'
-          ? rawInput && typeof rawInput === 'object' && 'steps' in rawInput && typeof (rawInput as Record<string, unknown>).steps === 'number'
-            ? input.steps
-            : 6
-          : input.steps;
+        rawInput && typeof rawInput === 'object' && 'steps' in rawInput && typeof (rawInput as Record<string, unknown>).steps === 'number'
+          ? input.steps
+          : 6;
 
       const telaImgAdapter =
-        imageEngine === 'tela' && (targetWs.agentUrl || targetWs.telaUrl)
+        targetWs.agentUrl || targetWs.telaUrl
           ? new TelaEngineAdapter({
               mode: targetWs.telaMode,
               comfyUrl: targetWs.baseUrl,
@@ -3574,87 +3569,65 @@ function registerIpcHandlers(): void {
               authToken: targetWs.authToken || undefined,
             })
           : null;
-      const agentForTelaImg =
-        imageEngine === 'tela' && targetWs.agentUrl
-          ? new AgentClient({
-              agentUrl: targetWs.agentUrl,
-              authToken: targetWs.authToken || undefined,
-            })
-          : null;
+      const agentForTelaImg = targetWs.agentUrl
+        ? new AgentClient({
+            agentUrl: targetWs.agentUrl,
+            authToken: targetWs.authToken || undefined,
+          })
+        : null;
 
-      let schedulerWorkflowShape: string;
-      let builtTelaImage: ReturnType<typeof buildTelaImageRequest> | null = null;
-      let telaImgModels: string[] = [];
-
-      if (imageEngine === 'tela') {
-        if (!telaImgAdapter) {
-          throw new Error(
-            '当前算力工作站未配置 Agent (:6008) 或 Tela 地址，无法调用 Tela H3-Image 引擎。'
-          );
-        }
-        let probe = await telaImgAdapter.probeStandalone();
-        if (!probe.reachable && agentForTelaImg) {
-          const startRes = await agentForTelaImg.startTela().catch(() => null);
-          if (startRes?.ok) {
-            probe = await telaImgAdapter.probeStandalone();
-          }
-        }
-        if (!probe.reachable) {
-          throw new Error(
-            `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中部署并启动 Tela。`
-          );
-        }
-        const installedCards = await telaImgAdapter.listModels().catch(() => []);
-        telaImgModels = installedCards.map((c) => c.id);
-        builtTelaImage = buildTelaImageRequest({
-          prompt: isPortraitSheetJob ? input.portraitSheetPrompts!.closeup : input.prompt,
-          seed,
-          aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
-          upscale4k: isPortraitSheetJob ? false : input.upscale4k,
-          ...(isPortraitSheetJob
-            ? {
-                size: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${Math.ceil(PORTRAIT_SHEET_4K_SPEC.zones.left.height / 32) * 32}`,
-                outputSize: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${PORTRAIT_SHEET_4K_SPEC.zones.left.height}`,
-              }
-            : {}),
-          refImages: refBuffers,
-          availableModels: telaImgModels,
-          steps: effectiveSteps,
-          negativePrompt: isPortraitSheetJob
-            ? (input.portraitSheetPrompts!.negativeCloseup ?? input.portraitSheetPrompts!.negative)
-            : input.negativePrompt,
-        });
-        schedulerWorkflowShape = builtTelaImage.workflowShape;
-      } else {
-        const placeholderWorkflow = buildG02Img2ImgWorkflow({
-          prompt: isPortraitSheetJob ? input.portraitSheetPrompts!.closeup : input.prompt,
-          negativePrompt: isPortraitSheetJob
-            ? input.portraitSheetPrompts!.negative
-            : input.negativePrompt,
-          aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
-          seed,
-          steps: effectiveSteps,
-          uploadedRefNames: refBuffers.slice(0, 6).map((_, idx) => `ref_${idx + 1}.png`),
-        });
-        schedulerWorkflowShape = `comfyui:${computeWorkflowShape(placeholderWorkflow.workflow)}`;
+      if (!telaImgAdapter) {
+        throw new Error(
+          '当前算力工作站未配置 Agent (:6008) 或 Tela 地址，无法调用 Tela H3-Image 引擎。'
+        );
       }
+      let probe = await telaImgAdapter.probeStandalone();
+      if (!probe.reachable && agentForTelaImg) {
+        const startRes = await agentForTelaImg.startTela().catch(() => null);
+        if (startRes?.ok) {
+          probe = await telaImgAdapter.probeStandalone();
+        }
+      }
+      if (!probe.reachable) {
+        throw new Error(
+          `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中部署并启动 Tela。`
+        );
+      }
+      const installedCards = await telaImgAdapter.listModels().catch(() => []);
+      const telaImgModels = installedCards.map((c) => c.id);
+      let builtTelaImage = buildTelaImageRequest({
+        prompt: isPortraitSheetJob ? input.portraitSheetPrompts!.closeup : input.prompt,
+        seed,
+        aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
+        upscale4k: isPortraitSheetJob ? false : input.upscale4k,
+        ...(isPortraitSheetJob
+          ? {
+              size: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${Math.ceil(PORTRAIT_SHEET_4K_SPEC.zones.left.height / 32) * 32}`,
+              outputSize: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${PORTRAIT_SHEET_4K_SPEC.zones.left.height}`,
+            }
+          : {}),
+        refImages: refBuffers,
+        availableModels: telaImgModels,
+        steps: effectiveSteps,
+        negativePrompt: isPortraitSheetJob
+          ? (input.portraitSheetPrompts!.negativeCloseup ?? input.portraitSheetPrompts!.negative)
+          : input.negativePrompt,
+      });
+      const schedulerWorkflowShape = builtTelaImage.workflowShape;
 
       const controller = new AbortController();
       activeAssetGenJobs.set(jobId, controller);
 
       const promptPreview = (input.title?.trim() || input.prompt.trim()).slice(0, 22);
-      const telaPrefix = imageEngine === 'tela' ? 'Tela ' : '';
       const taskLabel = isClaySheetJob
-        ? `${telaPrefix}4K 三视图白模 · ${promptPreview}`
+        ? `Tela 4K 三视图白模 · ${promptPreview}`
         : isPortraitSheetJob
-          ? `${telaPrefix}4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
+          ? `Tela 4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
           : conceptRole === 'scene_sketch'
-            ? `${telaPrefix}场景素描 · ${promptPreview}`
+            ? `Tela 场景素描 · ${promptPreview}`
             : conceptRole === 'character_clay'
-              ? `${telaPrefix}人物白模 · ${promptPreview}`
-              : imageEngine === 'tela'
-                ? `Tela H3-Image${input.upscale4k ? ' 4K' : ''} · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
-                : `${input.references.length > 0 ? '参考图生图' : '文生图'} · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`;
+              ? `Tela 人物白模 · ${promptPreview}`
+              : `Tela H3-Image${input.upscale4k ? ' 4K' : ''} · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`;
       globalTaskRegistry.register(
         {
           taskId: jobId,
@@ -3686,7 +3659,7 @@ function registerIpcHandlers(): void {
           jobId,
           serverId: targetWs.id,
           workflowShape: schedulerWorkflowShape,
-          run: async ({ needsModelFree, previousShape }) => {
+          run: async ({ previousShape }) => {
             if (controller.signal.aborted) {
               throw new Error('已取消生成任务');
             }
@@ -3695,39 +3668,19 @@ function registerIpcHandlers(): void {
               comfyUrl: targetWs.baseUrl,
               authToken: targetWs.authToken || undefined,
             });
-            const agentForImg = targetWs.agentUrl
-              ? new AgentClient({
-                  agentUrl: targetWs.agentUrl,
-                  authToken: targetWs.authToken || undefined,
-                })
-              : null;
-            const makeImgCrashDiag = (submittedAtMs: number) =>
-              agentForImg
-                ? async () =>
-                    formatComfyCrashDiagnostic(
-                      await agentForImg.getServiceStatus(),
-                      submittedAtMs
-                    )
-                : undefined;
 
             let finalBuffer: Buffer;
             let finalFileName: string;
             let finalWidth: number;
             let finalHeight: number;
             let upscaled4k = false;
-            let upscaleError: string | undefined;
-            let effectiveWorkflowId: 'G01' | 'G02' | 'H3-IMAGE' =
-              imageEngine === 'tela'
-                ? 'H3-IMAGE'
-                : refBuffers.length > 0
-                  ? 'G02'
-                  : 'G01';
+            const effectiveWorkflowId = 'H3-IMAGE' as const;
             let normalizedPromptForMeta = input.prompt;
             let sheetType: 'portrait_3zone_4k' | 'clay_3zone_4k' | undefined;
             let telaImageModelName: string | undefined;
             let telaImageMetrics: unknown;
 
-            if (imageEngine === 'tela' && telaImgAdapter && builtTelaImage) {
+            {
               // Single-GPU VRAM mutual exclusion: release ComfyUI VRAM before dispatching to Tela
               if (previousShape === null || !previousShape.startsWith('tela:')) {
                 try {
@@ -3988,7 +3941,6 @@ function registerIpcHandlers(): void {
                 finalWidth = PORTRAIT_SHEET_4K_SPEC.width;
                 finalHeight = PORTRAIT_SHEET_4K_SPEC.height;
                 upscaled4k = true;
-                effectiveWorkflowId = 'H3-IMAGE';
                 normalizedPromptForMeta = sheetPrompts.closeup;
                 sheetType = isClaySheetJob ? 'clay_3zone_4k' : 'portrait_3zone_4k';
                 telaImageModelName = builtTelaImage.model;
@@ -4065,348 +4017,10 @@ function registerIpcHandlers(): void {
                 finalWidth = completedImgJob.metrics?.output_width ?? builtTelaImage.width;
                 finalHeight = completedImgJob.metrics?.output_height ?? builtTelaImage.height;
                 upscaled4k = builtTelaImage.upscaled4k;
-                effectiveWorkflowId = 'H3-IMAGE';
                 normalizedPromptForMeta = builtTelaImage.normalizedPrompt;
                 telaImageModelName = builtTelaImage.model;
                 telaImageMetrics = completedImgJob.metrics ?? null;
               }
-            } else {
-              if (previousShape?.startsWith('tela:') && (targetWs.agentUrl || targetWs.telaUrl)) {
-                const tela = new TelaEngineAdapter({
-                  mode: targetWs.telaMode,
-                  comfyUrl: targetWs.baseUrl,
-                  telaUrl: targetWs.telaUrl || undefined,
-                  agentUrl: targetWs.agentUrl || undefined,
-                  authToken: targetWs.authToken || undefined,
-                });
-                await tela.freeVram().catch(() => false);
-              } else if (needsModelFree) {
-                try {
-                  await client.freeVram();
-                } catch {
-                  // Non-fatal VRAM pre-clear
-                }
-              }
-
-              const uploadedRefNames: string[] = [];
-              const comfyRefs = refBuffers.slice(0, 6);
-              for (let i = 0; i < comfyRefs.length; i++) {
-                const ref = comfyRefs[i];
-                emitAssetGenProgress({
-                  jobId,
-                  stage: 'uploading',
-                  percent: Math.round(10 + ((i + 1) / comfyRefs.length) * 15),
-                  message: `正在上传参考图 ${i + 1}/${comfyRefs.length}…`,
-                });
-                const uploadName = `ad_${jobId}_ref${i + 1}_${path.basename(ref.fileName).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-                const remoteName = await client.uploadImage(
-                  uploadName,
-                  ref.data,
-                  ref.mimeType,
-                  controller.signal
-                );
-                uploadedRefNames.push(remoteName);
-              }
-
-              effectiveWorkflowId = uploadedRefNames.length > 0 ? 'G02' : 'G01';
-
-              if (isPortraitSheetJob && input.portraitSheetPrompts) {
-              const sheetPrompts = input.portraitSheetPrompts;
-              const runSinglePanel = async (panelOpts: {
-                stageIndex: number;
-                stageLabel: string;
-                aspectRatio: '3:4' | '9:16';
-                promptText: string;
-                negativePrompt: string;
-                panelSeed: number;
-                panelRefs: string[];
-                pctStart: number;
-                pctEnd: number;
-              }): Promise<Buffer> => {
-                const builtPanel = buildG02Img2ImgWorkflow({
-                  prompt: panelOpts.promptText,
-                  negativePrompt: panelOpts.negativePrompt,
-                  aspectRatio: panelOpts.aspectRatio,
-                  seed: panelOpts.panelSeed,
-                  steps: input.steps,
-                  uploadedRefNames: panelOpts.panelRefs.slice(0, 6),
-                  filenamePrefix: `ad_ps${panelOpts.stageIndex}_${jobId.slice(-6)}`,
-                });
-                const cId = `ad-${jobId}-p${panelOpts.stageIndex}`;
-                emitAssetGenProgress({
-                  jobId,
-                  stage: 'running',
-                  percent: panelOpts.pctStart,
-                  message: `(${panelOpts.stageIndex}/3) 正在生成${panelOpts.stageLabel}…`,
-                });
-                const pSubmittedAt = Date.now();
-                const pId = await client.submitPrompt(builtPanel.workflow, cId);
-                const pOut = await client.waitForPrompt(pId, {
-                  clientId: cId,
-                  timeoutMs: 600_000,
-                  signal: controller.signal,
-                  getCrashDiagnostic: makeImgCrashDiag(pSubmittedAt),
-                  onProgress: (step, maxSteps) => {
-                    const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
-                    emitAssetGenProgress({
-                      jobId,
-                      stage: 'running',
-                      percent: Math.round(
-                        panelOpts.pctStart + ratio * (panelOpts.pctEnd - panelOpts.pctStart)
-                      ),
-                      step,
-                      maxSteps,
-                      message: `(${panelOpts.stageIndex}/3) ${panelOpts.stageLabel}采样 ${step}/${maxSteps}…`,
-                    });
-                  },
-                });
-                const img = pickComfyImageOutputs(pOut)[0];
-                if (!img) {
-                  throw new Error(`三区定妆母版第 ${panelOpts.stageIndex} 视角（${panelOpts.stageLabel}）未生成输出文件。`);
-                }
-                return client.downloadOutput(img, controller.signal);
-              };
-
-              // 1/3: Left Zone (40% · Front Chest-Up Close-Up, 3:4)
-              const leftCloseup = await runSinglePanel({
-                stageIndex: 1,
-                stageLabel: isClaySheetJob ? '左区·胸部以上白模特写' : '左区·正面胸部以上特写',
-                aspectRatio: '3:4',
-                promptText: sheetPrompts.closeup,
-                negativePrompt: sheetPrompts.negativeCloseup ?? sheetPrompts.negative,
-                panelSeed: seed,
-                panelRefs: uploadedRefNames,
-                pctStart: 22,
-                pctEnd: 46,
-              });
-              const anchorCloseupRef = await client.uploadImage(
-                `ad_${jobId}_anchor_closeup.png`,
-                leftCloseup,
-                'image/png',
-                controller.signal
-              );
-
-              // 2/3: Center Zone (30% · Uniform-Height Full-Body Front, 9:16; face Gaussian-blurred at stitch time for casting sheets)
-              const centerFullFront = await runSinglePanel({
-                stageIndex: 2,
-                stageLabel: isClaySheetJob ? '中区·全身正面（去头）白模' : '中区·全身正面照',
-                aspectRatio: '9:16',
-                promptText: sheetPrompts.fullFront,
-                negativePrompt: sheetPrompts.negativeFullFront ?? sheetPrompts.negative,
-                panelSeed: seed + 1,
-                panelRefs: [anchorCloseupRef, ...uploadedRefNames],
-                pctStart: 48,
-                pctEnd: 71,
-              });
-              const anchorFullFrontRef = await client.uploadImage(
-                `ad_${jobId}_anchor_full_front.png`,
-                centerFullFront,
-                'image/png',
-                controller.signal
-              );
-
-              // 3/3: Right Zone (30% · Uniform-Height Full-Body Back, 9:16) anchored on chest-up (hair) + full-front (exact height, outfit & shoes) + user refs
-              const rightFullBack = await runSinglePanel({
-                stageIndex: 3,
-                stageLabel: isClaySheetJob ? '右区·全身背面白模' : '右区·全身背面照',
-                aspectRatio: '9:16',
-                promptText: sheetPrompts.fullBack,
-                negativePrompt: sheetPrompts.negativeFullBack ?? sheetPrompts.negative,
-                panelSeed: seed + 2,
-                panelRefs: [anchorCloseupRef, anchorFullFrontRef, ...uploadedRefNames],
-                pctStart: 73,
-                pctEnd: 92,
-              });
-
-              emitAssetGenProgress({
-                jobId,
-                stage: 'upscaling',
-                percent: 94,
-                message: isClaySheetJob
-                  ? '正在按 4:3:3 严格分区拼接 4K 16:9（3840×2160）三视图人物白模…'
-                  : '正在统一正背面全身高度、对正面面部施加高斯模糊遮罩并按 4:3:3 拼接 4K 定妆母版…',
-              });
-
-              finalBuffer = await stitchPortraitSheet4k(
-                {
-                  leftCloseup,
-                  centerFullFront,
-                  rightFullBack,
-                },
-                {
-                  alignFullBodyHeight: !isClaySheetJob,
-                  blurCenterFace: !isClaySheetJob,
-                }
-              );
-              finalFileName = isClaySheetJob
-                ? `clay_3zone_4k_${jobId.slice(-6)}.jpg`
-                : `portrait_3zone_4k_${jobId.slice(-6)}.jpg`;
-              finalWidth = PORTRAIT_SHEET_4K_SPEC.width;
-              finalHeight = PORTRAIT_SHEET_4K_SPEC.height;
-              upscaled4k = true;
-              effectiveWorkflowId = 'G02';
-              normalizedPromptForMeta = sheetPrompts.closeup;
-              sheetType = isClaySheetJob ? 'clay_3zone_4k' : 'portrait_3zone_4k';
-            } else {
-              const workflowId: 'G01' | 'G02' = uploadedRefNames.length > 0 ? 'G02' : 'G01';
-              emitAssetGenProgress({
-                jobId,
-                stage: 'submitting',
-                percent: 28,
-                message:
-                  workflowId === 'G02'
-                    ? '正在提交参考图生图任务…'
-                    : '正在提交文生图任务…',
-              });
-
-              const built = buildG02Img2ImgWorkflow({
-                prompt: input.prompt,
-                negativePrompt: input.negativePrompt,
-                aspectRatio: input.aspectRatio,
-                seed,
-                steps: input.steps,
-                uploadedRefNames,
-                filenamePrefix:
-                  workflowId === 'G02'
-                    ? `ad_img2img_${jobId.slice(-6)}`
-                    : `ad_t2i_${jobId.slice(-6)}`,
-              });
-
-              const clientId = `ad-${jobId}`;
-              const promptSubmittedAt = Date.now();
-              const promptId = await client.submitPrompt(built.workflow, clientId);
-
-              emitAssetGenProgress({
-                jobId,
-                stage: 'running',
-                percent: 32,
-                step: 0,
-                maxSteps: input.steps,
-                message: '算力节点采样生成中…',
-              });
-
-              const outputs = await client.waitForPrompt(promptId, {
-                clientId,
-                timeoutMs: 600_000,
-                signal: controller.signal,
-                getCrashDiagnostic: makeImgCrashDiag(promptSubmittedAt),
-                onProgress: (step, maxSteps) => {
-                  const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
-                  const span = input.upscale4k ? 36 : 53;
-                  emitAssetGenProgress({
-                    jobId,
-                    stage: 'running',
-                    percent: Math.round(32 + ratio * span),
-                    step,
-                    maxSteps,
-                    message: `采样进度 ${step}/${maxSteps}…`,
-                  });
-                },
-              });
-
-              const imageFile = pickComfyImageOutputs(outputs)[0];
-              if (!imageFile) {
-                throw new Error('ComfyUI 执行完成，但未检测到输出图像文件。');
-              }
-
-              emitAssetGenProgress({
-                jobId,
-                stage: 'downloading',
-                percent: input.upscale4k ? 70 : 88,
-                message: input.upscale4k ? '正在回传 2K 原图准备 4K 超分…' : '正在回传生成图像…',
-              });
-
-              finalBuffer = await client.downloadOutput(imageFile, controller.signal);
-              finalFileName = imageFile.filename;
-              finalWidth = built.width;
-              finalHeight = built.height;
-              effectiveWorkflowId = built.workflowId ?? workflowId;
-              normalizedPromptForMeta = built.normalizedPrompt;
-
-              if (input.upscale4k) {
-                try {
-                  emitAssetGenProgress({
-                    jobId,
-                    stage: 'upscaling',
-                    percent: 74,
-                    message: '正在准备 4K 超分…',
-                  });
-                  try {
-                    await client.freeVram();
-                  } catch {
-                    // Non-fatal VRAM clear before A01
-                  }
-
-                  const srcName = `ad_${jobId}_a01_src.png`;
-                  const uploadedSrc = await client.uploadImage(
-                    srcName,
-                    finalBuffer,
-                    'image/png',
-                    controller.signal
-                  );
-
-                  const a01 = buildA01Upscale4kWorkflow({
-                    sourceImageName: uploadedSrc,
-                    aspectRatio: input.aspectRatio,
-                    filenamePrefix: `hq/ad_a01_${jobId.slice(-6)}`,
-                  });
-
-                  const a01ClientId = `ad-a01-${jobId}`;
-                  const a01SubmittedAt = Date.now();
-                  const a01PromptId = await client.submitPrompt(a01.workflow, a01ClientId);
-
-                  emitAssetGenProgress({
-                    jobId,
-                    stage: 'upscaling',
-                    percent: 80,
-                    message: `正在超分至 4K (${a01.width}×${a01.height})…`,
-                  });
-
-                  const a01Outputs = await client.waitForPrompt(a01PromptId, {
-                    clientId: a01ClientId,
-                    timeoutMs: 600_000,
-                    signal: controller.signal,
-                    getCrashDiagnostic: makeImgCrashDiag(a01SubmittedAt),
-                    onProgress: (step, maxSteps) => {
-                      const ratio = maxSteps > 0 ? Math.min(1, step / maxSteps) : 0;
-                      emitAssetGenProgress({
-                        jobId,
-                        stage: 'upscaling',
-                        percent: Math.round(80 + ratio * 11),
-                        step,
-                        maxSteps,
-                        message: `4K 超分进度 ${step}/${maxSteps}…`,
-                      });
-                    },
-                  });
-
-                  const a01File = pickComfyImageOutputs(a01Outputs)[0];
-                  if (!a01File) {
-                    throw new Error('4K 超分完成但未检测到输出图像文件');
-                  }
-
-                  emitAssetGenProgress({
-                    jobId,
-                    stage: 'downloading',
-                    percent: 92,
-                    message: '正在回传 4K 超分图像…',
-                  });
-
-                  finalBuffer = await client.downloadOutput(a01File, controller.signal);
-                  finalFileName = a01File.filename;
-                  finalWidth = a01.width;
-                  finalHeight = a01.height;
-                  upscaled4k = true;
-                } catch (err) {
-                  if (controller.signal.aborted) {
-                    throw err;
-                  }
-                  // Graceful degradation per ENGINE_DESIGN: preserve 2K output if A01 fails
-                  upscaled4k = false;
-                  upscaleError = err instanceof Error ? err.message : String(err);
-                }
-              }
-            }
             }
 
             emitAssetGenProgress({
@@ -4427,13 +4041,9 @@ function registerIpcHandlers(): void {
                     ? 'scene_sketch'
                     : conceptRole === 'character_clay'
                       ? 'character_clay'
-                      : effectiveWorkflowId === 'H3-IMAGE'
-                        ? refBuffers.length > 0
-                          ? 'h3_img2img'
-                          : 'h3_txt2img'
-                        : effectiveWorkflowId === 'G02'
-                          ? 'img2img'
-                          : 'txt2img';
+                      : refBuffers.length > 0
+                        ? 'h3_img2img'
+                        : 'h3_txt2img';
             const outFileName = `${prefix}_${upscaled4k && !sheetType ? '4k_' : ''}${timestamp}_${seed}${ext}`;
             const defaultTitle =
               input.title?.trim() ||
@@ -4445,21 +4055,17 @@ function registerIpcHandlers(): void {
                     ? `场景素描 · ${input.prompt.trim().slice(0, 22)}${input.prompt.trim().length > 22 ? '…' : ''}`
                     : conceptRole === 'character_clay'
                       ? `人物白模 · ${input.prompt.trim().slice(0, 22)}${input.prompt.trim().length > 22 ? '…' : ''}`
-                      : effectiveWorkflowId === 'H3-IMAGE'
-                        ? `H3-Image${upscaled4k ? ' 4K' : ''} · ${input.prompt.trim().slice(0, 22)}${input.prompt.trim().length > 22 ? '…' : ''}`
-                        : `${effectiveWorkflowId === 'G02' ? '图生图' : '文生图'}${upscaled4k ? ' 4K' : ''} · ${input.prompt.trim().slice(0, 24)}${input.prompt.trim().length > 24 ? '…' : ''}`);
+                      : `H3-Image${upscaled4k ? ' 4K' : ''} · ${input.prompt.trim().slice(0, 22)}${input.prompt.trim().length > 22 ? '…' : ''}`);
             const baseRoleTags =
               sheetType === 'clay_3zone_4k'
                 ? ['人物白模', '三视图白模', '4k']
                 : sheetType === 'portrait_3zone_4k'
                   ? ['定妆母版', '三区4k定妆卡', '4k']
                   : conceptRole === 'scene_sketch'
-                    ? ['场景素描', '概念线稿', effectiveWorkflowId.toLowerCase()]
+                    ? ['场景素描', '概念线稿', 'h3-image']
                     : conceptRole === 'character_clay'
-                      ? ['人物白模', '单视图白模', effectiveWorkflowId.toLowerCase()]
-                      : effectiveWorkflowId === 'H3-IMAGE'
-                        ? [prefix, 'h3-image', 'tela']
-                        : [prefix, effectiveWorkflowId.toLowerCase()];
+                      ? ['人物白模', '单视图白模', 'h3-image']
+                      : [prefix, 'h3-image', 'tela'];
             const mergedTags = Array.from(
               new Set([
                 ...baseRoleTags,
@@ -4512,7 +4118,6 @@ function registerIpcHandlers(): void {
                 ? { sourceScriptUnitIds: input.conceptMeta.sourceScriptUnitIds }
                 : {}),
               upscaled4k,
-              ...(upscaleError ? { upscaleError } : {}),
               workstationId: targetWs.id,
               workstationName: targetWs.name,
               prompt: input.prompt,
@@ -4585,7 +4190,6 @@ function registerIpcHandlers(): void {
               durationMs: Date.now() - startedAt,
               deduplicated: saved.deduplicated,
               upscaled4k,
-              ...(upscaleError ? { upscaleError } : {}),
               ...(sheetType ? { sheetType } : {}),
               assetId: saved.assetId,
             };
@@ -4604,12 +4208,8 @@ function registerIpcHandlers(): void {
                       : conceptRole === 'character_clay'
                         ? '人物白模已完成并入库'
                         : upscaled4k
-                          ? '4K 超分已完成并入库'
-                          : upscaleError
-                            ? '已入库（4K 超分失败已降级保留 2K）'
-                            : effectiveWorkflowId === 'G02'
-                              ? '图生图已完成并入库'
-                              : '文生图已完成并入库',
+                          ? 'Tela H3-Image 4K 图像已完成并入库'
+                          : 'Tela H3-Image 图像已完成并入库',
             });
           },
         });

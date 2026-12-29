@@ -193,13 +193,7 @@ export function SceneStorylinePanel({
   );
   const [directorNote, setDirectorNote] = useState('');
 
-  // Scene-level story visual presentation mode: 'sketch' (素描) | 'clay' (白模)
-  const [storyVisualMode, setStoryVisualMode] = useState<'sketch' | 'clay'>('sketch');
-  const [runningMultiCam, setRunningMultiCam] = useState(false);
-  const [runningAiMultiCam, setRunningAiMultiCam] = useState(false);
-  const [batchingBeatClay, setBatchingBeatClay] = useState(false);
-
-  // Per-beat active visual tab override (defaults to storyVisualMode)
+  // Per-beat active visual representation (defaults to 'sketch'; each beat can switch between 素描 and 白模)
   const [activeVisualTabByBeat, setActiveVisualTabByBeat] = useState<Record<string, BeatVisualTab>>(
     {}
   );
@@ -777,124 +771,6 @@ export function SceneStorylinePanel({
   };
 
   /**
-   * Generates a scene-level 6-camera Blender 3D white-box stage directly inside the Story tab (白模 mode).
-   */
-  const handleRunSceneMultiCamClay = async (customPythonCode?: string): Promise<void> => {
-    if (!chapter || !window.airDirector) return;
-    setErrorText(null);
-    setRunningMultiCam(true);
-    try {
-      const sceneDescription =
-        directorNote.trim() ||
-        storyline?.visualTone?.trim() ||
-        storyline?.synopsis?.trim() ||
-        chapter.continuityNote?.trim() ||
-        displayTitle;
-      const res = await window.airDirector.runSceneBlenderMultiCam({
-        chapterId: chapter.id,
-        sceneTitle: displayTitle,
-        sceneDescription,
-        pythonCode: customPythonCode,
-      });
-      if (res.chapter) {
-        onChapterUpdated(res.chapter);
-      }
-      if (res.blenderError) {
-        setErrorText(res.blenderError);
-      } else {
-        useAppStore.getState().setGlobalToast({
-          tone: 'ok',
-          text: isZh
-            ? `已生成本场 ${res.cameras.length} 机位 Blender 3D 场景白模`
-            : `Rendered ${res.cameras.length} multi-camera Blender 3D clay plates.`,
-        });
-      }
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRunningMultiCam(false);
-    }
-  };
-
-  const handleAiGenerateSceneMultiCamClay = async (): Promise<void> => {
-    if (!chapter || !window.airDirector) return;
-    setErrorText(null);
-    setRunningAiMultiCam(true);
-    try {
-      const shotSummaryLines = shots
-        .slice(0, 14)
-        .map((s) => {
-          const chars = s.brief?.characterNames?.length ? `人物:${s.brief.characterNames.join('、')}` : '空景';
-          const framing = s.brief?.framing ? `[${s.brief.framing}]` : '';
-          const desc = (s.brief?.prompt || s.title || '').slice(0, 80);
-          return `- Shot ${s.shotNo} ${framing} (${chars}): ${desc}`;
-        })
-        .join('\n');
-      const sceneDesc =
-        directorNote.trim() ||
-        storyline?.visualTone?.trim() ||
-        storyline?.synopsis?.trim() ||
-        chapter.continuityNote?.trim() ||
-        displayTitle;
-
-      const prompt = [
-        `请为影视场景「${displayTitle}」编写一段可直接由无头 Blender（3.x/4.x 通用）执行的 Python (bpy) 多机位 3D 白模脚本。`,
-        `场景空间与剧情描述：${sceneDesc}`,
-        shotSummaryLines ? `\n本场分镜与人物站位需求：\n${shotSummaryLines}` : '',
-        '',
-        '严格要求（仅输出一个 ```python ... ``` 代码块）：',
-        '1. 从 `os.environ.get("AIRDIRECTOR_OUT_DIR", os.getcwd())` 读取输出目录。',
-        '2. 使用 `bpy.ops.wm.read_factory_settings(use_empty=True)` 与 `scene.render.engine = "BLENDER_WORKBENCH"`（1920x1080 PNG 哑光白模，快速无头渲染）。',
-        '3. 搭建真实比例的建筑空间壳体、门窗、家具道具，并在剧情对应位置放置带朝向指示的简化人体站位代理体块（Proxy Mannequins）。',
-        '4. 严格遵守电影 180° 轴线规则，在同一 3D 场景同侧架设 6 台机位：`CAM_01_WIDE`（主全景 28mm, role="master_wide"）、`CAM_02_MED_TWO`（中景双人 35mm, role="ots"）、`CAM_03_OTS_A`（过肩A 50mm, role="ots"）、`CAM_04_OTS_B`（过肩反打B 50mm, role="reverse"）、`CAM_05_CU_A`（近景A 85mm, role="closeup"）、`CAM_06_CU_B`（近景B 85mm, role="closeup"）。',
-        '5. 保存 `os.path.join(OUT_DIR, "scene.blend")`，渲染 6 张 `<id>.png`，并写入 `os.path.join(OUT_DIR, "cameras.json")` 格式 `{"cameras":[{"id":"CAM_01_WIDE","label":"主全景 (28mm)","role":"master_wide","lensMm":"28mm","fileName":"CAM_01_WIDE.png"}]}`。',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      const runId = `blender-mc-${Date.now().toString(36)}`;
-      const res = await window.airDirector.runAgentCliTask({
-        runId,
-        agentId: selectedAgentId,
-        prompt,
-        timeoutSec: 180,
-      });
-      if (!res.ok || !res.stdout?.trim()) {
-        throw new Error(res.stderr || res.error || 'Agent 未返回有效的 Blender 白模脚本');
-      }
-      await handleRunSceneMultiCamClay(res.stdout);
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRunningAiMultiCam(false);
-    }
-  };
-
-  const handleBatchGenerateBeatClay = async (): Promise<void> => {
-    if (!storyline || batchingBeatClay) return;
-    const missing = storyline.beats.filter((b) => !b.blenderClayRelPath && sanitizeStorylineSvg(b.sketchSvg));
-    const targets =
-      missing.length > 0
-        ? missing
-        : storyline.beats.filter((b) => sanitizeStorylineSvg(b.sketchSvg));
-    if (targets.length === 0) return;
-
-    setBatchingBeatClay(true);
-    try {
-      for (const beat of targets) {
-        await handleGenerateBlenderClay(beat);
-      }
-    } finally {
-      setBatchingBeatClay(false);
-    }
-  };
-
-  const handleSwitchStoryVisualMode = (mode: 'sketch' | 'clay'): void => {
-    setStoryVisualMode(mode);
-    setActiveVisualTabByBeat({});
-  };
-
-  /**
    * Derives a 4K cinematic reference image strictly anchored on the beat's line-art sketch
    * (and Blender clay render if already generated).
    */
@@ -1065,34 +941,6 @@ export function SceneStorylinePanel({
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          {/* Presentation Mode Switcher: 素描 | 白模 */}
-          <div className="inline-flex shrink-0 items-center rounded-md border border-white/10 bg-[#0d1119] p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => handleSwitchStoryVisualMode('sketch')}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-0.5 font-medium transition ${
-                storyVisualMode === 'sketch'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <PenTool className="h-3 w-3" />
-              <span>{isZh ? '素描' : 'Sketch'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchStoryVisualMode('clay')}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-0.5 font-medium transition ${
-                storyVisualMode === 'clay'
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Box className="h-3 w-3" />
-              <span>{isZh ? '白模' : '3D Clay'}</span>
-            </button>
-          </div>
-
           <div className="w-36 shrink-0">
             <SelectMenu
               value={selectedAgentId}
@@ -1133,30 +981,6 @@ export function SceneStorylinePanel({
                 className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1f2b] px-2 py-1 text-[11px] text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
               >
                 <Trash2 className="h-3 w-3" />
-              </button>
-            )}
-
-            {storyline && !generating && storyVisualMode === 'clay' && (
-              <button
-                type="button"
-                disabled={batchingBeatClay}
-                onClick={() => void handleBatchGenerateBeatClay()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/45 bg-amber-500/15 px-3 py-1 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
-              >
-                {batchingBeatClay ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Box className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {batchingBeatClay
-                    ? isZh
-                      ? '批量生成白模中…'
-                      : 'Building Clay…'
-                    : isZh
-                      ? '批量生成节拍白模'
-                      : 'Batch Beat Clay'}
-                </span>
               </button>
             )}
 
@@ -1219,114 +1043,6 @@ export function SceneStorylinePanel({
               </div>
             </div>
           </div>
-        )}
-
-        {storyVisualMode === 'clay' && (
-          <section
-            className="rounded-2xl border p-4 space-y-3"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
-            {(() => {
-              const stageCams = chapter.storyline?.anchorPack?.blenderStage?.cameras ?? [];
-              return (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Box className="h-4 w-4 text-amber-400" />
-                      <h3 className="text-xs font-semibold text-slate-100">
-                        {isZh
-                          ? `${displayCode} · 整场 Blender 3D 多机位白模`
-                          : `${displayCode} · Scene Blender 3D Multi-Camera White-Box`}
-                      </h3>
-                      <span className="mono rounded bg-white/8 px-1.5 py-0.5 text-[10px] text-slate-300">
-                        {stageCams.length} {isZh ? '机位' : 'cams'}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={runningMultiCam || runningAiMultiCam}
-                        onClick={() => void handleRunSceneMultiCamClay()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-45"
-                      >
-                        {runningMultiCam ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Box className="h-3.5 w-3.5" />
-                        )}
-                        <span>{isZh ? '快速生成 6 机位场景白模' : 'Render 6-Cam Clay'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={runningMultiCam || runningAiMultiCam}
-                        onClick={() => void handleAiGenerateSceneMultiCamClay()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-45"
-                      >
-                        {runningAiMultiCam ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Sparkles className="h-3.5 w-3.5" />
-                        )}
-                        <span>{isZh ? 'AI 按剧情定制 3D 白模' : 'AI Custom 3D Stage'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {stageCams.length > 0 ? (
-                    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                      {stageCams.map((cam) => {
-                        const url = buildMediaUrl(cam.clayRelPath, 'local', projectId);
-                        const fullUrl = buildFullMediaUrl(cam.clayRelPath, 'local', projectId);
-                        return (
-                          <button
-                            key={cam.id}
-                            type="button"
-                            onClick={() =>
-                              fullUrl &&
-                              setLightbox({
-                                kind: 'image',
-                                url: fullUrl,
-                                title: `${displayCode} · ${cam.id} ${cam.label}`,
-                                caption: `${cam.lensMm} · ${cam.role}`,
-                              })
-                            }
-                            className="group overflow-hidden rounded-xl border border-white/10 bg-[#0d111a] text-left transition hover:border-amber-500/50"
-                          >
-                            <div className="relative aspect-video w-full bg-black/50">
-                              {url ? (
-                                <img
-                                  src={url}
-                                  alt={cam.label}
-                                  loading="lazy"
-                                  className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                                />
-                              ) : (
-                                <div className="flex h-full items-center justify-center text-[10px] text-slate-600">
-                                  {isZh ? '暂无白模' : 'None'}
-                                </div>
-                              )}
-                              <span className="mono absolute left-1.5 top-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[9px] text-white">
-                                {cam.lensMm}
-                              </span>
-                            </div>
-                            <div className="truncate px-2 py-1.5 text-[10px] font-medium text-slate-200">
-                              {cam.label}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-white/10 bg-black/15 px-4 py-3 text-[11px] text-slate-400">
-                      {isZh
-                        ? '本场尚未渲染整场多机位白模，可点击右上角快速生成 6 机位 3D 空间白模，或在下方逐拍生成单拍 Blender 白模。'
-                        : 'No multi-camera 3D clay stage yet. Generate a 6-camera white-box above or build per-beat clay below.'}
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-          </section>
         )}
 
         {!storyline ? (
@@ -1442,23 +1158,15 @@ export function SceneStorylinePanel({
                   projectId
                 );
 
-                const hasClay = Boolean(clayThumbUrl || beat.blenderScriptRelPath);
                 const hasRef4k = Boolean(ref4kThumbUrl);
 
-                const preferredTab: BeatVisualTab =
-                  activeVisualTabByBeat[beat.id] ?? storyVisualMode;
+                const preferredTab: BeatVisualTab = activeVisualTabByBeat[beat.id] ?? 'sketch';
                 const effectiveTab: BeatVisualTab =
                   preferredTab === 'clay'
                     ? 'clay'
                     : preferredTab === 'ref4k' && ref4kThumbUrl
                       ? 'ref4k'
-                      : safeSvg
-                        ? 'sketch'
-                        : clayThumbUrl
-                          ? 'clay'
-                          : ref4kThumbUrl
-                            ? 'ref4k'
-                            : storyVisualMode;
+                      : 'sketch';
 
                 const isBusy =
                   Boolean(storylineBeatRendering[`${chapterId}::${beat.id}`]) ||
@@ -1587,7 +1295,7 @@ export function SceneStorylinePanel({
                                   ) : (
                                     <Box className="h-3 w-3" />
                                   )}
-                                  <span>{isZh ? '生成本拍 Blender 白模' : 'Build Beat Clay'}</span>
+                                  <span>{isZh ? '手动生成白模' : 'Generate 3D Clay'}</span>
                                 </button>
                               )}
                             </div>
@@ -1617,65 +1325,59 @@ export function SceneStorylinePanel({
                                   : '4K Reference'}
                           </span>
 
-                          {/* Top-right view mode switcher when derived outputs exist */}
-                          {(hasClay || hasRef4k) && (
-                            <div className="absolute right-2 top-2 flex items-center gap-1 rounded-md bg-slate-950/80 p-0.5 backdrop-blur-md">
-                              {safeSvg && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setActiveVisualTabByBeat((prev) => ({
-                                      ...prev,
-                                      [beat.id]: 'sketch',
-                                    }))
-                                  }
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
-                                    effectiveTab === 'sketch'
-                                      ? 'bg-blue-600 text-white'
-                                      : 'text-slate-300 hover:text-white'
-                                  }`}
-                                >
-                                  {isZh ? '手稿' : 'Sketch'}
-                                </button>
-                              )}
-                              {clayThumbUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setActiveVisualTabByBeat((prev) => ({
-                                      ...prev,
-                                      [beat.id]: 'clay',
-                                    }))
-                                  }
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
-                                    effectiveTab === 'clay'
-                                      ? 'bg-amber-600 text-white'
-                                      : 'text-slate-300 hover:text-white'
-                                  }`}
-                                >
-                                  {isZh ? '白模' : 'Clay'}
-                                </button>
-                              )}
-                              {ref4kThumbUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setActiveVisualTabByBeat((prev) => ({
-                                      ...prev,
-                                      [beat.id]: 'ref4k',
-                                    }))
-                                  }
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
-                                    effectiveTab === 'ref4k'
-                                      ? 'bg-violet-600 text-white'
-                                      : 'text-slate-300 hover:text-white'
-                                  }`}
-                                >
-                                  {isZh ? '4K图' : '4K'}
-                                </button>
-                              )}
-                            </div>
-                          )}
+                          {/* Top-right per-beat representation switcher: 素描 | 白模 (+ 4K图) */}
+                          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-md bg-slate-950/80 p-0.5 backdrop-blur-md">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveVisualTabByBeat((prev) => ({
+                                  ...prev,
+                                  [beat.id]: 'sketch',
+                                }))
+                              }
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                                effectiveTab === 'sketch'
+                                  ? 'bg-blue-600 text-white'
+                                  : 'text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {isZh ? '素描' : 'Sketch'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveVisualTabByBeat((prev) => ({
+                                  ...prev,
+                                  [beat.id]: 'clay',
+                                }))
+                              }
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                                effectiveTab === 'clay'
+                                  ? 'bg-amber-600 text-white'
+                                  : 'text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {isZh ? '白模' : 'Clay'}
+                            </button>
+                            {ref4kThumbUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActiveVisualTabByBeat((prev) => ({
+                                    ...prev,
+                                    [beat.id]: 'ref4k',
+                                  }))
+                                }
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                                  effectiveTab === 'ref4k'
+                                    ? 'bg-violet-600 text-white'
+                                    : 'text-slate-300 hover:text-white'
+                                }`}
+                              >
+                                {isZh ? '4K图' : '4K'}
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {/* Visual Caption + Downstream Derivation Actions */}

@@ -129,7 +129,7 @@ export function AssetGenerationSidebar({
   const [negativePrompt, setNegativePrompt] = useState('');
   const [showNegative, setShowNegative] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>('16:9');
-  const [upscale4k, setUpscale4k] = useState<boolean>(false);
+  const [upscale4k, setUpscale4k] = useState<boolean>(true);
   const [derivedFrom, setDerivedFrom] = useState<AssetGenerationPresetRequest['derivedFrom']>(undefined);
   const maxRefCount = isPortraitCategory ? 7 : 9;
 

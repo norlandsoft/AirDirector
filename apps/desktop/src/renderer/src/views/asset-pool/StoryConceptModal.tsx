@@ -387,7 +387,7 @@ export function StoryConceptModal({
             negativePrompt,
             references: [],
             aspectRatio: item.aspectRatio,
-            upscale4k: false,
+            upscale4k: true,
             steps: 6,
             title: `${item.name.trim()} · ${isZh ? '场景素描' : 'Scene Sketch'}`,
             tags: ['场景素描', '概念线稿', ...item.sourceUnits.map((u) => u.toLowerCase())],
@@ -464,7 +464,7 @@ export function StoryConceptModal({
               negativePrompt,
               references: [],
               aspectRatio: '9:16',
-              upscale4k: false,
+              upscale4k: true,
               steps: 6,
               title: `${item.name.trim()} · ${isZh ? '人物白模' : 'Clay Model'}`,
               tags: [

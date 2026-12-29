@@ -339,7 +339,7 @@ export const GenerateAssetImg2ImgInputSchema = z.object({
     .optional()
     .default([]),
   aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
-  upscale4k: z.boolean().optional().default(false),
+  upscale4k: z.boolean().optional().default(true),
   /** When true, automatically generates 3 synchronized high-res panels and stitches into a single strict 3-zone 4K 16:9 (3840x2160) sheet. */
   portraitSheetMode: z.boolean().optional().default(false),
   portraitSheetPrompts: PortraitSheetPanelPromptsSchema.optional(),

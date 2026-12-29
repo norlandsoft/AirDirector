@@ -132,7 +132,7 @@ export function FrameStudioModal({
   const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
   const [selectedWsId, setSelectedWsId] = useState('');
   const [aspectRatio, setAspectRatio] = useState<AssetAspectRatio>(defaultAspectRatio);
-  const [upscale4k, setUpscale4k] = useState(false);
+  const [upscale4k, setUpscale4k] = useState(true);
   const [refs, setRefs] = useState<FrameRefItem[]>([]);
   const [prompt, setPrompt] = useState('');
   const [showPicker, setShowPicker] = useState(false);

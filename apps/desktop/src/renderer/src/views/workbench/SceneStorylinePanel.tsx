@@ -717,7 +717,7 @@ export function SceneStorylinePanel({
             negativePrompt: claySpec.negativePrompt,
             references: [{ kind: 'project', relPath: sketchAsset.relPath }],
             aspectRatio: '16:9',
-            upscale4k: false,
+            upscale4k: true,
             title: `${displayCode} Blender 白模预览 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
             tags: ['blender白模', '白模预览', displayCode.toLowerCase()],
             conceptMeta: {

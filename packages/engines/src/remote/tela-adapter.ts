@@ -773,7 +773,7 @@ export function buildTelaImageRequest(
   }
 
   const aspect: AssetAspectRatio = options.aspectRatio ?? '16:9';
-  const upscaled4k = Boolean(options.upscale4k);
+  const upscaled4k = options.upscale4k ?? true;
   const sizeSpec = upscaled4k
     ? (TELA_H3_IMAGE_4K_SIZES[aspect] ?? TELA_H3_IMAGE_4K_SIZES['16:9'])
     : (TELA_H3_IMAGE_2K_SIZES[aspect] ?? TELA_H3_IMAGE_2K_SIZES['16:9']);

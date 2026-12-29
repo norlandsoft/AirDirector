@@ -330,7 +330,7 @@ export function SceneAnchorPackPanel({
         prompt,
         references: refs,
         aspectRatio: '16:9',
-        upscale4k: false,
+        upscale4k: true,
         steps: 6,
         title: `${displayCode} · ${cam.label} 实景空镜`,
         tags: ['多机位空景', displayCode.toLowerCase(), cam.id.toLowerCase()],

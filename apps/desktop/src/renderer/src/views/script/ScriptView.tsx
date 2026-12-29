@@ -10,7 +10,6 @@ import {
   FileText,
   Film,
   FolderUp,
-  History,
   Layers,
   Loader2,
   Lock,
@@ -43,7 +42,6 @@ import {
   type PresetId,
   type ProjectScriptIndexV2,
   type ScreenplayVoiceoverPolicy,
-  type ScriptUnitContent,
   type ScriptUnitMeta,
 } from '@airdirector/shared';
 import { ModalDialog } from '../../components/ModalDialog';
@@ -92,7 +90,6 @@ export function ScriptView(): React.JSX.Element {
 
   const [index, setIndex] = useState<ProjectScriptIndexV2 | null>(null);
   const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
-  const [unitContent, setUnitContent] = useState<ScriptUnitContent | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingUnit, setLoadingUnit] = useState(false);
 
@@ -106,10 +103,6 @@ export function ScriptView(): React.JSX.Element {
   const [bibleDirty, setBibleDirty] = useState(false);
   const [bibleDocDraft, setBibleDocDraft] = useState('');
   const [saving, setSaving] = useState(false);
-
-  // Historical version viewer for script
-  const [viewingVersion, setViewingVersion] = useState<number | null>(null);
-  const [viewingVersionText, setViewingVersionText] = useState<string>('');
 
   // Layout & Stage
   const [stage, setStage] = useState<StageTab>('story');
@@ -251,21 +244,17 @@ export function ScriptView(): React.JSX.Element {
     let active = true;
     const bridge = window.airDirector;
     if (!bridge || !activeUnitId) {
-      setUnitContent(null);
       setExpandedDraft('');
       setScriptDraft('');
       return;
     }
     setLoadingUnit(true);
-    setViewingVersion(null);
-    setViewingVersionText('');
     setSelectionRange(null);
 
     void bridge
       .readScriptUnit(activeUnitId)
       .then((content) => {
         if (!active) return;
-        setUnitContent(content);
         setExpandedDraft(content.expandedText || content.sourceText);
         setScriptDraft(content.scriptText);
         setUnitDirty({ expanded: false, script: false });
@@ -307,7 +296,6 @@ export function ScriptView(): React.JSX.Element {
             storySummary: buildSummarySnippet(expandedDraft),
           });
           latestIndex = res.index;
-          setUnitContent(res.content);
         }
         if (unitDirty.script && activeUnit.scriptStatus !== 'locked') {
           const res = await bridge.saveScriptUnit({
@@ -316,7 +304,6 @@ export function ScriptView(): React.JSX.Element {
             content: scriptDraft,
           });
           latestIndex = res.index;
-          setUnitContent(res.content);
         }
         setUnitDirty({ expanded: false, script: false });
       }
@@ -351,7 +338,6 @@ export function ScriptView(): React.JSX.Element {
           storySummary: buildSummarySnippet(expandedDraft),
         });
         latestIndex = res.index;
-        setUnitContent(res.content);
         setUnitDirty((prev) => ({ ...prev, expanded: false }));
       }
       setIndex(latestIndex);
@@ -404,7 +390,6 @@ export function ScriptView(): React.JSX.Element {
           content: scriptDraft,
         });
         setIndex(res.index);
-        setUnitContent(res.content);
         setUnitDirty((prev) => ({ ...prev, script: false }));
       }
       setFeedback({
@@ -509,7 +494,6 @@ export function ScriptView(): React.JSX.Element {
       });
       setIndex(updated);
       const refreshed = await bridge.readScriptUnit(unitId);
-      setUnitContent(refreshed);
       setExpandedDraft(refreshed.expandedText || refreshed.sourceText);
       setScriptDraft(refreshed.scriptText);
       setFeedback({
@@ -560,7 +544,6 @@ export function ScriptView(): React.JSX.Element {
       });
       setIndex(res.index);
       const refreshed = await bridge.readScriptUnit(activeUnit.id);
-      setUnitContent(refreshed);
       setExpandedDraft(refreshed.expandedText || refreshed.sourceText);
       setScriptDraft(refreshed.scriptText);
       setLeftOpen(true);
@@ -588,9 +571,7 @@ export function ScriptView(): React.JSX.Element {
         locked: !isCurrentlyLocked,
       });
       setIndex(res.index);
-      setUnitContent(res.content);
       setScriptDraft(res.content.scriptText);
-      setViewingVersion(null);
       setFeedback({
         type: 'ok',
         text: !isCurrentlyLocked
@@ -599,28 +580,12 @@ export function ScriptView(): React.JSX.Element {
             : 'Locked as confirmed draft.'
           : targetStage === 'script'
             ? zh
-              ? `已解锁并创建新版本 v${String(res.index.units.find((u) => u.id === activeUnit.id)?.scriptVersion ?? 2).padStart(3, '0')}（历史版本已留存）`
-              : 'Unlocked and created new version snapshot.'
+              ? '已解锁剧本章节'
+              : 'Script chapter unlocked.'
             : zh
               ? '已解锁故事章节'
               : 'Story chapter unlocked.',
       });
-    } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    }
-  };
-
-  const handleViewScriptVersion = async (version: number | null): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !activeUnit || version === null || version === activeUnit.scriptVersion) {
-      setViewingVersion(null);
-      setViewingVersionText('');
-      return;
-    }
-    try {
-      const text = await bridge.readScriptUnitVersion(activeUnit.id, version);
-      setViewingVersion(version);
-      setViewingVersionText(text);
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     }
@@ -739,7 +704,6 @@ export function ScriptView(): React.JSX.Element {
       setActiveUnitId(firstUnit?.id ?? null);
       if (firstUnit) {
         const refreshed = await bridge.readScriptUnit(firstUnit.id);
-        setUnitContent(refreshed);
         setExpandedDraft(refreshed.expandedText || refreshed.sourceText);
         setScriptDraft(refreshed.scriptText);
         setUnitDirty({ expanded: false, script: false });
@@ -1012,10 +976,7 @@ export function ScriptView(): React.JSX.Element {
       });
       setIndex(saved.index);
       if (unit.id === activeUnitId) {
-        setUnitContent(saved.content);
         setScriptDraft(saved.content.scriptText);
-        setViewingVersion(null);
-        setViewingVersionText('');
         setUnitDirty((prev) => ({ ...prev, script: false }));
       }
       setFeedback({
@@ -1231,7 +1192,6 @@ export function ScriptView(): React.JSX.Element {
             content: nextText,
           });
           setIndex(res.index);
-          setUnitContent(res.content);
           setUnitDirty((prev) => ({ ...prev, script: false }));
         } else {
           const nextText = `${expandedDraft.slice(0, start)}${aiPreview.text}${expandedDraft.slice(end)}`;
@@ -1243,7 +1203,6 @@ export function ScriptView(): React.JSX.Element {
             storySummary: buildSummarySnippet(nextText),
           });
           setIndex(res.index);
-          setUnitContent(res.content);
           setUnitDirty((prev) => ({ ...prev, expanded: false }));
         }
         setSelectionRange(null);
@@ -1261,7 +1220,6 @@ export function ScriptView(): React.JSX.Element {
           storySummary: buildSummarySnippet(nextText),
         });
         setIndex(res.index);
-        setUnitContent(res.content);
         setUnitDirty((prev) => ({ ...prev, expanded: false }));
       } else {
         const nextText =
@@ -1275,7 +1233,6 @@ export function ScriptView(): React.JSX.Element {
           content: nextText,
         });
         setIndex(res.index);
-        setUnitContent(res.content);
         setUnitDirty((prev) => ({ ...prev, script: false }));
         setStage('script');
       }
@@ -1536,13 +1493,17 @@ export function ScriptView(): React.JSX.Element {
                             ? stale
                               ? '剧本⚠待同步'
                               : u.scriptStatus === 'locked'
-                                ? `剧本🔒v${u.scriptVersion}`
+                                ? '剧本🔒'
                                 : u.scriptStatus === 'draft'
-                                  ? `剧本v${u.scriptVersion}`
+                                  ? '剧本'
                                   : '待转剧本'
                             : stale
                               ? 'stale'
-                              : u.scriptStatus}
+                              : u.scriptStatus === 'locked'
+                                ? 'Script 🔒'
+                                : u.scriptStatus === 'draft'
+                                  ? 'Script'
+                                  : 'No Script'}
                         </span>
                       </div>
 
@@ -1696,40 +1657,20 @@ export function ScriptView(): React.JSX.Element {
 
               <div className="flex items-center gap-1.5">
                 {stage === 'script' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setScriptViewMode((m) => (m === 'edit' ? 'compare_story' : 'edit'))
-                      }
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition ${
-                        scriptViewMode === 'compare_story'
-                          ? 'border-blue-500/40 bg-blue-500/15 text-blue-200'
-                          : 'border-white/10 bg-[#171c27] text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <Columns2 className="h-3.5 w-3.5" />
-                      {zh ? '对照小说' : 'Compare Story'}
-                    </button>
-
-                    {unitContent && unitContent.scriptVersions.length > 1 && (
-                      <SelectMenu
-                        value={String(viewingVersion ?? activeUnit.scriptVersion)}
-                        onChange={(val) => void handleViewScriptVersion(Number(val))}
-                        ariaLabel={zh ? '剧本历史版本' : 'Script Versions'}
-                        align="right"
-                        minMenuWidth={140}
-                        triggerClassName="mono rounded-md border border-white/10 bg-[#171c27] px-2 py-1 text-[11px] text-slate-200 hover:border-white/20"
-                        options={unitContent.scriptVersions.map((ver) => ({
-                          value: String(ver),
-                          label: `v${String(ver).padStart(3, '0')}${
-                            ver === activeUnit.scriptVersion ? (zh ? ' (当前)' : ' (current)') : ''
-                          }`,
-                          leading: <History className="h-3 w-3 shrink-0 text-slate-400" />,
-                        }))}
-                      />
-                    )}
-                  </>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setScriptViewMode((m) => (m === 'edit' ? 'compare_story' : 'edit'))
+                    }
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition ${
+                      scriptViewMode === 'compare_story'
+                        ? 'border-blue-500/40 bg-blue-500/15 text-blue-200'
+                        : 'border-white/10 bg-[#171c27] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Columns2 className="h-3.5 w-3.5" />
+                    {zh ? '对照小说' : 'Compare Story'}
+                  </button>
                 )}
 
                 {stage === 'story' ? (
@@ -1845,7 +1786,7 @@ export function ScriptView(): React.JSX.Element {
                     <button
                       key="save-script"
                       type="button"
-                      disabled={saving || scriptLocked || viewingVersion !== null}
+                      disabled={saving || scriptLocked}
                       onClick={() => void handleSaveScript()}
                       className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
                         unitDirty.script
@@ -1922,7 +1863,7 @@ export function ScriptView(): React.JSX.Element {
           {/* Main Editor Area */}
           <div className="relative flex-1 min-h-0 overflow-hidden p-4">
             {selectionRange &&
-              ((stage === 'story' && !storyLocked) || (stage === 'script' && !scriptLocked && viewingVersion === null)) && (
+              ((stage === 'story' && !storyLocked) || (stage === 'script' && !scriptLocked)) && (
                 <div
                   className="toast-enter absolute bottom-7 right-7 z-20 flex items-center gap-2 rounded-xl border border-blue-500/40 px-3 py-1.5 text-xs backdrop-blur-xl"
                   style={{
@@ -1960,8 +1901,8 @@ export function ScriptView(): React.JSX.Element {
                     ? `${countNonWhitespaceChars(expandedDraft)} 字`
                     : `${countNonWhitespaceChars(expandedDraft)} chars`
                   : zh
-                    ? `${countNonWhitespaceChars(viewingVersion !== null ? viewingVersionText : scriptDraft)} 字 · v${String(viewingVersion ?? activeUnit.scriptVersion).padStart(3, '0')}`
-                    : `${countNonWhitespaceChars(viewingVersion !== null ? viewingVersionText : scriptDraft)} chars · v${String(viewingVersion ?? activeUnit.scriptVersion).padStart(3, '0')}`}
+                    ? `${countNonWhitespaceChars(scriptDraft)} 字`
+                    : `${countNonWhitespaceChars(scriptDraft)} chars`}
               </div>
             )}
             {loadingUnit ? (
@@ -2003,22 +1944,16 @@ export function ScriptView(): React.JSX.Element {
                 <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-blue-500/25 bg-[#141821]">
                   <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3.5 py-2 text-[11px] text-blue-300">
                     <span>
-                      {viewingVersion
-                        ? zh
-                          ? `历史快照 v${String(viewingVersion).padStart(3, '0')} (只读)`
-                          : `Snapshot v${String(viewingVersion).padStart(3, '0')}`
-                        : zh
-                          ? `${profile.scriptStageLabelZh}正文`
-                          : profile.scriptStageLabelEn}
+                      {zh ? `${profile.scriptStageLabelZh}正文` : profile.scriptStageLabelEn}
                     </span>
                     <span className="mono">
-                      {countNonWhitespaceChars(viewingVersion ? viewingVersionText : scriptDraft)} 字
+                      {countNonWhitespaceChars(scriptDraft)} 字
                     </span>
                   </div>
                   <textarea
                     ref={scriptTextareaRef}
-                    readOnly={scriptLocked || viewingVersion !== null}
-                    value={viewingVersion !== null ? viewingVersionText : scriptDraft}
+                    readOnly={scriptLocked}
+                    value={scriptDraft}
                     onSelect={handleScriptSelect}
                     onChange={(e) => {
                       setScriptDraft(e.target.value);
@@ -2036,8 +1971,8 @@ export function ScriptView(): React.JSX.Element {
             ) : (
               <textarea
                 ref={scriptTextareaRef}
-                readOnly={scriptLocked || viewingVersion !== null}
-                value={viewingVersion !== null ? viewingVersionText : scriptDraft}
+                readOnly={scriptLocked}
+                value={scriptDraft}
                 onSelect={handleScriptSelect}
                 onChange={(e) => {
                   setScriptDraft(e.target.value);
@@ -2461,8 +2396,8 @@ export function ScriptView(): React.JSX.Element {
           <>
             <p className="text-xs leading-5 text-slate-400">
               {zh
-                ? `段落「${pendingOverwriteUnit.title}」已存在剧本（v${String(pendingOverwriteUnit.scriptVersion).padStart(3, '0')}），重新转换将用新生成的内容覆盖当前剧本。是否继续？`
-                : `Section "${pendingOverwriteUnit.title}" already has a script (v${String(pendingOverwriteUnit.scriptVersion).padStart(3, '0')}). Re-converting will overwrite the current script. Continue?`}
+                ? `段落「${pendingOverwriteUnit.title}」已存在剧本，重新转换将用新生成的内容覆盖当前剧本。是否继续？`
+                : `Section "${pendingOverwriteUnit.title}" already has a script. Re-converting will overwrite the current script. Continue?`}
             </p>
             <div className="mt-5 flex items-center justify-end gap-2">
               <button

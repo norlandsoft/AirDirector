@@ -8,12 +8,9 @@ import {
   Camera,
   Check,
   Clock,
-  Code2,
   Compass,
-  Copy,
   Eye,
   Film,
-  FolderOpen,
   Layers,
   Loader2,
   Maximize2,
@@ -218,14 +215,6 @@ export function SceneStorylinePanel({
     | { kind: 'image'; url: string; title: string; caption: string }
     | null
   >(null);
-
-  // Blender Python script viewer modal
-  const [scriptModal, setScriptModal] = useState<{
-    title: string;
-    relPath: string;
-    code: string;
-  } | null>(null);
-  const [copiedScript, setCopiedScript] = useState(false);
 
   useEffect(() => {
     setSelectedAgentId(storedJob?.agentId ?? defaultAgentId);
@@ -768,22 +757,6 @@ export function SceneStorylinePanel({
     }
   };
 
-  const handleViewBlenderScript = async (beat: ChapterStorylineBeat): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !beat.blenderScriptRelPath) return;
-    try {
-      const code = await bridge.readStorylineTextAsset(beat.blenderScriptRelPath);
-      setCopiedScript(false);
-      setScriptModal({
-        title: `${displayCode} · Beat ${String(beat.beatNo).padStart(2, '0')} · ${beat.title} (Blender bpy)`,
-        relPath: beat.blenderScriptRelPath,
-        code,
-      });
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : String(err));
-    }
-  };
-
   const handleStartEditBeat = (beat: ChapterStorylineBeat): void => {
     setEditingBeatId(beat.id);
     setEditTitle(beat.title);
@@ -1237,31 +1210,6 @@ export function SceneStorylinePanel({
                                   ? `节拍 ${String(beat.beatNo).padStart(2, '0')} 素描手稿`
                                   : `Beat ${beat.beatNo} sketch`)}
                             </span>
-                            {beat.blenderScriptRelPath && (
-                              <div className="flex shrink-0 items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleViewBlenderScript(beat)}
-                                  className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200 transition hover:bg-amber-500/20"
-                                  title={isZh ? '查看或复制 Blender Python 白模脚本' : 'View Blender bpy script'}
-                                >
-                                  <Code2 className="h-2.5 w-2.5" />
-                                  <span>.py</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void window.airDirector?.revealProjectAssetFile(
-                                      beat.blenderBlendRelPath ?? beat.blenderScriptRelPath!
-                                    )
-                                  }
-                                  className="inline-flex items-center rounded border border-white/10 bg-white/5 p-0.5 text-slate-300 transition hover:border-amber-500/40 hover:text-amber-200"
-                                  title={isZh ? '在 Finder 中定位白模文件' : 'Reveal Blender file'}
-                                >
-                                  <FolderOpen className="h-2.5 w-2.5" />
-                                </button>
-                              </div>
-                            )}
                           </div>
 
                           {/* Action Buttons: Redraw Sketch | Blender Clay | 4K Reference */}
@@ -1605,77 +1553,6 @@ export function SceneStorylinePanel({
                 <div className="mt-0.5 text-[11px] text-slate-400">{lightbox.caption}</div>
               )}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Blender Python White-Box Script Modal */}
-      {scriptModal && (
-        <div
-          onClick={() => setScriptModal(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6 backdrop-blur-sm"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0d111a] shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-slate-100">
-                  {scriptModal.title}
-                </div>
-                <div className="mono mt-0.5 truncate text-[10px] text-slate-400">
-                  {scriptModal.relPath}
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(scriptModal.code);
-                    setCopiedScript(true);
-                    setTimeout(() => setCopiedScript(false), 1800);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/10"
-                >
-                  {copiedScript ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  <span>{copiedScript ? (isZh ? '已复制' : 'Copied') : isZh ? '复制脚本' : 'Copy'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void window.airDirector?.revealProjectAssetFile(scriptModal.relPath)
-                  }
-                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/12 px-2.5 py-1 text-[11px] text-amber-200 hover:bg-amber-500/20"
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  <span>{isZh ? '在 Finder 显示' : 'Reveal'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScriptModal(null)}
-                  className="rounded-md p-1 text-slate-400 hover:bg-white/5 hover:text-slate-100"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <div className="border-b border-white/8 bg-amber-500/[0.06] px-4 py-2 text-[11px] text-amber-200/90">
-              {isZh
-                ? '在 Blender 中打开 Scripting 工作区运行此脚本，或执行：'
-                : 'Run in Blender Scripting workspace or via CLI: '}
-              <code className="mono ml-1 rounded bg-black/40 px-1.5 py-0.5 text-[10px] text-amber-100">
-                blender --background --python {scriptModal.relPath.split('/').pop()} -- --blend-out
-                scene.blend --render-out clay.png
-              </code>
-            </div>
-            <pre className="mono flex-1 overflow-auto p-4 text-[11px] leading-relaxed text-slate-200">
-              <code>{scriptModal.code}</code>
-            </pre>
           </div>
         </div>
       )}

@@ -108,6 +108,85 @@ function allocateUniqueDestPath(destDir: string, fileName: string, sha256: strin
 const PROJECT_VIDEO_OUTPUT_DIRS = new Set(['02_takes', '03_edit', '04_out']);
 const SHOT_FRAMES_DIR_NAME = '02_frames';
 
+const STORYLINE_ASSET_TAGS = new Set([
+  '故事素描',
+  '故事线手稿',
+  '素描手稿',
+  '故事白模',
+  '故事线白模',
+]);
+
+const STORYLINE_ASSET_GENERATORS = new Set([
+  'agent-cli:storyline-sketch',
+  'agent-cli:blender-clay',
+  'blender:cli',
+]);
+
+const STORYLINE_BEAT_KEY_RE = /_beat_\d+_/i;
+
+function collectStorylineReferencedRelPaths(projectDb: ProjectDB): Set<string> {
+  const relPaths = new Set<string>();
+  for (const ch of projectDb.listChapters()) {
+    const beats = ch.storyline?.beats ?? [];
+    for (const beat of beats) {
+      if (beat.sketchPngRelPath) relPaths.add(beat.sketchPngRelPath);
+      if (beat.sketch2PngRelPath) relPaths.add(beat.sketch2PngRelPath);
+      if (beat.blenderClayRelPath) relPaths.add(beat.blenderClayRelPath);
+      if (beat.blenderScriptRelPath) relPaths.add(beat.blenderScriptRelPath);
+      if (beat.blenderBlendRelPath) relPaths.add(beat.blenderBlendRelPath);
+    }
+  }
+  return relPaths;
+}
+
+/**
+ * Identifies storyline-associated scene sketches (and legacy storyline clay/bpy files)
+ * so they remain bound to chapter storylines and are never shown in the project Asset Library.
+ */
+export function isStorylineBoundProjectAsset(
+  item: Pick<StoredProjectAsset, 'relPath' | 'tags' | 'metadataJson'>,
+  storylineRelPaths?: ReadonlySet<string>
+): boolean {
+  if (RelativePathGuard.isStorySketchRelPath(item.relPath)) {
+    return true;
+  }
+  if (storylineRelPaths?.has(item.relPath)) {
+    return true;
+  }
+  if (item.tags.some((t) => STORYLINE_ASSET_TAGS.has(t))) {
+    return true;
+  }
+  if (item.metadataJson && item.metadataJson !== '{}') {
+    try {
+      const meta = JSON.parse(item.metadataJson) as Record<string, unknown>;
+      const generator = typeof meta.generator === 'string' ? meta.generator.trim() : '';
+      if (STORYLINE_ASSET_GENERATORS.has(generator)) {
+        return true;
+      }
+      const conceptKey = typeof meta.conceptKey === 'string' ? meta.conceptKey.trim() : '';
+      if (conceptKey && STORYLINE_BEAT_KEY_RE.test(conceptKey)) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed metadata JSON
+    }
+  }
+  return false;
+}
+
+function isIsolatedStorySketchFile(resolvedSrc: string, projectRoot?: string): boolean {
+  if (projectRoot) {
+    const resolvedProject = path.resolve(projectRoot);
+    if (resolvedSrc.startsWith(resolvedProject + path.sep)) {
+      const rel = path.relative(resolvedProject, resolvedSrc).split(path.sep).join('/');
+      if (RelativePathGuard.isStorySketchRelPath(rel)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function isIsolatedShotFrameFile(resolvedSrc: string, projectRoot?: string): boolean {
   if (projectRoot) {
     const resolvedProject = path.resolve(projectRoot);
@@ -464,9 +543,14 @@ export function queryProjectAssets(
   libraryDb: LibraryDB,
   query?: AssetQueryInput
 ): ProjectAssetListResponse {
+  const storylineRelPaths = collectStorylineReferencedRelPaths(projectDb);
   const localStored = projectDb
     .listProjectAssets()
-    .filter((item) => !RelativePathGuard.isShotFrameRelPath(item.relPath));
+    .filter(
+      (item) =>
+        !RelativePathGuard.isShotFrameRelPath(item.relPath) &&
+        !isStorylineBoundProjectAsset(item, storylineRelPaths)
+    );
   const localRecords: ProjectAssetRecord[] = localStored.map((item) => ({
     id: item.id,
     source: 'local',
@@ -558,6 +642,14 @@ export async function importProjectAssets(
         skipped++;
         errors.push(
           `Skipped shot start/end frame "${path.basename(srcPath)}": shot frames are isolated in 02_frames/ and cannot be imported into project resource images.`
+        );
+        continue;
+      }
+
+      if (isIsolatedStorySketchFile(resolvedSrc, projectRoot)) {
+        skipped++;
+        errors.push(
+          `Skipped story sketch "${path.basename(srcPath)}": story scene sketches are bound to storylines in 01_brief/story_sketches/ and are not shown in the Asset Library.`
         );
         continue;
       }
@@ -1230,4 +1322,30 @@ export async function saveGeneratedProjectAsset(
     tryUnlink(destAbs);
     throw err;
   }
+}
+
+/**
+ * Saves a story-associated scene sketch strictly inside `01_brief/story_sketches/` without
+ * indexing it into `project_assets`, keeping story sketches bound only to chapters' storylines
+ * and completely absent from the project Asset Library.
+ */
+export function saveIsolatedStorySketchFile(
+  projectRoot: string,
+  input: Pick<SaveGeneratedAssetInput, 'data' | 'fileName' | 'title'>
+): SaveGeneratedAssetResult {
+  const sha256 = crypto.createHash('sha256').update(input.data).digest('hex');
+  const targetDir = RelativePathGuard.resolveInsideProject(projectRoot, '01_brief/story_sketches');
+  fs.mkdirSync(targetDir, { recursive: true });
+  const destAbs = allocateUniqueDestPath(targetDir, input.fileName, sha256);
+  fs.writeFileSync(destAbs, input.data);
+  const relPath = RelativePathGuard.toProjectRelative(destAbs, projectRoot);
+  const title = input.title?.trim() || deriveTitleFromFileName(path.basename(destAbs));
+  return {
+    sha256,
+    relPath,
+    fileName: path.basename(destAbs),
+    title,
+    category: 'story_sketches',
+    deduplicated: false,
+  };
 }

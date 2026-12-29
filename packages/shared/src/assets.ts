@@ -342,6 +342,12 @@ export const GenerateAssetImg2ImgInputSchema = z.object({
   upscale4k: z.boolean().optional().default(true),
   /** Fast 720p-class preview generation (e.g. story realistic sketches) prioritizing speed. */
   fastMode: z.boolean().optional().default(false),
+  /**
+   * Where generated project images are stored:
+   * - `'asset_library'` (default): persisted under `01_brief/assets/<category>/` and indexed in `project_assets`.
+   * - `'story_sketches'`: persisted strictly under `01_brief/story_sketches/` and associated only with chapter storylines (never shown in Asset Library).
+   */
+  storageTarget: z.enum(['asset_library', 'story_sketches']).optional().default('asset_library'),
   /** When true, automatically generates 3 synchronized high-res panels and stitches into a single strict 3-zone 4K 16:9 (3840x2160) sheet. */
   portraitSheetMode: z.boolean().optional().default(false),
   portraitSheetPrompts: PortraitSheetPanelPromptsSchema.optional(),

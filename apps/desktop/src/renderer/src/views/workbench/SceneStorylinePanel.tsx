@@ -474,6 +474,7 @@ export function SceneStorylinePanel({
         workstationId,
         engine: 'tela',
         category: 'concept_drafts',
+        storageTarget: 'story_sketches',
         prompt: sketchSpec.prompt,
         negativePrompt: sketchSpec.negativePrompt,
         references: anchorFrame1RelPath

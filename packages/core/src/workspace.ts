@@ -74,6 +74,7 @@ export async function createProjectScaffold(
     fs.mkdirSync(path.join(projectRoot, subdir), { recursive: true });
   }
   fs.mkdirSync(path.join(projectRoot, '01_brief', 'assets'), { recursive: true });
+  fs.mkdirSync(path.join(projectRoot, '01_brief', 'story_sketches'), { recursive: true });
   fs.mkdirSync(path.join(projectRoot, '02_frames'), { recursive: true });
   fs.mkdirSync(path.join(projectRoot, '03_edit', 'proxies'), { recursive: true });
   fs.mkdirSync(path.join(projectRoot, '03_edit', 'segment_cache'), { recursive: true });

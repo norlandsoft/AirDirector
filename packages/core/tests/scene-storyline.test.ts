@@ -17,7 +17,15 @@ import {
   parseStorylineBeatRefineOutput,
   sanitizeStorylineSvg,
 } from '@airdirector/shared';
-import { ProjectDB, createProjectScaffold } from '../src/index.js';
+import {
+  LibraryDB,
+  ProjectDB,
+  createProjectScaffold,
+  importProjectAssets,
+  queryProjectAssets,
+  saveGeneratedProjectAsset,
+  saveIsolatedStorySketchFile,
+} from '../src/index.js';
 
 const tempDirs: string[] = [];
 
@@ -522,5 +530,83 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
     }
 
     expect(fs.existsSync(path.join(created.projectRoot, 'project.db-wal'))).toBe(false);
+  });
+
+  it('stores story sketches strictly under 01_brief/story_sketches/ and hides all storyline-bound sketches from the Asset Library', async () => {
+    const tmp = makeTempDir('ad-story-sketch-iso-');
+    const projectsDir = path.join(tmp, 'projects');
+    const libraryDir = path.join(tmp, 'library');
+    fs.mkdirSync(projectsDir, { recursive: true });
+    fs.mkdirSync(libraryDir, { recursive: true });
+
+    const created = await createProjectScaffold(projectsDir, {
+      slug: 'sketch-isolation',
+      title: '故事素描隔离测试',
+      preset: 'film',
+    });
+    const db = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+    const libDb = new LibraryDB(path.join(libraryDir, 'library.db'));
+
+    try {
+      // 1. New story sketches are stored under 01_brief/story_sketches/ and NEVER inserted into project_assets
+      const savedSketch = saveIsolatedStorySketchFile(created.projectRoot, {
+        data: Buffer.from('story-sketch-f1-bytes'),
+        fileName: 'sc01_beat_01_f1.png',
+        title: 'SC01 写实素描 01-1',
+      });
+      expect(savedSketch.relPath).toBe('01_brief/story_sketches/sc01_beat_01_f1.png');
+      expect(fs.existsSync(path.join(created.projectRoot, savedSketch.relPath))).toBe(true);
+      expect(db.listProjectAssets()).toHaveLength(0);
+
+      // Importing a file from 01_brief/story_sketches/ into Asset Library is rejected
+      const importRes = await importProjectAssets(created.projectRoot, db, {
+        category: 'blank_scenes',
+        filePaths: [path.join(created.projectRoot, savedSketch.relPath)],
+        tags: [],
+      });
+      expect(importRes.imported).toBe(0);
+      expect(importRes.skipped).toBe(1);
+
+      // 2. Legacy storyline sketches & clay rows previously saved in project_assets are hidden from queryProjectAssets
+      await saveGeneratedProjectAsset(created.projectRoot, db, 'concept_drafts', {
+        data: Buffer.from('legacy-story-sketch-bytes'),
+        fileName: 'sc01_beat_01_legacy.png',
+        title: 'SC01 故事素描 01',
+        tags: ['故事素描', '场景素描'],
+        metadata: {
+          generator: 'tela:h3-image',
+          conceptRole: 'scene_sketch',
+          conceptKey: 'SC01_beat_1_f1',
+        },
+      });
+      await saveGeneratedProjectAsset(created.projectRoot, db, 'camera_designs', {
+        data: Buffer.from('legacy-bpy-script'),
+        fileName: 'sc01_beat_01_clay.py',
+        title: 'SC01 节拍 01 · Blender 白模脚本',
+        tags: ['blender白模', '故事线白模'],
+        metadata: {
+          generator: 'agent-cli:blender-clay',
+        },
+      });
+
+      // Normal project asset (e.g. blank_scenes) MUST remain visible in Asset Library
+      await saveGeneratedProjectAsset(created.projectRoot, db, 'blank_scenes', {
+        data: Buffer.from('normal-blank-scene-bytes'),
+        fileName: 'study_blank_scene.png',
+        title: '书房正式空白场景',
+        tags: ['空白场景'],
+      });
+
+      const list = queryProjectAssets(db, libDb);
+      expect(list.totalCount).toBe(1);
+      expect(list.assets).toHaveLength(1);
+      expect(list.assets[0]?.category).toBe('blank_scenes');
+      expect(list.assets[0]?.title).toBe('书房正式空白场景');
+      expect(list.categoryCounts.concept_drafts).toBeUndefined();
+      expect(list.categoryCounts.camera_designs).toBeUndefined();
+    } finally {
+      await db.closeSafely();
+      await libDb.closeSafely();
+    }
   });
 });

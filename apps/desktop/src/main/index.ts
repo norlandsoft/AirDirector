@@ -147,6 +147,7 @@ import {
   saveGeneratedGlobalAsset,
   saveGeneratedProjectAsset,
   saveGeneratedShotFrame,
+  saveIsolatedStorySketchFile,
   scanProjects,
   toProjectSummary,
   unlinkProjectAsset,
@@ -1695,35 +1696,18 @@ function registerIpcHandlers(): void {
         typeof payload?.title === 'string' && payload.title.trim()
           ? payload.title.trim().slice(0, 200)
           : safeFileName;
-      const tags = Array.isArray(payload?.tags)
-        ? payload.tags
-            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
-            .slice(0, 16)
-        : [];
-      const conceptKey =
-        typeof payload?.conceptKey === 'string' ? payload.conceptKey.trim().slice(0, 128) : '';
 
-      const saved = await saveGeneratedProjectAsset(
-        activeProjectRoot,
-        activeProjectDb,
-        'concept_drafts',
-        {
-          data: pngBuffer,
-          fileName: safeFileName,
-          title,
-          tags: Array.from(new Set(['素描手稿', '场景素描', ...tags])),
-          metadata: {
-            generator: 'agent-cli:storyline-sketch',
-            conceptRole: 'scene_sketch',
-            ...(conceptKey ? { conceptKey } : {}),
-            createdAt: new Date().toISOString(),
-          },
-        }
-      );
+      const saved = saveIsolatedStorySketchFile(activeProjectRoot, {
+        data: pngBuffer,
+        fileName: safeFileName,
+        title,
+      });
+      const savedAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot, saved.relPath);
+      void thumbnailService.ensureThumbnail(savedAbs, saved.sha256).catch(() => {});
 
       mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
       return {
-        assetId: saved.assetId ?? '',
+        assetId: '',
         sha256: saved.sha256,
         relPath: saved.relPath,
         fileName: saved.fileName,
@@ -4607,6 +4591,8 @@ function registerIpcHandlers(): void {
               generatedAt: new Date().toISOString(),
             };
 
+            const isIsolatedStorySketch =
+              input.scope === 'project' && input.storageTarget === 'story_sketches';
             const saved =
               input.scope === 'global'
                 ? await saveGeneratedGlobalAsset(
@@ -4621,18 +4607,24 @@ function registerIpcHandlers(): void {
                       metadata,
                     }
                   )
-                : await saveGeneratedProjectAsset(
-                    activeProjectRoot!,
-                    activeProjectDb!,
-                    validatedCategory as ReturnType<typeof ProjectAssetCategorySchema.parse>,
-                    {
+                : isIsolatedStorySketch
+                  ? saveIsolatedStorySketchFile(activeProjectRoot!, {
                       data: finalBuffer,
                       fileName: outFileName,
                       title: defaultTitle,
-                      tags: mergedTags,
-                      metadata,
-                    }
-                  );
+                    })
+                  : await saveGeneratedProjectAsset(
+                      activeProjectRoot!,
+                      activeProjectDb!,
+                      validatedCategory as ReturnType<typeof ProjectAssetCategorySchema.parse>,
+                      {
+                        data: finalBuffer,
+                        fileName: outFileName,
+                        title: defaultTitle,
+                        tags: mergedTags,
+                        metadata,
+                      }
+                    );
 
             if (input.scope === 'project' && activeProjectId) {
               mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
@@ -4676,8 +4668,10 @@ function registerIpcHandlers(): void {
                   ? '4K 16:9 三视图人物白模已完成拼接并入库'
                   : sheetType === 'portrait_3zone_4k'
                     ? '4K 16:9 三区定妆母版已完成拼接并入库'
-                    : conceptRole === 'scene_sketch'
-                      ? '场景素描图已完成并入库'
+                    : isIsolatedStorySketch
+                      ? '故事写实素描已完成'
+                      : conceptRole === 'scene_sketch'
+                        ? '场景素描图已完成并入库'
                       : conceptRole === 'character_clay'
                         ? '人物白模已完成并入库'
                         : upscaled4k

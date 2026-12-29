@@ -3,6 +3,7 @@ import path from 'node:path';
 
 export const DELETE_ALLOWLIST_PREFIXES = ['02_takes/', '03_edit/'] as const;
 export const SHOT_FRAMES_PREFIX = '02_frames/' as const;
+export const STORY_SKETCHES_PREFIX = '01_brief/story_sketches/' as const;
 export const PROJECT_ASSETS_PREFIX = '01_brief/assets/' as const;
 
 export class PathGuardError extends Error {
@@ -102,6 +103,19 @@ export class RelativePathGuard {
     try {
       const safeRel = RelativePathGuard.assertValidRelPath(relPath);
       return safeRel.startsWith(SHOT_FRAMES_PREFIX) && safeRel.length > SHOT_FRAMES_PREFIX.length;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Returns true if a relative path resides inside the dedicated story sketch store (`01_brief/story_sketches/`).
+   */
+  static isStorySketchRelPath(relPath: string): boolean {
+    if (!relPath || typeof relPath !== 'string') return false;
+    try {
+      const safeRel = RelativePathGuard.assertValidRelPath(relPath);
+      return safeRel.startsWith(STORY_SKETCHES_PREFIX) && safeRel.length > STORY_SKETCHES_PREFIX.length;
     } catch {
       return false;
     }

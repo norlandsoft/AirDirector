@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clapperboard,
+  ClipboardCheck,
   FileText,
   Film,
   FolderOpen,
@@ -72,6 +73,7 @@ import {
   type AssetGenerationPresetRequest,
   type SidebarReferenceItem,
 } from './AssetGenerationSidebar';
+import { ProductionPrepModal } from './ProductionPrepModal';
 import { StoryConceptModal } from './StoryConceptModal';
 import { TagManagerModal, type TagChangeEvent } from './TagManagerModal';
 
@@ -218,6 +220,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
     null
   );
   const [conceptModalOpen, setConceptModalOpen] = useState(false);
+  const [prepModalOpen, setPrepModalOpen] = useState(false);
   const preferredProjectAssetCategory = useAppStore((s) => s.preferredProjectAssetCategory);
   const setPreferredProjectAssetCategory = useAppStore((s) => s.setPreferredProjectAssetCategory);
 
@@ -691,10 +694,16 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               <span>{isZh ? '导入' : 'Import'}</span>
             </HeroActionButton>
             {scope === 'project' && (
-              <HeroActionButton onClick={() => setConceptModalOpen(true)}>
-                <PenTool className="h-3.5 w-3.5 text-violet-400" />
-                <span>{isZh ? '剧情素描/白模' : 'Story Sketches'}</span>
-              </HeroActionButton>
+              <>
+                <HeroActionButton onClick={() => setPrepModalOpen(true)}>
+                  <ClipboardCheck className="h-3.5 w-3.5 text-sky-400" />
+                  <span>{isZh ? '筹备清单' : 'Prep Checklist'}</span>
+                </HeroActionButton>
+                <HeroActionButton onClick={() => setConceptModalOpen(true)}>
+                  <PenTool className="h-3.5 w-3.5 text-violet-400" />
+                  <span>{isZh ? '剧情素描/白模' : 'Story Sketches'}</span>
+                </HeroActionButton>
+              </>
             )}
             <HeroActionButton
               variant="primary"
@@ -1569,15 +1578,31 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
       </div>
 
       {scope === 'project' && (
-        <StoryConceptModal
-          open={conceptModalOpen}
-          isZh={isZh}
-          onClose={() => setConceptModalOpen(false)}
-          onBatchSubmitted={() => {
-            setSelectedCategory('concept_drafts');
-            void loadAssets();
-          }}
-        />
+        <>
+          <ProductionPrepModal
+            open={prepModalOpen}
+            isZh={isZh}
+            activeProjectId={activeProject?.projectId ?? null}
+            onClose={() => setPrepModalOpen(false)}
+            onAssetsChanged={() => {
+              void loadAssets();
+            }}
+            onLaunchGenerate={(preset) => {
+              setSelectedCategory(preset.targetCategory);
+              setGenPresetRequest({ ...preset, nonce: Date.now() });
+              setGenSidebarOpen(true);
+            }}
+          />
+          <StoryConceptModal
+            open={conceptModalOpen}
+            isZh={isZh}
+            onClose={() => setConceptModalOpen(false)}
+            onBatchSubmitted={() => {
+              setSelectedCategory('concept_drafts');
+              void loadAssets();
+            }}
+          />
+        </>
       )}
 
       {/* Import Assets Modal */}

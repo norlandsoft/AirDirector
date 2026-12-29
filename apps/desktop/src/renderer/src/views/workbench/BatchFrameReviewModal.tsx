@@ -150,6 +150,11 @@ export function BatchFrameReviewModal({
       out.push({ kind: source === 'global_link' ? 'global' : 'project', relPath, fileName });
     };
 
+    // 0. Optional shot-specific start clay blocking guide
+    if (shot.brief?.startClayRelPath) {
+      pushRef(shot.brief.startClayRelPath, 'local', `shot_${shot.shotNo}_start_clay.png`);
+    }
+
     // 1. Camera plate photoreal set (or clay fallback)
     const camId = shot.brief?.cameraPlateId || anchorPack?.blenderStage?.masterCameraId;
     const cam = cameras.find((c) => c.id === camId) ?? cameras[0];
@@ -196,11 +201,13 @@ export function BatchFrameReviewModal({
     const framingHint = [shot.brief?.framing, shot.brief?.cameraAngle, shot.brief?.lensMm]
       .filter(Boolean)
       .join(' · ');
+    const blockingHint = shot.brief?.blockingNote?.trim() || '';
     const prompt = [
       refs.length > 0
         ? `16:9 电影实拍首帧定格画面（严格继承参考图中的场景空间光影与人物外貌服装，严禁出现拼图分栏或水印）。`
         : '16:9 电影实拍首帧定格画面。',
       framingHint ? `景别与机位：${framingHint}。` : '',
+      blockingHint ? `站位与调度：${blockingHint}。` : '',
       baseDesc,
       opticalSuffix,
     ]
@@ -617,7 +624,7 @@ export function BatchFrameReviewModal({
                   />
                   <div className="h-10 w-16 shrink-0 overflow-hidden rounded bg-black/50">
                     {thumb ? (
-                      <img src={thumb} alt={shot.title} className="h-full w-full object-cover" />
+                      <img src={thumb} alt={shot.title ?? `Shot ${shot.shotNo}`} className="h-full w-full object-cover" />
                     ) : (
                       <div className="flex h-full items-center justify-center text-[9px] text-slate-600">
                         {isZh ? '待画' : 'None'}

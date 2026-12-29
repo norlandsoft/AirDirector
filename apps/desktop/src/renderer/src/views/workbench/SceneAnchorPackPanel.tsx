@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   Box,
   Camera,
   CheckCircle2,
+  ClipboardCheck,
   FolderOpen,
   Layers,
   Loader2,
@@ -17,6 +19,11 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
+  computeAutoBindPlan,
+  extractProductionAssetNeeds,
+  matchProductionAssetNeeds,
+  planShotCamerasAndBlocking,
+  toShotReferenceAsset,
   type ChapterRecord,
   type ProjectAssetRecord,
   type SceneAnchorPack,
@@ -81,7 +88,10 @@ export function SceneAnchorPackPanel({
   onOpenBatchFrames,
 }: SceneAnchorPackPanelProps): React.JSX.Element {
   const setGlobalToast = useAppStore((s) => s.setGlobalToast);
+  const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const setShots = useAppStore((s) => s.setShots);
   const defaultAgentId = useAppStore((s) => s.defaultAgentId);
+  const activeProject = useAppStore((s) => s.activeProject);
 
   const [pack, setPack] = useState<SceneAnchorPack>(() => defaultPack(chapter));
   const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
@@ -139,6 +149,48 @@ export function SceneAnchorPackPanel({
     [cameras, masterCam?.id]
   );
 
+  const scenePrepSummary = useMemo(() => {
+    if (!chapter) return null;
+    const needs = extractProductionAssetNeeds({
+      chapters: [chapter],
+      shots,
+      preset: activeProject?.preset ?? 'film',
+    });
+    return matchProductionAssetNeeds(needs, projectAssets);
+  }, [chapter, shots, projectAssets, activeProject?.preset]);
+
+  const handleMountReadySceneAssets = async (): Promise<void> => {
+    if (!scenePrepSummary) return;
+    const additions: ShotReferenceAsset[] = [];
+    for (const item of scenePrepSummary.items) {
+      if (item.matchedProjectAsset) {
+        additions.push(toShotReferenceAsset(item.matchedProjectAsset, item.role));
+      }
+    }
+    const existingSha = new Set(pack.defaultReferences.map((r) => r.sha256));
+    const merged = [...pack.defaultReferences];
+    let added = 0;
+    for (const ref of additions) {
+      if (!existingSha.has(ref.sha256) && merged.length < 12) {
+        existingSha.add(ref.sha256);
+        merged.push(ref);
+        added += 1;
+      }
+    }
+    if (added === 0) {
+      setGlobalToast({
+        tone: 'ok',
+        text: isZh ? '本场已备资产已全部挂载到锚点包。' : 'All ready scene assets are already mounted.',
+      });
+      return;
+    }
+    await persistPack({ ...pack, defaultReferences: merged });
+    setGlobalToast({
+      tone: 'ok',
+      text: isZh ? `已自动挂载 ${added} 项已筹备资产到本场锚点包` : `Mounted ${added} ready assets to anchor pack.`,
+    });
+  };
+
   const persistPack = async (next: SceneAnchorPack): Promise<ChapterRecord | null> => {
     if (!chapter || !window.airDirector) return null;
     setSavingPack(true);
@@ -195,24 +247,37 @@ export function SceneAnchorPackPanel({
     setErrorText(null);
     setRunningAiBlender(true);
     try {
+      const shotSummaryLines = shots
+        .slice(0, 14)
+        .map((s) => {
+          const chars = s.brief?.characterNames?.length ? `人物:${s.brief.characterNames.join('、')}` : '空景';
+          const framing = s.brief?.framing ? `[${s.brief.framing}]` : '';
+          const desc = (s.brief?.prompt || s.title || '').slice(0, 80);
+          return `- Shot ${s.shotNo} ${framing} (${chars}): ${desc}`;
+        })
+        .join('\n');
+
       const prompt = [
         `请为影视场景「${displayTitle}」编写一段可直接由无头 Blender（3.x/4.x 通用）执行的 Python (bpy) 多机位 3D 白模脚本。`,
         `场景空间与剧情描述：${sceneStylePrompt.trim() || chapter.continuityNote || chapter.title}`,
+        shotSummaryLines ? `\n本场分镜与人物站位需求：\n${shotSummaryLines}` : '',
         '',
         '严格要求（仅输出一个 ```python ... ``` 代码块）：',
         '1. 从 `os.environ.get("AIRDIRECTOR_OUT_DIR", os.getcwd())` 读取输出目录。',
         '2. 使用 `bpy.ops.wm.read_factory_settings(use_empty=True)` 与 `scene.render.engine = "BLENDER_WORKBENCH"`（1920x1080 PNG 哑光白模，快速无头渲染）。',
-        '3. 搭建真实比例的建筑空间壳体、门窗、家具道具和站位人体比例参考体块。',
-        '4. 在同一 3D 场景内架设 6 台机位：`CAM_01_WIDE`（主全景 28mm, role="master_wide"）、`CAM_02_MED_TWO`（中景双人 35mm, role="ots"）、`CAM_03_OTS_A`（过肩A 50mm, role="ots"）、`CAM_04_OTS_B`（过肩反打B 50mm, role="reverse"）、`CAM_05_CU_A`（近景A 85mm, role="closeup"）、`CAM_06_CU_B`（近景B 85mm, role="closeup"），确保所有机位视线无墙体遮挡。',
+        '3. 搭建真实比例的建筑空间壳体、门窗、家具道具，并在剧情对应位置放置带朝向指示的简化人体站位代理体块（Proxy Mannequins，区分角色 A/B 位置，确保人物与家具比例真实）。',
+        '4. 严格遵守电影 180° 轴线规则，在同一 3D 场景同侧架设 6 台机位：`CAM_01_WIDE`（主全景 28mm, role="master_wide"）、`CAM_02_MED_TWO`（中景双人 35mm, role="ots"）、`CAM_03_OTS_A`（过肩A 50mm, role="ots"）、`CAM_04_OTS_B`（过肩反打B 50mm, role="reverse"）、`CAM_05_CU_A`（近景A 85mm, role="closeup"）、`CAM_06_CU_B`（近景B 85mm, role="closeup"），确保所有机位视线无墙体遮挡。',
         '5. 保存 `os.path.join(OUT_DIR, "scene.blend")`，渲染 6 张 `<id>.png`，并写入 `os.path.join(OUT_DIR, "cameras.json")` 格式 `{"cameras":[{"id":"CAM_01_WIDE","label":"主全景 (28mm)","role":"master_wide","lensMm":"28mm","fileName":"CAM_01_WIDE.png"}]}`。',
-      ].join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       const runId = `blender-mc-${Date.now().toString(36)}`;
       const res = await window.airDirector.runAgentCliTask({
         runId,
-        provider: defaultAgentId,
+        agentId: defaultAgentId,
         prompt,
-        timeoutMs: 180_000,
+        timeoutSec: 180,
       });
       if (!res.ok || !res.stdout?.trim()) {
         throw new Error(res.stderr || res.error || 'Agent 未返回有效的 Blender 脚本');
@@ -285,7 +350,9 @@ export function SceneAnchorPackPanel({
       const nextPack: SceneAnchorPack = {
         ...currentPack,
         blenderStage: {
-          ...(currentPack.blenderStage ?? { masterCameraId: masterCamId, cameras: [] }),
+          scriptRelPath: currentPack.blenderStage?.scriptRelPath ?? null,
+          blendRelPath: currentPack.blenderStage?.blendRelPath ?? null,
+          masterCameraId: currentPack.blenderStage?.masterCameraId ?? masterCamId,
           cameras: nextCameras,
           updatedAt: new Date().toISOString(),
         },
@@ -370,30 +437,49 @@ export function SceneAnchorPackPanel({
   };
 
   const handleSyncPackToShots = async (): Promise<void> => {
-    if (!window.airDirector || shots.length === 0) return;
+    if (!window.airDirector || !chapter || shots.length === 0) return;
     setSyncingShots(true);
     try {
+      const cameraPlan = planShotCamerasAndBlocking({ shots, cameras });
+      const cameraPlanByShotId = new Map(cameraPlan.map((p) => [p.shotId, p]));
+      const autoBind = computeAutoBindPlan({
+        chapters: [chapter],
+        shots,
+        projectAssets,
+      });
+      const autoBindByShotId = new Map(autoBind.shotUpdates.map((u) => [u.shotId, u.referenceAssets]));
+
       let synced = 0;
-      const defaultCamId = masterCam?.id ?? null;
+      let startEndCount = 0;
       for (const shot of shots) {
-        const existingRefs = shot.brief?.referenceAssets ?? [];
-        const mergedRefs = [...existingRefs];
+        const baseRefs = autoBindByShotId.get(shot.id) ?? shot.brief?.referenceAssets ?? [];
+        const mergedRefs = [...baseRefs];
         for (const defRef of pack.defaultReferences) {
           if (!mergedRefs.some((r) => r.sha256 === defRef.sha256)) {
             mergedRefs.push(defRef);
           }
         }
+        const camPatch = cameraPlanByShotId.get(shot.id);
+        if (camPatch?.frameRoute === 'start_end') startEndCount += 1;
+
         await window.airDirector.updateShotBrief(shot.id, {
           referenceAssets: mergedRefs.slice(0, 12),
-          ...(shot.brief?.cameraPlateId ? {} : defaultCamId ? { cameraPlateId: defaultCamId } : {}),
+          ...(camPatch?.cameraPlateId ? { cameraPlateId: camPatch.cameraPlateId } : {}),
+          ...(camPatch ? { frameRoute: camPatch.frameRoute } : {}),
+          ...(camPatch ? { inheritPrevFrame: camPatch.inheritPrevFrame } : {}),
+          ...(camPatch?.blockingNote ? { blockingNote: camPatch.blockingNote } : {}),
         });
         synced += 1;
       }
+
+      const allShots = await window.airDirector.listAllShots();
+      setShots(allShots);
+
       setGlobalToast({
         tone: 'ok',
         text: isZh
-          ? `已将本场锚点包同步至全部 ${synced} 个镜头`
-          : `Synced anchor pack to ${synced} shots.`,
+          ? `已完成 ${synced} 镜自动装配：分配 180° 轴线机位与站位，同步资产引用（其中 ${startEndCount} 镜设为首尾帧、${synced - startEndCount} 镜设为单首帧）`
+          : `Auto-assigned cameras, blocking & refs for ${synced} shots (${startEndCount} start+end, ${synced - startEndCount} start-only).`,
       });
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
@@ -492,7 +578,7 @@ export function SceneAnchorPackPanel({
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#151a24] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10 disabled:opacity-40"
           >
             {syncingShots ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Layers className="h-3.5 w-3.5 text-sky-400" />}
-            <span>{isZh ? `同步至 ${shots.length} 镜` : `Sync ${shots.length} Shots`}</span>
+            <span>{isZh ? `分配机位并同步 ${shots.length} 镜` : `Auto-Assign & Sync ${shots.length} Shots`}</span>
           </button>
           <button
             type="button"
@@ -510,6 +596,85 @@ export function SceneAnchorPackPanel({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
           <span className="flex-1 whitespace-pre-wrap">{errorText}</span>
         </div>
+      )}
+
+      {/* Section 0: Scene Asset Readiness Check */}
+      {scenePrepSummary && scenePrepSummary.total > 0 && (
+        <section className="rounded-xl border border-white/10 bg-[#10141d] p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+              <h3 className="text-xs font-semibold text-slate-100">
+                {isZh ? '0. 本场资产筹备检查（人物定妆 / 场地母图 / 道具）' : '0. Scene Asset Readiness'}
+              </h3>
+              <span className="mono rounded bg-white/8 px-1.5 py-0.5 text-[10px] text-slate-300">
+                {isZh
+                  ? `就绪 ${scenePrepSummary.readyCount}/${scenePrepSummary.total}`
+                  : `${scenePrepSummary.readyCount}/${scenePrepSummary.total} Ready`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {scenePrepSummary.readyCount > 0 && (
+                <button
+                  type="button"
+                  disabled={savingPack}
+                  onClick={() => void handleMountReadySceneAssets()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-45"
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>{isZh ? '自动挂载已备资产' : 'Mount Ready Assets'}</span>
+                </button>
+              )}
+              {scenePrepSummary.missingCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveRoute('project-assets')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/12 px-2.5 py-1 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/20"
+                >
+                  <span>{isZh ? `去资产台筹备 ${scenePrepSummary.missingCount} 项缺失` : `Prep ${scenePrepSummary.missingCount} Missing`}</span>
+                  <ArrowUpRight className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {scenePrepSummary.items.map((item) => {
+              const ready = item.status === 'ready';
+              const kindLabel =
+                item.kind === 'character'
+                  ? isZh
+                    ? '人物'
+                    : 'Char'
+                  : item.kind === 'location'
+                    ? isZh
+                      ? '场地'
+                      : 'Set'
+                    : isZh
+                      ? '道具'
+                      : 'Prop';
+              return (
+                <span
+                  key={item.key}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] ${
+                    ready
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                      : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                  }`}
+                >
+                  {ready ? (
+                    <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <AlertTriangle className="h-3 w-3 text-amber-400" />
+                  )}
+                  <span className="text-[10px] opacity-75">{kindLabel}</span>
+                  <span className="font-medium">{item.name}</span>
+                </span>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Section 1: Blender Multi-Camera 3D Stage */}

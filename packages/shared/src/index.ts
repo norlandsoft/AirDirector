@@ -2,6 +2,7 @@ export * from './presets.js';
 export * from './project.js';
 export * from './script.js';
 export * from './screenplay.js';
+export * from './production-prep.js';
 export * from './timeline.js';
 export * from './assets.js';
 export * from './concepts.js';

@@ -980,21 +980,6 @@ export function AssetGenerationSidebar({
               </button>
             </div>
           </div>
-          {isPortraitCategory && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/30 bg-blue-500/8 px-3 py-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-200">
-                <Sparkles className="h-3 w-3 text-blue-400" />
-                <span>
-                  {isZh
-                    ? 'Tela H3-Image · 4K 16:9 三区定妆母版'
-                    : 'Tela H3-Image · 4K 16:9 3-Zone Sheet'}
-                </span>
-              </span>
-              <span className="mono rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] text-blue-200">
-                3840×2160 · 4:3:3
-              </span>
-            </div>
-          )}
           {references.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               {references.map((ref, idx) => (

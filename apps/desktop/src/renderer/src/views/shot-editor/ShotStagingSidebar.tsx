@@ -34,6 +34,7 @@ import {
   type ShotRecord,
   type WorkstationRecord,
 } from '@airdirector/shared';
+import { ModalDialog } from '../../components/ModalDialog';
 import { useAppStore } from '../../stores/useAppStore';
 import {
   buildResourceAssetMediaUrl,
@@ -518,12 +519,15 @@ export function ShotStagingSidebar({
     }
   };
 
-  const handleAddProjectAssetRef = (asset: ProjectAssetRecord): void => {
+  const handleToggleProjectAssetRef = (asset: ProjectAssetRecord): void => {
     if (isShotFrameRelPath(asset.relPath)) return;
     const kind: 'global' | 'project' = asset.source === 'global_link' ? 'global' : 'project';
     const id = `${kind}:${asset.relPath}`;
     setRefs((prev) => {
-      if (prev.length >= MAX_REFS || prev.some((r) => r.id === id)) return prev;
+      if (prev.some((r) => r.id === id)) {
+        return prev.filter((r) => r.id !== id);
+      }
+      if (prev.length >= MAX_REFS) return prev;
       return [
         ...prev,
         {
@@ -911,16 +915,12 @@ export function ShotStagingSidebar({
               {(chapter?.storyline?.beats?.length ?? 0) > 0 && (
                 <button
                   type="button"
-                  disabled={generating || refs.length >= MAX_REFS}
+                  disabled={generating}
                   onClick={() => {
                     setShowRefPicker(false);
-                    setShowStoryGuidePicker((v) => !v);
+                    setShowStoryGuidePicker(true);
                   }}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] transition disabled:opacity-40 ${
-                    showStoryGuidePicker
-                      ? 'border-amber-500/50 bg-amber-500/20 text-amber-200'
-                      : 'border-white/10 bg-[#1a1f2b] text-slate-200 hover:bg-[#23293a]'
-                  }`}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1f2b] px-2 py-0.5 text-[10px] text-slate-200 transition hover:border-amber-500/40 hover:bg-[#23293a] disabled:opacity-40"
                 >
                   <PenTool className="h-3 w-3 text-amber-400" />
                   <span>{isZh ? '故事素描/白模' : 'Sketch/Clay'}</span>
@@ -928,16 +928,12 @@ export function ShotStagingSidebar({
               )}
               <button
                 type="button"
-                disabled={generating || refs.length >= MAX_REFS}
+                disabled={generating}
                 onClick={() => {
                   setShowStoryGuidePicker(false);
-                  setShowRefPicker((v) => !v);
+                  setShowRefPicker(true);
                 }}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] transition disabled:opacity-40 ${
-                  showRefPicker
-                    ? 'border-blue-500/50 bg-blue-500/20 text-blue-200'
-                    : 'border-white/10 bg-[#1a1f2b] text-slate-200 hover:bg-[#23293a]'
-                }`}
+                className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1f2b] px-2 py-0.5 text-[10px] text-slate-200 transition hover:border-blue-500/40 hover:bg-[#23293a] disabled:opacity-40"
               >
                 <FolderOpen className="h-3 w-3 text-blue-400" />
                 <span>{isZh ? '角色/空白场地' : 'Assets'}</span>
@@ -990,172 +986,6 @@ export function ShotStagingSidebar({
                   <div className="truncate px-1 py-0.5 text-[8px] text-slate-400">{r.title}</div>
                 </div>
               ))}
-            </div>
-          )}
-
-          {/* Story Sketch / Clay Inline Picker */}
-          {showStoryGuidePicker && (chapter?.storyline?.beats?.length ?? 0) > 0 && (
-            <div className="space-y-2 rounded-lg border border-amber-500/30 bg-[#0b0f18] p-2">
-              <div className="flex items-center justify-between text-[10px] text-amber-200">
-                <span className="font-medium">
-                  {isZh ? '添加故事节拍素描 / 白模' : 'Add Story Beat Sketch / Clay'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowStoryGuidePicker(false)}
-                  className="text-slate-400 hover:text-slate-200"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-              <div className="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto">
-                {(chapter?.storyline?.beats ?? []).map((beat) => {
-                  const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
-                  const clayUrl = beat.blenderClayRelPath
-                    ? makeRefThumbUrl(projectId, 'project', beat.blenderClayRelPath)
-                    : null;
-                  const sketchAdded = Boolean(
-                    beat.sketchPngRelPath &&
-                      refs.some((r) => r.id === `project:${beat.sketchPngRelPath}`)
-                  );
-                  const clayAdded = Boolean(
-                    beat.blenderClayRelPath &&
-                      refs.some((r) => r.id === `project:${beat.blenderClayRelPath}`)
-                  );
-                  const attachingSketch = attachingBeatKey === `${beat.id}:sketch`;
-                  return (
-                    <div
-                      key={beat.id}
-                      className="space-y-1 rounded-md border border-white/10 bg-[#111521] p-1.5"
-                    >
-                      <div className="truncate text-[9px] font-medium text-slate-200">
-                        <span className="mono mr-1 text-blue-300">
-                          B{String(beat.beatNo).padStart(2, '0')}
-                        </span>
-                        {beat.title}
-                      </div>
-                      <div className="grid grid-cols-2 gap-1">
-                        <button
-                          type="button"
-                          disabled={!safeSvg || sketchAdded || attachingSketch || refs.length >= MAX_REFS}
-                          onClick={() => void handleAttachStoryBeatVisual(beat, 'sketch')}
-                          className={`overflow-hidden rounded border text-left transition disabled:opacity-45 ${
-                            sketchAdded
-                              ? 'border-emerald-500/50'
-                              : 'border-white/10 hover:border-blue-500/60'
-                          }`}
-                        >
-                          <div className="relative aspect-video bg-[#f8f6f0]">
-                            {safeSvg ? (
-                              <div
-                                className="h-full w-full [&>svg]:h-full [&>svg]:w-full [&>svg]:block"
-                                dangerouslySetInnerHTML={{ __html: safeSvg }}
-                              />
-                            ) : (
-                              <div className="flex h-full items-center justify-center bg-black/40 text-[8px] text-slate-500">
-                                -
-                              </div>
-                            )}
-                            {attachingSketch && (
-                              <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-                                <Loader2 className="h-3 w-3 animate-spin text-blue-300" />
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex items-center justify-center gap-0.5 bg-[#0a0d14] py-0.5 text-[8px] text-slate-300">
-                            <PenTool className="h-2.5 w-2.5 text-blue-400" />
-                            <span>{sketchAdded ? (isZh ? '已加' : 'OK') : isZh ? '素描' : 'Sketch'}</span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!clayUrl || clayAdded || refs.length >= MAX_REFS}
-                          onClick={() => void handleAttachStoryBeatVisual(beat, 'clay')}
-                          className={`overflow-hidden rounded border text-left transition disabled:opacity-45 ${
-                            clayAdded
-                              ? 'border-emerald-500/50'
-                              : 'border-white/10 hover:border-amber-500/60'
-                          }`}
-                        >
-                          <div className="relative aspect-video bg-black/40">
-                            {clayUrl ? (
-                              <img
-                                src={clayUrl}
-                                alt={`Beat ${beat.beatNo} clay`}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-full items-center justify-center text-[8px] text-slate-500">
-                                {isZh ? '未生成' : '-'}
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex items-center justify-center gap-0.5 bg-[#0a0d14] py-0.5 text-[8px] text-slate-300">
-                            <Box className="h-2.5 w-2.5 text-amber-400" />
-                            <span>{clayAdded ? (isZh ? '已加' : 'OK') : isZh ? '白模' : 'Clay'}</span>
-                          </div>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Project Resource Asset Inline Picker */}
-          {showRefPicker && (
-            <div className="space-y-2 rounded-lg border border-blue-500/30 bg-[#0b0f18] p-2">
-              <div className="flex items-center gap-1.5">
-                <Search className="h-3 w-3 text-slate-500" />
-                <input
-                  value={refPickerSearch}
-                  onChange={(e) => setRefPickerSearch(e.target.value)}
-                  placeholder={isZh ? '搜索角色定妆 / 空白场地 / 道具…' : 'Search assets…'}
-                  className="flex-1 bg-transparent text-[10px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowRefPicker(false)}
-                  className="text-slate-400 hover:text-slate-200"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-              <div className="grid max-h-36 grid-cols-3 gap-1.5 overflow-y-auto">
-                {imageProjectAssets.map((asset) => {
-                  const kind: 'global' | 'project' =
-                    asset.source === 'global_link' ? 'global' : 'project';
-                  const id = `${kind}:${asset.relPath}`;
-                  const added = refs.some((r) => r.id === id);
-                  const url = makeRefThumbUrl(projectId, kind, asset.relPath, asset.sha256);
-                  return (
-                    <button
-                      key={asset.id}
-                      type="button"
-                      disabled={added || refs.length >= MAX_REFS}
-                      onClick={() => handleAddProjectAssetRef(asset)}
-                      className={`relative overflow-hidden rounded-md border text-left transition ${
-                        added
-                          ? 'border-emerald-500/50 opacity-50'
-                          : 'border-white/10 hover:border-blue-500/60'
-                      }`}
-                    >
-                      <div className="aspect-video bg-black/30">
-                        {url && (
-                          <img src={url} alt={asset.title} className="h-full w-full object-cover" />
-                        )}
-                      </div>
-                      <div className="truncate px-1 py-0.5 text-[8px] text-slate-300">
-                        {asset.title}
-                      </div>
-                      {added && (
-                        <Check className="absolute right-0.5 top-0.5 h-3 w-3 rounded-full bg-emerald-600 p-0.5 text-white" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
           )}
         </div>
@@ -1482,6 +1312,285 @@ export function ShotStagingSidebar({
           </div>
         )}
       </div>
+
+      {/* Story Sketch / Clay Picker Dialog */}
+      <ModalDialog
+        open={showStoryGuidePicker}
+        onClose={() => setShowStoryGuidePicker(false)}
+        closeLabel={isZh ? '关闭' : 'Close'}
+        icon={<PenTool className="h-4 w-4 text-amber-400" />}
+        title={isZh ? '选择故事素描 / 白模参考' : 'Select Story Sketch / Clay Reference'}
+        subtitle={
+          isZh
+            ? '点击节拍的素描手稿或白模预览即可加入参考输入，再次点击可取消选择。'
+            : 'Click a beat sketch or clay render to attach as a conditioning input; click again to remove.'
+        }
+        panelClassName="flex max-h-[82vh] max-w-4xl flex-col"
+        footer={
+          <div className="flex items-center justify-between px-5 py-3">
+            <span className="text-xs text-slate-400">
+              {isZh
+                ? `当前已选参考图：${refs.length} / ${MAX_REFS}`
+                : `Selected inputs: ${refs.length} / ${MAX_REFS}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowStoryGuidePicker(false)}
+              className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-medium text-white transition hover:bg-blue-500"
+            >
+              {isZh ? '完成' : 'Done'}
+            </button>
+          </div>
+        }
+      >
+        <div className="flex-1 overflow-y-auto p-5">
+          {(chapter?.storyline?.beats?.length ?? 0) === 0 ? (
+            <div className="rounded-xl border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
+              {isZh ? '当前场景暂无故事节拍素描或白模。' : 'No story beat sketches or clay renders yet.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {(chapter?.storyline?.beats ?? []).map((beat) => {
+                const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
+                const clayUrl = beat.blenderClayRelPath
+                  ? makeRefThumbUrl(projectId, 'project', beat.blenderClayRelPath)
+                  : null;
+                const sketchRefId = beat.sketchPngRelPath
+                  ? `project:${beat.sketchPngRelPath}`
+                  : null;
+                const clayRefId = beat.blenderClayRelPath
+                  ? `project:${beat.blenderClayRelPath}`
+                  : null;
+                const sketchAdded = Boolean(
+                  sketchRefId && refs.some((r) => r.id === sketchRefId)
+                );
+                const clayAdded = Boolean(clayRefId && refs.some((r) => r.id === clayRefId));
+                const attachingSketch = attachingBeatKey === `${beat.id}:sketch`;
+                return (
+                  <div
+                    key={beat.id}
+                    className="space-y-2 rounded-xl border border-white/10 bg-[#111521] p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="truncate text-xs font-medium text-slate-100">
+                        <span className="mono mr-1.5 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300">
+                          B{String(beat.beatNo).padStart(2, '0')}
+                        </span>
+                        {beat.title}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={
+                          !safeSvg ||
+                          attachingSketch ||
+                          (!sketchAdded && refs.length >= MAX_REFS)
+                        }
+                        onClick={() => {
+                          if (sketchAdded && sketchRefId) {
+                            setRefs((prev) => prev.filter((r) => r.id !== sketchRefId));
+                          } else {
+                            void handleAttachStoryBeatVisual(beat, 'sketch');
+                          }
+                        }}
+                        className={`group overflow-hidden rounded-lg border text-left transition disabled:opacity-45 ${
+                          sketchAdded
+                            ? 'border-emerald-500 ring-1 ring-emerald-500/60'
+                            : 'border-white/10 hover:border-blue-500/60'
+                        }`}
+                      >
+                        <div className="relative aspect-video bg-[#f8f6f0]">
+                          {safeSvg ? (
+                            <div
+                              className="h-full w-full [&>svg]:h-full [&>svg]:w-full [&>svg]:block"
+                              dangerouslySetInnerHTML={{ __html: safeSvg }}
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center bg-black/40 text-[10px] text-slate-500">
+                              -
+                            </div>
+                          )}
+                          {attachingSketch && (
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/60">
+                              <Loader2 className="h-4 w-4 animate-spin text-blue-300" />
+                            </div>
+                          )}
+                          {sketchAdded && (
+                            <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                              <Check className="h-3 w-3" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-center gap-1 bg-[#0a0d14] py-1.5 text-[11px] text-slate-200">
+                          <PenTool className="h-3 w-3 text-blue-400" />
+                          <span>
+                            {sketchAdded
+                              ? isZh
+                                ? '已选素描'
+                                : 'Sketch Selected'
+                              : isZh
+                                ? '素描手稿'
+                                : 'Sketch'}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!clayUrl || (!clayAdded && refs.length >= MAX_REFS)}
+                        onClick={() => {
+                          if (clayAdded && clayRefId) {
+                            setRefs((prev) => prev.filter((r) => r.id !== clayRefId));
+                          } else {
+                            void handleAttachStoryBeatVisual(beat, 'clay');
+                          }
+                        }}
+                        className={`group overflow-hidden rounded-lg border text-left transition disabled:opacity-45 ${
+                          clayAdded
+                            ? 'border-emerald-500 ring-1 ring-emerald-500/60'
+                            : 'border-white/10 hover:border-amber-500/60'
+                        }`}
+                      >
+                        <div className="relative aspect-video bg-black/40">
+                          {clayUrl ? (
+                            <img
+                              src={clayUrl}
+                              alt={`Beat ${beat.beatNo} clay`}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-[10px] text-slate-500">
+                              {isZh ? '未生成白模' : 'No Clay'}
+                            </div>
+                          )}
+                          {clayAdded && (
+                            <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                              <Check className="h-3 w-3" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-center gap-1 bg-[#0a0d14] py-1.5 text-[11px] text-slate-200">
+                          <Box className="h-3 w-3 text-amber-400" />
+                          <span>
+                            {clayAdded
+                              ? isZh
+                                ? '已选白模'
+                                : 'Clay Selected'
+                              : isZh
+                                ? '3D 白模'
+                                : '3D Clay'}
+                          </span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </ModalDialog>
+
+      {/* Project Resource Asset Picker Dialog */}
+      <ModalDialog
+        open={showRefPicker}
+        onClose={() => setShowRefPicker(false)}
+        closeLabel={isZh ? '关闭' : 'Close'}
+        icon={<FolderOpen className="h-4 w-4 text-blue-400" />}
+        title={isZh ? '选择角色 / 空白场地 / 道具参考图' : 'Select Character / Blank Scene / Prop References'}
+        subtitle={
+          isZh
+            ? '仅作为本次布景生图的条件参考输入，不会与镜头独立存储目录（02_frames/）混用。'
+            : 'Used strictly as conditioning inputs for staging generation (isolated from 02_frames/).'
+        }
+        panelClassName="flex max-h-[82vh] max-w-4xl flex-col"
+        footer={
+          <div className="flex items-center justify-between px-5 py-3">
+            <span className="text-xs text-slate-400">
+              {isZh
+                ? `当前已选参考图：${refs.length} / ${MAX_REFS}`
+                : `Selected inputs: ${refs.length} / ${MAX_REFS}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowRefPicker(false)}
+              className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-medium text-white transition hover:bg-blue-500"
+            >
+              {isZh ? '完成' : 'Done'}
+            </button>
+          </div>
+        }
+      >
+        <div className="border-b border-white/8 px-5 py-2.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              autoFocus
+              value={refPickerSearch}
+              onChange={(e) => setRefPickerSearch(e.target.value)}
+              placeholder={isZh ? '搜索角色定妆、空白场地、道具或文件名…' : 'Search characters, blank scenes, props…'}
+              className="w-full rounded-lg border border-white/10 bg-[#11141b] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
+            />
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto p-5">
+          {imageProjectAssets.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
+              {isZh ? '没有匹配的项目图片资产。' : 'No matching image assets found.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+              {imageProjectAssets.map((asset) => {
+                const kind: 'global' | 'project' =
+                  asset.source === 'global_link' ? 'global' : 'project';
+                const id = `${kind}:${asset.relPath}`;
+                const added = refs.some((r) => r.id === id);
+                const url = makeRefThumbUrl(projectId, kind, asset.relPath, asset.sha256);
+                return (
+                  <button
+                    key={asset.id}
+                    type="button"
+                    disabled={!added && refs.length >= MAX_REFS}
+                    onClick={() => handleToggleProjectAssetRef(asset)}
+                    className={`group flex flex-col overflow-hidden rounded-xl border text-left transition disabled:opacity-45 ${
+                      added
+                        ? 'border-emerald-500 ring-1 ring-emerald-500/60'
+                        : 'border-white/10 hover:border-blue-500/60'
+                    }`}
+                    style={{ background: 'var(--bg-card)' }}
+                  >
+                    <div className="relative aspect-video w-full overflow-hidden bg-black/30">
+                      {url && (
+                        <img
+                          src={url}
+                          alt={asset.title}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
+                        />
+                      )}
+                      {added && (
+                        <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2">
+                      <div className="truncate text-[11px] font-medium text-slate-100">
+                        {asset.title}
+                      </div>
+                      <div className="mt-0.5 truncate text-[10px] text-slate-500">
+                        {asset.fileName}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </ModalDialog>
 
       {/* Fullscreen Lightbox */}
       {lightboxUrl && (

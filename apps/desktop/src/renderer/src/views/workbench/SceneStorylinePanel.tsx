@@ -21,7 +21,6 @@ import {
   PenTool,
   Quote,
   RefreshCw,
-  Sparkles,
   Square,
   Trash2,
   Users,
@@ -29,7 +28,6 @@ import {
 } from 'lucide-react';
 import {
   AGENT_CLI_PROVIDERS,
-  buildBeat4kReferencePrompt,
   buildBeatBlenderClayScriptPrompt,
   buildBeatClayRenderPrompt,
   buildChapterStorylinePrompt,
@@ -52,7 +50,7 @@ import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
 import { toThumbUrl } from '../../utils/mediaUrl';
 
-type BeatVisualTab = 'sketch' | 'clay' | 'ref4k';
+type BeatVisualTab = 'sketch' | 'clay';
 
 interface SceneStorylinePanelProps {
   projectId: string;
@@ -103,9 +101,9 @@ function buildFullMediaUrl(
 /**
  * Rasterizes a sanitized 16:9 storyboard line-art SVG to a crisp 1920x1080 PNG base64 payload
  * on drafting-paper white so it can be persisted as a content-addressed source asset for
- * downstream Blender clay rendering and 4K reference derivation.
+ * downstream Blender clay rendering and Staging (布景) conditioning inputs.
  */
-async function rasterizeSvgToBase64Png(
+export async function rasterizeSvgToBase64Png(
   safeSvg: string,
   width = 1920,
   height = 1080
@@ -198,9 +196,9 @@ export function SceneStorylinePanel({
     {}
   );
 
-  // Per-beat operation status label (e.g. 'refine' | 'blender' | 'ref4k')
+  // Per-beat operation status label ('refine' | 'blender')
   const [beatActionByBeat, setBeatActionByBeat] = useState<
-    Record<string, 'refine' | 'blender' | 'ref4k'>
+    Record<string, 'refine' | 'blender'>
   >({});
 
   // Single-beat Agent CLI sketch refinement input state
@@ -214,7 +212,7 @@ export function SceneStorylinePanel({
   const [editDialogue, setEditDialogue] = useState('');
   const [savingBeat, setSavingBeat] = useState(false);
 
-  // Lightbox preview for SVG sketches, Blender clay renders, and 4K references
+  // Lightbox preview for SVG sketches and Blender clay renders
   const [lightbox, setLightbox] = useState<
     | { kind: 'svg'; svg: string; title: string; caption: string }
     | { kind: 'image'; url: string; title: string; caption: string }
@@ -770,97 +768,6 @@ export function SceneStorylinePanel({
     }
   };
 
-  /**
-   * Derives a 4K cinematic reference image strictly anchored on the beat's line-art sketch
-   * (and Blender clay render if already generated).
-   */
-  const handleGenerate4kReference = async (beat: ChapterStorylineBeat): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !chapter || !storyline) return;
-    const key = `${chapter.id}::${beat.id}`;
-    if (useAppStore.getState().storylineBeatRendering[key]) return;
-
-    setStorylineError(chapter.id, null);
-    setStorylineBeatRendering(chapter.id, beat.id, true);
-    setBeatActionByBeat((prev) => ({ ...prev, [beat.id]: 'ref4k' }));
-
-    try {
-      const workstations = (await bridge.listWorkstations().catch(() => [])).filter((w) => w.enabled);
-      const targetWs = workstations.find((w) => w.isDefault) ?? workstations[0];
-      if (!targetWs) {
-        throw new Error(
-          isZh
-            ? '未找到可用的远程算力节点，请先在「设置 → 算力节点」中启用 ComfyUI 节点后再生成 4K 参考图。'
-            : 'No enabled ComfyUI workstation found. Enable one in Settings → Workstations to generate 4K references.'
-        );
-      }
-
-      const sketchAsset = await ensureBeatSketchPngAsset(beat, storyline);
-      const refs: Array<{ kind: 'project'; relPath: string }> = [
-        { kind: 'project', relPath: sketchAsset.relPath },
-      ];
-      const hasClayRef = Boolean(beat.blenderClayRelPath);
-      if (beat.blenderClayRelPath) {
-        refs.push({ kind: 'project', relPath: beat.blenderClayRelPath });
-      }
-
-      const ref4kSpec = buildBeat4kReferencePrompt({
-        chapterTitle: displayTitle,
-        storyline,
-        beat,
-        hasClayReference: hasClayRef,
-      });
-
-      const jobId = `sl-4k::${chapter.id}::${beat.id}::${Date.now().toString(36)}`;
-      const result = await bridge.generateAssetImg2Img({
-        jobId,
-        scope: 'project',
-        workstationId: targetWs.id,
-        category: 'concept_drafts',
-        prompt: ref4kSpec.prompt,
-        negativePrompt: ref4kSpec.negativePrompt,
-        references: refs,
-        aspectRatio: '16:9',
-        upscale4k: true,
-        title: `${displayCode} 4K 参考图 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
-        tags: ['故事线4k参考图', '4k', displayCode.toLowerCase()],
-        conceptMeta: {
-          conceptRole: 'scene_sketch',
-          conceptKey: `${chapter.code}_beat_${beat.beatNo}_4k`,
-          derivedFromSha256: sketchAsset.sha256,
-          derivedFromTitle: sketchAsset.title,
-          derivedFromRole: 'scene_sketch',
-        },
-      });
-
-      await persistBeatPatch(chapter.id, storyline, beat.id, {
-        sketchPngRelPath: sketchAsset.relPath,
-        ref4kRelPath: result.relPath,
-        imageRelPath: result.relPath,
-        imageSource: 'local',
-      });
-
-      setActiveVisualTabByBeat((prev) => ({ ...prev, [beat.id]: 'ref4k' }));
-      useAppStore.getState().setGlobalToast({
-        tone: 'ok',
-        text: isZh
-          ? `已基于素描手稿生成节拍 ${String(beat.beatNo).padStart(2, '0')} 的 ${result.upscaled4k ? '4K ' : ''}参考图。`
-          : `Generated ${result.upscaled4k ? '4K ' : ''}reference image for beat ${beat.beatNo} from sketch.`,
-      });
-    } catch (err) {
-      useAppStore
-        .getState()
-        .setStorylineError(chapter.id, err instanceof Error ? err.message : String(err));
-    } finally {
-      useAppStore.getState().setStorylineBeatRendering(chapter.id, beat.id, false);
-      setBeatActionByBeat((prev) => {
-        const next = { ...prev };
-        delete next[beat.id];
-        return next;
-      });
-    }
-  };
-
   const handleViewBlenderScript = async (beat: ChapterStorylineBeat): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !beat.blenderScriptRelPath) return;
@@ -1038,8 +945,8 @@ export function SceneStorylinePanel({
               </div>
               <div className="text-[11px] text-blue-300/80">
                 {isZh
-                  ? '基于故事正文、故事圣经与前后场景上下文推演场景外观布局、人物站位、透视关系与视角，直接绘制 16:9 素描线条图（后续可按需派生 Blender 白模与 4K 参考图）。'
-                  : 'Deriving scene layout, character blocking, perspective, and camera angles from story & surrounding context into 16:9 line-art sketches.'}
+                  ? '基于故事正文、故事圣经与前后场景上下文推演场景外观布局、人物站位、透视关系与视角，默认绘制 16:9 素描线条图，可按需手动生成 Blender 白模，供「布景」阶段绘制参考场景或首尾帧使用。'
+                  : 'Deriving scene layout, character blocking, perspective, and camera angles into 16:9 line-art sketches (with optional Blender clay) to feed downstream Staging.'}
               </div>
             </div>
           </div>
@@ -1060,8 +967,8 @@ export function SceneStorylinePanel({
             </h3>
             <p className="mt-2 max-w-lg text-xs leading-relaxed text-slate-400">
               {isZh
-                ? `调用 Agent CLI 结合当前剧情${chapter.sourceUnitTitle ? `（关联《${chapter.sourceUnitTitle}》）` : ''}与前后场景上下文，直接绘制 16:9 素描线条手稿——重点推演合理的场景外观与空间布局、人物站位、透视关系与视角（无需高清写实图片）；手稿确认后，可单拍微调透视构图，或进一步生成 Blender 白模与 4K 参考图。`
-                : `Use Agent CLI with full story and surrounding scene context to draw 16:9 line-art sketches focused on scene geometry, layout, character blocking, perspective, and viewpoint—then optionally derive Blender clay models and 4K reference frames.`}
+                ? `调用 Agent CLI 结合当前剧情${chapter.sourceUnitTitle ? `（关联《${chapter.sourceUnitTitle}》）` : ''}与前后场景上下文，缺省生成 16:9 素描线条手稿——重点推演场景外观布局、人物站位、透视关系与视角；每个分镜节拍均可按需手动生成 Blender 白模，供「布景」模块绘制参考场景或首尾帧。`
+                : `Use Agent CLI with full story and surrounding scene context to draw 16:9 line-art sketches focused on scene geometry, character blocking, perspective, and viewpoint—then optionally generate Blender clay models to feed into Staging.`}
             </p>
             <button
               type="button"
@@ -1146,27 +1053,8 @@ export function SceneStorylinePanel({
                 const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
                 const clayThumbUrl = buildMediaUrl(beat.blenderClayRelPath, 'local', projectId);
                 const clayFullUrl = buildFullMediaUrl(beat.blenderClayRelPath, 'local', projectId);
-                const effectiveRef4kPath = beat.ref4kRelPath ?? beat.imageRelPath;
-                const ref4kThumbUrl = buildMediaUrl(
-                  effectiveRef4kPath,
-                  beat.imageSource ?? 'local',
-                  projectId
-                );
-                const ref4kFullUrl = buildFullMediaUrl(
-                  effectiveRef4kPath,
-                  beat.imageSource ?? 'local',
-                  projectId
-                );
 
-                const hasRef4k = Boolean(ref4kThumbUrl);
-
-                const preferredTab: BeatVisualTab = activeVisualTabByBeat[beat.id] ?? 'sketch';
-                const effectiveTab: BeatVisualTab =
-                  preferredTab === 'clay'
-                    ? 'clay'
-                    : preferredTab === 'ref4k' && ref4kThumbUrl
-                      ? 'ref4k'
-                      : 'sketch';
+                const effectiveTab: BeatVisualTab = activeVisualTabByBeat[beat.id] ?? 'sketch';
 
                 const isBusy =
                   Boolean(storylineBeatRendering[`${chapterId}::${beat.id}`]) ||
@@ -1174,8 +1062,7 @@ export function SceneStorylinePanel({
                     (t) =>
                       (t.kind === 'asset_image' || t.kind === 'agent_cli') &&
                       (t.status === 'queued' || t.status === 'running') &&
-                      (t.taskId.startsWith(`sl-4k::${chapterId}::${beat.id}::`) ||
-                        t.taskId.startsWith(`sl-clay::${chapterId}::${beat.id}::`) ||
+                      (t.taskId.startsWith(`sl-clay::${chapterId}::${beat.id}::`) ||
                         t.taskId.startsWith(`sl-bpy::${chapterId}::${beat.id}::`) ||
                         t.taskId.startsWith(`sl-refine::${chapterId}::${beat.id}::`))
                   );
@@ -1254,27 +1141,6 @@ export function SceneStorylinePanel({
                                 className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                               />
                             </button>
-                          ) : effectiveTab === 'ref4k' && ref4kThumbUrl ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                ref4kFullUrl &&
-                                setLightbox({
-                                  kind: 'image',
-                                  url: ref4kFullUrl,
-                                  title: `${String(beat.beatNo).padStart(2, '0')} · ${beat.title}（4K 参考图）`,
-                                  caption: beat.imageCaption || beat.visualDirection,
-                                })
-                              }
-                              className="group relative block h-full w-full overflow-hidden bg-[#0a0e16]"
-                            >
-                              <img
-                                src={ref4kThumbUrl}
-                                alt={`${beat.title} 4K reference`}
-                                loading="lazy"
-                                className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                              />
-                            </button>
                           ) : effectiveTab === 'clay' ? (
                             <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#111622] p-4 text-center text-slate-400">
                               <Box className="h-6 w-6 text-amber-400/75" />
@@ -1316,16 +1182,12 @@ export function SceneStorylinePanel({
                               ? isZh
                                 ? '素描线条手稿'
                                 : 'Line-Art Sketch'
-                              : effectiveTab === 'clay'
-                                ? isZh
-                                  ? 'Blender 白模'
-                                  : 'Blender Clay'
-                                : isZh
-                                  ? '4K 参考图'
-                                  : '4K Reference'}
+                              : isZh
+                                ? 'Blender 白模'
+                                : 'Blender Clay'}
                           </span>
 
-                          {/* Top-right per-beat representation switcher: 素描 | 白模 (+ 4K图) */}
+                          {/* Top-right per-beat representation switcher: 素描 | 白模 */}
                           <div className="absolute right-2 top-2 flex items-center gap-1 rounded-md bg-slate-950/80 p-0.5 backdrop-blur-md">
                             <button
                               type="button"
@@ -1359,24 +1221,6 @@ export function SceneStorylinePanel({
                             >
                               {isZh ? '白模' : 'Clay'}
                             </button>
-                            {ref4kThumbUrl && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setActiveVisualTabByBeat((prev) => ({
-                                    ...prev,
-                                    [beat.id]: 'ref4k',
-                                  }))
-                                }
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
-                                  effectiveTab === 'ref4k'
-                                    ? 'bg-violet-600 text-white'
-                                    : 'text-slate-300 hover:text-white'
-                                }`}
-                              >
-                                {isZh ? '4K图' : '4K'}
-                              </button>
-                            )}
                           </div>
                         </div>
 
@@ -1483,37 +1327,6 @@ export function SceneStorylinePanel({
                                     : isZh
                                       ? 'Blender 白模'
                                       : 'Blender Clay'}
-                              </span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={isBusy || generating || !safeSvg}
-                              onClick={() => void handleGenerate4kReference(beat)}
-                              className="inline-flex items-center gap-1 rounded-md border border-violet-500/35 bg-violet-500/12 px-2 py-1 text-[10px] font-medium text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-50"
-                              title={
-                                isZh
-                                  ? '严格继承素描手稿的布局、人物位置与透视视角，生成 4K 参考图'
-                                  : 'Generate a 4K reference frame locked to this sketch layout & perspective'
-                              }
-                            >
-                              {isBusy && busyAction === 'ref4k' ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <Sparkles className="h-3 w-3" />
-                              )}
-                              <span>
-                                {isBusy && busyAction === 'ref4k'
-                                  ? isZh
-                                    ? '生成 4K 中…'
-                                    : 'Rendering 4K…'
-                                  : hasRef4k
-                                    ? isZh
-                                      ? '重绘 4K 参考图'
-                                      : 'Re-render 4K'
-                                    : isZh
-                                      ? '4K 参考图'
-                                      : '4K Reference'}
                               </span>
                             </button>
                           </div>

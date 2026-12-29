@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Box,
   Check,
   CheckCircle2,
   ClipboardCheck,
@@ -12,6 +13,7 @@ import {
   Layers,
   Loader2,
   Maximize2,
+  PenTool,
   Pencil,
   Play,
   Plus,
@@ -33,9 +35,11 @@ import {
   matchProductionAssetNeeds,
   planShotCamerasAndBlocking,
   resolveShotShootMode,
+  sanitizeStorylineSvg,
   toShotReferenceAsset,
   type AssetGenerationProgress,
   type ChapterRecord,
+  type ChapterStorylineBeat,
   type ProjectAssetRecord,
   type SceneAnchorPack,
   type ShootMode,
@@ -52,6 +56,7 @@ import {
   buildShotFrameMediaUrl,
   isShotFrameRelPath,
 } from '../../utils/mediaUrl';
+import { rasterizeSvgToBase64Png } from './SceneStorylinePanel';
 
 interface SceneStagingPanelProps {
   projectId: string;
@@ -166,6 +171,8 @@ export function SceneStagingPanel({
   const [refs, setRefs] = useState<StagingRefItem[]>([]);
   const [promptDraft, setPromptDraft] = useState('');
   const [showRefPicker, setShowRefPicker] = useState(false);
+  const [showStoryGuidePicker, setShowStoryGuidePicker] = useState(false);
+  const [attachingBeatKey, setAttachingBeatKey] = useState<string | null>(null);
   const [refPickerSearch, setRefPickerSearch] = useState('');
   const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -326,6 +333,29 @@ export function SceneStagingPanel({
         }
       }
 
+      // Linked Story beat's Blender clay or rasterized sketch guide (preferred spatial/composition guide)
+      const storyBeats = chapter?.storyline?.beats ?? [];
+      const linkedBeats = storyBeats.filter((b) => (b.linkedShotNos ?? []).includes(shot.shotNo));
+      const candidateBeats =
+        linkedBeats.length > 0
+          ? linkedBeats
+          : storyBeats.filter((b) => b.beatNo === shot.shotNo);
+      for (const beat of candidateBeats) {
+        if (beat.blenderClayRelPath) {
+          push(
+            'project',
+            beat.blenderClayRelPath,
+            isZh ? `节拍${String(beat.beatNo).padStart(2, '0')} 白模` : `Beat ${beat.beatNo} Clay`
+          );
+        } else if (beat.sketchPngRelPath) {
+          push(
+            'project',
+            beat.sketchPngRelPath,
+            isZh ? `节拍${String(beat.beatNo).padStart(2, '0')} 素描` : `Beat ${beat.beatNo} Sketch`
+          );
+        }
+      }
+
       // Optional shot-specific clay guide
       if (shot.brief?.startClayRelPath && !isShotFrameRelPath(shot.brief.startClayRelPath)) {
         push('project', shot.brief.startClayRelPath, isZh ? '本镜白模' : 'Shot Clay');
@@ -360,7 +390,7 @@ export function SceneStagingPanel({
       }
       return out;
     },
-    [cameras, isZh, pack.blenderStage?.masterCameraId, pack.defaultReferences, projectId]
+    [cameras, chapter?.storyline?.beats, isZh, pack.blenderStage?.masterCameraId, pack.defaultReferences, projectId]
   );
 
   const buildDefaultPromptForSlot = useCallback(
@@ -633,6 +663,89 @@ export function SceneStagingPanel({
       const pos = s + snippet.length;
       el.setSelectionRange(pos, pos);
     });
+  };
+
+  const handleAttachStoryBeatVisual = async (
+    beat: ChapterStorylineBeat,
+    kind: 'sketch' | 'clay'
+  ): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !chapter) return;
+
+    if (kind === 'clay') {
+      if (!beat.blenderClayRelPath) return;
+      const relPath = beat.blenderClayRelPath;
+      const id = `project:${relPath}`;
+      setRefs((prev) => {
+        if (prev.length >= MAX_REFS || prev.some((r) => r.id === id)) return prev;
+        return [
+          ...prev,
+          {
+            id,
+            kind: 'project',
+            relPath,
+            title: isZh
+              ? `节拍${String(beat.beatNo).padStart(2, '0')} 白模`
+              : `Beat ${beat.beatNo} Clay`,
+            fileName: relPath.split('/').pop() ?? `beat_${beat.beatNo}_clay.png`,
+            thumbUrl: makeRefThumbUrl(projectId, 'project', relPath),
+          },
+        ];
+      });
+      return;
+    }
+
+    // Sketch: use existing rasterized PNG if available, otherwise rasterize SVG -> PNG on the fly
+    const key = `${beat.id}:sketch`;
+    setAttachingBeatKey(key);
+    try {
+      let sketchRelPath = beat.sketchPngRelPath ?? null;
+      if (!sketchRelPath) {
+        const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
+        if (!safeSvg) return;
+        const base64Png = await rasterizeSvgToBase64Png(safeSvg);
+        const saved = await bridge.saveStorylineSketchPng({
+          base64Png,
+          fileName: `${chapter.code.toLowerCase()}_beat_${String(beat.beatNo).padStart(2, '0')}_sketch.png`,
+          title: `${displayCode} 素描手稿 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
+          tags: ['故事线手稿', '素描线条图', displayCode.toLowerCase()],
+          conceptKey: `${chapter.code}_beat_${beat.beatNo}_sketch`,
+        });
+        sketchRelPath = saved.relPath;
+        if (chapter.storyline) {
+          const updatedBeats = chapter.storyline.beats.map((b) =>
+            b.id === beat.id ? { ...b, sketchPngRelPath: saved.relPath } : b
+          );
+          const updatedChapter = await bridge.updateChapterStoryline(chapter.id, {
+            ...chapter.storyline,
+            beats: updatedBeats,
+          });
+          if (updatedChapter) onChapterUpdated(updatedChapter);
+        }
+      }
+      if (!sketchRelPath) return;
+      const id = `project:${sketchRelPath}`;
+      setRefs((prev) => {
+        if (prev.length >= MAX_REFS || prev.some((r) => r.id === id)) return prev;
+        return [
+          ...prev,
+          {
+            id,
+            kind: 'project',
+            relPath: sketchRelPath!,
+            title: isZh
+              ? `节拍${String(beat.beatNo).padStart(2, '0')} 素描`
+              : `Beat ${beat.beatNo} Sketch`,
+            fileName: sketchRelPath!.split('/').pop() ?? `beat_${beat.beatNo}_sketch.png`,
+            thumbUrl: makeRefThumbUrl(projectId, 'project', sketchRelPath!),
+          },
+        ];
+      });
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAttachingBeatKey(null);
+    }
   };
 
   const handleAddProjectAssetRef = (asset: ProjectAssetRecord): void => {
@@ -1618,10 +1731,31 @@ export function SceneStagingPanel({
                       </label>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {(chapter.storyline?.beats?.length ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          disabled={generating || refs.length >= MAX_REFS}
+                          onClick={() => {
+                            setShowRefPicker(false);
+                            setShowStoryGuidePicker((v) => !v);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] transition disabled:opacity-40 ${
+                            showStoryGuidePicker
+                              ? 'border-amber-500/50 bg-amber-500/20 text-amber-200'
+                              : 'border-white/10 bg-[#1a1f2b] text-slate-200 hover:bg-[#23293a]'
+                          }`}
+                        >
+                          <PenTool className="h-3 w-3 text-amber-400" />
+                          <span>{isZh ? '故事素描/白模' : 'Story Sketch/Clay'}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={generating || refs.length >= MAX_REFS}
-                        onClick={() => setShowRefPicker((v) => !v)}
+                        onClick={() => {
+                          setShowStoryGuidePicker(false);
+                          setShowRefPicker((v) => !v);
+                        }}
                         className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1f2b] px-2 py-1 text-[10px] text-slate-200 hover:bg-[#23293a] disabled:opacity-40"
                       >
                         <FolderOpen className="h-3 w-3 text-blue-400" />
@@ -1695,6 +1829,117 @@ export function SceneStagingPanel({
                           </div>
                         </div>
                       ))}
+                    </div>
+                  )}
+
+                  {showStoryGuidePicker && (chapter.storyline?.beats?.length ?? 0) > 0 && (
+                    <div className="space-y-2 rounded-lg border border-amber-500/30 bg-[#0b0f18] p-2.5">
+                      <div className="flex items-center justify-between text-[11px] text-amber-200">
+                        <span className="font-medium">
+                          {isZh
+                            ? '从本场故事节拍添加素描 / 白模作为构图参考'
+                            : 'Add Story Beat Sketch / Clay as Composition Reference'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowStoryGuidePicker(false)}
+                          className="text-slate-400 hover:text-slate-200"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
+                        {(chapter.storyline?.beats ?? []).map((beat) => {
+                          const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
+                          const clayUrl = beat.blenderClayRelPath
+                            ? makeRefThumbUrl(projectId, 'project', beat.blenderClayRelPath)
+                            : null;
+                          const sketchAdded = Boolean(
+                            beat.sketchPngRelPath &&
+                              refs.some((r) => r.id === `project:${beat.sketchPngRelPath}`)
+                          );
+                          const clayAdded = Boolean(
+                            beat.blenderClayRelPath &&
+                              refs.some((r) => r.id === `project:${beat.blenderClayRelPath}`)
+                          );
+                          const attachingSketch = attachingBeatKey === `${beat.id}:sketch`;
+                          return (
+                            <div
+                              key={beat.id}
+                              className="space-y-1.5 rounded-lg border border-white/10 bg-[#111521] p-2"
+                            >
+                              <div className="truncate text-[10px] font-medium text-slate-200">
+                                <span className="mono mr-1 text-blue-300">
+                                  B{String(beat.beatNo).padStart(2, '0')}
+                                </span>
+                                {beat.title}
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={!safeSvg || sketchAdded || attachingSketch || refs.length >= MAX_REFS}
+                                  onClick={() => void handleAttachStoryBeatVisual(beat, 'sketch')}
+                                  className={`overflow-hidden rounded border text-left transition disabled:opacity-45 ${
+                                    sketchAdded
+                                      ? 'border-emerald-500/50'
+                                      : 'border-white/10 hover:border-blue-500/60'
+                                  }`}
+                                >
+                                  <div className="relative aspect-video bg-[#f8f6f0]">
+                                    {safeSvg ? (
+                                      <div
+                                        className="h-full w-full [&>svg]:h-full [&>svg]:w-full [&>svg]:block"
+                                        dangerouslySetInnerHTML={{ __html: safeSvg }}
+                                      />
+                                    ) : (
+                                      <div className="flex h-full items-center justify-center bg-black/40 text-[9px] text-slate-500">
+                                        {isZh ? '无' : '-'}
+                                      </div>
+                                    )}
+                                    {attachingSketch && (
+                                      <div className="absolute inset-0 flex items-center justify-center bg-black/60">
+                                        <Loader2 className="h-3 w-3 animate-spin text-blue-300" />
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center justify-center gap-0.5 bg-[#0a0d14] py-0.5 text-[9px] text-slate-300">
+                                    <PenTool className="h-2.5 w-2.5 text-blue-400" />
+                                    <span>{sketchAdded ? (isZh ? '已加素描' : 'Added') : isZh ? '素描' : 'Sketch'}</span>
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!clayUrl || clayAdded || refs.length >= MAX_REFS}
+                                  onClick={() => void handleAttachStoryBeatVisual(beat, 'clay')}
+                                  className={`overflow-hidden rounded border text-left transition disabled:opacity-45 ${
+                                    clayAdded
+                                      ? 'border-emerald-500/50'
+                                      : 'border-white/10 hover:border-amber-500/60'
+                                  }`}
+                                >
+                                  <div className="relative aspect-video bg-black/40">
+                                    {clayUrl ? (
+                                      <img
+                                        src={clayUrl}
+                                        alt={`Beat ${beat.beatNo} clay`}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <div className="flex h-full items-center justify-center text-[9px] text-slate-500">
+                                        {isZh ? '未生成' : 'None'}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center justify-center gap-0.5 bg-[#0a0d14] py-0.5 text-[9px] text-slate-300">
+                                    <Box className="h-2.5 w-2.5 text-amber-400" />
+                                    <span>{clayAdded ? (isZh ? '已加白模' : 'Added') : isZh ? '白模' : 'Clay'}</span>
+                                  </div>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
 

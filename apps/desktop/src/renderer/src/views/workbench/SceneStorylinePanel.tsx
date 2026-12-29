@@ -1020,8 +1020,8 @@ export function SceneStorylinePanel({
               )}
             </article>
 
-            {/* Illustrated Line-Art Sketch Beats Timeline */}
-            <div className="relative space-y-5 pl-6 before:absolute before:bottom-4 before:left-2.5 before:top-4 before:w-px before:bg-white/10">
+            {/* Illustrated Line-Art Sketch Beats */}
+            <div className="space-y-5">
               {storyline.beats.map((beat, idx) => {
                 const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
                 const clayThumbUrl = buildMediaUrl(beat.blenderClayRelPath, 'local', projectId);
@@ -1052,17 +1052,12 @@ export function SceneStorylinePanel({
                 return (
                   <article
                     key={beat.id}
-                    className="relative overflow-hidden rounded-2xl border transition hover:border-blue-500/35"
+                    className="overflow-hidden rounded-2xl border transition hover:border-blue-500/35"
                     style={{
                       background: 'var(--bg-surface)',
                       borderColor: 'var(--border-subtle)',
                     }}
                   >
-                    {/* Timeline Node Dot */}
-                    <span className="mono absolute -left-[22px] top-6 flex h-5 w-5 items-center justify-center rounded-full border border-blue-500/60 bg-[#0d1119] text-[9px] font-bold text-blue-300">
-                      {idx + 1}
-                    </span>
-
                     <div className="grid grid-cols-1 lg:grid-cols-12">
                       {/* Visual Column (16:9 Line-Art Sketch + Blender Clay + 4K Reference) */}
                       <div className="relative flex flex-col justify-between border-b border-white/8 bg-[#0b0f17] lg:col-span-5 lg:border-b-0 lg:border-r">

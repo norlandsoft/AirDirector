@@ -173,7 +173,6 @@ export function FrameStudioModal({
     setShowPicker(false);
     setPickerSearch('');
     setAspectRatio(defaultAspectRatio);
-    setEngine('tela');
 
     const initialRefs: FrameRefItem[] = [];
     const pushFrameRef = (relPath: string, source: 'local' | 'global_link', label: string): void => {
@@ -524,7 +523,7 @@ export function FrameStudioModal({
                 upscale4k ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              {engine === 'tela' ? (isZh ? '原生 4K' : 'Native 4K') : '4K'}
+              {isZh ? '原生 4K' : 'Native 4K'}
             </button>
           </div>
         </div>
@@ -723,13 +722,9 @@ export function FrameStudioModal({
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>
-                {engine === 'tela'
-                  ? isZh
-                    ? `Tela H3-Image 生成${target === 'start' ? '首帧' : '尾帧'}`
-                    : `Generate ${target === 'start' ? 'Start' : 'End'} Frame (Tela)`
-                  : isZh
-                    ? `ComfyUI 生成${target === 'start' ? '首帧' : '尾帧'}`
-                    : `Generate ${target === 'start' ? 'Start' : 'End'} Frame (ComfyUI)`}
+                {isZh
+                  ? `Tela H3-Image 生成${target === 'start' ? '首帧' : '尾帧'}`
+                  : `Generate ${target === 'start' ? 'Start' : 'End'} Frame (Tela)`}
               </span>
             </button>
           )}

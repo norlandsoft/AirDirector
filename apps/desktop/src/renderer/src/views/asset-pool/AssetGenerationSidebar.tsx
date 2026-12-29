@@ -609,7 +609,7 @@ export function AssetGenerationSidebar({
     }
 
     const payloadRefs = buildPayloadRefs();
-    const jobId = `${isPortraitCategory ? 'ps4k' : activeWorkflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const jobId = `${isPortraitCategory ? 'ps4k' : 'h3img'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     setActiveJobId(jobId);
     setSubmittingLocal(true);
     setErrorText(null);

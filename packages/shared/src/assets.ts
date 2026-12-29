@@ -748,6 +748,7 @@ export function buildVenue3DAgentPrompt(options: {
       : '',
     '',
     '【必须严格遵守的技术契约（仅输出一个 ```python ... ``` 代码块，不要任何多余文字）】',
+    '0. 【直接输出代码，禁止调用终端或自行执行 Blender】：除读取用户附带的参考图外，不要搜索/读取工作区代码、不要创建或写入任何本地文件、不要自行运行 Blender 命令；AirDirector 会在收到你输出的 Python 代码块后自动调用本地 Blender 执行并导出。',
     '1. 严禁使用 `subprocess`、`os.system`、`os.remove`、`shutil.rmtree`、`urllib`、`requests`、`socket`、`eval`、`exec` 等危险调用。仅使用 `bpy`、`bmesh`、`mathutils`、`math`、`json`、`os`（仅限 `os.environ.get`、`os.makedirs`、`os.path.join`）。',
     '2. 开头必须执行 `bpy.ops.wm.read_factory_settings(use_empty=True)` 并从 `OUT_DIR = os.environ.get("AIRDIRECTOR_OUT_DIR", os.getcwd())` 读取输出目录。',
     '3. 材质规范：每个材质同时设置 `mat.diffuse_color = (r, g, b, a)` 以及 Principled BSDF 的 `Base Color`、`Roughness`、`Metallic`（兼容 Blender 4.x/5.x），使用柔和高级的建筑配色（原木、暖白墙、深灰金属、布艺沙发、绿植、半透明玻璃等），让模型像精致的建筑 3D 沙盘一样细节丰富。',
@@ -770,8 +771,8 @@ export function buildVenue3DRepairPrompt(options: {
 }): string {
   return [
     options.isZh !== false
-      ? '你刚才编写的 Blender Python (bpy) 3D 场地脚本在无头 Blender 4.x/5.x 中运行报错，请直接修复并输出完整可运行的 ```python ... ``` 代码块（保留全部建模细节与 venue.glb / venue.blend / preview.png / venue_meta.json 输出契约，不要解释废话）。'
-      : 'Your previous Blender Python (bpy) venue script failed in headless Blender. Fix it and output the complete runnable ```python ... ``` block preserving venue.glb / venue.blend / preview.png / venue_meta.json exports.',
+      ? '你刚才编写的 Blender Python (bpy) 3D 场地脚本在无头 Blender 4.x/5.x 中运行报错，请直接修复并输出完整可运行的 ```python ... ``` 代码块（保留全部建模细节与 venue.glb / venue.blend / preview.png / venue_meta.json 输出契约；不要调用终端/文件工具或自行运行 Blender，不要解释废话）。'
+      : 'Your previous Blender Python (bpy) venue script failed in headless Blender. Fix it and output the complete runnable ```python ... ``` block preserving venue.glb / venue.blend / preview.png / venue_meta.json exports (do not run shell/file tools or execute Blender yourself).',
     '',
     '【Blender 报错信息】',
     options.blenderError.slice(0, 1800),

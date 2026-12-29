@@ -4938,7 +4938,7 @@ function registerIpcHandlers(): void {
         const rendered = await runBlenderVenueStage({
           blenderBin,
           pythonCode: effectiveCode,
-          timeoutMs: 120_000,
+          timeoutMs: 600_000,
         });
 
         emitAssetGenProgress({

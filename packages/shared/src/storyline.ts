@@ -489,7 +489,7 @@ export function extractBlenderPythonScript(rawOutput: string): string {
   if (UNSAFE_BLENDER_PY_RE.test(code)) {
     throw new Error('检测到 Blender 脚本包含受限系统命令或网络调用，出于安全原因已拦截');
   }
-  return `${code.slice(0, 64000)}\n`;
+  return `${code.slice(0, 120000)}\n`;
 }
 
 export function buildBeatBlenderClayScriptPrompt(params: {

@@ -850,8 +850,8 @@ export async function runBlenderVenueStage(options: {
       ['--background', '--factory-startup', '--python-exit-code', '1', '--python', scriptPath],
       {
         cwd: tmpDir,
-        timeout: options.timeoutMs ?? 120_000,
-        maxBuffer: 16 * 1024 * 1024,
+        timeout: options.timeoutMs ?? 600_000,
+        maxBuffer: 32 * 1024 * 1024,
         env: {
           ...process.env,
           AIRDIRECTOR_OUT_DIR: outDir,

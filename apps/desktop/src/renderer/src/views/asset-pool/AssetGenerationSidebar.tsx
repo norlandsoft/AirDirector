@@ -347,7 +347,7 @@ export function AssetGenerationSidebar({
         agentId: defaultAgentId,
         prompt: agentPrompt,
         referenceFiles: refFiles.length > 0 ? refFiles : undefined,
-        timeoutSec: 120,
+        timeoutSec: 600,
       });
       venueAiRunIdRef.current = null;
       if (aiRes.cancelled || venueCancelledRef.current) {
@@ -417,7 +417,7 @@ export function AssetGenerationSidebar({
             blenderError: firstErrMsg,
             isZh,
           }),
-          timeoutSec: 120,
+          timeoutSec: 600,
         });
         venueAiRunIdRef.current = null;
         if (repairRes.cancelled || venueCancelledRef.current) {

@@ -1352,6 +1352,10 @@ export function ShotStagingSidebar({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(chapter?.storyline?.beats ?? []).map((beat) => {
                 const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
+                const sketchUrl = beat.sketchPngRelPath
+                  ? makeRefThumbUrl(projectId, 'project', beat.sketchPngRelPath)
+                  : null;
+                const hasSketch = Boolean(sketchUrl || safeSvg);
                 const clayUrl = beat.blenderClayRelPath
                   ? makeRefThumbUrl(projectId, 'project', beat.blenderClayRelPath)
                   : null;
@@ -1383,7 +1387,7 @@ export function ShotStagingSidebar({
                       <button
                         type="button"
                         disabled={
-                          !safeSvg ||
+                          !hasSketch ||
                           attachingSketch ||
                           (!sketchAdded && refs.length >= MAX_REFS)
                         }
@@ -1401,14 +1405,20 @@ export function ShotStagingSidebar({
                         }`}
                       >
                         <div className="relative aspect-video bg-[#f8f6f0]">
-                          {safeSvg ? (
+                          {sketchUrl ? (
+                            <img
+                              src={sketchUrl}
+                              alt={`Beat ${beat.beatNo} sketch`}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : safeSvg ? (
                             <div
                               className="h-full w-full [&>svg]:h-full [&>svg]:w-full [&>svg]:block"
                               dangerouslySetInnerHTML={{ __html: safeSvg }}
                             />
                           ) : (
                             <div className="flex h-full items-center justify-center bg-black/40 text-[10px] text-slate-500">
-                              -
+                              {isZh ? '未生成素描' : 'No Sketch'}
                             </div>
                           )}
                           {attachingSketch && (

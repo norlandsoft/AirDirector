@@ -174,6 +174,8 @@ export function parseChapterStorylineOutput(
       narrative,
       visualDirection: cleanText(e.visualDirection, 1200),
       sceneLayout: cleanText(e.sceneLayout, 1200),
+      interiorFurnishings: cleanText(e.interiorFurnishings, 1200),
+      exteriorLandscape: cleanText(e.exteriorLandscape, 1200),
       characterBlocking: cleanText(e.characterBlocking, 1200),
       perspectiveSpec: cleanText(e.perspectiveSpec, 600),
       cameraViewpoint: cleanText(e.cameraViewpoint, 600),
@@ -308,13 +310,15 @@ export function buildChapterStorylinePrompt(params: {
 
 export interface StorylineBeatRefinePatch {
   sceneLayout?: string;
+  interiorFurnishings?: string;
+  exteriorLandscape?: string;
   characterBlocking?: string;
   perspectiveSpec?: string;
   cameraViewpoint?: string;
   visualDirection?: string;
   illustrationPrompt?: string;
   imageCaption?: string;
-  sketchSvg: string;
+  sketchSvg?: string;
 }
 
 export function buildStorylineBeatRefinePrompt(params: {
@@ -359,6 +363,8 @@ export function buildStorylineBeatRefinePrompt(params: {
       `[上一节拍 Beat ${String(prevBeat.beatNo).padStart(2, '0')} · ${prevBeat.title}]`,
       `剧情：${prevBeat.narrative}`,
       prevBeat.sceneLayout ? `场景布局：${prevBeat.sceneLayout}` : '',
+      prevBeat.interiorFurnishings ? `室内陈设：${prevBeat.interiorFurnishings}` : '',
+      prevBeat.exteriorLandscape ? `外部景观：${prevBeat.exteriorLandscape}` : '',
       prevBeat.characterBlocking ? `人物位置：${prevBeat.characterBlocking}` : '',
       prevBeat.cameraViewpoint ? `视角：${prevBeat.cameraViewpoint}` : ''
     );
@@ -368,12 +374,14 @@ export function buildStorylineBeatRefinePrompt(params: {
       `[下一节拍 Beat ${String(nextBeat.beatNo).padStart(2, '0')} · ${nextBeat.title}]`,
       `剧情：${nextBeat.narrative}`,
       nextBeat.sceneLayout ? `场景布局：${nextBeat.sceneLayout}` : '',
+      nextBeat.interiorFurnishings ? `室内陈设：${nextBeat.interiorFurnishings}` : '',
+      nextBeat.exteriorLandscape ? `外部景观：${nextBeat.exteriorLandscape}` : '',
       nextBeat.characterBlocking ? `人物位置：${nextBeat.characterBlocking}` : '',
       nextBeat.cameraViewpoint ? `视角：${nextBeat.cameraViewpoint}` : ''
     );
   }
   const neighborBeatsBlock = neighborLines.filter(Boolean).length
-    ? `【相邻节拍上下文（保持空间与人物方位连戏）】\n${neighborLines.filter(Boolean).join('\n')}`
+    ? `【相邻节拍上下文（保持空间、陈设、外景与人物方位连戏）】\n${neighborLines.filter(Boolean).join('\n')}`
     : '';
 
   const currentBeatBlock = [
@@ -381,7 +389,9 @@ export function buildStorylineBeatRefinePrompt(params: {
     `剧情叙事：${beat.narrative}`,
     beat.keyDialogue ? `关键对白：${beat.keyDialogue}` : '',
     beat.sceneLayout ? `既有场景外观与布局：${beat.sceneLayout}` : '',
-    beat.characterBlocking ? `既有人物站位：${beat.characterBlocking}` : '',
+    beat.interiorFurnishings ? `既有室内陈设与道具：${beat.interiorFurnishings}` : '',
+    beat.exteriorLandscape ? `既有外部景观与窗外视野：${beat.exteriorLandscape}` : '',
+    beat.characterBlocking ? `既有人物站位与姿态：${beat.characterBlocking}` : '',
     beat.perspectiveSpec ? `既有透视关系：${beat.perspectiveSpec}` : '',
     beat.cameraViewpoint ? `既有视角与机位：${beat.cameraViewpoint}` : '',
     beat.visualDirection ? `既有视听与运镜：${beat.visualDirection}` : '',
@@ -391,7 +401,7 @@ export function buildStorylineBeatRefinePrompt(params: {
 
   const instruction =
     params.adjustmentInstruction.trim() ||
-    '请根据剧情和前后文上下文进一步优化场景外观与空间布局、人物站位、透视灭点关系与视角构图，并重绘精细的 16:9 素描线条手稿。';
+    '请根据剧情和前后文上下文进一步优化场景外观布局、室内陈设与道具、外部景观视野、人物站位姿态、透视灭点关系与视角构图，并输出更新后的素描画面描述。';
 
   return renderPromptTemplate(
     'storyboard_beat_sketch_refine',
@@ -419,19 +429,33 @@ export function parseStorylineBeatRefineOutput(rawOutput: string): StorylineBeat
   }
   const e = parsed as Record<string, unknown>;
   const sketchSvg = sanitizeStorylineSvg(typeof e.sketchSvg === 'string' ? e.sketchSvg : '');
-  if (!sketchSvg) {
-    throw new Error('智能体未返回有效的素描线条手稿 SVG');
-  }
-  return {
+  const patch: StorylineBeatRefinePatch = {
     sceneLayout: cleanText(e.sceneLayout, 1200) || undefined,
+    interiorFurnishings: cleanText(e.interiorFurnishings, 1200) || undefined,
+    exteriorLandscape: cleanText(e.exteriorLandscape, 1200) || undefined,
     characterBlocking: cleanText(e.characterBlocking, 1200) || undefined,
     perspectiveSpec: cleanText(e.perspectiveSpec, 600) || undefined,
     cameraViewpoint: cleanText(e.cameraViewpoint, 600) || undefined,
     visualDirection: cleanText(e.visualDirection, 1200) || undefined,
     illustrationPrompt: cleanText(e.illustrationPrompt, 2000) || undefined,
     imageCaption: cleanText(e.imageCaption, 240) || undefined,
-    sketchSvg,
+    ...(sketchSvg ? { sketchSvg } : {}),
   };
+
+  const hasAnySpatialUpdate = Boolean(
+    patch.sceneLayout ||
+      patch.interiorFurnishings ||
+      patch.exteriorLandscape ||
+      patch.characterBlocking ||
+      patch.perspectiveSpec ||
+      patch.cameraViewpoint ||
+      patch.illustrationPrompt ||
+      patch.sketchSvg
+  );
+  if (!hasAnySpatialUpdate) {
+    throw new Error('智能体未返回有效的空间蓝图或素描构图更新内容');
+  }
+  return patch;
 }
 
 const UNSAFE_BLENDER_PY_RE =
@@ -485,6 +509,8 @@ export function buildBeatBlenderClayScriptPrompt(params: {
     `Beat ${String(params.beat.beatNo).padStart(2, '0')} · ${params.beat.title}`,
     `剧情叙事：${params.beat.narrative}`,
     params.beat.sceneLayout ? `场景外观与空间布局：${params.beat.sceneLayout}` : '',
+    params.beat.interiorFurnishings ? `室内陈设与剧情道具：${params.beat.interiorFurnishings}` : '',
+    params.beat.exteriorLandscape ? `外部景观与窗外视野：${params.beat.exteriorLandscape}` : '',
     params.beat.characterBlocking ? `人物位置与姿态：${params.beat.characterBlocking}` : '',
     params.beat.perspectiveSpec ? `透视关系：${params.beat.perspectiveSpec}` : '',
     params.beat.cameraViewpoint ? `机位视角与焦段：${params.beat.cameraViewpoint}` : '',
@@ -515,10 +541,53 @@ export function buildBeatBlenderClayScriptPrompt(params: {
   );
 }
 
+export const DEFAULT_BEAT_SKETCH_NEGATIVE_PROMPT =
+  '色彩, 彩色上色, 霓虹色, 渐变彩光, 照片写实色彩, 文字标注, 英文标签, 中文文字, 尺寸线, 标注箭头, 视平线文字, 灭点符号, 水印, 签名, 漫画分格, 对话框, 火柴人, 简笔画小人, 积木人偶, 几何体机器人, 空荡毛坯房, 透视错乱, 畸形手足, 模糊失焦, color, colorful, photorealistic color, text labels, annotations, arrows, dimension lines, HL VP text, watermark, signature, comic panels, speech bubbles, stick figure, primitive geometric mannequin, bare empty box room, bad perspective, deformed anatomy, blurry';
+
+export const DEFAULT_BEAT_CLAY_NEGATIVE_PROMPT =
+  '彩色, 写实色彩, 彩色皮肤, 彩妆, 贴图花纹, 铅笔线条, 碳笔排线, 素描纸纹, 文字标注, 英文标签, 尺寸线, 视平线虚线, 水印, 漫画分格, 球棍机器人, 火柴人, 简陋方块人偶, 空荡毛坯房, 模糊失焦, 畸形人物, color, colorful, photorealistic textures, pencil lines, cross-hatching, paper grain, text labels, watermark, dashed guide lines, primitive sphere cylinder robot mannequin, stick figure, bare empty cube room, blurry, bad anatomy';
+
 /**
- * Builds an img2img prompt that transforms a rasterized beat line-art sketch (图1)
- * into a 3D Blender-style neutral-grey matte clay white-box render preserving exact
- * architecture, layout, character blocking, perspective, and camera angle.
+ * Builds a high-craft monochrome film storyboard & architectural concept sketch prompt
+ * strictly grounded in the beat's story-derived 6-dimension spatial blueprint:
+ * camera viewpoint, perspective, scene layout, interior furnishings, exterior landscape,
+ * character blocking, and narrative lighting mood.
+ */
+export function buildBeatSketchRenderPrompt(params: {
+  chapterTitle: string;
+  storyline: ChapterStorylineDoc;
+  beat: ChapterStorylineBeat;
+}): { prompt: string; negativePrompt: string } {
+  const { beat, storyline } = params;
+  const storyOverview =
+    beat.illustrationPrompt.trim() ||
+    `${params.chapterTitle}，${beat.title}：${beat.narrative.slice(0, 220)}`;
+
+  const parts = [
+    '【专业电影分镜与影视美术概念手绘黑白素描图（16:9 宽银幕电影画幅 · 纯黑白灰石墨铅笔与细针管笔概念手稿）】',
+    `剧情画面总览：${storyOverview}`,
+    beat.cameraViewpoint ? `视角与机位：${beat.cameraViewpoint}` : '',
+    beat.perspectiveSpec ? `透视关系与空间纵深：${beat.perspectiveSpec}` : '',
+    beat.sceneLayout ? `建筑外观与空间格局：${beat.sceneLayout}` : '',
+    beat.interiorFurnishings ? `室内陈设与剧情道具：${beat.interiorFurnishings}` : '',
+    beat.exteriorLandscape ? `外部景观与窗外视野：${beat.exteriorLandscape}` : '',
+    beat.characterBlocking ? `人物站位、真实人体比例与姿态动作：${beat.characterBlocking}` : '',
+    beat.visualDirection ? `光影方向与氛围层次：${beat.visualDirection}` : '',
+    storyline.visualTone ? `本场空间与光影基调：${storyline.visualTone}` : '',
+    '绘制质感与铁律：好莱坞资深电影分镜画师与建筑概念美术指导级黑白手绘概念素描（Cinematic Storyboard & Architectural Concept Sketch, Monochrome Graphite Pencil & Fine Ink Line-Art on clean warm off-white drafting paper）；建筑结构、家具陈设、剧情道具与窗外远景透视严密精准、前后中景层次丰富饱满；人物采用写实电影人体解剖比例与自然服饰褶皱（严禁火柴人、简笔画或抽象几何人偶）；以克制精炼的铅笔排线（Cross-Hatching）与柔和黑白灰明暗体块交代主光方向、地面倒影与空间空气感；画面纯净，严禁出现任何中英文文字标注、HL/VP字母、尺寸线、箭头符号、漫画分格边框或彩色填色。',
+  ].filter(Boolean);
+
+  return {
+    prompt: parts.join('。'),
+    negativePrompt: DEFAULT_BEAT_SKETCH_NEGATIVE_PROMPT,
+  };
+}
+
+/**
+ * Builds an img2img prompt that transforms a beat's high-craft storyboard sketch (图1)
+ * into a cinema-grade 3D neutral-grey matte clay white-box previz render preserving exact
+ * architecture, interior furnishings, exterior landscape massing, character blocking,
+ * perspective, and camera angle.
  */
 export function buildBeatClayRenderPrompt(params: {
   chapterTitle: string;
@@ -527,26 +596,28 @@ export function buildBeatClayRenderPrompt(params: {
 }): { prompt: string; negativePrompt: string } {
   const { beat, storyline } = params;
   const parts = [
-    '【Blender 3D 场景与人物白模渲染 · 严格继承图1素描手稿的空间布局、人物位置、透视关系与机位视角】',
-    '严格保留图1素描线条手稿中的建筑外形、门窗家具位置、前中后景纵深、人物站位姿态、视平线高度与透视灭点（严禁改变构图、机位角度或增删主要物体）；完全去除铅笔线条、虚线标注和纸面文字，转化为干净立体的 Blender 3D 中性浅灰哑光黏土白模渲染（Untextured 3D Clay / White-Box Previz Render in Blender Cycles）：',
-    beat.sceneLayout ? `场景空间结构：${beat.sceneLayout}` : '',
-    beat.characterBlocking ? `人物白模位置与姿态：${beat.characterBlocking}` : '',
-    beat.perspectiveSpec ? `透视关系：${beat.perspectiveSpec}` : '',
+    '【高精度 3D 电影预演白模渲染 · 严格继承图1素描手稿的空间布局、室内陈设、外部景观、人物姿态、透视关系与机位视角】',
+    '严格锁定图1电影分镜素描中的全部建筑结构、门窗比例、室内家具与剧情道具摆放、窗外景观体块层次、人物站位姿态、视平线高度与透视灭点（严禁改变构图、机位焦段、人物动作或删减陈设细节）；完全去除铅笔素描线条、排线纹理与纸面底纹，转化为干净立体的电影级 3D 中性浅灰哑光黏土白模渲染（Untextured 3D Matte Light-Grey Clay / White-Box Previz Render in Blender Cycles / Octane）：',
     beat.cameraViewpoint ? `机位与焦段：${beat.cameraViewpoint}` : '',
-    `材质与布光：全部建筑墙面、家具道具与人物均采用统一纯色无纹理中性浅灰哑光白模材质（Uniform Matte Light-Grey Clay / Whitebox），无色彩、无贴图花纹、无写实皮肤材质；采用干净柔和的 3D 棚拍漫射主光、细腻环境光遮蔽（Ambient Occlusion）与清晰接触阴影，忠实呈现三维空间体块、透视比例与剧情主光方向。`,
-    storyline.visualTone ? `主光方向参考：${storyline.visualTone}` : '',
+    beat.perspectiveSpec ? `透视关系：${beat.perspectiveSpec}` : '',
+    beat.sceneLayout ? `场景建筑结构：${beat.sceneLayout}` : '',
+    beat.interiorFurnishings ? `室内陈设与道具白模：${beat.interiorFurnishings}` : '',
+    beat.exteriorLandscape ? `外部景观与窗外体块层次：${beat.exteriorLandscape}` : '',
+    beat.characterBlocking ? `写实雕塑级人物白模位置与姿态（保持真实人体解剖比例、自然发型大块面与衣物褶皱，严禁退化为球棍机器人或方块人偶）：${beat.characterBlocking}` : '',
+    '材质与布光：全部建筑墙面、精致家具道具、窗外景致体块与写实雕塑级人物均采用统一纯色无纹理中性浅灰/象牙白哑光黏土材质（Uniform Matte Neutral Light-Grey Clay），无色彩、无贴图花纹、无写实皮肤着色；采用电影级 3D 全局漫射布光、细腻环境光遮蔽（Ambient Occlusion）、清晰接触阴影与符合剧情方向的柔和主光透射，真实呈现三维体块纵深、空间尺度与剧情感。',
+    beat.visualDirection ? `主光与空间层次参考：${beat.visualDirection}` : '',
+    storyline.visualTone ? `本场光影基调参考：${storyline.visualTone}` : '',
   ].filter(Boolean);
 
   return {
     prompt: parts.join('。'),
-    negativePrompt:
-      '彩色, 写实色彩, 彩色皮肤, 贴图花纹, 铅笔线条, 素描纸纹, 文字标注, 尺寸线, 视平线虚线, 水印, 漫画分格, 模糊失焦, 畸形人物, color, colorful, photorealistic textures, pencil lines, text labels, watermark, dashed guide lines, blurry',
+    negativePrompt: DEFAULT_BEAT_CLAY_NEGATIVE_PROMPT,
   };
 }
 
 /**
- * Builds a 4K cinematic reference image prompt anchored on the beat's rasterized sketch (图1)
- * and optional Blender clay render (图2), converting the structural blueprint into a 4K film frame.
+ * Builds a 4K cinematic reference image prompt anchored on the beat's sketch (图1)
+ * and optional 3D clay render (图2), converting the structural blueprint into a 4K film frame.
  */
 export function buildBeat4kReferencePrompt(params: {
   chapterTitle: string;
@@ -556,8 +627,8 @@ export function buildBeat4kReferencePrompt(params: {
 }): { prompt: string; negativePrompt: string } {
   const { beat, storyline, hasClayReference } = params;
   const refLock = hasClayReference
-    ? '严格遵循图1（素描线条手稿）与图2（Blender 3D 白模）所确立的建筑外观、空间布局、家具陈设、人物站位姿态、透视灭点与机位视角（严禁改变构图、透视角度或移动人物/大件物体位置）'
-    : '严格遵循图1（素描线条手稿）所确立的建筑外观、空间布局、家具陈设、人物站位姿态、透视灭点与机位视角（严禁改变构图、透视角度或移动人物/大件物体位置）';
+    ? '严格遵循图1（素描线条手稿）与图2（3D 黏土白模）所确立的建筑外观、空间布局、室内陈设、外部景观、人物站位姿态、透视灭点与机位视角（严禁改变构图、透视角度或移动人物/大件物体位置）'
+    : '严格遵循图1（素描线条手稿）所确立的建筑外观、空间布局、室内陈设、外部景观、人物站位姿态、透视灭点与机位视角（严禁改变构图、透视角度或移动人物/大件物体位置）';
 
   const storyDesc =
     beat.illustrationPrompt.trim() ||
@@ -567,7 +638,9 @@ export function buildBeat4kReferencePrompt(params: {
     `【4K 电影级视觉参考图 · 由手稿结构精准转化为写实电影静帧】`,
     `${refLock}；完全去除所有素描线条、铅笔排线、辅助虚线、灰白黏土材质与任何文字标注，渲染为高质感电影实拍级 4K 画面。`,
     `剧情与画面内容：${storyDesc}`,
-    beat.sceneLayout ? `场景建筑与陈设：${beat.sceneLayout}` : '',
+    beat.sceneLayout ? `场景建筑与格局：${beat.sceneLayout}` : '',
+    beat.interiorFurnishings ? `室内陈设与剧情道具：${beat.interiorFurnishings}` : '',
+    beat.exteriorLandscape ? `外部景观与窗外视野：${beat.exteriorLandscape}` : '',
     beat.characterBlocking ? `人物位置与动作状态：${beat.characterBlocking}` : '',
     beat.cameraViewpoint ? `镜头视角：${beat.cameraViewpoint}` : '',
     beat.visualDirection ? `光影与氛围：${beat.visualDirection}` : '',

@@ -9,6 +9,7 @@ import {
   buildBeat4kReferencePrompt,
   buildBeatBlenderClayScriptPrompt,
   buildBeatClayRenderPrompt,
+  buildBeatSketchRenderPrompt,
   buildChapterStorylinePrompt,
   buildStorylineBeatRefinePrompt,
   extractBlenderPythonScript,
@@ -36,23 +37,25 @@ afterEach(() => {
 });
 
 describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay & 4K Derivation)', () => {
-  it('registers storyline sketch, single-beat refine, and Blender clay work items in prompt catalog', () => {
+  it('registers storyline blueprint, single-beat refine, and Blender clay work items in prompt catalog', () => {
     expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_scene_storyline');
     expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_beat_sketch_refine');
     expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_beat_blender_clay');
 
     const storylineTpl = PROMPT_WORK_ITEM_CATALOG.storyboard_scene_storyline.defaultTemplate;
-    expect(storylineTpl).toContain('素描线条图');
     expect(storylineTpl).toContain('sceneLayout');
+    expect(storylineTpl).toContain('interiorFurnishings');
+    expect(storylineTpl).toContain('exteriorLandscape');
     expect(storylineTpl).toContain('characterBlocking');
     expect(storylineTpl).toContain('perspectiveSpec');
     expect(storylineTpl).toContain('cameraViewpoint');
-    expect(storylineTpl).toContain('Blender 白模');
-    expect(storylineTpl).toContain('4K 参考图');
+    expect(storylineTpl).toContain('手绘素描图');
+    expect(storylineTpl).toContain('3D 黏土白模');
 
-    expect(PROMPT_WORK_ITEM_CATALOG.storyboard_beat_sketch_refine.defaultTemplate).toContain(
-      'sketchSvg'
-    );
+    const refineTpl = PROMPT_WORK_ITEM_CATALOG.storyboard_beat_sketch_refine.defaultTemplate;
+    expect(refineTpl).toContain('interiorFurnishings');
+    expect(refineTpl).toContain('exteriorLandscape');
+    expect(refineTpl).toContain('illustrationPrompt');
     expect(PROMPT_WORK_ITEM_CATALOG.storyboard_beat_blender_clay.defaultTemplate).toContain('bpy');
   });
 
@@ -99,6 +102,8 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
             durationHint: '约 8s',
             narrative: '厚重木门缓缓推开一道缝隙，雨点敲打拱形落地窗，长桌上的台灯投出孤立光晕。',
             sceneLayout: '纵深 8 米挑高老式木质书房，左侧整面双层书架，正前方中央为宽大红木书桌，右侧两扇拱形落地窗。',
+            interiorFurnishings: '红木书桌摆着绿罩黄铜台灯、摊开的账本与银质镇纸，左侧整墙塞满线装书与档案盒，墙角立着老式座钟。',
+            exteriorLandscape: '透过右侧两扇拱形落地窗可见暴雨中的深灰庭院柏树、湿润青石院墙与低垂雨云。',
             characterBlocking: '林深位于画面前景右侧门框内侧，微侧身探头望向中景书桌方向，手搭黄铜门把。',
             perspectiveSpec: '两点透视，视平线位于画面中部偏下约 42% 高度，主灭点落于书桌后方书柜转角处。',
             cameraViewpoint: '28mm 视平偏低机位（约 1.35m 高），门廊前景框式构图纵深全景。',
@@ -146,6 +151,8 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
     expect(doc.headline).toBe('雨夜书房的最后通牒');
     expect(doc.beats).toHaveLength(2);
     expect(doc.beats[0]!.sceneLayout).toContain('挑高老式木质书房');
+    expect(doc.beats[0]!.interiorFurnishings).toContain('绿罩黄铜台灯');
+    expect(doc.beats[0]!.exteriorLandscape).toContain('庭院柏树');
     expect(doc.beats[0]!.characterBlocking).toContain('林深');
     expect(doc.beats[0]!.perspectiveSpec).toContain('两点透视');
     expect(doc.beats[0]!.cameraViewpoint).toContain('28mm');
@@ -196,10 +203,11 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
     expect(prompt).toContain('二楼走廊');
     expect(prompt).toContain('相邻章节剧情上下文');
     expect(prompt).toContain('强化两点透视与人物空间压迫感');
-    expect(prompt).toContain('素描线条图');
+    expect(prompt).toContain('室内陈设');
+    expect(prompt).toContain('外部景观');
   });
 
-  it('builds and parses single-beat sketch refinement with neighboring beats context', () => {
+  it('builds and parses single-beat spatial refinement without requiring raw SVG', () => {
     const doc = parseChapterStorylineOutput(
       JSON.stringify({
         headline: '书房潜入',
@@ -210,10 +218,11 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
             title: '推门观察',
             narrative: '林深轻轻推开门缝打量书房。',
             sceneLayout: '挑高木质书房，左侧书架，中央书桌，右侧落地窗。',
+            interiorFurnishings: '红木书桌与黄铜台灯，满墙线装书架。',
+            exteriorLandscape: '窗外雨夜松林剪影与湿润庭院。',
             characterBlocking: '林深在前景右侧门框边。',
             perspectiveSpec: '一点透视',
             cameraViewpoint: '28mm 视平全景',
-            sketchSvg: '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/></svg>',
           },
           {
             beatNo: 2,
@@ -221,7 +230,6 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
             narrative: '林深走到书桌前翻看文件。',
             sceneLayout: '书桌位于中景中心。',
             characterBlocking: '林深立于桌前俯身。',
-            sketchSvg: '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/></svg>',
           },
         ],
       })
@@ -234,29 +242,34 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
       chapterTitle: '老宅书房',
       storyline: doc,
       beatIndex: 0,
-      adjustmentInstruction: '改为低机位两点透视，拉近前景门框纵深',
+      adjustmentInstruction: '改为低机位两点透视，拉近前景门框纵深并丰富窗外雨林远景',
     });
 
     expect(refinePrompt).toContain('改为低机位两点透视');
     expect(refinePrompt).toContain('下一节拍 Beat 02');
     expect(refinePrompt).toContain('挑高木质书房');
+    expect(refinePrompt).toContain('满墙线装书架');
+    expect(refinePrompt).toContain('窗外雨夜松林');
 
     const patch = parseStorylineBeatRefineOutput(
       JSON.stringify({
         sceneLayout: '挑高书房门廊前景，左侧整面书架向内延伸，右侧高窗透雨影。',
+        interiorFurnishings: '雕花红木长桌、点亮的绿罩台灯、摊开的牛皮账本与老式电话。',
+        exteriorLandscape: '高窗外暴雨滂沱，远景深色松树剪影与院墙灯笼微光。',
         characterBlocking: '林深贴于前景右侧门框，侧身面向中景书桌。',
         perspectiveSpec: '低视平线两点透视，HL 位于画面下 32% 处。',
         cameraViewpoint: '24mm 低机位微仰 10° 广角建立。',
-        sketchSvg:
-          '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/><line x1="0" y1="245" x2="640" y2="245" stroke="#64748b"/></svg>',
+        illustrationPrompt: '24mm低机位两点透视电影分镜素描，老宅木质书房门廊向内延伸，窗外暴雨松林剪影。',
       })
     );
     expect(patch.perspectiveSpec).toContain('两点透视');
     expect(patch.cameraViewpoint).toContain('24mm');
-    expect(patch.sketchSvg).toContain('<line ');
+    expect(patch.interiorFurnishings).toContain('牛皮账本');
+    expect(patch.exteriorLandscape).toContain('松树剪影');
+    expect(patch.sketchSvg).toBeUndefined();
   });
 
-  it('generates and safely validates Blender clay Python scripts and downstream clay/4K prompts', () => {
+  it('builds high-craft storyboard sketch and sketch-anchored 3D clay render prompts with full 6D blueprint', () => {
     const doc = parseChapterStorylineOutput(
       JSON.stringify({
         headline: '书房对峙',
@@ -268,15 +281,28 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
             title: '隔桌对峙',
             narrative: '林深与顾言隔着长书桌站立对峙，窗外电光闪过。',
             sceneLayout: '6m x 8m 挑高书房，中央 2.2m 长桌，左侧落地书架，右侧双扇高窗。',
-            characterBlocking: '林深站于书桌左侧面向右，顾言坐于书桌右侧高背椅微后仰。',
+            interiorFurnishings: '胡桃木长桌置银色台灯与密信，左侧胡桃木通顶书柜陈列书籍与档案盒。',
+            exteriorLandscape: '右侧落地高窗外为铅灰冬晨雾气、深色针叶松林与湿润石板露台。',
+            characterBlocking: '林深站于书桌左侧面向右，顾言坐于书桌右侧高背真皮椅微后仰。',
             perspectiveSpec: '两点透视，视平线 1.5m 与站立人物胸肩平齐。',
             cameraViewpoint: '35mm 视平中全景，略偏左过肩机位。',
-            illustrationPrompt: '雨夜挑高木质书房中两名男子隔长桌对峙',
-            sketchSvg: '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/></svg>',
+            illustrationPrompt: '雨夜挑高木质书房中两名男子隔长桌对峙，落地窗外可见雾中松林。',
           },
         ],
       })
     );
+
+    const sketchPrompt = buildBeatSketchRenderPrompt({
+      chapterTitle: '书房摊牌',
+      storyline: doc,
+      beat: doc.beats[0]!,
+    });
+    expect(sketchPrompt.prompt).toContain('胡桃木通顶书柜');
+    expect(sketchPrompt.prompt).toContain('针叶松林');
+    expect(sketchPrompt.prompt).toContain('两点透视');
+    expect(sketchPrompt.prompt).toContain('严禁火柴人');
+    expect(sketchPrompt.negativePrompt).toContain('text labels');
+    expect(sketchPrompt.negativePrompt).toContain('stick figure');
 
     const bpyPrompt = buildBeatBlenderClayScriptPrompt({
       projectTitle: '京都雨夜',
@@ -287,6 +313,8 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
       beat: doc.beats[0]!,
     });
     expect(bpyPrompt).toContain('6m x 8m 挑高书房');
+    expect(bpyPrompt).toContain('胡桃木通顶书柜');
+    expect(bpyPrompt).toContain('针叶松林');
     expect(bpyPrompt).toContain('Story_Camera');
     expect(bpyPrompt).toContain('--blend-out');
 
@@ -313,7 +341,9 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
       beat: doc.beats[0]!,
     });
     expect(clayPrompt.prompt).toContain('图1素描手稿');
-    expect(clayPrompt.prompt).toContain('Blender 3D');
+    expect(clayPrompt.prompt).toContain('胡桃木通顶书柜');
+    expect(clayPrompt.prompt).toContain('针叶松林');
+    expect(clayPrompt.negativePrompt).toContain('primitive sphere cylinder robot mannequin');
 
     const ref4kPrompt = buildBeat4kReferencePrompt({
       chapterTitle: '书房摊牌',
@@ -321,7 +351,7 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
       beat: doc.beats[0]!,
       hasClayReference: true,
     });
-    expect(ref4kPrompt.prompt).toContain('图1（素描线条手稿）与图2（Blender 3D 白模）');
+    expect(ref4kPrompt.prompt).toContain('图1（素描线条手稿）与图2（3D 黏土白模）');
     expect(ref4kPrompt.prompt).toContain('4K');
   });
 
@@ -358,6 +388,8 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
         ],
       });
       expect(legacyParsed.beats[0]?.sceneLayout).toBe('');
+      expect(legacyParsed.beats[0]?.interiorFurnishings).toBe('');
+      expect(legacyParsed.beats[0]?.exteriorLandscape).toBe('');
       expect(legacyParsed.beats[0]?.blenderScriptRelPath).toBeNull();
       expect(legacyParsed.beats[0]?.ref4kRelPath).toBeNull();
 

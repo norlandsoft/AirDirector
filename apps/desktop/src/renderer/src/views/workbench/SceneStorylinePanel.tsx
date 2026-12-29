@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Armchair,
   ArrowRight,
   BookOpen,
   Bot,
@@ -18,18 +19,19 @@ import {
   PenTool,
   Quote,
   RefreshCw,
+  Sparkles,
   Square,
   Trash2,
+  Trees,
   Users,
   X,
 } from 'lucide-react';
 import {
   AGENT_CLI_PROVIDERS,
-  buildBeatBlenderClayScriptPrompt,
   buildBeatClayRenderPrompt,
+  buildBeatSketchRenderPrompt,
   buildChapterStorylinePrompt,
   buildStorylineBeatRefinePrompt,
-  extractBlenderPythonScript,
   formatScriptBibleDocument,
   parseChapterStorylineOutput,
   parseStorylineBeatRefineOutput,
@@ -42,12 +44,14 @@ import {
   type ShotRecord,
   type StorylineNeighborSceneSummary,
   type StorylineShotSummary,
+  type WorkstationRecord,
 } from '@airdirector/shared';
 import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
 import { toThumbUrl } from '../../utils/mediaUrl';
 
 type BeatVisualTab = 'sketch' | 'clay';
+type BeatBusyAction = 'sketch' | 'refine' | 'clay';
 
 interface SceneStorylinePanelProps {
   projectId: string;
@@ -96,9 +100,8 @@ function buildFullMediaUrl(
 }
 
 /**
- * Rasterizes a sanitized 16:9 storyboard line-art SVG to a crisp 1920x1080 PNG base64 payload
- * on drafting-paper white so it can be persisted as a content-addressed source asset for
- * downstream Blender clay rendering and Staging (布景) conditioning inputs.
+ * Legacy fallback: rasterizes a sanitized 16:9 SVG sketch into a PNG base64 payload
+ * for older storyline beats created before GPU image-model sketches.
  */
 export async function rasterizeSvgToBase64Png(
   safeSvg: string,
@@ -133,7 +136,7 @@ export async function rasterizeSvgToBase64Png(
       }
     };
     img.onerror = () => {
-      reject(new Error('无法光栅化当前素描手稿 SVG，请尝试先重绘本节拍手稿'));
+      reject(new Error('无法光栅化当前旧版素描手稿 SVG，请点击「重绘素描」重新生成'));
     };
     img.src = svgDataUrl;
   });
@@ -186,6 +189,8 @@ export function SceneStorylinePanel({
   const [selectedAgentId, setSelectedAgentId] = useState<AgentCliProvider>(
     storedJob?.agentId ?? defaultAgentId
   );
+  const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
+  const [selectedWorkstationId, setSelectedWorkstationId] = useState('');
   const [directorNote, setDirectorNote] = useState('');
 
   // Per-beat active visual representation (defaults to 'sketch'; each beat can switch between 素描 and 白模)
@@ -193,12 +198,10 @@ export function SceneStorylinePanel({
     {}
   );
 
-  // Per-beat operation status label ('refine' | 'blender')
-  const [beatActionByBeat, setBeatActionByBeat] = useState<
-    Record<string, 'refine' | 'blender'>
-  >({});
+  // Per-beat operation status label ('sketch' | 'refine' | 'clay')
+  const [beatActionByBeat, setBeatActionByBeat] = useState<Record<string, BeatBusyAction>>({});
 
-  // Single-beat Agent CLI sketch refinement input state
+  // Single-beat Agent CLI spatial blueprint refinement + sketch re-render input state
   const [refiningBeatId, setRefiningBeatId] = useState<string | null>(null);
   const [refineInstruction, setRefineInstruction] = useState('');
 
@@ -209,7 +212,7 @@ export function SceneStorylinePanel({
   const [editDialogue, setEditDialogue] = useState('');
   const [savingBeat, setSavingBeat] = useState(false);
 
-  // Lightbox preview for SVG sketches and Blender clay renders
+  // Lightbox preview for Sketches and 3D Clay renders
   const [lightbox, setLightbox] = useState<
     | { kind: 'svg'; svg: string; title: string; caption: string }
     | { kind: 'image'; url: string; title: string; caption: string }
@@ -221,6 +224,30 @@ export function SceneStorylinePanel({
   }, [defaultAgentId, storedJob?.agentId]);
 
   useEffect(() => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    let active = true;
+    void bridge
+      .listWorkstations()
+      .then((list) => {
+        if (!active) return;
+        const enabled = list.filter((w) => w.enabled);
+        setWorkstations(enabled);
+        setSelectedWorkstationId((prev) => {
+          if (prev && enabled.some((w) => w.id === prev)) return prev;
+          return (enabled.find((w) => w.isDefault) ?? enabled[0])?.id ?? '';
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setWorkstations([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  useEffect(() => {
     setEditingBeatId(null);
     setRefiningBeatId(null);
     setRefineInstruction('');
@@ -228,6 +255,11 @@ export function SceneStorylinePanel({
   }, [chapter?.id]);
 
   const storyline: ChapterStorylineDoc | null = chapter?.storyline ?? null;
+
+  const missingSketchBeats = useMemo(() => {
+    if (!storyline) return [];
+    return storyline.beats.filter((b) => !b.sketchPngRelPath);
+  }, [storyline]);
 
   const shotByNumber = useMemo(() => {
     const map = new Map<number, ShotRecord>();
@@ -241,11 +273,27 @@ export function SceneStorylinePanel({
   }, [shots]);
 
   /**
-   * Collects rich story + context for Agent CLI:
+   * Resolves an enabled GPU workstation ID for rendering storyboard sketches & 3D clay models.
+   */
+  const resolveWorkstationId = async (): Promise<string | null> => {
+    if (selectedWorkstationId && workstations.some((w) => w.id === selectedWorkstationId)) {
+      return selectedWorkstationId;
+    }
+    const bridge = window.airDirector;
+    if (!bridge) return null;
+    const enabled = (await bridge.listWorkstations().catch(() => [])).filter((w) => w.enabled);
+    setWorkstations(enabled);
+    const chosen = (enabled.find((w) => w.isDefault) ?? enabled[0])?.id ?? null;
+    if (chosen) setSelectedWorkstationId(chosen);
+    return chosen;
+  };
+
+  /**
+   * Collects rich story + screenplay + spatial context for Agent CLI:
    * - Global Story Bible
    * - Linked script unit full text
    * - Neighboring script units' excerpts (story continuity before & after)
-   * - Neighboring chapters' titles, continuity notes, synopsis & spatial layouts
+   * - Neighboring chapters' titles, continuity notes, synopsis & spatial layouts/furnishings/landscapes
    */
   const gatherStoryContext = async (
     targetChapter: ChapterRecord
@@ -289,7 +337,6 @@ export function SceneStorylinePanel({
             content.expandedText.trim() ||
             content.sourceText.trim();
         }
-        // Pull preceding & following script units for spatial/narrative continuity
         const neighborUnitIndices: Array<{ idx: number; label: string }> = [];
         if (matchedIdx > 0) neighborUnitIndices.push({ idx: matchedIdx - 1, label: '前序章节' });
         if (matchedIdx < scriptIndex.units.length - 1) {
@@ -305,7 +352,9 @@ export function SceneStorylinePanel({
             nContent?.sourceText.trim() ||
             '';
           if (nText) {
-            surroundingParts.push(`[${item.label} · ${nu.code} ${nu.title}]\n${nText.slice(0, 1200)}`);
+            surroundingParts.push(
+              `[${item.label} · ${nu.code} ${nu.title}]\n${nText.slice(0, 1200)}`
+            );
           }
         }
       }
@@ -316,7 +365,9 @@ export function SceneStorylinePanel({
     const pushNeighbor = (rel: 'prev' | 'next', c: ChapterRecord | undefined): void => {
       if (!c) return;
       const layoutHint = c.storyline?.beats
-        .map((b) => b.sceneLayout)
+        .map((b) =>
+          [b.sceneLayout, b.interiorFurnishings, b.exteriorLandscape].filter(Boolean).join(' / ')
+        )
         .filter(Boolean)
         .slice(0, 2)
         .join('；');
@@ -351,6 +402,10 @@ export function SceneStorylinePanel({
     const latestChapter =
       useAppStore.getState().chapters.find((c) => c.id === targetChapterId) ?? chapter;
     const latestDoc = latestChapter?.storyline ?? fallbackDoc;
+    // Guard against stale async completion after storyline was cleared or regenerated
+    if (!latestDoc || !latestDoc.beats.some((b) => b.id === beatId)) {
+      return null;
+    }
 
     const nextDoc: ChapterStorylineDoc = {
       ...latestDoc,
@@ -365,41 +420,175 @@ export function SceneStorylinePanel({
   };
 
   /**
-   * Ensures the beat's sanitized SVG sketch is rasterized and stored in project_assets
-   * (`concept_drafts`) so Blender clay & 4K reference derivations inherit its SHA-256 lineage.
+   * Renders a single beat's high-craft monochrome storyboard sketch PNG via the enabled GPU
+   * workstation using the beat's 6-dimension story-grounded spatial blueprint.
    */
-  const ensureBeatSketchPngAsset = async (
-    beat: ChapterStorylineBeat,
-    currentDoc: ChapterStorylineDoc
-  ): Promise<{ relPath: string; sha256?: string; title: string }> => {
+  const renderBeatSketchImage = async (params: {
+    targetChapterId: string;
+    targetChapterCode: string;
+    targetDisplayCode: string;
+    targetDisplayTitle: string;
+    doc: ChapterStorylineDoc;
+    beat: ChapterStorylineBeat;
+    workstationId: string;
+    silentToast?: boolean;
+  }): Promise<string | null> => {
     const bridge = window.airDirector;
-    if (!bridge || !chapter) {
-      throw new Error('当前无可用项目上下文');
-    }
-    const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
-    if (!safeSvg) {
-      throw new Error(
-        isZh
-          ? '该节拍尚无有效素描线条手稿，请先通过 Agent CLI 绘制手稿。'
-          : 'This beat has no valid sketch SVG yet. Generate or redraw the sketch first.'
-      );
-    }
+    if (!bridge) return null;
+    const {
+      targetChapterId,
+      targetChapterCode,
+      targetDisplayCode,
+      targetDisplayTitle,
+      doc,
+      beat,
+      workstationId,
+      silentToast,
+    } = params;
 
-    const base64Png = await rasterizeSvgToBase64Png(safeSvg, 1920, 1080);
-    const saved = await bridge.saveStorylineSketchPng({
-      base64Png,
-      fileName: `${chapter.code.toLowerCase()}_beat_${String(beat.beatNo).padStart(2, '0')}_sketch.png`,
-      title: `${displayCode} 素描手稿 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
-      tags: ['故事线手稿', '素描线条图', displayCode.toLowerCase()],
-      conceptKey: `${chapter.code}_beat_${beat.beatNo}_sketch`,
-    });
+    const key = `${targetChapterId}::${beat.id}`;
+    if (useAppStore.getState().storylineBeatRendering[key]) return null;
 
-    if (beat.sketchPngRelPath !== saved.relPath) {
-      await persistBeatPatch(chapter.id, currentDoc, beat.id, {
-        sketchPngRelPath: saved.relPath,
+    setStorylineBeatRendering(targetChapterId, beat.id, true);
+    setBeatActionByBeat((prev) => ({ ...prev, [beat.id]: 'sketch' }));
+
+    try {
+      const sketchSpec = buildBeatSketchRenderPrompt({
+        chapterTitle: targetDisplayTitle,
+        storyline: doc,
+        beat,
+      });
+
+      const jobId = `sl-sketch::${targetChapterId}::${beat.id}::${Date.now().toString(36)}`;
+      const res = await bridge.generateAssetImg2Img({
+        jobId,
+        scope: 'project',
+        workstationId,
+        engine: 'tela',
+        category: 'concept_drafts',
+        prompt: sketchSpec.prompt,
+        negativePrompt: sketchSpec.negativePrompt,
+        references: [],
+        aspectRatio: '16:9',
+        upscale4k: false,
+        steps: 6,
+        title: `${targetDisplayCode} 故事素描 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
+        tags: ['故事素描', '场景素描', targetDisplayCode.toLowerCase()],
+        conceptMeta: {
+          conceptRole: 'scene_sketch',
+          conceptKey: `${targetChapterCode}_beat_${beat.beatNo}_sketch`,
+        },
+      });
+
+      await persistBeatPatch(targetChapterId, doc, beat.id, {
+        sketchPngRelPath: res.relPath,
+        sketchSvg: '',
+      });
+
+      if (!silentToast) {
+        useAppStore.getState().setGlobalToast({
+          tone: 'ok',
+          text: isZh
+            ? `已绘制节拍 ${String(beat.beatNo).padStart(2, '0')}「${beat.title}」素描图。`
+            : `Rendered storyboard sketch for beat ${beat.beatNo}.`,
+        });
+      }
+      return res.relPath;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      useAppStore.getState().setStorylineError(targetChapterId, msg);
+      if (!silentToast) {
+        useAppStore.getState().setGlobalToast({
+          tone: 'err',
+          text: isZh
+            ? `节拍 ${String(beat.beatNo).padStart(2, '0')} 素描图绘制失败：${msg}`
+            : `Sketch render failed for beat ${beat.beatNo}: ${msg}`,
+        });
+      }
+      return null;
+    } finally {
+      useAppStore.getState().setStorylineBeatRendering(targetChapterId, beat.id, false);
+      setBeatActionByBeat((prev) => {
+        const next = { ...prev };
+        delete next[beat.id];
+        return next;
       });
     }
-    return { relPath: saved.relPath, sha256: saved.sha256, title: saved.title };
+  };
+
+  /**
+   * Sequentially queues GPU sketch rendering for a list of beats (avoiding DB write races while
+   * keeping each beat's progress visible live on its card).
+   */
+  const renderBeatsSketchQueue = async (params: {
+    targetChapterId: string;
+    targetChapterCode: string;
+    targetDisplayCode: string;
+    targetDisplayTitle: string;
+    doc: ChapterStorylineDoc;
+    beats: ChapterStorylineBeat[];
+    workstationId: string;
+  }): Promise<void> => {
+    let successCount = 0;
+    for (const beat of params.beats) {
+      // Stop if chapter storyline was cleared or replaced while queue was running
+      const latestChapter = useAppStore
+        .getState()
+        .chapters.find((c) => c.id === params.targetChapterId);
+      const latestDoc = latestChapter?.storyline;
+      const latestBeat = latestDoc?.beats.find((b) => b.id === beat.id);
+      if (!latestDoc || !latestBeat) break;
+
+      const relPath = await renderBeatSketchImage({
+        targetChapterId: params.targetChapterId,
+        targetChapterCode: params.targetChapterCode,
+        targetDisplayCode: params.targetDisplayCode,
+        targetDisplayTitle: params.targetDisplayTitle,
+        doc: latestDoc,
+        beat: latestBeat,
+        workstationId: params.workstationId,
+        silentToast: true,
+      });
+      if (relPath) successCount += 1;
+    }
+
+    if (successCount > 0) {
+      useAppStore.getState().setGlobalToast({
+        tone: 'ok',
+        text: isZh
+          ? `已完成「${params.targetDisplayTitle}」${successCount}/${params.beats.length} 拍素描图绘制。`
+          : `Rendered ${successCount}/${params.beats.length} storyboard sketches for "${params.targetDisplayTitle}".`,
+      });
+    }
+  };
+
+  const handleRenderMissingSketches = async (): Promise<void> => {
+    if (!chapter || !storyline || missingSketchBeats.length === 0) return;
+    const wsId = await resolveWorkstationId();
+    if (!wsId) {
+      setErrorText(
+        isZh
+          ? '未找到可用的算力节点，请先在「设置 → 工作站」中启用算力节点。'
+          : 'No enabled GPU workstation found. Enable one in Settings → Workstations.'
+      );
+      return;
+    }
+    setErrorText(null);
+    useAppStore.getState().setGlobalToast({
+      tone: 'ok',
+      text: isZh
+        ? `正在为 ${missingSketchBeats.length} 个节拍队列绘制素描图…`
+        : `Queueing storyboard sketch renders for ${missingSketchBeats.length} beats...`,
+    });
+    void renderBeatsSketchQueue({
+      targetChapterId: chapter.id,
+      targetChapterCode: chapter.code,
+      targetDisplayCode: displayCode,
+      targetDisplayTitle: displayTitle,
+      doc: storyline,
+      beats: missingSketchBeats,
+      workstationId: wsId,
+    });
   };
 
   const handleGenerateStoryline = async (): Promise<void> => {
@@ -407,6 +596,7 @@ export function SceneStorylinePanel({
     if (!bridge || !chapter) return;
 
     const targetChapterId = chapter.id;
+    const targetChapterCode = chapter.code;
     const targetDisplayCode = displayCode;
     const targetDisplayTitle = displayTitle;
     const targetAgentId = selectedAgentId;
@@ -486,8 +676,8 @@ export function SceneStorylinePanel({
           res.error ||
             res.stderr?.trim() ||
             (isZh
-              ? '智能体绘制素描故事手稿失败，请检查「设置 → 智能体设置」中的默认 Agent 配置。'
-              : 'Agent CLI failed to draw storyline sketches. Check Settings → Agents.')
+              ? '智能体生成故事与空间蓝图失败，请检查「设置 → 智能体设置」中的默认 Agent 配置。'
+              : 'Agent CLI failed to generate storyline blueprint. Check Settings → Agents.')
         );
       }
 
@@ -502,18 +692,44 @@ export function SceneStorylinePanel({
         curState.setChapters(curState.chapters.map((c) => (c.id === updated.id ? updated : c)));
       }
       setActiveVisualTabByBeat({});
-      useAppStore.getState().setGlobalToast({
-        tone: 'ok',
-        text: isZh
-          ? `已通过 ${targetAgentId} 绘制「${targetDisplayTitle}」素描故事手稿（共 ${parsedDoc.beats.length} 拍）。`
-          : `Drew ${parsedDoc.beats.length} storyline line-art sketches for "${targetDisplayTitle}" via ${targetAgentId}.`,
-      });
+
+      // Clear Agent CLI storyline job immediately, then auto-queue GPU sketch renders for all beats
+      const curState = useAppStore.getState();
+      if (curState.storylineJobs[targetChapterId]?.runId === runId) {
+        curState.setStorylineJob(targetChapterId, null);
+      }
+
+      const wsId = await resolveWorkstationId();
+      if (wsId) {
+        useAppStore.getState().setGlobalToast({
+          tone: 'ok',
+          text: isZh
+            ? `已通过 ${targetAgentId} 完成「${targetDisplayTitle}」空间蓝图（共 ${parsedDoc.beats.length} 拍），正在自动绘制各拍素描图…`
+            : `Generated ${parsedDoc.beats.length} beat blueprints via ${targetAgentId}. Auto-rendering storyboard sketches...`,
+        });
+        void renderBeatsSketchQueue({
+          targetChapterId,
+          targetChapterCode,
+          targetDisplayCode,
+          targetDisplayTitle,
+          doc: parsedDoc,
+          beats: parsedDoc.beats,
+          workstationId: wsId,
+        });
+      } else {
+        useAppStore.getState().setGlobalToast({
+          tone: 'ok',
+          text: isZh
+            ? `已完成「${targetDisplayTitle}」故事与空间蓝图（共 ${parsedDoc.beats.length} 拍）。启用算力节点后可一键绘制素描图。`
+            : `Generated ${parsedDoc.beats.length} beat blueprints. Enable a workstation in Settings to render sketches.`,
+        });
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       useAppStore.getState().setStorylineError(targetChapterId, msg);
       useAppStore.getState().setGlobalToast({
         tone: 'err',
-        text: isZh ? `素描故事手稿绘制失败：${msg}` : `Sketch storyline generation failed: ${msg}`,
+        text: isZh ? `故事与素描蓝图生成失败：${msg}` : `Storyline blueprint generation failed: ${msg}`,
       });
     } finally {
       const curState = useAppStore.getState();
@@ -524,7 +740,35 @@ export function SceneStorylinePanel({
   };
 
   /**
-   * Single-beat Agent CLI sketch redraw & perspective/layout refinement.
+   * Direct 1-click re-render of a single beat's storyboard sketch PNG from its current 6-dimension blueprint.
+   */
+  const handleDirectRenderBeatSketch = async (beat: ChapterStorylineBeat): Promise<void> => {
+    if (!chapter || !storyline) return;
+    const wsId = await resolveWorkstationId();
+    if (!wsId) {
+      setErrorText(
+        isZh
+          ? '未找到可用的算力节点，请先在「设置 → 工作站」中启用算力节点。'
+          : 'No enabled GPU workstation found. Enable one in Settings → Workstations.'
+      );
+      return;
+    }
+    setStorylineError(chapter.id, null);
+    setActiveVisualTabByBeat((prev) => ({ ...prev, [beat.id]: 'sketch' }));
+    await renderBeatSketchImage({
+      targetChapterId: chapter.id,
+      targetChapterCode: chapter.code,
+      targetDisplayCode: displayCode,
+      targetDisplayTitle: displayTitle,
+      doc: storyline,
+      beat,
+      workstationId: wsId,
+    });
+  };
+
+  /**
+   * Single-beat Agent CLI spatial blueprint refinement (layout, interior furnishings, exterior
+   * landscape, character blocking, perspective, viewpoint) followed by automatic sketch re-render.
    */
   const handleRefineBeatSketch = async (
     beat: ChapterStorylineBeat,
@@ -535,17 +779,25 @@ export function SceneStorylinePanel({
     const key = `${chapter.id}::${beat.id}`;
     if (useAppStore.getState().storylineBeatRendering[key]) return;
 
-    setStorylineError(chapter.id, null);
-    setStorylineBeatRendering(chapter.id, beat.id, true);
+    const targetChapterId = chapter.id;
+    const targetChapterCode = chapter.code;
+    const targetDisplayCode = displayCode;
+    const targetDisplayTitle = displayTitle;
+
+    setStorylineError(targetChapterId, null);
+    setStorylineBeatRendering(targetChapterId, beat.id, true);
     setBeatActionByBeat((prev) => ({ ...prev, [beat.id]: 'refine' }));
+
+    let refinedDoc: ChapterStorylineDoc | null = null;
+    let refinedBeat: ChapterStorylineBeat | null = null;
 
     try {
       const ctx = await gatherStoryContext(chapter);
       const prompt = buildStorylineBeatRefinePrompt({
         projectTitle,
         preset,
-        chapterCode: displayCode,
-        chapterTitle: displayTitle,
+        chapterCode: targetDisplayCode,
+        chapterTitle: targetDisplayTitle,
         storyline,
         beatIndex,
         bibleExcerpt: ctx.bibleExcerpt,
@@ -558,7 +810,7 @@ export function SceneStorylinePanel({
         },
       });
 
-      const runId = `sl-refine::${chapter.id}::${beat.id}::${Date.now().toString(36)}`;
+      const runId = `sl-refine::${targetChapterId}::${beat.id}::${Date.now().toString(36)}`;
       const res = await bridge.runAgentCliTask({
         runId,
         agentId: selectedAgentId,
@@ -570,185 +822,184 @@ export function SceneStorylinePanel({
         throw new Error(
           res.error ||
             res.stderr?.trim() ||
-            (isZh ? '单拍手稿重绘失败' : 'Single-beat sketch refinement failed')
+            (isZh ? '单拍空间蓝图精修失败' : 'Single-beat spatial refinement failed')
         );
       }
 
       const patch = parseStorylineBeatRefineOutput(res.stdout);
-      await persistBeatPatch(chapter.id, storyline, beat.id, {
+      const updatedDoc = await persistBeatPatch(targetChapterId, storyline, beat.id, {
         ...(patch.sceneLayout ? { sceneLayout: patch.sceneLayout } : {}),
+        ...(patch.interiorFurnishings ? { interiorFurnishings: patch.interiorFurnishings } : {}),
+        ...(patch.exteriorLandscape ? { exteriorLandscape: patch.exteriorLandscape } : {}),
         ...(patch.characterBlocking ? { characterBlocking: patch.characterBlocking } : {}),
         ...(patch.perspectiveSpec ? { perspectiveSpec: patch.perspectiveSpec } : {}),
         ...(patch.cameraViewpoint ? { cameraViewpoint: patch.cameraViewpoint } : {}),
         ...(patch.visualDirection ? { visualDirection: patch.visualDirection } : {}),
         ...(patch.illustrationPrompt ? { illustrationPrompt: patch.illustrationPrompt } : {}),
         ...(patch.imageCaption ? { imageCaption: patch.imageCaption } : {}),
-        sketchSvg: patch.sketchSvg,
-        // Sketch changed, invalidate cached raster PNG so future clay/4K uses the new sketch
-        sketchPngRelPath: null,
+        ...(patch.sketchSvg ? { sketchSvg: patch.sketchSvg } : {}),
       });
+
+      refinedDoc = updatedDoc;
+      refinedBeat = updatedDoc?.beats.find((b) => b.id === beat.id) ?? null;
 
       setActiveVisualTabByBeat((prev) => ({ ...prev, [beat.id]: 'sketch' }));
       setRefiningBeatId(null);
       setRefineInstruction('');
-      useAppStore.getState().setGlobalToast({
-        tone: 'ok',
-        text: isZh
-          ? `已重绘节拍 ${String(beat.beatNo).padStart(2, '0')}「${beat.title}」的素描线条手稿与空间透视。`
-          : `Redrew sketch & perspective for beat ${beat.beatNo}.`,
-      });
     } catch (err) {
       useAppStore
         .getState()
-        .setStorylineError(chapter.id, err instanceof Error ? err.message : String(err));
+        .setStorylineError(targetChapterId, err instanceof Error ? err.message : String(err));
+      return;
     } finally {
-      useAppStore.getState().setStorylineBeatRendering(chapter.id, beat.id, false);
+      useAppStore.getState().setStorylineBeatRendering(targetChapterId, beat.id, false);
       setBeatActionByBeat((prev) => {
         const next = { ...prev };
         delete next[beat.id];
         return next;
       });
     }
+
+    // Automatically re-render the beat's storyboard sketch using the newly refined blueprint
+    if (refinedDoc && refinedBeat) {
+      const wsId = await resolveWorkstationId();
+      if (wsId) {
+        useAppStore.getState().setGlobalToast({
+          tone: 'ok',
+          text: isZh
+            ? `已更新节拍 ${String(beat.beatNo).padStart(2, '0')} 空间蓝图，正在重绘素描图…`
+            : `Updated beat ${beat.beatNo} spatial blueprint. Re-rendering sketch...`,
+        });
+        await renderBeatSketchImage({
+          targetChapterId,
+          targetChapterCode,
+          targetDisplayCode,
+          targetDisplayTitle,
+          doc: refinedDoc,
+          beat: refinedBeat,
+          workstationId: wsId,
+        });
+      } else {
+        useAppStore.getState().setGlobalToast({
+          tone: 'ok',
+          text: isZh
+            ? `已更新节拍 ${String(beat.beatNo).padStart(2, '0')} 的空间蓝图（启用算力节点后可重绘素描图）。`
+            : `Updated spatial blueprint for beat ${beat.beatNo}.`,
+        });
+      }
+    }
   };
 
   /**
-   * Generates a Blender 3D white-box clay blocking package from the beat's sketch:
-   * 1. Rasterizes & saves the sketch PNG to `concept_drafts` (SHA-256 lineage).
-   * 2. Agent CLI generates a runnable Blender `bpy` Python white-box script matching layout,
-   *    character blocking, perspective, and camera viewpoint.
-   * 3. Saves `.py` to `camera_designs` and runs local Blender if installed (`.blend` + clay PNG).
-   * 4. If local Blender is not installed and a ComfyUI workstation is enabled, also renders a
-   *    3D Blender-style matte-grey clay preview image anchored on the sketch PNG.
+   * Manually generates a cinema-grade 3D matte-grey clay white-model render for a beat via
+   * img2img anchored on the beat's storyboard sketch (图1) + full 6-dimension spatial blueprint.
    */
-  const handleGenerateBlenderClay = async (beat: ChapterStorylineBeat): Promise<void> => {
+  const handleGenerateBeatClay = async (beat: ChapterStorylineBeat): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !chapter || !storyline) return;
-    const key = `${chapter.id}::${beat.id}`;
+    const targetChapterId = chapter.id;
+    const targetChapterCode = chapter.code;
+    const targetDisplayCode = displayCode;
+    const targetDisplayTitle = displayTitle;
+
+    const key = `${targetChapterId}::${beat.id}`;
     if (useAppStore.getState().storylineBeatRendering[key]) return;
 
-    setStorylineError(chapter.id, null);
-    setStorylineBeatRendering(chapter.id, beat.id, true);
-    setBeatActionByBeat((prev) => ({ ...prev, [beat.id]: 'blender' }));
+    const wsId = await resolveWorkstationId();
+    if (!wsId) {
+      setErrorText(
+        isZh
+          ? '未找到可用的算力节点，请先在「设置 → 工作站」中启用算力节点后再生成 3D 白模。'
+          : 'No enabled GPU workstation found. Enable one in Settings → Workstations to generate 3D clay.'
+      );
+      return;
+    }
+
+    setStorylineError(targetChapterId, null);
+    setStorylineBeatRendering(targetChapterId, beat.id, true);
+    setBeatActionByBeat((prev) => ({ ...prev, [beat.id]: 'clay' }));
 
     try {
-      // 1. Persist sketch PNG source asset
-      const sketchAsset = await ensureBeatSketchPngAsset(beat, storyline);
-      const ctx = await gatherStoryContext(chapter);
+      // Ensure we have a sketch PNG anchor (use existing GPU sketch PNG; fallback-rasterize legacy SVG if needed)
+      let sketchRelPath = beat.sketchPngRelPath ?? null;
+      let sketchSha256: string | undefined;
+      const sketchTitle = `${targetDisplayCode} 故事素描 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`;
 
-      // 2. Agent CLI generates runnable Blender Python white-box script
-      const bpyPrompt = buildBeatBlenderClayScriptPrompt({
-        projectTitle,
-        preset,
-        chapterCode: displayCode,
-        chapterTitle: displayTitle,
+      if (!sketchRelPath) {
+        const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
+        if (!safeSvg) {
+          throw new Error(
+            isZh
+              ? '请先为本节拍绘制素描图，再基于素描图生成 3D 黏土白模。'
+              : 'Generate the beat sketch first before deriving a 3D clay white-model.'
+          );
+        }
+        const base64Png = await rasterizeSvgToBase64Png(safeSvg, 1920, 1080);
+        const saved = await bridge.saveStorylineSketchPng({
+          base64Png,
+          fileName: `${targetChapterCode.toLowerCase()}_beat_${String(beat.beatNo).padStart(2, '0')}_sketch.png`,
+          title: sketchTitle,
+          tags: ['故事素描', '场景素描', targetDisplayCode.toLowerCase()],
+          conceptKey: `${targetChapterCode}_beat_${beat.beatNo}_sketch`,
+        });
+        sketchRelPath = saved.relPath;
+        sketchSha256 = saved.sha256;
+        await persistBeatPatch(targetChapterId, storyline, beat.id, {
+          sketchPngRelPath: saved.relPath,
+        });
+      }
+
+      const claySpec = buildBeatClayRenderPrompt({
+        chapterTitle: targetDisplayTitle,
         storyline,
         beat,
-        bibleExcerpt: ctx.bibleExcerpt,
-        scriptExcerpt: ctx.scriptExcerpt,
-        options: {
-          promptSettings,
-          videoType: preset,
-          agentId: selectedAgentId,
+      });
+
+      const jobId = `sl-clay::${targetChapterId}::${beat.id}::${Date.now().toString(36)}`;
+      const clayResult = await bridge.generateAssetImg2Img({
+        jobId,
+        scope: 'project',
+        workstationId: wsId,
+        engine: 'tela',
+        category: 'concept_drafts',
+        prompt: claySpec.prompt,
+        negativePrompt: claySpec.negativePrompt,
+        references: [{ kind: 'project', relPath: sketchRelPath }],
+        aspectRatio: '16:9',
+        upscale4k: false,
+        steps: 6,
+        title: `${targetDisplayCode} 3D白模 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
+        tags: ['故事白模', '3D白模', '白模预览', targetDisplayCode.toLowerCase()],
+        conceptMeta: {
+          conceptRole: 'scene_sketch',
+          conceptKey: `${targetChapterCode}_beat_${beat.beatNo}_clay`,
+          ...(sketchSha256 ? { derivedFromSha256: sketchSha256 } : {}),
+          derivedFromTitle: sketchTitle,
+          derivedFromRole: 'scene_sketch',
         },
       });
 
-      const runId = `sl-bpy::${chapter.id}::${beat.id}::${Date.now().toString(36)}`;
-      const res = await bridge.runAgentCliTask({
-        runId,
-        agentId: selectedAgentId,
-        prompt: bpyPrompt,
-        timeoutSec: 150,
-      });
-      if (res.cancelled) return;
-      if (!res.ok) {
-        throw new Error(
-          res.error ||
-            res.stderr?.trim() ||
-            (isZh ? '生成 Blender 白模脚本失败' : 'Failed to generate Blender clay script')
-        );
-      }
-
-      const pythonCode = extractBlenderPythonScript(res.stdout);
-      const savedBlender = await bridge.saveStorylineBlenderScript({
-        pythonCode,
-        fileName: `${chapter.code.toLowerCase()}_beat_${String(beat.beatNo).padStart(2, '0')}_clay.py`,
-        title: `${displayCode} 节拍 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
-        tags: ['故事线白模', displayCode.toLowerCase()],
-        derivedFromSha256: sketchAsset.sha256,
-        derivedFromTitle: sketchAsset.title,
-        runLocalBlender: true,
+      await persistBeatPatch(targetChapterId, storyline, beat.id, {
+        sketchPngRelPath: sketchRelPath,
+        blenderClayRelPath: clayResult.relPath,
       });
 
-      let clayImageRelPath = savedBlender.clayImageAsset?.relPath ?? null;
-      let clayRenderNote = '';
-
-      // 3. Fallback clay preview via ComfyUI (anchored on sketch PNG) when local Blender isn't installed
-      if (!clayImageRelPath) {
-        const workstations = (await bridge.listWorkstations().catch(() => [])).filter(
-          (w) => w.enabled
-        );
-        const targetWs = workstations.find((w) => w.isDefault) ?? workstations[0];
-        if (targetWs) {
-          const claySpec = buildBeatClayRenderPrompt({
-            chapterTitle: displayTitle,
-            storyline,
-            beat,
-          });
-          const jobId = `sl-clay::${chapter.id}::${beat.id}::${Date.now().toString(36)}`;
-          const clayResult = await bridge.generateAssetImg2Img({
-            jobId,
-            scope: 'project',
-            workstationId: targetWs.id,
-            category: 'concept_drafts',
-            prompt: claySpec.prompt,
-            negativePrompt: claySpec.negativePrompt,
-            references: [{ kind: 'project', relPath: sketchAsset.relPath }],
-            aspectRatio: '16:9',
-            upscale4k: true,
-            title: `${displayCode} Blender 白模预览 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
-            tags: ['blender白模', '白模预览', displayCode.toLowerCase()],
-            conceptMeta: {
-              conceptRole: 'scene_sketch',
-              conceptKey: `${chapter.code}_beat_${beat.beatNo}_clay`,
-              derivedFromSha256: sketchAsset.sha256,
-              derivedFromTitle: sketchAsset.title,
-              derivedFromRole: 'scene_sketch',
-            },
-          });
-          clayImageRelPath = clayResult.relPath;
-          clayRenderNote = isZh
-            ? '（本机未检测到 Blender，已同步保存可运行 .py 白模脚本并基于手稿渲染 3D 白模预览图）'
-            : ' (Local Blender not found; saved runnable .py script and rendered 3D clay preview from sketch)';
-        } else {
-          clayRenderNote = isZh
-            ? '（本机未检测到 Blender 且无启用算力节点，已保存可直接在 Blender 中运行的 .py 白模脚本）'
-            : ' (Saved runnable Blender .py white-box script; install Blender or enable a workstation to render preview)';
-        }
-      }
-
-      await persistBeatPatch(chapter.id, storyline, beat.id, {
-        sketchPngRelPath: sketchAsset.relPath,
-        blenderScriptRelPath: savedBlender.scriptAsset.relPath,
-        blenderBlendRelPath: savedBlender.blendAsset?.relPath ?? null,
-        blenderClayRelPath: clayImageRelPath,
-      });
-
-      if (clayImageRelPath) {
-        setActiveVisualTabByBeat((prev) => ({ ...prev, [beat.id]: 'clay' }));
-      }
-
+      setActiveVisualTabByBeat((prev) => ({ ...prev, [beat.id]: 'clay' }));
       useAppStore.getState().setGlobalToast({
         tone: 'ok',
         text: isZh
-          ? `已生成节拍 ${String(beat.beatNo).padStart(2, '0')} 的 Blender 白模${savedBlender.blendAsset ? '（含 .py / .blend 与渲染图）' : clayRenderNote}。`
-          : `Generated Blender clay white-box for beat ${beat.beatNo}${clayRenderNote}.`,
+          ? `已基于素描图生成节拍 ${String(beat.beatNo).padStart(2, '0')}「${beat.title}」的 3D 黏土白模。`
+          : `Generated 3D clay white-model for beat ${beat.beatNo}.`,
       });
     } catch (err) {
-      useAppStore
-        .getState()
-        .setStorylineError(chapter.id, err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      useAppStore.getState().setStorylineError(targetChapterId, msg);
+      useAppStore.getState().setGlobalToast({
+        tone: 'err',
+        text: isZh ? `3D 白模生成失败：${msg}` : `3D clay generation failed: ${msg}`,
+      });
     } finally {
-      useAppStore.getState().setStorylineBeatRendering(chapter.id, beat.id, false);
+      useAppStore.getState().setStorylineBeatRendering(targetChapterId, beat.id, false);
       setBeatActionByBeat((prev) => {
         const next = { ...prev };
         delete next[beat.id];
@@ -806,8 +1057,8 @@ export function SceneStorylinePanel({
         <BookOpen className="mb-3 h-8 w-8 text-slate-600" />
         <p>
           {isZh
-            ? '请先在左侧选择或创建一个场景，再通过 Agent CLI 绘制当前场景的素描故事手稿。'
-            : 'Select or create a scene on the left to draw its storyline sketches via Agent CLI.'}
+            ? '请先在左侧选择或创建一个场景，再结合故事与剧本生成空间蓝图、素描图与 3D 白模。'
+            : 'Select or create a scene on the left to generate story-grounded sketches and 3D clay models.'}
         </p>
       </div>
     );
@@ -838,14 +1089,28 @@ export function SceneStorylinePanel({
               triggerClassName="w-full justify-between rounded-md border border-white/10 bg-[#12161f] px-2.5 py-1 text-[11px] text-slate-200 hover:border-blue-500/45"
             />
           </div>
+          {workstations.length > 0 && (
+            <div className="w-36 shrink-0">
+              <SelectMenu
+                value={selectedWorkstationId}
+                onChange={setSelectedWorkstationId}
+                options={workstations.map((w) => ({
+                  value: w.id,
+                  label: w.name,
+                }))}
+                ariaLabel={isZh ? '选择绘图算力节点' : 'Select GPU workstation'}
+                triggerClassName="w-full justify-between rounded-md border border-white/10 bg-[#12161f] px-2.5 py-1 text-[11px] text-slate-200 hover:border-blue-500/45"
+              />
+            </div>
+          )}
           <input
             type="text"
             value={directorNote}
             onChange={(e) => setDirectorNote(e.target.value)}
             placeholder={
               isZh
-                ? '可选：补充空间布局、人物站位、透视或视角要求（如：两点透视低机位、紧凑悬疑）…'
-                : 'Optional: scene layout, blocking, perspective or camera angle notes...'
+                ? '可选：补充布局、视角、人物位置、室内陈设、外部景观或透视要求…'
+                : 'Optional: layout, viewpoint, blocking, furnishings, exterior landscape, perspective notes...'
             }
             className="min-w-[200px] flex-1 rounded-md border border-white/10 bg-[#11151e] px-2.5 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 outline-none focus:border-blue-500/50"
           />
@@ -853,6 +1118,21 @@ export function SceneStorylinePanel({
 
         {(storyline || generating) && (
           <div className="flex shrink-0 items-center gap-2">
+            {storyline && !generating && missingSketchBeats.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleRenderMissingSketches()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/15 px-2.5 py-1 text-[11px] font-medium text-blue-200 transition hover:bg-blue-500/25"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>
+                  {isZh
+                    ? `补绘素描 (${missingSketchBeats.length})`
+                    : `Render Missing (${missingSketchBeats.length})`}
+                </span>
+              </button>
+            )}
+
             {storyline && !generating && (
               <button
                 type="button"
@@ -876,12 +1156,12 @@ export function SceneStorylinePanel({
               {generating ? (
                 <>
                   <Square className="h-3 w-3 fill-current" />
-                  <span>{isZh ? '停止绘制' : 'Stop'}</span>
+                  <span>{isZh ? '停止生成' : 'Stop'}</span>
                 </>
               ) : (
                 <>
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>{isZh ? '重新绘制素描手稿' : 'Redraw Story Sketches'}</span>
+                  <span>{isZh ? '重新生成故事与素描' : 'Regenerate Story & Sketches'}</span>
                 </>
               )}
             </button>
@@ -913,13 +1193,13 @@ export function SceneStorylinePanel({
             <div className="space-y-0.5">
               <div className="font-medium">
                 {isZh
-                  ? `正在通过 ${selectedAgentId} 绘制「${displayCode} · ${displayTitle}」素描线条手稿…`
-                  : `Drawing line-art storyline sketches for "${displayTitle}" via ${selectedAgentId}...`}
+                  ? `正在通过 ${selectedAgentId} 解析「${displayCode} · ${displayTitle}」故事与空间蓝图…`
+                  : `Analyzing story & spatial blueprint for "${displayTitle}" via ${selectedAgentId}...`}
               </div>
               <div className="text-[11px] text-blue-300/80">
                 {isZh
-                  ? '基于故事正文、故事圣经与前后场景上下文推演场景外观布局、人物站位、透视关系与视角，默认绘制 16:9 素描线条图，可按需手动生成 Blender 白模，供「布景」阶段绘制参考场景或首尾帧使用。'
-                  : 'Deriving scene layout, character blocking, perspective, and camera angles into 16:9 line-art sketches (with optional Blender clay) to feed downstream Staging.'}
+                  ? '深度研读故事正文、剧本与前后场景上下文，合理规划空间布局、视角机位、人物位置、室内陈设、外部景观与透视关系，完成后将自动队列绘制各拍专业手绘素描图。'
+                  : 'Deriving layout, viewpoint, blocking, interior furnishings, exterior landscape, and perspective from story context, then auto-rendering storyboard sketches.'}
               </div>
             </div>
           </div>
@@ -935,13 +1215,13 @@ export function SceneStorylinePanel({
             </span>
             <h3 className="text-sm font-semibold text-slate-100">
               {isZh
-                ? `为「${displayCode} · ${displayTitle}」绘制素描故事手稿`
-                : `Draw Line-Art Story Sketches for "${displayTitle}"`}
+                ? `为「${displayCode} · ${displayTitle}」生成故事空间蓝图与素描图`
+                : `Generate Story Blueprint & Sketches for "${displayTitle}"`}
             </h3>
             <p className="mt-2 max-w-lg text-xs leading-relaxed text-slate-400">
               {isZh
-                ? `调用 Agent CLI 结合当前剧情${chapter.sourceUnitTitle ? `（关联《${chapter.sourceUnitTitle}》）` : ''}与前后场景上下文，缺省生成 16:9 素描线条手稿——重点推演场景外观布局、人物站位、透视关系与视角；每个分镜节拍均可按需手动生成 Blender 白模，供「布景」模块绘制参考场景或首尾帧。`
-                : `Use Agent CLI with full story and surrounding scene context to draw 16:9 line-art sketches focused on scene geometry, character blocking, perspective, and viewpoint—then optionally generate Blender clay models to feed into Staging.`}
+                ? `由 Agent CLI 深度理解当前剧情${chapter.sourceUnitTitle ? `（关联《${chapter.sourceUnitTitle}》）` : ''}与前后场景上下文，合理安排场景布局、视角机位、人物位置、室内陈设、外部景观与透视关系，自动绘制 16:9 专业手绘素描图，并可按拍手动派生高精度 3D 黏土白模，直接服务下游「布景」阶段。`
+                : `Uses Agent CLI to understand full story and screenplay context—planning layout, viewpoint, character blocking, interior furnishings, exterior landscape, and perspective—then renders 16:9 storyboard sketches and optional 3D clay white-models for Staging.`}
             </p>
             <button
               type="button"
@@ -950,7 +1230,7 @@ export function SceneStorylinePanel({
               className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50"
             >
               <PenTool className="h-4 w-4" />
-              <span>{isZh ? '一键绘制素描故事手稿' : 'Draw Line-Art Story Sketches'}</span>
+              <span>{isZh ? '一键生成故事与素描图' : 'Generate Story & Sketches'}</span>
             </button>
           </div>
         ) : (
@@ -968,8 +1248,8 @@ export function SceneStorylinePanel({
                     </span>
                     <span className="rounded bg-white/6 px-2 py-0.5 text-[10px] text-slate-300">
                       {isZh
-                        ? `${storyline.beats.length} 拍素描手稿 · ${shots.length} 个镜头`
-                        : `${storyline.beats.length} sketch beats · ${shots.length} shots`}
+                        ? `${storyline.beats.length} 拍分镜故事 · ${shots.length} 个镜头`
+                        : `${storyline.beats.length} story beats · ${shots.length} shots`}
                     </span>
                     {storyline.generatedByAgent && (
                       <span className="inline-flex items-center gap-1 rounded bg-white/6 px-2 py-0.5 text-[10px] text-slate-400">
@@ -1020,12 +1300,15 @@ export function SceneStorylinePanel({
               )}
             </article>
 
-            {/* Illustrated Line-Art Sketch Beats */}
+            {/* Story Beats with GPU Sketch + Sketch-Anchored 3D Clay + 6D Spatial Blueprint */}
             <div className="space-y-5">
               {storyline.beats.map((beat, idx) => {
                 const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
+                const sketchThumbUrl = buildMediaUrl(beat.sketchPngRelPath, 'local', projectId);
+                const sketchFullUrl = buildFullMediaUrl(beat.sketchPngRelPath, 'local', projectId);
                 const clayThumbUrl = buildMediaUrl(beat.blenderClayRelPath, 'local', projectId);
                 const clayFullUrl = buildFullMediaUrl(beat.blenderClayRelPath, 'local', projectId);
+                const hasAnySketch = Boolean(sketchThumbUrl || safeSvg);
 
                 const effectiveTab: BeatVisualTab = activeVisualTabByBeat[beat.id] ?? 'sketch';
 
@@ -1035,8 +1318,8 @@ export function SceneStorylinePanel({
                     (t) =>
                       (t.kind === 'asset_image' || t.kind === 'agent_cli') &&
                       (t.status === 'queued' || t.status === 'running') &&
-                      (t.taskId.startsWith(`sl-clay::${chapterId}::${beat.id}::`) ||
-                        t.taskId.startsWith(`sl-bpy::${chapterId}::${beat.id}::`) ||
+                      (t.taskId.startsWith(`sl-sketch::${chapterId}::${beat.id}::`) ||
+                        t.taskId.startsWith(`sl-clay::${chapterId}::${beat.id}::`) ||
                         t.taskId.startsWith(`sl-refine::${chapterId}::${beat.id}::`))
                   );
                 const busyAction = beatActionByBeat[beat.id];
@@ -1044,6 +1327,8 @@ export function SceneStorylinePanel({
                 const isRefining = refiningBeatId === beat.id;
                 const hasSpatialSpecs = Boolean(
                   beat.sceneLayout ||
+                    beat.interiorFurnishings ||
+                    beat.exteriorLandscape ||
                     beat.characterBlocking ||
                     beat.perspectiveSpec ||
                     beat.cameraViewpoint
@@ -1059,17 +1344,18 @@ export function SceneStorylinePanel({
                     }}
                   >
                     <div className="grid grid-cols-1 lg:grid-cols-12">
-                      {/* Visual Column (16:9 Line-Art Sketch + Blender Clay + 4K Reference) */}
+                      {/* Visual Column (16:9 Storyboard Sketch & Sketch-Anchored 3D Clay) */}
                       <div className="relative flex flex-col justify-between border-b border-white/8 bg-[#0b0f17] lg:col-span-5 lg:border-b-0 lg:border-r">
-                        <div className="relative aspect-video w-full overflow-hidden bg-[#f8f6f0]">
-                          {effectiveTab === 'sketch' && safeSvg ? (
+                        <div className="relative aspect-video w-full overflow-hidden bg-[#111622]">
+                          {effectiveTab === 'sketch' && sketchThumbUrl ? (
                             <button
                               type="button"
                               onClick={() =>
+                                sketchFullUrl &&
                                 setLightbox({
-                                  kind: 'svg',
-                                  svg: safeSvg,
-                                  title: `${String(beat.beatNo).padStart(2, '0')} · ${beat.title}（素描手稿）`,
+                                  kind: 'image',
+                                  url: sketchFullUrl,
+                                  title: `${String(beat.beatNo).padStart(2, '0')} · ${beat.title}（故事素描）`,
                                   caption:
                                     beat.imageCaption ||
                                     beat.perspectiveSpec ||
@@ -1078,7 +1364,35 @@ export function SceneStorylinePanel({
                                 })
                               }
                               className="group relative block h-full w-full overflow-hidden bg-[#f8f6f0] text-left"
-                              title={isZh ? '点击放大检视素描手稿与透视线条' : 'Click to zoom sketch'}
+                              title={isZh ? '点击放大检视素描图细节与透视关系' : 'Click to inspect sketch'}
+                            >
+                              <img
+                                src={sketchThumbUrl}
+                                alt={`${beat.title} sketch`}
+                                loading="lazy"
+                                className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                              />
+                              <span className="pointer-events-none absolute bottom-2 right-2 flex h-6 w-6 items-center justify-center rounded-md bg-slate-900/65 text-white opacity-0 transition group-hover:opacity-100">
+                                <Maximize2 className="h-3.5 w-3.5" />
+                              </span>
+                            </button>
+                          ) : effectiveTab === 'sketch' && safeSvg ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightbox({
+                                  kind: 'svg',
+                                  svg: safeSvg,
+                                  title: `${String(beat.beatNo).padStart(2, '0')} · ${beat.title}（旧版矢量线稿）`,
+                                  caption:
+                                    beat.imageCaption ||
+                                    beat.perspectiveSpec ||
+                                    beat.cameraViewpoint ||
+                                    beat.visualDirection,
+                                })
+                              }
+                              className="group relative block h-full w-full overflow-hidden bg-[#f8f6f0] text-left"
+                              title={isZh ? '旧版矢量线稿，可点击下方「重绘素描」升级为手绘素描图' : 'Legacy vector sketch; click Redraw Sketch to upgrade'}
                             >
                               <div
                                 className="h-full w-full [&>svg]:h-full [&>svg]:w-full [&>svg]:block"
@@ -1096,50 +1410,89 @@ export function SceneStorylinePanel({
                                 setLightbox({
                                   kind: 'image',
                                   url: clayFullUrl,
-                                  title: `${String(beat.beatNo).padStart(2, '0')} · ${beat.title}（Blender 白模）`,
-                                  caption: beat.sceneLayout || beat.perspectiveSpec || beat.visualDirection,
+                                  title: `${String(beat.beatNo).padStart(2, '0')} · ${beat.title}（3D 黏土白模）`,
+                                  caption:
+                                    beat.sceneLayout ||
+                                    beat.perspectiveSpec ||
+                                    beat.visualDirection,
                                 })
                               }
                               className="group relative block h-full w-full overflow-hidden bg-[#141820]"
                             >
                               <img
                                 src={clayThumbUrl}
-                                alt={`${beat.title} Blender clay`}
+                                alt={`${beat.title} 3D clay`}
                                 loading="lazy"
                                 className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                               />
+                              <span className="pointer-events-none absolute bottom-2 right-2 flex h-6 w-6 items-center justify-center rounded-md bg-slate-900/65 text-white opacity-0 transition group-hover:opacity-100">
+                                <Maximize2 className="h-3.5 w-3.5" />
+                              </span>
                             </button>
                           ) : effectiveTab === 'clay' ? (
                             <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#111622] p-4 text-center text-slate-400">
                               <Box className="h-6 w-6 text-amber-400/75" />
                               <span className="max-w-[260px] text-[10px] leading-relaxed">
-                                {isZh
-                                  ? '本拍尚未生成 Blender 白模预览，点击下方按钮立即生成'
-                                  : 'No Blender 3D clay yet for this beat.'}
+                                {hasAnySketch
+                                  ? isZh
+                                    ? '本拍尚未生成 3D 白模，点击下方按钮基于当前素描图一键派生'
+                                    : 'No 3D clay yet for this beat. Generate from the current sketch.'
+                                  : isZh
+                                    ? '请先绘制本拍素描图，再基于素描图派生 3D 白模'
+                                    : 'Render the storyboard sketch first before generating 3D clay.'}
                               </span>
-                              {safeSvg && (
+                              {hasAnySketch && (
                                 <button
                                   type="button"
                                   disabled={isBusy || generating}
-                                  onClick={() => void handleGenerateBlenderClay(beat)}
+                                  onClick={() => void handleGenerateBeatClay(beat)}
                                   className="inline-flex items-center gap-1 rounded-md border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-[10px] font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
                                 >
-                                  {isBusy && busyAction === 'blender' ? (
+                                  {isBusy && busyAction === 'clay' ? (
                                     <Loader2 className="h-3 w-3 animate-spin" />
                                   ) : (
                                     <Box className="h-3 w-3" />
                                   )}
-                                  <span>{isZh ? '手动生成白模' : 'Generate 3D Clay'}</span>
+                                  <span>{isZh ? '生成 3D 白模' : 'Generate 3D Clay'}</span>
                                 </button>
                               )}
                             </div>
                           ) : (
                             <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#111622] p-4 text-center text-slate-400">
-                              <PenTool className="h-6 w-6 text-slate-500" />
+                              <PenTool className="h-6 w-6 text-blue-400/75" />
                               <span className="max-w-[260px] text-[10px] leading-relaxed">
                                 {isZh
-                                  ? '暂无素描线条手稿，点击下方「重绘手稿」由 Agent CLI 绘制'
-                                  : 'No line-art sketch yet. Click Redraw Sketch to generate via Agent CLI.'}
+                                  ? '空间蓝图已就绪，点击下方按钮绘制专业手绘素描图'
+                                  : 'Spatial blueprint is ready. Click below to render the storyboard sketch.'}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy || generating}
+                                onClick={() => void handleDirectRenderBeatSketch(beat)}
+                                className="inline-flex items-center gap-1 rounded-md border border-blue-500/45 bg-blue-500/15 px-2.5 py-1 text-[10px] font-medium text-blue-200 transition hover:bg-blue-500/25 disabled:opacity-50"
+                              >
+                                <PenTool className="h-3 w-3" />
+                                <span>{isZh ? '绘制素描图' : 'Render Sketch'}</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Live busy overlay for active sketch / blueprint refinement / clay render */}
+                          {isBusy && (
+                            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/75 px-4 text-center backdrop-blur-[2px]">
+                              <Loader2 className="h-5 w-5 animate-spin text-blue-400" />
+                              <span className="text-[11px] font-medium text-slate-100">
+                                {busyAction === 'clay'
+                                  ? isZh
+                                    ? '正在基于素描图渲染 3D 黏土白模…'
+                                    : 'Rendering 3D clay model from sketch…'
+                                  : busyAction === 'refine'
+                                    ? isZh
+                                      ? '正在通过 Agent CLI 精修空间蓝图…'
+                                      : 'Refining spatial blueprint via Agent CLI…'
+                                    : isZh
+                                      ? '正在根据故事蓝图绘制手绘素描图…'
+                                      : 'Rendering storyboard sketch from blueprint…'}
                               </span>
                             </div>
                           )}
@@ -1148,15 +1501,15 @@ export function SceneStorylinePanel({
                           <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-medium text-slate-100 backdrop-blur-md">
                             {effectiveTab === 'sketch'
                               ? isZh
-                                ? '素描线条手稿'
-                                : 'Line-Art Sketch'
+                                ? '故事手绘素描'
+                                : 'Storyboard Sketch'
                               : isZh
-                                ? 'Blender 白模'
-                                : 'Blender Clay'}
+                                ? '3D 黏土白模'
+                                : '3D Clay Model'}
                           </span>
 
                           {/* Top-right per-beat representation switcher: 素描 | 白模 */}
-                          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-md bg-slate-950/80 p-0.5 backdrop-blur-md">
+                          <div className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-md bg-slate-950/80 p-0.5 backdrop-blur-md">
                             <button
                               type="button"
                               onClick={() =>
@@ -1192,7 +1545,7 @@ export function SceneStorylinePanel({
                           </div>
                         </div>
 
-                        {/* Visual Caption + Downstream Derivation Actions */}
+                        {/* Visual Caption + Action Buttons */}
                         <div className="space-y-2 px-3 py-2.5 text-[10px] text-slate-400">
                           <div className="flex items-center justify-between gap-2">
                             <span
@@ -1202,13 +1555,44 @@ export function SceneStorylinePanel({
                               {beat.imageCaption ||
                                 beat.cameraViewpoint ||
                                 (isZh
-                                  ? `节拍 ${String(beat.beatNo).padStart(2, '0')} 素描手稿`
+                                  ? `节拍 ${String(beat.beatNo).padStart(2, '0')} 故事素描`
                                   : `Beat ${beat.beatNo} sketch`)}
                             </span>
                           </div>
 
-                          {/* Action Buttons: Redraw Sketch | Blender Clay | 4K Reference */}
+                          {/* Action Buttons: Redraw Sketch | Refine Blueprint | Generate 3D Clay */}
                           <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy || generating}
+                              onClick={() => void handleDirectRenderBeatSketch(beat)}
+                              className="inline-flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/12 px-2 py-1 text-[10px] font-medium text-blue-200 transition hover:bg-blue-500/25 disabled:opacity-50"
+                              title={
+                                isZh
+                                  ? '按当前六维空间蓝图立即重新绘制手绘素描图'
+                                  : 'Re-render storyboard sketch from current blueprint'
+                              }
+                            >
+                              {isBusy && busyAction === 'sketch' ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <RefreshCw className="h-3 w-3" />
+                              )}
+                              <span>
+                                {isBusy && busyAction === 'sketch'
+                                  ? isZh
+                                    ? '绘图中…'
+                                    : 'Rendering…'
+                                  : sketchThumbUrl
+                                    ? isZh
+                                      ? '重绘素描'
+                                      : 'Redraw Sketch'
+                                    : isZh
+                                      ? '绘制素描'
+                                      : 'Render Sketch'}
+                              </span>
+                            </button>
+
                             <button
                               type="button"
                               disabled={isBusy || generating}
@@ -1222,59 +1606,56 @@ export function SceneStorylinePanel({
                               }}
                               className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition disabled:opacity-50 ${
                                 isRefining
-                                  ? 'border-blue-400/60 bg-blue-500/20 text-blue-100'
-                                  : 'border-blue-500/35 bg-blue-500/12 text-blue-200 hover:bg-blue-500/25'
+                                  ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                                  : 'border-white/12 bg-white/[0.04] text-slate-200 hover:border-sky-500/40 hover:bg-sky-500/10'
                               }`}
+                              title={
+                                isZh
+                                  ? '输入导演调整指令，由 Agent CLI 精修布局/陈设/外景/透视后自动重绘素描'
+                                  : 'Refine spatial blueprint via Agent CLI and re-render sketch'
+                              }
                             >
                               {isBusy && busyAction === 'refine' ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />
                               ) : (
                                 <PenTool className="h-3 w-3" />
                               )}
-                              <span>
-                                {isBusy && busyAction === 'refine'
-                                  ? isZh
-                                    ? '重绘中…'
-                                    : 'Redrawing…'
-                                  : isZh
-                                    ? '重绘手稿'
-                                    : 'Redraw Sketch'}
-                              </span>
+                              <span>{isZh ? '调整构图' : 'Refine Layout'}</span>
                             </button>
 
                             <button
                               type="button"
-                              disabled={isBusy || generating || !safeSvg}
-                              onClick={() => void handleGenerateBlenderClay(beat)}
+                              disabled={isBusy || generating || !hasAnySketch}
+                              onClick={() => void handleGenerateBeatClay(beat)}
                               className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-1 text-[10px] font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
                               title={
                                 isZh
-                                  ? '基于素描手稿生成可运行的 Blender 白模脚本（.py）与 3D 白模预览'
-                                  : 'Generate runnable Blender white-box .py script & clay preview from sketch'
+                                  ? '以当前素描图为结构锚点，生成保持完整布局、陈设、外景与人体姿态的 3D 黏土白模'
+                                  : 'Generate a sketch-anchored 3D matte-grey clay white-model'
                               }
                             >
-                              {isBusy && busyAction === 'blender' ? (
+                              {isBusy && busyAction === 'clay' ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />
                               ) : (
                                 <Box className="h-3 w-3" />
                               )}
                               <span>
-                                {isBusy && busyAction === 'blender'
+                                {isBusy && busyAction === 'clay'
                                   ? isZh
                                     ? '生成白模中…'
                                     : 'Building Clay…'
-                                  : beat.blenderScriptRelPath
+                                  : beat.blenderClayRelPath
                                     ? isZh
-                                      ? '重建 Blender 白模'
+                                      ? '重绘白模'
                                       : 'Rebuild Clay'
                                     : isZh
-                                      ? 'Blender 白模'
-                                      : 'Blender Clay'}
+                                      ? '生成白模'
+                                      : 'Generate Clay'}
                               </span>
                             </button>
                           </div>
 
-                          {/* Single-Beat Sketch Refinement Bar */}
+                          {/* Single-Beat Spatial Blueprint Refinement Bar */}
                           {isRefining && (
                             <div className="space-y-1.5 rounded-lg border border-blue-500/30 bg-[#0e1420] p-2">
                               <input
@@ -1283,8 +1664,8 @@ export function SceneStorylinePanel({
                                 onChange={(e) => setRefineInstruction(e.target.value)}
                                 placeholder={
                                   isZh
-                                    ? '输入调整指令（如：改两点透视低机位，人物移至右侧窗前）…'
-                                    : 'Adjustment note (e.g. lower camera, 2-point perspective, move character near window)...'
+                                    ? '输入调整指令（如：改两点透视低机位，左侧补充整墙书架，窗外露出雨雾松林）…'
+                                    : 'Adjustment note (e.g. lower 2-pt perspective, add walnut bookshelves, misty pines outside window)...'
                                 }
                                 className="w-full rounded border border-white/10 bg-[#0a0e16] px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 outline-none focus:border-blue-500/50"
                               />
@@ -1303,7 +1684,7 @@ export function SceneStorylinePanel({
                                   className="inline-flex items-center gap-1 rounded bg-blue-600 px-2.5 py-0.5 text-[10px] font-medium text-white hover:bg-blue-500 disabled:opacity-50"
                                 >
                                   <PenTool className="h-2.5 w-2.5" />
-                                  <span>{isZh ? 'Agent CLI 重绘' : 'Redraw via CLI'}</span>
+                                  <span>{isZh ? '精修并重绘' : 'Refine & Redraw'}</span>
                                 </button>
                               </div>
                             </div>
@@ -1311,7 +1692,7 @@ export function SceneStorylinePanel({
                         </div>
                       </div>
 
-                      {/* Narrative + Spatial/Perspective Blueprint Column */}
+                      {/* Narrative + 6-Dimension Spatial Blueprint Column */}
                       <div className="flex flex-col gap-3 p-4 lg:col-span-7">
                         <div className="flex items-start justify-between gap-2">
                           <div className="space-y-1">
@@ -1408,9 +1789,9 @@ export function SceneStorylinePanel({
                           </>
                         )}
 
-                        {/* Spatial, Blocking, Perspective & Viewpoint Blueprint Grid */}
+                        {/* 6-Dimension Story-Grounded Spatial Blueprint Grid */}
                         {hasSpatialSpecs && (
-                          <div className="grid grid-cols-1 gap-2 rounded-xl border border-white/8 bg-[#0e121a] p-2.5 text-[11px] sm:grid-cols-2">
+                          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-white/8 bg-[#0e121a] p-3 text-[11px] sm:grid-cols-2">
                             {beat.cameraViewpoint && (
                               <div className="space-y-0.5">
                                 <div className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300">
@@ -1450,6 +1831,28 @@ export function SceneStorylinePanel({
                                 </div>
                                 <p className="leading-relaxed text-slate-300">
                                   {beat.characterBlocking}
+                                </p>
+                              </div>
+                            )}
+                            {beat.interiorFurnishings && (
+                              <div className="space-y-0.5">
+                                <div className="inline-flex items-center gap-1 text-[10px] font-medium text-cyan-300">
+                                  <Armchair className="h-3 w-3" />
+                                  <span>{isZh ? '室内陈设与道具' : 'Interior Furnishings'}</span>
+                                </div>
+                                <p className="leading-relaxed text-slate-300">
+                                  {beat.interiorFurnishings}
+                                </p>
+                              </div>
+                            )}
+                            {beat.exteriorLandscape && (
+                              <div className="space-y-0.5">
+                                <div className="inline-flex items-center gap-1 text-[10px] font-medium text-indigo-300">
+                                  <Trees className="h-3 w-3" />
+                                  <span>{isZh ? '外部景观与窗外' : 'Exterior Landscape'}</span>
+                                </div>
+                                <p className="leading-relaxed text-slate-300">
+                                  {beat.exteriorLandscape}
                                 </p>
                               </div>
                             )}
@@ -1509,7 +1912,7 @@ export function SceneStorylinePanel({
         )}
       </div>
 
-      {/* Lightbox Modal for Full-Size Sketch / Clay / 4K Preview */}
+      {/* Lightbox Modal for Full-Size Sketch / 3D Clay Preview */}
       {lightbox && (
         <div
           onClick={() => setLightbox(null)}

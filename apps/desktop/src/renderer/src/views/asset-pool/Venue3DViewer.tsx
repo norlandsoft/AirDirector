@@ -445,13 +445,15 @@ export function Venue3DViewer({
             modelRootRef.current = root;
 
             const box = new THREE.Box3().setFromObject(root);
-            const center = new THREE.Vector3();
-            const size = new THREE.Vector3();
-            box.getCenter(center);
-            box.getSize(size);
+            const center = new THREE.Vector3(0, 1, 0);
+            const size = new THREE.Vector3(10, 3, 10);
+            if (!box.isEmpty()) {
+              box.getCenter(center);
+              box.getSize(size);
+            }
             const radius = Math.max(size.length() * 0.5, 3);
             modelBoundsRef.current = { center, radius };
-            grid.position.y = box.min.y - 0.02;
+            grid.position.y = box.isEmpty() ? -0.02 : box.min.y - 0.02;
 
             // If GLB had embedded cameras and metadata had none, extract them
             const initialCams = camerasRef.current;

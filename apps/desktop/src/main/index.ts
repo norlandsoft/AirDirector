@@ -345,6 +345,7 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       stream: true,
       supportFetchAPI: true,
+      corsEnabled: true,
     },
   },
 ]);
@@ -623,8 +624,11 @@ function streamFileWithRange(
   const totalSize = stat.size;
   const rangeHeader = request.headers.get('range');
   const cacheHeaders: Record<string, string> = options?.immutableCache
-    ? { 'Cache-Control': 'public, max-age=31536000, immutable' }
-    : {};
+    ? {
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Access-Control-Allow-Origin': '*',
+      }
+    : { 'Access-Control-Allow-Origin': '*' };
 
   if (rangeHeader) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());

@@ -20,7 +20,9 @@ import {
 import {
   LibraryDB,
   ProjectDB,
+  cleanupOrphanedStorylineFiles,
   createProjectScaffold,
+  extractStorylineFileRelPaths,
   importProjectAssets,
   queryProjectAssets,
   saveGeneratedProjectAsset,
@@ -607,6 +609,111 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
     } finally {
       await db.closeSafely();
       await libDb.closeSafely();
+    }
+  });
+
+  it('deletes sketch files and legacy DB records when deleting a single sketch or clearing a storyline, while protecting still-referenced or non-storyline files', async () => {
+    const tmp = makeTempDir('ad-story-sketch-del-');
+    const projectsDir = path.join(tmp, 'projects');
+    fs.mkdirSync(projectsDir, { recursive: true });
+
+    const created = await createProjectScaffold(projectsDir, {
+      slug: 'sketch-delete-cleanup',
+      title: '故事素描同步清理测试',
+      preset: 'film',
+    });
+    const db = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+
+    try {
+      const ch = await db.createChapter({
+        id: 'ch-del-02',
+        code: 'SC02',
+        title: '书房命案',
+        sortOrder: 2,
+      });
+
+      const f1 = saveIsolatedStorySketchFile(created.projectRoot, {
+        data: Buffer.from('frame1-png-bytes'),
+        fileName: 'sc01_beat_01_f1.png',
+        title: 'SC01 写实素描 01-1',
+      });
+      const f2 = saveIsolatedStorySketchFile(created.projectRoot, {
+        data: Buffer.from('frame2-png-bytes'),
+        fileName: 'sc01_beat_01_f2.png',
+        title: 'SC01 写实素描 01-2',
+      });
+      const legacyRow = await saveGeneratedProjectAsset(created.projectRoot, db, 'concept_drafts', {
+        data: Buffer.from('legacy-sketch-bytes'),
+        fileName: 'sc01_beat_02_legacy.png',
+        title: 'SC01 旧版素描',
+        tags: ['故事素描'],
+        metadata: { conceptKey: 'SC01_beat_2_f1' },
+      });
+      // Non-storyline asset must never be deleted by storyline cleanup even if passed in
+      const blankScene = await saveGeneratedProjectAsset(created.projectRoot, db, 'blank_scenes', {
+        data: Buffer.from('blank-scene-bytes'),
+        fileName: 'study_blank.png',
+        title: '正式空白场景',
+      });
+
+      const doc = parseChapterStorylineOutput(
+        JSON.stringify({
+          headline: '低温书房',
+          beats: [
+            { beatNo: 1, title: '起幅', narrative: '清晨书房。' },
+            { beatNo: 2, title: '推进', narrative: '桌面细节。' },
+          ],
+        })
+      );
+      const docWithFiles = {
+        ...doc,
+        beats: [
+          { ...doc.beats[0]!, sketchPngRelPath: f1.relPath, sketch2PngRelPath: f2.relPath },
+          { ...doc.beats[1]!, sketchPngRelPath: legacyRow.relPath },
+        ],
+      };
+      await db.updateChapterStoryline(ch.id, docWithFiles);
+
+      // 1. Delete single sketch (Frame 2 of beat 1)
+      const prevPaths1 = extractStorylineFileRelPaths(docWithFiles);
+      const docAfterSingleDelete = {
+        ...docWithFiles,
+        beats: [
+          { ...docWithFiles.beats[0]!, sketch2PngRelPath: null },
+          docWithFiles.beats[1]!,
+        ],
+      };
+      await db.updateChapterStoryline(ch.id, docAfterSingleDelete);
+      const nextSet1 = new Set(extractStorylineFileRelPaths(docAfterSingleDelete));
+      const cleanup1 = await cleanupOrphanedStorylineFiles(
+        created.projectRoot,
+        db,
+        prevPaths1.filter((p) => !nextSet1.has(p))
+      );
+
+      expect(cleanup1.deletedFiles).toEqual([f2.relPath]);
+      expect(fs.existsSync(path.join(created.projectRoot, f2.relPath))).toBe(false);
+      expect(fs.existsSync(path.join(created.projectRoot, f1.relPath))).toBe(true);
+      expect(fs.existsSync(path.join(created.projectRoot, legacyRow.relPath))).toBe(true);
+
+      // 2. Delete entire storyline -> removes remaining sketch files + legacy project_assets row, keeps blank_scenes untouched
+      const prevPaths2 = extractStorylineFileRelPaths(docAfterSingleDelete);
+      await db.updateChapterStoryline(ch.id, null);
+      const cleanup2 = await cleanupOrphanedStorylineFiles(created.projectRoot, db, [
+        ...prevPaths2,
+        blankScene.relPath,
+      ]);
+
+      expect(cleanup2.deletedFiles).toContain(f1.relPath);
+      expect(cleanup2.deletedFiles).toContain(legacyRow.relPath);
+      expect(cleanup2.deletedFiles).not.toContain(blankScene.relPath);
+      expect(cleanup2.deletedAssetRows).toBe(1);
+      expect(fs.existsSync(path.join(created.projectRoot, f1.relPath))).toBe(false);
+      expect(fs.existsSync(path.join(created.projectRoot, legacyRow.relPath))).toBe(false);
+      expect(fs.existsSync(path.join(created.projectRoot, blankScene.relPath))).toBe(true);
+      expect(db.listProjectAssets().map((a) => a.relPath)).toEqual([blankScene.relPath]);
+    } finally {
+      await db.closeSafely();
     }
   });
 });

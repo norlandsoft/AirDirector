@@ -6,6 +6,7 @@ import {
   type AssetMediaFormat,
   type AssetQueryInput,
   type AssetTagCount,
+  type ChapterStorylineDoc,
   type GlobalAssetCategory,
   type GlobalAssetListResponse,
   type GlobalAssetRecord,
@@ -124,19 +125,110 @@ const STORYLINE_ASSET_GENERATORS = new Set([
 
 const STORYLINE_BEAT_KEY_RE = /_beat_\d+_/i;
 
+export function extractStorylineFileRelPaths(
+  storyline: ChapterStorylineDoc | null | undefined
+): string[] {
+  const out = new Set<string>();
+  const beats = storyline?.beats ?? [];
+  for (const beat of beats) {
+    if (beat.sketchPngRelPath) out.add(beat.sketchPngRelPath);
+    if (beat.sketch2PngRelPath) out.add(beat.sketch2PngRelPath);
+    if (beat.blenderClayRelPath) out.add(beat.blenderClayRelPath);
+    if (beat.blenderScriptRelPath) out.add(beat.blenderScriptRelPath);
+    if (beat.blenderBlendRelPath) out.add(beat.blenderBlendRelPath);
+  }
+  return Array.from(out);
+}
+
 function collectStorylineReferencedRelPaths(projectDb: ProjectDB): Set<string> {
   const relPaths = new Set<string>();
   for (const ch of projectDb.listChapters()) {
-    const beats = ch.storyline?.beats ?? [];
-    for (const beat of beats) {
-      if (beat.sketchPngRelPath) relPaths.add(beat.sketchPngRelPath);
-      if (beat.sketch2PngRelPath) relPaths.add(beat.sketch2PngRelPath);
-      if (beat.blenderClayRelPath) relPaths.add(beat.blenderClayRelPath);
-      if (beat.blenderScriptRelPath) relPaths.add(beat.blenderScriptRelPath);
-      if (beat.blenderBlendRelPath) relPaths.add(beat.blenderBlendRelPath);
+    for (const rel of extractStorylineFileRelPaths(ch.storyline)) {
+      relPaths.add(rel);
     }
   }
   return relPaths;
+}
+
+const LEGACY_STORYLINE_CLEANUP_PREFIXES = [
+  '01_brief/assets/concept_drafts/',
+  '01_brief/assets/camera_designs/',
+] as const;
+
+function isDeletableStorylineFileRelPath(relPath: string): boolean {
+  if (RelativePathGuard.isStorySketchRelPath(relPath)) return true;
+  try {
+    const safeRel = RelativePathGuard.assertValidRelPath(relPath);
+    return LEGACY_STORYLINE_CLEANUP_PREFIXES.some(
+      (prefix) => safeRel.startsWith(prefix) && safeRel.length > prefix.length
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Deletes orphaned story sketch files (and any legacy `project_assets` rows referencing them)
+ * once they are removed from a chapter storyline or when the chapter/storyline is deleted.
+ * Strictly guards allowed subdirectories (`01_brief/story_sketches/` and legacy storyline
+ * `concept_drafts/` / `camera_designs/`) and skips any file still referenced elsewhere.
+ */
+export async function cleanupOrphanedStorylineFiles(
+  projectRoot: string,
+  projectDb: ProjectDB,
+  candidateRelPaths: readonly string[]
+): Promise<{ deletedFiles: string[]; deletedAssetRows: number }> {
+  const uniqueCandidates = Array.from(
+    new Set(candidateRelPaths.map((p) => p.trim()).filter(Boolean))
+  );
+  if (uniqueCandidates.length === 0) {
+    return { deletedFiles: [], deletedAssetRows: 0 };
+  }
+
+  const stillReferenced = collectStorylineReferencedRelPaths(projectDb);
+  for (const ch of projectDb.listChapters()) {
+    for (const ref of ch.storyline?.anchorPack?.defaultReferences ?? []) {
+      if (ref.source === 'local' && ref.relPath) {
+        stillReferenced.add(ref.relPath);
+      }
+    }
+  }
+  for (const shot of projectDb.listAllShots()) {
+    for (const ref of shot.brief?.referenceAssets ?? []) {
+      if (ref.source === 'local' && ref.relPath) {
+        stillReferenced.add(ref.relPath);
+      }
+    }
+  }
+
+  const allStoredAssets = projectDb.listProjectAssets();
+  const deletedFiles: string[] = [];
+  let deletedAssetRows = 0;
+
+  for (const relPath of uniqueCandidates) {
+    if (stillReferenced.has(relPath)) continue;
+    if (!isDeletableStorylineFileRelPath(relPath)) continue;
+
+    // Remove any legacy project_assets rows pointing to this removed storyline file
+    for (const row of allStoredAssets) {
+      if (row.relPath === relPath) {
+        const removed = await projectDb.deleteProjectAsset(row.id);
+        if (removed) deletedAssetRows += 1;
+      }
+    }
+
+    try {
+      const absPath = RelativePathGuard.resolveInsideProject(projectRoot, relPath);
+      if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+        fs.unlinkSync(absPath);
+        deletedFiles.push(relPath);
+      }
+    } catch {
+      // Ignore if file was already removed or invalid
+    }
+  }
+
+  return { deletedFiles, deletedAssetRows };
 }
 
 /**

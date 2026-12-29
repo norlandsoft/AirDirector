@@ -124,12 +124,14 @@ import {
   ProjectScriptService,
   RelativePathGuard,
   SettingsDB,
+  cleanupOrphanedStorylineFiles,
   createProjectScaffold,
   deleteGlobalAsset,
   deleteProjectAsset,
   deleteShotFrameResource,
   detectMimeType,
   ensurePlatformWorkspaceScaffold,
+  extractStorylineFileRelPaths,
   importGlobalAssets,
   importProjectAssets,
   linkGlobalAssetToProject,
@@ -927,14 +929,23 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.CHAPTER_DELETE, async (_event, chapterId: unknown) => {
-    if (!activeProjectDb || !activeProjectId) {
+    if (!activeProjectDb || !activeProjectId || !activeProjectRoot) {
       throw new Error('No active project.');
     }
     if (typeof chapterId !== 'string' || !chapterId.trim()) {
       throw new Error('chapterId is required.');
     }
+    const prevChapter = activeProjectDb.listChapters().find((c) => c.id === chapterId);
+    const prevStorylinePaths = extractStorylineFileRelPaths(prevChapter?.storyline);
     const deleted = await activeProjectDb.deleteChapter(chapterId);
     if (deleted) {
+      if (prevStorylinePaths.length > 0) {
+        await cleanupOrphanedStorylineFiles(
+          activeProjectRoot,
+          activeProjectDb,
+          prevStorylinePaths
+        );
+      }
       mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
     }
     return deleted;
@@ -978,18 +989,27 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     IPC_CHANNELS.CHAPTER_UPDATE_STORYLINE,
     async (_event, chapterId: unknown, rawStoryline: unknown) => {
-      if (!activeProjectDb || !activeProjectId) {
+      if (!activeProjectDb || !activeProjectId || !activeProjectRoot) {
         throw new Error('No active project.');
       }
       if (typeof chapterId !== 'string' || !chapterId.trim()) {
         throw new Error('chapterId is required.');
       }
+      const prevChapter = activeProjectDb.listChapters().find((c) => c.id === chapterId);
+      const prevPaths = extractStorylineFileRelPaths(prevChapter?.storyline);
       const parsedStoryline =
         rawStoryline === null || rawStoryline === undefined
           ? null
           : ChapterStorylineDocSchema.parse(rawStoryline);
       const updated = await activeProjectDb.updateChapterStoryline(chapterId, parsedStoryline);
       if (updated) {
+        if (prevPaths.length > 0) {
+          const nextSet = new Set(extractStorylineFileRelPaths(parsedStoryline));
+          const removedPaths = prevPaths.filter((p) => !nextSet.has(p));
+          if (removedPaths.length > 0) {
+            await cleanupOrphanedStorylineFiles(activeProjectRoot, activeProjectDb, removedPaths);
+          }
+        }
         mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
       }
       return updated;

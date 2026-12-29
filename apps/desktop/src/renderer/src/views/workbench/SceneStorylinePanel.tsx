@@ -1016,11 +1016,64 @@ export function SceneStorylinePanel({
     }
   };
 
+  const handleDeleteBeatSketchFrame = async (
+    beat: ChapterStorylineBeat,
+    frameIndex: 1 | 2
+  ): Promise<void> => {
+    if (!chapter || !storyline) return;
+    const confirmed = window.confirm(
+      isZh
+        ? `确定删除节拍 ${String(beat.beatNo).padStart(2, '0')}「${beat.title}」的图${frameIndex}写实素描？将同时删除素描记录与本地图片文件。`
+        : `Delete Frame ${frameIndex} sketch for beat ${beat.beatNo} "${beat.title}"? This removes both the record and the image file.`
+    );
+    if (!confirmed) return;
+
+    try {
+      await persistBeatPatch(
+        chapter.id,
+        storyline,
+        beat.id,
+        frameIndex === 1
+          ? { sketchPngRelPath: null, sketchSvg: '' }
+          : { sketch2PngRelPath: null }
+      );
+      useAppStore.getState().setGlobalToast({
+        tone: 'ok',
+        text: isZh
+          ? `已删除节拍 ${String(beat.beatNo).padStart(2, '0')} 图${frameIndex}写实素描及文件。`
+          : `Deleted Frame ${frameIndex} sketch record and file for beat ${beat.beatNo}.`,
+      });
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleClearStoryline = async (): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !chapter) return;
-    const updated = await bridge.updateChapterStoryline(chapter.id, null);
-    if (updated) onChapterUpdated(updated);
+    const sketchFileCount = (storyline?.beats ?? []).reduce(
+      (sum, b) => sum + (b.sketchPngRelPath ? 1 : 0) + (b.sketch2PngRelPath ? 1 : 0),
+      0
+    );
+    const confirmed = window.confirm(
+      isZh
+        ? `确定删除「${displayCode} · ${displayTitle}」的整个故事？${sketchFileCount > 0 ? `将同时永久删除关联的 ${sketchFileCount} 张场景素描记录与本地文件。` : '将清空当前场景的故事内容。'}`
+        : `Delete the storyline for "${displayCode} · ${displayTitle}"?${sketchFileCount > 0 ? ` This will also permanently delete ${sketchFileCount} associated sketch record(s) and file(s).` : ''}`
+    );
+    if (!confirmed) return;
+
+    try {
+      const updated = await bridge.updateChapterStoryline(chapter.id, null);
+      if (updated) onChapterUpdated(updated);
+      useAppStore.getState().setGlobalToast({
+        tone: 'ok',
+        text: isZh
+          ? `已删除「${displayTitle}」故事及关联场景素描文件。`
+          : `Deleted storyline and associated sketch files for "${displayTitle}".`,
+      });
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+    }
   };
 
   if (!chapter) {
@@ -1420,16 +1473,29 @@ export function SceneStorylinePanel({
                                 {isZh ? '图1 · 起幅' : 'Frame 1 · Open'}
                               </span>
 
-                              <button
-                                type="button"
-                                disabled={isBusy || generating}
-                                onClick={() => void handleDirectRenderSingleFrame(beat, 1)}
-                                title={isZh ? '快速重绘图1写实素描' : 'Fast-redraw Frame 1'}
-                                className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-md bg-slate-950/80 px-1.5 py-0.5 text-[10px] text-slate-200 backdrop-blur-md transition hover:bg-blue-600 hover:text-white disabled:opacity-40"
-                              >
-                                <RefreshCw className={`h-2.5 w-2.5 ${isFrame1Busy ? 'animate-spin' : ''}`} />
-                                <span>{isZh ? '重绘' : 'Redraw'}</span>
-                              </button>
+                              <div className="absolute right-2 top-2 z-20 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isBusy || generating}
+                                  onClick={() => void handleDirectRenderSingleFrame(beat, 1)}
+                                  title={isZh ? '快速重绘图1写实素描' : 'Fast-redraw Frame 1'}
+                                  className="inline-flex items-center gap-1 rounded-md bg-slate-950/80 px-1.5 py-0.5 text-[10px] text-slate-200 backdrop-blur-md transition hover:bg-blue-600 hover:text-white disabled:opacity-40"
+                                >
+                                  <RefreshCw className={`h-2.5 w-2.5 ${isFrame1Busy ? 'animate-spin' : ''}`} />
+                                  <span>{isZh ? '重绘' : 'Redraw'}</span>
+                                </button>
+                                {(frame1ThumbUrl || safeSvg) && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy || generating}
+                                    onClick={() => void handleDeleteBeatSketchFrame(beat, 1)}
+                                    title={isZh ? '删除图1素描记录与文件' : 'Delete Frame 1 sketch & file'}
+                                    className="inline-flex items-center rounded-md bg-slate-950/80 p-1 text-slate-300 backdrop-blur-md transition hover:bg-rose-600 hover:text-white disabled:opacity-40"
+                                  >
+                                    <Trash2 className="h-2.5 w-2.5" />
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="border-t border-white/6 bg-[#0d121c] px-2.5 py-1.5 text-[10px] text-slate-300 truncate">
                               {beat.imageCaption ||
@@ -1505,16 +1571,29 @@ export function SceneStorylinePanel({
                                 {isZh ? '图2 · 推进' : 'Frame 2 · Beat'}
                               </span>
 
-                              <button
-                                type="button"
-                                disabled={isBusy || generating}
-                                onClick={() => void handleDirectRenderSingleFrame(beat, 2)}
-                                title={isZh ? '承接图1快速重绘图2写实素描' : 'Fast-redraw Frame 2'}
-                                className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-md bg-slate-950/80 px-1.5 py-0.5 text-[10px] text-slate-200 backdrop-blur-md transition hover:bg-sky-600 hover:text-white disabled:opacity-40"
-                              >
-                                <RefreshCw className={`h-2.5 w-2.5 ${isFrame2Busy ? 'animate-spin' : ''}`} />
-                                <span>{isZh ? '重绘' : 'Redraw'}</span>
-                              </button>
+                              <div className="absolute right-2 top-2 z-20 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isBusy || generating}
+                                  onClick={() => void handleDirectRenderSingleFrame(beat, 2)}
+                                  title={isZh ? '承接图1快速重绘图2写实素描' : 'Fast-redraw Frame 2'}
+                                  className="inline-flex items-center gap-1 rounded-md bg-slate-950/80 px-1.5 py-0.5 text-[10px] text-slate-200 backdrop-blur-md transition hover:bg-sky-600 hover:text-white disabled:opacity-40"
+                                >
+                                  <RefreshCw className={`h-2.5 w-2.5 ${isFrame2Busy ? 'animate-spin' : ''}`} />
+                                  <span>{isZh ? '重绘' : 'Redraw'}</span>
+                                </button>
+                                {frame2ThumbUrl && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy || generating}
+                                    onClick={() => void handleDeleteBeatSketchFrame(beat, 2)}
+                                    title={isZh ? '删除图2素描记录与文件' : 'Delete Frame 2 sketch & file'}
+                                    className="inline-flex items-center rounded-md bg-slate-950/80 p-1 text-slate-300 backdrop-blur-md transition hover:bg-rose-600 hover:text-white disabled:opacity-40"
+                                  >
+                                    <Trash2 className="h-2.5 w-2.5" />
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="border-t border-white/6 bg-[#0d121c] px-2.5 py-1.5 text-[10px] text-slate-300 truncate">
                               {beat.imageCaption2 ||

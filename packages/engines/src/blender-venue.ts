@@ -13,6 +13,7 @@ import {
   type Venue3DPresetType,
   type Venue3DStyleMode,
 } from '@airdirector/shared';
+import { AD_ARCH_KIT_PY } from './ad-arch-kit.js';
 
 export {
   VENUE_3D_PRESETS,
@@ -244,13 +245,13 @@ add_light("FillPoint", "POINT", (-6.0, 6.0, 7.0), 180.0, (0.90, 0.94, 1.0))
 blend_path = os.path.join(OUT_DIR, "venue.blend")
 bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
-# Export self-contained glTF 2.0 binary (.glb) for browser WebGL playback
+# Export self-contained glTF 2.0 binary (.glb) for browser WebGL playback (calibrated IBL lighting in Three.js)
 glb_path = os.path.join(OUT_DIR, "venue.glb")
 bpy.ops.export_scene.gltf(
     filepath=glb_path,
     export_format="GLB",
     export_cameras=True,
-    export_lights=True,
+    export_lights=False,
     export_apply=True,
     export_yup=True,
 )
@@ -840,10 +841,14 @@ export async function runBlenderVenueStage(options: {
 }): Promise<RunBlenderVenueResult> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-blender-venue3d-'));
   try {
+    const kitPath = path.join(tmpDir, 'ad_arch_kit.py');
     const scriptPath = path.join(tmpDir, 'venue_stage.py');
     const outDir = path.join(tmpDir, 'out');
     fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(scriptPath, options.pythonCode, 'utf8');
+    fs.writeFileSync(kitPath, AD_ARCH_KIT_PY, 'utf8');
+    // Ensure tmpDir is on sys.path so `from ad_arch_kit import *` always resolves reliably
+    const preamble = `import sys\nif ${JSON.stringify(tmpDir)} not in sys.path:\n    sys.path.insert(0, ${JSON.stringify(tmpDir)})\n`;
+    fs.writeFileSync(scriptPath, `${preamble}${options.pythonCode}`, 'utf8');
 
     const { stdout, stderr } = await execFileAsync(
       options.blenderBin,

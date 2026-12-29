@@ -729,36 +729,51 @@ export function buildVenue3DAgentPrompt(options: {
   const presetInfo = VENUE_3D_PRESETS.find((p) => p.id === options.preset) ?? VENUE_3D_PRESETS[5];
   const styleDesc =
     options.styleMode === 'cutaway'
-      ? '剖面鸟瞰模型（无顶板/低矮或敞开剖切外墙高度约 2.15–2.4m，像建筑展示沙盘与精装户型 3D 模型一样，俯视即可看清全部房间格局与陈设，同时室内机位平拍构图真实）'
+      ? '剖面鸟瞰写实建筑模型（无顶板，外墙与隔断墙高度约 2.75–2.95m、带木踢脚线与真实窗框窗帘，俯视即可纵览全局，同时室内 1.55m 平拍视角宽敞真实）'
       : options.styleMode === 'enclosed'
-        ? '封闭室内实景建筑（含完整墙体与顶板，适合室内平拍机位）'
-        : '户外开放街区/建筑实景（含道路、立面、景观与自然天空视野）';
+        ? '封闭室内实景影视棚（完整墙体 + 顶板与吊顶造型，层高 3.5–3.8m，空间开阔便于室内广角与摇臂布机位）'
+        : '户外开放街区/建筑实景（含道路、建筑立面、门头橱窗、景观绿植与宽阔拍摄通道）';
   const camCount = Math.max(3, Math.min(12, Math.floor(options.cameraCount || 6)));
   const userDesc = options.prompt.trim() || presetInfo.samplePromptZh;
 
   return [
     options.isZh !== false
-      ? `你是一位精通建筑空间设计与影视美术置景的 Blender Python (bpy) 技术美术师。请为场地「${options.title?.trim() || presetInfo.defaultTitleZh}」（类型：${presetInfo.zh}）编写一段可直接由无头 Blender 4.x / 5.x 执行的完整 3D 场地建模与机位导出脚本。`
-      : `You are an architectural technical artist. Write a standalone headless Blender 4.x/5.x Python (bpy) script to build a rich 3D architectural venue for "${options.title?.trim() || presetInfo.defaultTitleEn}" (${presetInfo.en}).`,
+      ? `你是一位精通影视美术置景与建筑写实建模的 Blender Python (bpy) 资深技术美术师。请为场地「${options.title?.trim() || presetInfo.defaultTitleZh}」（类型：${presetInfo.zh}）编写一段高写实度、大尺度影视棚级 3D 场地建模脚本。`
+      : `You are a senior architectural & film-set Blender Python (bpy) technical artist. Write a photorealistic, spacious film-set 3D venue script for "${options.title?.trim() || presetInfo.defaultTitleEn}" (${presetInfo.en}).`,
     '',
     `【空间形态】${styleDesc}`,
     `【用户场地需求】${userDesc}`,
     options.hasReferenceImages
-      ? '【参考图对齐】用户已附加参考图片，请仔细分析参考图中的房间布局、空间朝向、核心家具陈设、门窗位置与色彩材质搭配，尽量还原其空间结构与视觉风格。'
+      ? '【参考图对齐】用户已附加参考图片，请仔细分析参考图中的空间布局、房间关系、家具造型、配色材质与光影质感，忠实还原并按影视拍摄尺度适度放大空间。'
       : '',
     '',
-    '【必须严格遵守的技术契约（仅输出一个 ```python ... ``` 代码块，不要任何多余文字）】',
-    '0. 【直接输出代码，禁止调用终端或自行执行 Blender】：除读取用户附带的参考图外，不要搜索/读取工作区代码、不要创建或写入任何本地文件、不要自行运行 Blender 命令；AirDirector 会在收到你输出的 Python 代码块后自动调用本地 Blender 执行并导出。',
-    '1. 严禁使用 `subprocess`、`os.system`、`os.remove`、`shutil.rmtree`、`urllib`、`requests`、`socket`、`eval`、`exec` 等危险调用。仅使用 `bpy`、`bmesh`、`mathutils`、`math`、`json`、`os`（仅限 `os.environ.get`、`os.makedirs`、`os.path.join`）。',
-    '2. 开头必须执行 `bpy.ops.wm.read_factory_settings(use_empty=True)` 并从 `OUT_DIR = os.environ.get("AIRDIRECTOR_OUT_DIR", os.getcwd())` 读取输出目录。',
-    '3. 材质规范：每个材质同时设置 `mat.diffuse_color = (r, g, b, a)` 以及 Principled BSDF 的 `Base Color`、`Roughness`、`Metallic`（兼容 Blender 4.x/5.x），使用柔和高级的建筑配色（原木、暖白墙、深灰金属、布艺沙发、绿植、半透明玻璃等），让模型像精致的建筑 3D 沙盘一样细节丰富。',
-    '4. 空间与家具细节：严格使用真实米制单位（层高/剖面墙高、桌高 0.75m、沙发座高 0.42m、门宽 0.9m、人眼机位高度 1.45–1.60m），通过封装函数批量创建墙体、门窗框、地板/地毯、主要家具、灯具、绿植与道具，物体数量保持在 40–180 个清晰命名的网格之间，结构整齐无穿模。',
-    `5. 必须布置 ${camCount} 台命名影视机位（第 1 台固定为 \`CAM_01_OVERVIEW\` 3/4 高角度全景/鸟瞰机位，其余为不同房间/角度的广角、中景、过肩、反打、特写机位，确保机位视线不被墙体遮挡），并将所有机位的 Blender Z-up 坐标 (x, y, z) 转换为 glTF/Three.js Y-up 坐标 \`[round(x, 3), round(z, 3), round(-y, 3)]\` 写入列表。`,
-    '6. 结尾必须依次完成以下 4 项输出：',
-    '   a) `bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT_DIR, "venue.blend"))`',
-    '   b) `bpy.ops.export_scene.gltf(filepath=os.path.join(OUT_DIR, "venue.glb"), export_format="GLB", export_cameras=True, export_lights=True, export_apply=True, export_yup=True)`',
-    '   c) 使用 `scene.render.engine = "BLENDER_WORKBENCH"`（STUDIO 光照、MATERIAL 颜色、开启 shadows 和 cavity、1280x720 PNG）从 `CAM_01_OVERVIEW` 渲染 `os.path.join(OUT_DIR, "preview.png")`',
-    '   d) 写入 `os.path.join(OUT_DIR, "venue_meta.json")`，JSON 格式严格为：`{"blenderVersion": bpy.app.version_string, "dimensionsMeters": [width, depth, height], "cameras": [{"id": "CAM_01_OVERVIEW", "name": "鸟瞰总览 (35mm)", "role": "overview", "lensMm": 35, "position": [x, y_up, z_gl], "target": [tx, ty_up, tz_gl], "note": "..."}]}`，其中 `role` 只能是 `overview` / `wide` / `medium` / `closeup` / `ots` / `reverse` / `custom`。',
+    '【影视写实与大空间摄影机位铁律】',
+    '1. 【室内空间放大 1.5 倍，给摄像机留出充足空间】：严禁做成逼仄狭窄的小格子！多房间室内总尺度至少 15m × 12m（单空间/咖啡馆/客厅至少 13m × 10m，别墅/街道至少 18m × 14m）；主通道与家具周围必须留出 ≥ 2.2m–2.8m 的开阔机位退距，确保 24mm/35mm/50mm/85mm 摄像机在室内任意角度架设都不穿墙、不贴脸、有前中后景纵深。',
+    '2. 【杜绝低质纯白方块，必须使用内置写实 PBR 材质与倒角建筑工具库 `ad_arch_kit`】：运行环境已内置 `ad_arch_kit.py`（含真实木纹地板、织物沙发、大理石、瓷砖、微肌理石膏墙、砖墙、拉丝金属与自动倒角+世界尺度 UV 映射），脚本开头必须写：',
+    '   `import bpy, math`',
+    '   `from ad_arch_kit import *`',
+    '   `reset_scene("' + options.styleMode + '")`',
+    '   可用现成高写实函数（请充分利用，禁止手写纯白 (1,1,1) 材质，墙面明度不超过 0.86 以保留真实光影明暗层次）：',
+    '   - PBR 纹理材质：`mat_wood_oak(tint=(0.72,0.56,0.40))`, `mat_wood_walnut()`, `mat_plaster(rgba=(0.85,0.83,0.79,1.0))`, `mat_fabric(rgba)`, `mat_leather(rgba)`, `mat_marble()`, `mat_tile(rgba)`, `mat_concrete()`, `mat_brick()`, `mat_metal(rgba, roughness)`, `mat_brass()`, `mat_chrome()`, `mat_glass()`, `mat_emissive(rgba, strength)`',
+    '   - 建筑与家具构建（自动倒角 + 世界 UV 贴图，零拉伸）：',
+    '     * `add_slab(name, loc, size, mat, rot_z_deg=0.0, bevel=0.008, uv_tile=1.4)`',
+    '     * `add_cyl(name, loc, radius, depth, mat, vertices=24, rot_euler=(0,0,0))`',
+    '     * `add_wall_with_baseboard(name, p1, p2, height=2.85, thickness=0.22, wall_mat=None, baseboard_mat=None)`（带真实木踢脚线墙体）',
+    '     * `add_window_frame(prefix, loc, size, frame_mat=None, glass_mat=None, curtain_mat=None)`（金属窗框+玻璃+窗帘）',
+    '     * `add_sofa(prefix, loc, length=2.6, depth=1.0, rot_z=0.0, fabric_mat=None, wood_mat=None, pillow_mats=None)`（多坐垫靠包+抱枕+木腿写实沙发）',
+    '     * `add_coffee_table(prefix, loc, width=1.4, depth=0.8, height=0.42, rot_z=0.0, top_mat=None, leg_mat=None)`（含层板、画册与花瓶）',
+    '     * `add_rug(name, loc, w, d, fabric_mat=None, rot_z=0.0)`',
+    '     * `add_plant(prefix, loc, height=1.6)`（陶瓷花盆+土壤+多层枝叶绿植）',
+    '     * `add_floor_lamp(prefix, loc, height=1.75)`（黄铜落地灯+暖光灯罩）',
+    '     * `add_bookshelf(prefix, loc, w=1.8, h=2.1, d=0.38, rot_z=0.0, wood_mat=None)`（满架多色书籍）',
+    '     * `add_wall_art(prefix, loc, w=1.2, h=0.85, rot_z=0.0, canvas_rgba=(0.56,0.64,0.68,1.0))`（墙面装饰画框）',
+    '   - 你也可以基于 `add_slab` / `add_cyl` + 上述 PBR 材质精细搭建岛台厨房（含橱柜门缝、拉手、大理石台面、灶台、水槽龙头、油烟机）、床具（床头板、床垫、被褥、枕头、床头柜台灯）、餐桌椅、吧台、电视柜、吊灯、门框门扇等丰富陈设，让模型拥有真实的室内软装细节与层次。',
+    `3. 【机位布置规范】：使用 \`add_cinema_camera(cam_id, name, role, loc, target, lens_mm, note)\` 布置 ${camCount} 台机位（第 1 台必须为 \`CAM_01_OVERVIEW\`，放在高处 3/4 远处如 \`(0, -18, 14)\` 完整收纳整座场地；其余机位布置在宽敞通道或房间对角，高度 \`1.48–1.65m\`，离墙至少 \`0.9m\`，确保视线完全无遮挡）。\`role\` 仅限 \`overview / wide / medium / closeup / ots / reverse / custom\`。`,
+    '4. 【标准收尾导出】：脚本末尾只需调用 `finalize_venue(dimensions_meters=(宽, 深, 高))`，它会自动保存 `venue.blend`、导出无过曝灯光的 `venue.glb`、渲染 `preview.png` 并写入 glTF Y-up 坐标的 `venue_meta.json`。切勿再手动调用 `export_scene.gltf(..., export_lights=True)`！',
+    '',
+    '【执行安全与输出格式（仅输出一个 ```python ... ``` 代码块，不要任何解释文字）】',
+    '- 【直接输出代码，禁止调用终端或自行执行 Blender】：除读取用户附带的参考图外，不要搜索/读取工作区代码、不要创建或写入任何本地文件、不要自行运行 Blender 命令；AirDirector 会在收到代码后自动调用本机 Blender 执行。',
+    '- 严禁使用 `subprocess`、`os.system`、`os.remove`、`shutil.rmtree`、`urllib`、`requests`、`socket`、`eval`、`exec`。',
   ]
     .filter(Boolean)
     .join('\n');

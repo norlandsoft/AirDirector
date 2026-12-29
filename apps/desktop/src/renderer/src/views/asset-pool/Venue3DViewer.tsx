@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   Box,
@@ -56,14 +57,15 @@ function buildCameraGizmo(cam: Venue3DCameraPreset, isActive: boolean): THREE.Gr
   const color = isActive ? 0x38bdf8 : 0xf59e0b;
   const bodyMat = new THREE.MeshBasicMaterial({
     color,
+    wireframe: true,
     transparent: true,
-    opacity: isActive ? 0.95 : 0.72,
+    opacity: isActive ? 0.85 : 0.6,
   });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.30), bodyMat);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.18), bodyMat);
   group.add(body);
 
   // Frustum pyramid pointing along +Z (Three.js lookAt aligns +Z toward target)
-  const frustumLen = isActive ? 1.1 : 0.75;
+  const frustumLen = isActive ? 0.85 : 0.55;
   const fovRad = THREE.MathUtils.degToRad(lensMmToVerticalFov(cam.lensMm));
   const halfH = Math.tan(fovRad * 0.5) * frustumLen;
   const halfW = halfH * (16 / 9);
@@ -159,7 +161,7 @@ export function Venue3DViewer({
   const [lensMm, setLensMm] = useState<number>(() => metadata?.cameras?.[0]?.lensMm ?? 35);
   const [lighting, setLighting] = useState<LightingPreset>('studio');
   const [playMode, setPlayMode] = useState<PlayMode>('off');
-  const [showGizmos, setShowGizmos] = useState(true);
+  const [showGizmos, setShowGizmos] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [showViewfinder, setShowViewfinder] = useState(true);
 
@@ -191,59 +193,69 @@ export function Venue3DViewer({
 
   const applyLightingPreset = useCallback((mode: LightingPreset) => {
     const scene = sceneRef.current;
+    const renderer = rendererRef.current;
     const lights = lightsRef.current;
     const model = modelRootRef.current;
     if (!scene || !lights) return;
 
     if (mode === 'studio') {
-      scene.background = new THREE.Color(0xeae8e3);
-      lights.ambient.intensity = 0.55;
-      lights.hemi.color.setHex(0xffffff);
-      lights.hemi.groundColor.setHex(0xd8cfc2);
-      lights.hemi.intensity = 0.95;
-      lights.key.color.setHex(0xfff7eb);
-      lights.key.intensity = 1.65;
-      lights.fill.color.setHex(0xdbe8ff);
-      lights.fill.intensity = 0.55;
+      scene.background = new THREE.Color(0xdcd7cf);
+      scene.environmentIntensity = 0.52;
+      if (renderer) renderer.toneMappingExposure = 0.92;
+      lights.ambient.intensity = 0.16;
+      lights.hemi.color.setHex(0xfffdf8);
+      lights.hemi.groundColor.setHex(0xb8aea0);
+      lights.hemi.intensity = 0.62;
+      lights.key.color.setHex(0xfff4e4);
+      lights.key.intensity = 1.38;
+      lights.fill.color.setHex(0xc8dcf5);
+      lights.fill.intensity = 0.36;
     } else if (mode === 'dark') {
-      scene.background = new THREE.Color(0x0f131c);
-      lights.ambient.intensity = 0.35;
-      lights.hemi.color.setHex(0xdce6f5);
+      scene.background = new THREE.Color(0x11151e);
+      scene.environmentIntensity = 0.42;
+      if (renderer) renderer.toneMappingExposure = 0.96;
+      lights.ambient.intensity = 0.12;
+      lights.hemi.color.setHex(0xd4e0f2);
       lights.hemi.groundColor.setHex(0x283040);
-      lights.hemi.intensity = 0.85;
-      lights.key.color.setHex(0xfff4e2);
-      lights.key.intensity = 1.75;
+      lights.hemi.intensity = 0.48;
+      lights.key.color.setHex(0xfff1dc);
+      lights.key.intensity = 1.48;
       lights.fill.color.setHex(0x7aa2f7);
-      lights.fill.intensity = 0.65;
+      lights.fill.intensity = 0.42;
     } else if (mode === 'warm') {
-      scene.background = new THREE.Color(0x1f1916);
-      lights.ambient.intensity = 0.25;
+      scene.background = new THREE.Color(0x1d1713);
+      scene.environmentIntensity = 0.38;
+      if (renderer) renderer.toneMappingExposure = 0.96;
+      lights.ambient.intensity = 0.10;
       lights.hemi.color.setHex(0xffd7a8);
       lights.hemi.groundColor.setHex(0x3a2a20);
-      lights.hemi.intensity = 0.75;
-      lights.key.color.setHex(0xffbe7b);
-      lights.key.intensity = 2.15;
-      lights.fill.color.setHex(0x526b9c);
-      lights.fill.intensity = 0.55;
+      lights.hemi.intensity = 0.44;
+      lights.key.color.setHex(0xffc380);
+      lights.key.intensity = 1.65;
+      lights.fill.color.setHex(0x637db0);
+      lights.fill.intensity = 0.32;
     } else {
       // clay white-box
-      scene.background = new THREE.Color(0xd9dde3);
-      lights.ambient.intensity = 0.45;
+      scene.background = new THREE.Color(0xcfd4dc);
+      scene.environmentIntensity = 0.38;
+      if (renderer) renderer.toneMappingExposure = 0.92;
+      lights.ambient.intensity = 0.14;
       lights.hemi.color.setHex(0xffffff);
-      lights.hemi.groundColor.setHex(0x9ca3af);
-      lights.hemi.intensity = 0.9;
-      lights.key.color.setHex(0xffffff);
-      lights.key.intensity = 1.55;
+      lights.hemi.groundColor.setHex(0x88919e);
+      lights.hemi.intensity = 0.56;
+      lights.key.color.setHex(0xfffdf9);
+      lights.key.intensity = 1.32;
       lights.fill.color.setHex(0xcbd5e1);
-      lights.fill.intensity = 0.5;
+      lights.fill.intensity = 0.34;
     }
 
     if (model) {
       if (!clayMaterialRef.current) {
         clayMaterialRef.current = new THREE.MeshStandardMaterial({
-          color: 0xd0d4dc,
-          roughness: 0.86,
+          color: 0xc5cad3,
+          roughness: 0.88,
           metalness: 0.02,
+          envMapIntensity: 0.42,
         });
       }
       model.traverse((obj) => {
@@ -337,7 +349,7 @@ export function Venue3DViewer({
     const height = Math.max(container.clientHeight, 240);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xeae8e3);
+    scene.background = new THREE.Color(0xdcd7cf);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
@@ -359,17 +371,27 @@ export function Venue3DViewer({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.92;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
+    // Realistic studio RoomEnvironment IBL for natural architectural reflections & bounce light
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.52;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.maxDistance = 120;
-    controls.minDistance = 0.4;
+    controls.screenSpacePanning = true;
+    controls.maxDistance = 140;
+    controls.minDistance = 0.2;
     controls.maxPolarAngle = Math.PI * 0.495;
     controls.addEventListener('start', () => {
       // User manual drag cancels active fly animation and auto playback
@@ -380,32 +402,44 @@ export function Venue3DViewer({
     });
     controlsRef.current = controls;
 
-    // Lights
-    const ambient = new THREE.AmbientLight(0xffffff, 0.55);
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xd8cfc2, 0.95);
-    const key = new THREE.DirectionalLight(0xfff7eb, 1.65);
-    key.position.set(12, 18, 12);
+    // Calibrated architectural key/fill/hemisphere rig
+    const ambient = new THREE.AmbientLight(0xffffff, 0.16);
+    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xb8aea0, 0.62);
+    const key = new THREE.DirectionalLight(0xfff4e4, 1.38);
+    key.position.set(14, 22, 12);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
-    key.shadow.camera.near = 1;
-    key.shadow.camera.far = 65;
-    key.shadow.camera.left = -18;
-    key.shadow.camera.right = 18;
-    key.shadow.camera.top = 18;
-    key.shadow.camera.bottom = -18;
-    key.shadow.bias = -0.0005;
+    key.shadow.camera.near = 0.5;
+    key.shadow.camera.far = 80;
+    key.shadow.camera.left = -20;
+    key.shadow.camera.right = 20;
+    key.shadow.camera.top = 20;
+    key.shadow.camera.bottom = -20;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.025;
+    key.shadow.radius = 2.5;
 
-    const fill = new THREE.DirectionalLight(0xdbe8ff, 0.55);
-    fill.position.set(-12, 10, -10);
+    const fill = new THREE.DirectionalLight(0xc8dcf5, 0.36);
+    fill.position.set(-14, 12, -12);
 
-    scene.add(ambient, hemi, key, fill);
+    scene.add(ambient, hemi, key, key.target, fill);
     lightsRef.current = { hemi, key, fill, ambient };
 
-    const grid = new THREE.GridHelper(32, 32, 0x94a3b8, 0xcbd5e1);
+    // Subtle grounded shadow receiver plane under the architectural maquette
+    const shadowFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(120, 120),
+      new THREE.ShadowMaterial({ opacity: 0.20 })
+    );
+    shadowFloor.rotation.x = -Math.PI / 2;
+    shadowFloor.position.y = -0.27;
+    shadowFloor.receiveShadow = true;
+    scene.add(shadowFloor);
+
+    const grid = new THREE.GridHelper(40, 40, 0x94a3b8, 0xb8c2cf);
     grid.position.y = -0.26;
     const gridMat = grid.material as THREE.Material;
     gridMat.transparent = true;
-    gridMat.opacity = 0.32;
+    gridMat.opacity = 0.26;
     grid.visible = showGrid;
     scene.add(grid);
     gridRef.current = grid;
@@ -433,14 +467,42 @@ export function Venue3DViewer({
           (gltf) => {
             if (disposed) return;
             const root = gltf.scene;
+            const embeddedLights: THREE.Object3D[] = [];
             root.traverse((obj) => {
+              // Strip uncalibrated Blender KHR_lights_punctual lights that blow out WebGL exposure
+              if ((obj as THREE.Light).isLight) {
+                embeddedLights.push(obj);
+                return;
+              }
               if ((obj as THREE.Mesh).isMesh) {
                 const mesh = obj as THREE.Mesh;
                 mesh.castShadow = true;
                 mesh.receiveShadow = true;
+                const tuneMat = (m: THREE.Material): void => {
+                  if (m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshPhysicalMaterial) {
+                    m.envMapIntensity = 0.55;
+                    // Clamp uncalibrated pure-white untextured surfaces so shadows and wall depth stay crisp
+                    if (!m.map && m.color.r > 0.88 && m.color.g > 0.88 && m.color.b > 0.88) {
+                      m.color.setRGB(0.84, 0.82, 0.79);
+                    }
+                    if (m.transparent && m.opacity < 0.95) {
+                      m.depthWrite = false;
+                      m.roughness = Math.min(m.roughness, 0.12);
+                    }
+                    m.needsUpdate = true;
+                  }
+                };
+                if (Array.isArray(mesh.material)) {
+                  mesh.material.forEach(tuneMat);
+                } else if (mesh.material) {
+                  tuneMat(mesh.material);
+                }
                 originalMaterialsRef.current.set(mesh, mesh.material);
               }
             });
+            for (const lightObj of embeddedLights) {
+              lightObj.parent?.remove(lightObj);
+            }
             scene.add(root);
             modelRootRef.current = root;
 
@@ -453,7 +515,26 @@ export function Venue3DViewer({
             }
             const radius = Math.max(size.length() * 0.5, 3);
             modelBoundsRef.current = { center, radius };
-            grid.position.y = box.isEmpty() ? -0.02 : box.min.y - 0.02;
+            const floorY = box.isEmpty() ? -0.02 : box.min.y - 0.015;
+            grid.position.y = floorY;
+            shadowFloor.position.y = floorY - 0.005;
+
+            // Dynamically fit shadow camera frustum to actual venue bounds for crisp architectural shadows
+            const shadowHalf = Math.max(radius * 1.35, 8);
+            key.position.set(
+              center.x + radius * 1.15,
+              center.y + radius * 1.65,
+              center.z + radius * 0.95
+            );
+            key.target.position.copy(center);
+            key.target.updateMatrixWorld();
+            key.shadow.camera.left = -shadowHalf;
+            key.shadow.camera.right = shadowHalf;
+            key.shadow.camera.top = shadowHalf;
+            key.shadow.camera.bottom = -shadowHalf;
+            key.shadow.camera.near = 0.5;
+            key.shadow.camera.far = Math.max(radius * 5.0, 45);
+            key.shadow.camera.updateProjectionMatrix();
 
             // If GLB had embedded cameras and metadata had none, extract them
             const initialCams = camerasRef.current;
@@ -580,6 +661,7 @@ export function Venue3DViewer({
       cancelAnimationFrame(rafId);
       ro.disconnect();
       controls.dispose();
+      envRT.dispose();
       if (clayMaterialRef.current) {
         clayMaterialRef.current.dispose();
         clayMaterialRef.current = null;

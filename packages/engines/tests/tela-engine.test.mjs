@@ -343,6 +343,21 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
     assert.equal(img2k.payload['image-vae'], 'auto');
     assert.deepEqual(img2k.payload.options, ['lora=none']);
     assert.equal(img2k.payload.refs?.[0].data, '/root/autodl-tmp/tela-refs/r1.png');
+
+    const imgFast = buildTelaImageRequest({
+      prompt: '电影故事写实素描，24mm广角书房全景',
+      seed: 99,
+      aspectRatio: '16:9',
+      upscale4k: false,
+      fastMode: true,
+      availableModels: ['minimax_h3_image_pruned_int8_convrot.safetensors'],
+    });
+    assert.equal(imgFast.steps, 4);
+    assert.equal(imgFast.size, '1280x736');
+    assert.equal(imgFast.outputSize, '1280x720');
+    assert.equal(imgFast.width, 1280);
+    assert.equal(imgFast.height, 720);
+    assert.equal(imgFast.upscaled4k, false);
     assert.equal(img2k.payload.refs?.[0].size, 'max');
     assert.ok(img2k.workflowShape.startsWith('tela:minimax_h3_image'));
 

@@ -4071,6 +4071,7 @@ function registerIpcHandlers(): void {
         seed,
         aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
         upscale4k: isPortraitSheetJob ? false : input.upscale4k,
+        fastMode: isPortraitSheetJob ? false : input.fastMode,
         ...(isPortraitSheetJob
           ? {
               size: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${Math.ceil(PORTRAIT_SHEET_4K_SPEC.zones.left.height / 32) * 32}`,
@@ -4095,7 +4096,7 @@ function registerIpcHandlers(): void {
         : isPortraitSheetJob
           ? `Tela 4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
           : conceptRole === 'scene_sketch'
-            ? `Tela 场景素描 · ${promptPreview}`
+            ? `${input.fastMode ? 'Tela 快速写实素描' : 'Tela 场景素描'} · ${promptPreview}`
             : conceptRole === 'character_clay'
               ? `Tela 人物白模 · ${promptPreview}`
               : `Tela H3-Image${input.upscale4k ? ' 4K' : ''} · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`;
@@ -4423,6 +4424,7 @@ function registerIpcHandlers(): void {
                     seed,
                     aspectRatio: input.aspectRatio,
                     upscale4k: input.upscale4k,
+                    fastMode: input.fastMode,
                     refImages: refBuffers,
                     availableModels: telaImgModels,
                     steps: effectiveSteps,

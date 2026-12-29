@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Box,
   Check,
   Eye,
   FolderOpen,
@@ -281,23 +280,24 @@ export function ShotStagingSidebar({
         return out;
       }
 
-      // Linked story beat's Blender clay or rasterized sketch guide
+      // Linked story beat's realistic story sketches (Frame 1 for opening/scene, Frame 2 for end)
       const storyBeats = chapter?.storyline?.beats ?? [];
       const linkedBeats = storyBeats.filter((b) => (b.linkedShotNos ?? []).includes(shot.shotNo));
       const candidateBeats =
         linkedBeats.length > 0 ? linkedBeats : storyBeats.filter((b) => b.beatNo === shot.shotNo);
       for (const beat of candidateBeats) {
-        if (beat.blenderClayRelPath) {
+        const preferredRel =
+          slot === 'end'
+            ? (beat.sketch2PngRelPath || beat.sketchPngRelPath)
+            : (beat.sketchPngRelPath || beat.sketch2PngRelPath);
+        if (preferredRel) {
+          const isSecond = preferredRel === beat.sketch2PngRelPath;
           push(
             'project',
-            beat.blenderClayRelPath,
-            isZh ? `节拍${String(beat.beatNo).padStart(2, '0')} 白模` : `Beat ${beat.beatNo} Clay`
-          );
-        } else if (beat.sketchPngRelPath) {
-          push(
-            'project',
-            beat.sketchPngRelPath,
-            isZh ? `节拍${String(beat.beatNo).padStart(2, '0')} 素描` : `Beat ${beat.beatNo} Sketch`
+            preferredRel,
+            isZh
+              ? `节拍${String(beat.beatNo).padStart(2, '0')} 素描${isSecond ? '图2' : '图1'}`
+              : `Beat ${beat.beatNo} Sketch ${isSecond ? '2' : '1'}`
           );
         }
       }
@@ -439,14 +439,14 @@ export function ShotStagingSidebar({
 
   const handleAttachStoryBeatVisual = async (
     beat: ChapterStorylineBeat,
-    kind: 'sketch' | 'clay'
+    frameIndex: 1 | 2
   ): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !chapter) return;
 
-    if (kind === 'clay') {
-      if (!beat.blenderClayRelPath) return;
-      const relPath = beat.blenderClayRelPath;
+    if (frameIndex === 2) {
+      if (!beat.sketch2PngRelPath) return;
+      const relPath = beat.sketch2PngRelPath;
       const id = `project:${relPath}`;
       setRefs((prev) => {
         if (prev.length >= MAX_REFS || prev.some((r) => r.id === id)) return prev;
@@ -457,9 +457,9 @@ export function ShotStagingSidebar({
             kind: 'project',
             relPath,
             title: isZh
-              ? `节拍${String(beat.beatNo).padStart(2, '0')} 白模`
-              : `Beat ${beat.beatNo} Clay`,
-            fileName: relPath.split('/').pop() ?? `beat_${beat.beatNo}_clay.png`,
+              ? `节拍${String(beat.beatNo).padStart(2, '0')} 素描图2`
+              : `Beat ${beat.beatNo} Sketch 2`,
+            fileName: relPath.split('/').pop() ?? `beat_${beat.beatNo}_f2.png`,
             thumbUrl: makeRefThumbUrl(projectId, 'project', relPath),
           },
         ];
@@ -467,7 +467,7 @@ export function ShotStagingSidebar({
       return;
     }
 
-    const key = `${beat.id}:sketch`;
+    const key = `${beat.id}:1`;
     setAttachingBeatKey(key);
     try {
       let sketchRelPath = beat.sketchPngRelPath ?? null;
@@ -478,9 +478,9 @@ export function ShotStagingSidebar({
         const saved = await bridge.saveStorylineSketchPng({
           base64Png,
           fileName: `${chapter.code.toLowerCase()}_beat_${String(beat.beatNo).padStart(2, '0')}_sketch.png`,
-          title: `${displayCode} 素描手稿 ${String(beat.beatNo).padStart(2, '0')} · ${beat.title}`,
-          tags: ['故事线手稿', '素描线条图', displayCode.toLowerCase()],
-          conceptKey: `${chapter.code}_beat_${beat.beatNo}_sketch`,
+          title: `${displayCode} 写实素描 ${String(beat.beatNo).padStart(2, '0')}-1 · ${beat.title}`,
+          tags: ['故事素描', '写实素描', displayCode.toLowerCase()],
+          conceptKey: `${chapter.code}_beat_${beat.beatNo}_f1`,
         });
         sketchRelPath = saved.relPath;
         if (chapter.storyline) {
@@ -505,9 +505,9 @@ export function ShotStagingSidebar({
             kind: 'project',
             relPath: sketchRelPath!,
             title: isZh
-              ? `节拍${String(beat.beatNo).padStart(2, '0')} 素描`
-              : `Beat ${beat.beatNo} Sketch`,
-            fileName: sketchRelPath!.split('/').pop() ?? `beat_${beat.beatNo}_sketch.png`,
+              ? `节拍${String(beat.beatNo).padStart(2, '0')} 素描图1`
+              : `Beat ${beat.beatNo} Sketch 1`,
+            fileName: sketchRelPath!.split('/').pop() ?? `beat_${beat.beatNo}_f1.png`,
             thumbUrl: makeRefThumbUrl(projectId, 'project', sketchRelPath!),
           },
         ];
@@ -923,7 +923,7 @@ export function ShotStagingSidebar({
                   className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1f2b] px-2 py-0.5 text-[10px] text-slate-200 transition hover:border-amber-500/40 hover:bg-[#23293a] disabled:opacity-40"
                 >
                   <PenTool className="h-3 w-3 text-amber-400" />
-                  <span>{isZh ? '故事素描/白模' : 'Sketch/Clay'}</span>
+                  <span>{isZh ? '故事写实素描' : 'Story Sketches'}</span>
                 </button>
               )}
               <button
@@ -1313,17 +1313,17 @@ export function ShotStagingSidebar({
         )}
       </div>
 
-      {/* Story Sketch / Clay Picker Dialog */}
+      {/* Story Realistic Sketches Picker Dialog */}
       <ModalDialog
         open={showStoryGuidePicker}
         onClose={() => setShowStoryGuidePicker(false)}
         closeLabel={isZh ? '关闭' : 'Close'}
         icon={<PenTool className="h-4 w-4 text-amber-400" />}
-        title={isZh ? '选择故事素描 / 白模参考' : 'Select Story Sketch / Clay Reference'}
+        title={isZh ? '选择故事写实素描参考' : 'Select Story Realistic Sketch Reference'}
         subtitle={
           isZh
-            ? '点击节拍的素描手稿或白模预览即可加入参考输入，再次点击可取消选择。'
-            : 'Click a beat sketch or clay render to attach as a conditioning input; click again to remove.'
+            ? '点击节拍的图1（起幅）或图2（推进）写实素描即可加入参考输入，再次点击可取消选择。'
+            : 'Click Frame 1 (Opening) or Frame 2 (Progression) sketch to attach as a conditioning input.'
         }
         panelClassName="flex max-h-[82vh] max-w-4xl flex-col"
         footer={
@@ -1346,30 +1346,32 @@ export function ShotStagingSidebar({
         <div className="flex-1 overflow-y-auto p-5">
           {(chapter?.storyline?.beats?.length ?? 0) === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
-              {isZh ? '当前场景暂无故事节拍素描或白模。' : 'No story beat sketches or clay renders yet.'}
+              {isZh ? '当前场景暂无故事写实素描。' : 'No story realistic sketches yet.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(chapter?.storyline?.beats ?? []).map((beat) => {
                 const safeSvg = sanitizeStorylineSvg(beat.sketchSvg);
-                const sketchUrl = beat.sketchPngRelPath
+                const sketch1Url = beat.sketchPngRelPath
                   ? makeRefThumbUrl(projectId, 'project', beat.sketchPngRelPath)
                   : null;
-                const hasSketch = Boolean(sketchUrl || safeSvg);
-                const clayUrl = beat.blenderClayRelPath
-                  ? makeRefThumbUrl(projectId, 'project', beat.blenderClayRelPath)
+                const hasSketch1 = Boolean(sketch1Url || safeSvg);
+                const sketch2Url = beat.sketch2PngRelPath
+                  ? makeRefThumbUrl(projectId, 'project', beat.sketch2PngRelPath)
                   : null;
-                const sketchRefId = beat.sketchPngRelPath
+                const sketch1RefId = beat.sketchPngRelPath
                   ? `project:${beat.sketchPngRelPath}`
                   : null;
-                const clayRefId = beat.blenderClayRelPath
-                  ? `project:${beat.blenderClayRelPath}`
+                const sketch2RefId = beat.sketch2PngRelPath
+                  ? `project:${beat.sketch2PngRelPath}`
                   : null;
-                const sketchAdded = Boolean(
-                  sketchRefId && refs.some((r) => r.id === sketchRefId)
+                const sketch1Added = Boolean(
+                  sketch1RefId && refs.some((r) => r.id === sketch1RefId)
                 );
-                const clayAdded = Boolean(clayRefId && refs.some((r) => r.id === clayRefId));
-                const attachingSketch = attachingBeatKey === `${beat.id}:sketch`;
+                const sketch2Added = Boolean(
+                  sketch2RefId && refs.some((r) => r.id === sketch2RefId)
+                );
+                const attachingSketch1 = attachingBeatKey === `${beat.id}:1`;
                 return (
                   <div
                     key={beat.id}
@@ -1387,28 +1389,28 @@ export function ShotStagingSidebar({
                       <button
                         type="button"
                         disabled={
-                          !hasSketch ||
-                          attachingSketch ||
-                          (!sketchAdded && refs.length >= MAX_REFS)
+                          !hasSketch1 ||
+                          attachingSketch1 ||
+                          (!sketch1Added && refs.length >= MAX_REFS)
                         }
                         onClick={() => {
-                          if (sketchAdded && sketchRefId) {
-                            setRefs((prev) => prev.filter((r) => r.id !== sketchRefId));
+                          if (sketch1Added && sketch1RefId) {
+                            setRefs((prev) => prev.filter((r) => r.id !== sketch1RefId));
                           } else {
-                            void handleAttachStoryBeatVisual(beat, 'sketch');
+                            void handleAttachStoryBeatVisual(beat, 1);
                           }
                         }}
                         className={`group overflow-hidden rounded-lg border text-left transition disabled:opacity-45 ${
-                          sketchAdded
+                          sketch1Added
                             ? 'border-emerald-500 ring-1 ring-emerald-500/60'
                             : 'border-white/10 hover:border-blue-500/60'
                         }`}
                       >
                         <div className="relative aspect-video bg-[#f8f6f0]">
-                          {sketchUrl ? (
+                          {sketch1Url ? (
                             <img
-                              src={sketchUrl}
-                              alt={`Beat ${beat.beatNo} sketch`}
+                              src={sketch1Url}
+                              alt={`Beat ${beat.beatNo} sketch 1`}
                               className="h-full w-full object-cover"
                             />
                           ) : safeSvg ? (
@@ -1418,15 +1420,15 @@ export function ShotStagingSidebar({
                             />
                           ) : (
                             <div className="flex h-full items-center justify-center bg-black/40 text-[10px] text-slate-500">
-                              {isZh ? '未生成素描' : 'No Sketch'}
+                              {isZh ? '未绘制图1' : 'No Frame 1'}
                             </div>
                           )}
-                          {attachingSketch && (
+                          {attachingSketch1 && (
                             <div className="absolute inset-0 flex items-center justify-center bg-black/60">
                               <Loader2 className="h-4 w-4 animate-spin text-blue-300" />
                             </div>
                           )}
-                          {sketchAdded && (
+                          {sketch1Added && (
                             <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
                               <Check className="h-3 w-3" />
                             </span>
@@ -1435,61 +1437,61 @@ export function ShotStagingSidebar({
                         <div className="flex items-center justify-center gap-1 bg-[#0a0d14] py-1.5 text-[11px] text-slate-200">
                           <PenTool className="h-3 w-3 text-blue-400" />
                           <span>
-                            {sketchAdded
+                            {sketch1Added
                               ? isZh
-                                ? '已选素描'
-                                : 'Sketch Selected'
+                                ? '已选图1'
+                                : 'Frame 1 Selected'
                               : isZh
-                                ? '素描手稿'
-                                : 'Sketch'}
+                                ? '图1 · 起幅'
+                                : 'Frame 1'}
                           </span>
                         </div>
                       </button>
 
                       <button
                         type="button"
-                        disabled={!clayUrl || (!clayAdded && refs.length >= MAX_REFS)}
+                        disabled={!sketch2Url || (!sketch2Added && refs.length >= MAX_REFS)}
                         onClick={() => {
-                          if (clayAdded && clayRefId) {
-                            setRefs((prev) => prev.filter((r) => r.id !== clayRefId));
+                          if (sketch2Added && sketch2RefId) {
+                            setRefs((prev) => prev.filter((r) => r.id !== sketch2RefId));
                           } else {
-                            void handleAttachStoryBeatVisual(beat, 'clay');
+                            void handleAttachStoryBeatVisual(beat, 2);
                           }
                         }}
                         className={`group overflow-hidden rounded-lg border text-left transition disabled:opacity-45 ${
-                          clayAdded
+                          sketch2Added
                             ? 'border-emerald-500 ring-1 ring-emerald-500/60'
-                            : 'border-white/10 hover:border-amber-500/60'
+                            : 'border-white/10 hover:border-sky-500/60'
                         }`}
                       >
                         <div className="relative aspect-video bg-black/40">
-                          {clayUrl ? (
+                          {sketch2Url ? (
                             <img
-                              src={clayUrl}
-                              alt={`Beat ${beat.beatNo} clay`}
+                              src={sketch2Url}
+                              alt={`Beat ${beat.beatNo} sketch 2`}
                               className="h-full w-full object-cover"
                             />
                           ) : (
                             <div className="flex h-full items-center justify-center text-[10px] text-slate-500">
-                              {isZh ? '未生成白模' : 'No Clay'}
+                              {isZh ? '未绘制图2' : 'No Frame 2'}
                             </div>
                           )}
-                          {clayAdded && (
+                          {sketch2Added && (
                             <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
                               <Check className="h-3 w-3" />
                             </span>
                           )}
                         </div>
                         <div className="flex items-center justify-center gap-1 bg-[#0a0d14] py-1.5 text-[11px] text-slate-200">
-                          <Box className="h-3 w-3 text-amber-400" />
+                          <PenTool className="h-3 w-3 text-sky-400" />
                           <span>
-                            {clayAdded
+                            {sketch2Added
                               ? isZh
-                                ? '已选白模'
-                                : 'Clay Selected'
+                                ? '已选图2'
+                                : 'Frame 2 Selected'
                               : isZh
-                                ? '3D 白模'
-                                : '3D Clay'}
+                                ? '图2 · 推进'
+                                : 'Frame 2'}
                           </span>
                         </div>
                       </button>

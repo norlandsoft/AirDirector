@@ -182,10 +182,13 @@ export function parseChapterStorylineOutput(
       keyDialogue: cleanText(e.keyDialogue, 1000),
       linkedShotNos,
       illustrationPrompt: cleanText(e.illustrationPrompt, 2000),
+      illustrationPrompt2: cleanText(e.illustrationPrompt2, 2000),
       imageRelPath: null,
       imageCaption: cleanText(e.imageCaption, 240),
+      imageCaption2: cleanText(e.imageCaption2, 240),
       sketchSvg,
       sketchPngRelPath: null,
+      sketch2PngRelPath: null,
       blenderScriptRelPath: null,
       blenderBlendRelPath: null,
       blenderClayRelPath: null,
@@ -317,7 +320,9 @@ export interface StorylineBeatRefinePatch {
   cameraViewpoint?: string;
   visualDirection?: string;
   illustrationPrompt?: string;
+  illustrationPrompt2?: string;
   imageCaption?: string;
+  imageCaption2?: string;
   sketchSvg?: string;
 }
 
@@ -395,6 +400,8 @@ export function buildStorylineBeatRefinePrompt(params: {
     beat.perspectiveSpec ? `既有透视关系：${beat.perspectiveSpec}` : '',
     beat.cameraViewpoint ? `既有视角与机位：${beat.cameraViewpoint}` : '',
     beat.visualDirection ? `既有视听与运镜：${beat.visualDirection}` : '',
+    beat.illustrationPrompt ? `既有图1（起幅）构图描述：${beat.illustrationPrompt}` : '',
+    beat.illustrationPrompt2 ? `既有图2（推进/落幅）构图描述：${beat.illustrationPrompt2}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -438,7 +445,9 @@ export function parseStorylineBeatRefineOutput(rawOutput: string): StorylineBeat
     cameraViewpoint: cleanText(e.cameraViewpoint, 600) || undefined,
     visualDirection: cleanText(e.visualDirection, 1200) || undefined,
     illustrationPrompt: cleanText(e.illustrationPrompt, 2000) || undefined,
+    illustrationPrompt2: cleanText(e.illustrationPrompt2, 2000) || undefined,
     imageCaption: cleanText(e.imageCaption, 240) || undefined,
+    imageCaption2: cleanText(e.imageCaption2, 240) || undefined,
     ...(sketchSvg ? { sketchSvg } : {}),
   };
 
@@ -450,6 +459,7 @@ export function parseStorylineBeatRefineOutput(rawOutput: string): StorylineBeat
       patch.perspectiveSpec ||
       patch.cameraViewpoint ||
       patch.illustrationPrompt ||
+      patch.illustrationPrompt2 ||
       patch.sketchSvg
   );
   if (!hasAnySpatialUpdate) {
@@ -548,33 +558,47 @@ export const DEFAULT_BEAT_CLAY_NEGATIVE_PROMPT =
   '彩色, 写实色彩, 彩色皮肤, 彩妆, 贴图花纹, 铅笔线条, 碳笔排线, 素描纸纹, 文字标注, 英文标签, 尺寸线, 视平线虚线, 水印, 漫画分格, 球棍机器人, 火柴人, 简陋方块人偶, 空荡毛坯房, 模糊失焦, 畸形人物, color, colorful, photorealistic textures, pencil lines, cross-hatching, paper grain, text labels, watermark, dashed guide lines, primitive sphere cylinder robot mannequin, stick figure, bare empty cube room, blurry, bad anatomy';
 
 /**
- * Builds a high-craft monochrome film storyboard & architectural concept sketch prompt
- * strictly grounded in the beat's story-derived 6-dimension spatial blueprint:
- * camera viewpoint, perspective, scene layout, interior furnishings, exterior landscape,
- * character blocking, and narrative lighting mood.
+ * Builds a realistic cinematic storyboard concept sketch prompt strictly grounded in the beat's
+ * story-derived 6-dimension spatial blueprint. Supports dual-frame storytelling per beat:
+ * - `frameIndex = 1`: opening / establishing realistic sketch
+ * - `frameIndex = 2`: progression / payoff realistic sketch (optionally anchored on Frame 1 as 图1)
  */
 export function buildBeatSketchRenderPrompt(params: {
   chapterTitle: string;
   storyline: ChapterStorylineDoc;
   beat: ChapterStorylineBeat;
+  frameIndex?: 1 | 2;
+  hasFrame1Reference?: boolean;
 }): { prompt: string; negativePrompt: string } {
   const { beat, storyline } = params;
-  const storyOverview =
+  const frameIndex = params.frameIndex ?? 1;
+  const isFrame2 = frameIndex === 2;
+
+  const frame1Overview =
     beat.illustrationPrompt.trim() ||
-    `${params.chapterTitle}，${beat.title}：${beat.narrative.slice(0, 220)}`;
+    `${params.chapterTitle}，${beat.title}（起幅建立）：${beat.narrative.slice(0, 220)}`;
+  const frame2Overview =
+    beat.illustrationPrompt2.trim() ||
+    `${params.chapterTitle}，${beat.title}（剧情推进与关键细节聚焦）：${beat.narrative.slice(0, 220)}${beat.keyDialogue ? `；关键对白情境：${beat.keyDialogue.slice(0, 100)}` : ''}`;
+
+  const continuityPrefix =
+    isFrame2 && params.hasFrame1Reference
+      ? '【连贯第二画面 · 严格延续图1相同的空间建筑格局、室内陈设材质、窗外景观、人物外貌服饰以及电影写实素描手绘质感，在此基础上推进镜头构图与剧情动作】'
+      : '';
 
   const parts = [
-    '【专业电影分镜与影视美术概念手绘黑白素描图（16:9 宽银幕电影画幅 · 纯黑白灰石墨铅笔与细针管笔概念手稿）】',
-    `剧情画面总览：${storyOverview}`,
+    '【电影级故事写实素描分镜（16:9 宽银幕画幅 · 细腻写实铅笔/炭笔手绘概念素描，淡雅克制明暗层次与真实透视体积）】',
+    continuityPrefix,
+    isFrame2 ? `本拍第二画面（落幅/推进与细节揭示）：${frame2Overview}` : `本拍第一画面（起幅/情境建立）：${frame1Overview}`,
     beat.cameraViewpoint ? `视角与机位：${beat.cameraViewpoint}` : '',
     beat.perspectiveSpec ? `透视关系与空间纵深：${beat.perspectiveSpec}` : '',
     beat.sceneLayout ? `建筑外观与空间格局：${beat.sceneLayout}` : '',
     beat.interiorFurnishings ? `室内陈设与剧情道具：${beat.interiorFurnishings}` : '',
     beat.exteriorLandscape ? `外部景观与窗外视野：${beat.exteriorLandscape}` : '',
-    beat.characterBlocking ? `人物站位、真实人体比例与姿态动作：${beat.characterBlocking}` : '',
+    beat.characterBlocking ? `人物站位、写实人体比例与姿态动作：${beat.characterBlocking}` : '',
     beat.visualDirection ? `光影方向与氛围层次：${beat.visualDirection}` : '',
     storyline.visualTone ? `本场空间与光影基调：${storyline.visualTone}` : '',
-    '绘制质感与铁律：好莱坞资深电影分镜画师与建筑概念美术指导级黑白手绘概念素描（Cinematic Storyboard & Architectural Concept Sketch, Monochrome Graphite Pencil & Fine Ink Line-Art on clean warm off-white drafting paper）；建筑结构、家具陈设、剧情道具与窗外远景透视严密精准、前后中景层次丰富饱满；人物采用写实电影人体解剖比例与自然服饰褶皱（严禁火柴人、简笔画或抽象几何人偶）；以克制精炼的铅笔排线（Cross-Hatching）与柔和黑白灰明暗体块交代主光方向、地面倒影与空间空气感；画面纯净，严禁出现任何中英文文字标注、HL/VP字母、尺寸线、箭头符号、漫画分格边框或彩色填色。',
+    '写实素描质感与铁律：资深影视概念美术指导级写实铅笔与炭笔概念素描（Realistic Cinematic Storyboard & Architectural Concept Sketch, fine graphite and charcoal shading on clean warm off-white drafting paper with restrained tonal washes and realistic key-light atmosphere）；建筑结构、家具材质纹理、剧情道具与窗外远景透视严密精准、真实可信；人物严格遵循写实电影人体解剖比例、自然神态与衣褶垂坠（严禁火柴人、简笔画、卡通漫画或抽象几何人偶）；清晰交代主光方向、地面倒影与前中后景空气纵深；画面纯净完整，严禁出现任何中英文文字标注、HL/VP字母、尺寸线、箭头符号或漫画分格边框。',
   ].filter(Boolean);
 
   return {

@@ -204,6 +204,8 @@ export interface BuildTelaImageRequestOptions {
   aspectRatio?: AssetAspectRatio;
   /** When true, renders directly at native 4K (up to 16MP) via MiniMax-H3-Image without external upscaler. */
   upscale4k?: boolean;
+  /** When true (and upscale4k is false), uses 720p-class fast resolution & 4-step default for rapid storyboard sketch rendering. */
+  fastMode?: boolean;
   /** Ordered reference images (0 = txt2img, 1–9 = multi-ref img2img / instruction edit). */
   refImages?: TelaMediaBuffer[];
   /** Installed checkpoints from `GET /v1/models` for smart selection. */
@@ -251,6 +253,17 @@ interface TelaImageSizeSpec {
   outputWidth: number;
   outputHeight: number;
 }
+
+export const TELA_H3_IMAGE_FAST_SIZES: Record<AssetAspectRatio, TelaImageSizeSpec> = {
+  '16:9': { renderWidth: 1280, renderHeight: 736, outputWidth: 1280, outputHeight: 720 },
+  '9:16': { renderWidth: 736, renderHeight: 1280, outputWidth: 720, outputHeight: 1280 },
+  '4:3': { renderWidth: 1152, renderHeight: 864, outputWidth: 1152, outputHeight: 864 },
+  '3:4': { renderWidth: 864, renderHeight: 1152, outputWidth: 864, outputHeight: 1152 },
+  '3:2': { renderWidth: 1152, renderHeight: 768, outputWidth: 1152, outputHeight: 768 },
+  '2:3': { renderWidth: 768, renderHeight: 1152, outputWidth: 768, outputHeight: 1152 },
+  '1:1': { renderWidth: 1024, renderHeight: 1024, outputWidth: 1024, outputHeight: 1024 },
+  '21:9': { renderWidth: 1344, renderHeight: 576, outputWidth: 1344, outputHeight: 576 },
+};
 
 export const TELA_H3_IMAGE_2K_SIZES: Record<AssetAspectRatio, TelaImageSizeSpec> = {
   '16:9': { renderWidth: 1920, renderHeight: 1088, outputWidth: 1920, outputHeight: 1080 },
@@ -774,12 +787,15 @@ export function buildTelaImageRequest(
 
   const aspect: AssetAspectRatio = options.aspectRatio ?? '16:9';
   const upscaled4k = options.upscale4k ?? true;
+  const fastMode = Boolean(options.fastMode && !upscaled4k);
   const sizeSpec = upscaled4k
     ? (TELA_H3_IMAGE_4K_SIZES[aspect] ?? TELA_H3_IMAGE_4K_SIZES['16:9'])
-    : (TELA_H3_IMAGE_2K_SIZES[aspect] ?? TELA_H3_IMAGE_2K_SIZES['16:9']);
+    : fastMode
+      ? (TELA_H3_IMAGE_FAST_SIZES[aspect] ?? TELA_H3_IMAGE_FAST_SIZES['16:9'])
+      : (TELA_H3_IMAGE_2K_SIZES[aspect] ?? TELA_H3_IMAGE_2K_SIZES['16:9']);
 
   const model = pickTelaImageCheckpoint(options.availableModels, options.model);
-  const steps = Math.max(1, Math.min(25, Math.round(options.steps ?? 6)));
+  const steps = Math.max(1, Math.min(25, Math.round(options.steps ?? (fastMode ? 4 : 6))));
   const cfg = typeof options.cfg === 'number' && options.cfg >= 1 ? options.cfg : 1.0;
   const sampler = 'euler';
   const shift = '3/3';

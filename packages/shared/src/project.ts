@@ -131,13 +131,21 @@ export const ChapterStorylineBeatSchema = z.object({
   cameraViewpoint: z.string().trim().max(600).optional().default(''),
   keyDialogue: z.string().trim().max(1000).optional().default(''),
   linkedShotNos: z.array(z.number().int().positive()).max(32).optional().default([]),
+  /** Frame 1 (opening / establishing state) realistic storyboard sketch prompt. */
   illustrationPrompt: z.string().trim().max(2000).optional().default(''),
+  /** Frame 2 (progression / dramatic payoff / key detail) realistic storyboard sketch prompt. */
+  illustrationPrompt2: z.string().trim().max(2000).optional().default(''),
   imageRelPath: PosixRelPathSchema.nullable().optional().default(null),
   imageSource: z.enum(['local', 'global_link']).optional(),
+  /** Frame 1 short caption. */
   imageCaption: z.string().trim().max(240).optional().default(''),
+  /** Frame 2 short caption. */
+  imageCaption2: z.string().trim().max(240).optional().default(''),
   sketchSvg: z.string().max(48000).optional().default(''),
-  /** High-craft 16:9 storyboard monochrome sketch PNG saved in project assets (SHA-256 lineage source for clay & Staging). */
+  /** Frame 1 fast realistic 16:9 storyboard sketch PNG saved in project assets. */
   sketchPngRelPath: PosixRelPathSchema.nullable().optional().default(null),
+  /** Frame 2 fast realistic 16:9 storyboard sketch PNG saved in project assets (anchored on Frame 1 for continuity). */
+  sketch2PngRelPath: PosixRelPathSchema.nullable().optional().default(null),
   /** Optional legacy Blender Python (bpy) white-box blocking script. */
   blenderScriptRelPath: PosixRelPathSchema.nullable().optional().default(null),
   /** Optional compiled .blend file. */

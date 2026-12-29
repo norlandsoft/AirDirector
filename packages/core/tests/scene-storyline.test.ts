@@ -49,13 +49,15 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
     expect(storylineTpl).toContain('characterBlocking');
     expect(storylineTpl).toContain('perspectiveSpec');
     expect(storylineTpl).toContain('cameraViewpoint');
-    expect(storylineTpl).toContain('手绘素描图');
-    expect(storylineTpl).toContain('3D 黏土白模');
+    expect(storylineTpl).toContain('故事写实素描');
+    expect(storylineTpl).toContain('illustrationPrompt2');
+    expect(storylineTpl).toContain('imageCaption2');
 
     const refineTpl = PROMPT_WORK_ITEM_CATALOG.storyboard_beat_sketch_refine.defaultTemplate;
     expect(refineTpl).toContain('interiorFurnishings');
     expect(refineTpl).toContain('exteriorLandscape');
     expect(refineTpl).toContain('illustrationPrompt');
+    expect(refineTpl).toContain('illustrationPrompt2');
     expect(PROMPT_WORK_ITEM_CATALOG.storyboard_beat_blender_clay.defaultTemplate).toContain('bpy');
   });
 
@@ -111,12 +113,15 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
             keyDialogue: '',
             linkedShotNos: [1],
             illustrationPrompt: '雨夜民国老宅挑高木质书房全景，微弱台灯暖光与窗外冷蓝雨光',
+            illustrationPrompt2: '中景推进至红木书桌，林深俯身推开桌面文件，台灯下露出焦边账本与雨影',
             imageRelPath: '01_brief/assets/blank_scenes/study.jpg',
             sketchPngRelPath: '/etc/passwd',
+            sketch2PngRelPath: '../../evil2.png',
             blenderScriptRelPath: '../../evil.py',
             blenderClayRelPath: '01_brief/assets/concept_drafts/fake.png',
             ref4kRelPath: '01_brief/assets/concept_drafts/fake4k.png',
             imageCaption: '28mm 两点透视 · 书房入口建立',
+            imageCaption2: '50mm 中景推进 · 桌面账本揭示',
             sketchSvg:
               '<svg viewBox="0 0 640 360"><rect width="640" height="360" fill="#f8f6f0"/><line x1="0" y1="150" x2="640" y2="150" stroke="#64748b" stroke-dasharray="4 4"/></svg>',
           },
@@ -159,6 +164,9 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
     // Untrusted file paths from LLM output must always be stripped
     expect(doc.beats[0]!.imageRelPath).toBeNull();
     expect(doc.beats[0]!.sketchPngRelPath).toBeNull();
+    expect(doc.beats[0]!.sketch2PngRelPath).toBeNull();
+    expect(doc.beats[0]!.illustrationPrompt2).toContain('焦边账本');
+    expect(doc.beats[0]!.imageCaption2).toContain('桌面账本揭示');
     expect(doc.beats[0]!.blenderScriptRelPath).toBeNull();
     expect(doc.beats[0]!.blenderClayRelPath).toBeNull();
     expect(doc.beats[0]!.ref4kRelPath).toBeNull();
@@ -296,13 +304,28 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
       chapterTitle: '书房摊牌',
       storyline: doc,
       beat: doc.beats[0]!,
+      frameIndex: 1,
     });
+    expect(sketchPrompt.prompt).toContain('故事写实素描');
     expect(sketchPrompt.prompt).toContain('胡桃木通顶书柜');
     expect(sketchPrompt.prompt).toContain('针叶松林');
     expect(sketchPrompt.prompt).toContain('两点透视');
     expect(sketchPrompt.prompt).toContain('严禁火柴人');
     expect(sketchPrompt.negativePrompt).toContain('text labels');
     expect(sketchPrompt.negativePrompt).toContain('stick figure');
+
+    const sketchPrompt2 = buildBeatSketchRenderPrompt({
+      chapterTitle: '书房摊牌',
+      storyline: doc,
+      beat: {
+        ...doc.beats[0]!,
+        illustrationPrompt2: '中近景推进至长桌中央，林深将密信拍在桌上，顾言抬头目光锐利',
+      },
+      frameIndex: 2,
+      hasFrame1Reference: true,
+    });
+    expect(sketchPrompt2.prompt).toContain('延续图1相同的空间建筑格局');
+    expect(sketchPrompt2.prompt).toContain('将密信拍在桌上');
 
     const bpyPrompt = buildBeatBlenderClayScriptPrompt({
       projectTitle: '京都雨夜',
@@ -390,6 +413,8 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
       expect(legacyParsed.beats[0]?.sceneLayout).toBe('');
       expect(legacyParsed.beats[0]?.interiorFurnishings).toBe('');
       expect(legacyParsed.beats[0]?.exteriorLandscape).toBe('');
+      expect(legacyParsed.beats[0]?.sketch2PngRelPath).toBeNull();
+      expect(legacyParsed.beats[0]?.illustrationPrompt2).toBe('');
       expect(legacyParsed.beats[0]?.blenderScriptRelPath).toBeNull();
       expect(legacyParsed.beats[0]?.ref4kRelPath).toBeNull();
 

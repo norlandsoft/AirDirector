@@ -813,43 +813,6 @@ export function ShotEditorView(): React.JSX.Element {
           )}
           <button
             type="button"
-            onClick={() =>
-              stagingSidebar
-                ? setStagingSidebar(null)
-                : openStagingSidebar(
-                    shootMode === 'frames' ? 'start' : 'scene_ref',
-                    shootMode === 'frames'
-                      ? startFrameRelPath
-                        ? 'edit'
-                        : 'create'
-                      : sceneRefRelPath
-                        ? 'edit'
-                        : 'create'
-                  )
-            }
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              stagingSidebar
-                ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
-                : 'border-white/10 bg-[#1d222e] text-slate-200 hover:bg-[#242a38]'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5 text-blue-400" />
-            <span>
-              {stagingSidebar
-                ? isZh
-                  ? '收起生图侧边栏'
-                  : 'Close Staging'
-                : shootMode === 'frames'
-                  ? isZh
-                    ? '生成首尾帧'
-                    : 'Stage Frames'
-                  : isZh
-                    ? '生成参考图'
-                    : 'Stage Scene'}
-            </span>
-          </button>
-          <button
-            type="button"
             disabled={saving || !dirty}
             onClick={() => void handleSave()}
             className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#1d222e] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-[#242a38] disabled:opacity-40"
@@ -1053,28 +1016,18 @@ export function ShotEditorView(): React.JSX.Element {
                     <span className="font-medium text-slate-300">
                       {isZh ? '首帧参考图 (Start Frame)' : 'Start Frame'}
                     </span>
-                    <div className="flex items-center gap-2">
+                    {startFrameRelPath && (
                       <button
                         type="button"
-                        onClick={() => openStagingSidebar('start', 'create')}
-                        className="flex items-center gap-1 text-blue-400 hover:text-blue-300"
+                        onClick={() => {
+                          setStartFrameRelPath(null);
+                          setDirty(true);
+                        }}
+                        className="text-rose-400 hover:underline"
                       >
-                        <Wand2 className="h-3 w-3" />
-                        <span>{isZh ? '侧边栏生成' : 'Generate'}</span>
+                        {isZh ? '清除' : 'Clear'}
                       </button>
-                      {startFrameRelPath && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setStartFrameRelPath(null);
-                            setDirty(true);
-                          }}
-                          className="text-rose-400 hover:underline"
-                        >
-                          {isZh ? '清除' : 'Clear'}
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
                   {startPreviewUrl ? (
                     <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
@@ -1142,43 +1095,18 @@ export function ShotEditorView(): React.JSX.Element {
                     <span className="font-medium text-slate-300">
                       {isZh ? '尾帧参考图 (End Frame)' : 'End Frame'}
                     </span>
-                    <div className="flex items-center gap-2">
+                    {endFrameRelPath && (
                       <button
                         type="button"
-                        onClick={() =>
-                          openStagingSidebar(
-                            'end',
-                            startFrameRelPath && isShotFrameRelPath(startFrameRelPath)
-                              ? 'derive_end'
-                              : 'create'
-                          )
-                        }
-                        className="flex items-center gap-1 text-blue-400 hover:text-blue-300"
+                        onClick={() => {
+                          setEndFrameRelPath(null);
+                          setDirty(true);
+                        }}
+                        className="text-rose-400 hover:underline"
                       >
-                        <Wand2 className="h-3 w-3" />
-                        <span>
-                          {startFrameRelPath
-                            ? isZh
-                              ? '基于首帧改图'
-                              : 'Derive from Start'
-                            : isZh
-                              ? '侧边栏生成'
-                              : 'Generate'}
-                        </span>
+                        {isZh ? '清除' : 'Clear'}
                       </button>
-                      {endFrameRelPath && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEndFrameRelPath(null);
-                            setDirty(true);
-                          }}
-                          className="text-rose-400 hover:underline"
-                        >
-                          {isZh ? '清除' : 'Clear'}
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
                   {endPreviewUrl ? (
                     <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">

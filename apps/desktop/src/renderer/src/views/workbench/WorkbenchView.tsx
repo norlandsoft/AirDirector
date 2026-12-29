@@ -1503,42 +1503,16 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
-                      <div className="flex shrink-0 items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenShotStaging(
-                              shot.id,
-                              shot.chapterId,
-                              isIngredientsMode ? 'scene_ref' : 'start',
-                              'create'
-                            );
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-300 hover:text-indigo-200 hover:underline"
-                        >
-                          <Sparkles className="h-3 w-3" />
-                          <span>
-                            {isIngredientsMode
-                              ? isZh
-                                ? '生成参考图'
-                                : 'Draw Ref'
-                              : isZh
-                                ? '生成首尾帧'
-                                : 'Draw Frames'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSendToShoot(shot.id, shot.chapterId);
-                          }}
-                          className="shrink-0 text-[11px] font-medium text-blue-400 hover:underline"
-                        >
-                          {isZh ? '送到拍摄 →' : 'Shoot →'}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSendToShoot(shot.id, shot.chapterId);
+                        }}
+                        className="shrink-0 text-[11px] font-medium text-blue-400 hover:underline"
+                      >
+                        {isZh ? '送到拍摄 →' : 'Shoot →'}
+                      </button>
                     </div>
                   </div>
                 );

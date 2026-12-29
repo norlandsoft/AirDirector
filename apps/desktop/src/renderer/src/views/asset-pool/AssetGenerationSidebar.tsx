@@ -1265,8 +1265,8 @@ export function AssetGenerationSidebar({
                   : 'Polishing Prompt…'
                 : isPortraitCategory
                   ? isZh
-                    ? '一键生成 4K 三区定妆母版'
-                    : 'Generate 4K 3-Zone Casting Sheet'
+                    ? '一键生成定妆照'
+                    : 'Generate Casting Portrait'
                   : isZh
                     ? '开始生成'
                     : 'Generate'}

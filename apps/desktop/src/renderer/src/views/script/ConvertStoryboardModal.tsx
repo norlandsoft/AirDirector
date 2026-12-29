@@ -169,7 +169,7 @@ export function ConvertStoryboardModal({
       title={zh ? '将剧本转换为分镜' : 'Convert Script to Storyboard'}
     >
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
           {index.units.length > 1 && activeUnit && (
             <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#121620] px-3.5 py-2.5">
               <span className="text-xs text-slate-300">
@@ -318,7 +318,7 @@ export function ConvertStoryboardModal({
         </div>
 
         <footer
-          className="flex items-center justify-end gap-2 border-t px-5 py-3"
+          className="flex items-center justify-end gap-2 border-t px-4 py-2.5"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <button

@@ -249,7 +249,7 @@ export function ImportNovelModal({
 
         <div className="grid flex-1 min-h-0 grid-cols-1 divide-y overflow-hidden md:grid-cols-2 md:divide-x md:divide-y-0" style={{ borderColor: 'var(--border-subtle)' }}>
           {/* Left pane: Source selection */}
-          <div className="flex flex-col gap-3 overflow-y-auto p-5">
+          <div className="flex flex-col gap-3 overflow-y-auto p-3.5">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -413,7 +413,7 @@ export function ImportNovelModal({
           </div>
 
           {/* Right pane: Chapter split preview & adjustment */}
-          <div className="flex flex-col overflow-hidden p-5">
+          <div className="flex flex-col overflow-hidden p-3.5">
             <div className="mb-2.5 flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
@@ -507,7 +507,7 @@ export function ImportNovelModal({
         </div>
 
         <footer
-          className="flex items-center justify-between gap-2 border-t px-5 py-3"
+          className="flex items-center justify-between gap-2 border-t px-4 py-2.5"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <span className="text-[11px] text-slate-500">

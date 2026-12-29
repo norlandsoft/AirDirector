@@ -212,7 +212,7 @@ export function SequenceReviewModal({
     >
       {/* Top Batch Controls */}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -298,7 +298,7 @@ export function SequenceReviewModal({
           })}
         </aside>
 
-        <div className="flex flex-col bg-[#090c12] p-4 space-y-3">
+        <div className="flex flex-col bg-[#090c12] p-3 space-y-2.5">
           <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-white/10 bg-black flex items-center justify-center">
             {activeVideoUrl ? (
               <video

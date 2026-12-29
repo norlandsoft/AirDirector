@@ -9,7 +9,7 @@ export function ShotStudioView(): React.JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
-        className="flex h-10 shrink-0 items-center justify-between border-b px-4"
+        className="flex h-10 shrink-0 items-center justify-between border-b px-3"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <button
@@ -26,15 +26,15 @@ export function ShotStudioView(): React.JSX.Element {
         <div className="w-20" />
       </div>
       <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_300px]">
-      <div className="flex flex-col border-r border-white/8 p-4 gap-4">
+      <div className="flex flex-col border-r border-white/8 p-3 gap-3">
         <div className="flex-1 rounded-lg border border-white/8 bg-[#12151c] grid grid-cols-2 overflow-hidden">
-          <div className="flex flex-col items-center justify-center border-r border-white/10 p-6 text-center">
+          <div className="flex flex-col items-center justify-center border-r border-white/10 p-4 text-center">
             <span className="mono rounded bg-white/5 px-2 py-0.5 text-[10px] text-slate-400">
               LEFT: GODOT MCP 3D PREVIZ
             </span>
             <p className="mt-2 text-xs text-slate-500">35mm · Tilt -4.2° · Wireframe / Grid</p>
           </div>
-          <div className="flex flex-col items-center justify-center p-6 text-center">
+          <div className="flex flex-col items-center justify-center p-4 text-center">
             <span className="mono rounded bg-blue-500/15 px-2 py-0.5 text-[10px] text-blue-300">
               RIGHT: MINIMAX-H3 RESULT
             </span>
@@ -48,7 +48,7 @@ export function ShotStudioView(): React.JSX.Element {
         </div>
       </div>
 
-      <aside className="flex flex-col gap-3 bg-[#151820] p-4">
+      <aside className="flex flex-col gap-2.5 bg-[#151820] p-3">
         <div className="text-[11px] font-semibold tracking-wider text-slate-400">
           INSPECTOR &amp; VERSION TREE
         </div>

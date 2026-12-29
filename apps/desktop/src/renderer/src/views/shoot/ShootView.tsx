@@ -877,7 +877,7 @@ export function ShootView(): React.JSX.Element {
         )}
 
         {/* Center: Monitor & Generated Takes Gallery */}
-        <section className="flex min-w-0 flex-col gap-3 overflow-y-auto px-5 pt-4 pb-1.5">
+        <section className="flex min-w-0 flex-col gap-2.5 overflow-y-auto px-3 pt-2.5 pb-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Clapperboard className="h-4 w-4 shrink-0 text-blue-400" />
@@ -1299,7 +1299,7 @@ export function ShootView(): React.JSX.Element {
 
         {/* Right: Read-only Storyboard Parameters + Engine Selection */}
         <aside
-          className="flex flex-col gap-4 overflow-y-auto border-l p-4"
+          className="flex flex-col gap-3 overflow-y-auto border-l p-3"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
           {/* Section 1: Read-only Storyboard Setup */}
@@ -1710,7 +1710,7 @@ export function ShootView(): React.JSX.Element {
         title={isZh ? '删除已拍素材' : 'Delete Take'}
       >
         {pendingDeleteTake && (
-          <div className="space-y-4 p-5">
+          <div className="space-y-3 p-3.5">
             <p className="text-xs leading-relaxed text-slate-300">
               {isZh
                 ? `确认永久删除版本 ${pendingDeleteTake.version} 吗？磁盘中的对应视频文件也将一并移除，此操作不可撤销。`

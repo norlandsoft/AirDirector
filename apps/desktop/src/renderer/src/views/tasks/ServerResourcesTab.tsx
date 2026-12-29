@@ -187,7 +187,7 @@ function WorkstationResourceCard({
 
   return (
     <div
-      className={`space-y-4 rounded-xl border p-4 transition ${
+      className={`space-y-3 rounded-xl border p-3 transition ${
         online ? '' : 'opacity-85'
       }`}
       style={{
@@ -600,7 +600,7 @@ export function ServerResourcesTab({
         </div>
       ) : workstations.length === 0 ? (
         <div
-          className="flex min-h-[160px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center text-xs text-slate-400"
+          className="flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-center text-xs text-slate-400"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-strong)' }}
         >
           <Server className="h-6 w-6 opacity-50" />
@@ -632,7 +632,7 @@ export function ServerResourcesTab({
       {/* Local Host Telemetry Card */}
       {local && (
         <div
-          className="space-y-3 rounded-xl border p-4"
+          className="space-y-2.5 rounded-xl border p-3"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">

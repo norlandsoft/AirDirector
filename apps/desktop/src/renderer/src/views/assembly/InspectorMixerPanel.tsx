@@ -483,7 +483,7 @@ export function InspectorMixerPanel({
                 </div>
               </>
             ) : (
-              <div className="rounded-lg border border-dashed border-white/10 p-5 text-center text-[11px] text-slate-500">
+              <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
                 {isZh
                   ? '在时间线中选中视频片段或转场以查看属性'
                   : 'Select a video clip or transition on the timeline to inspect'}
@@ -640,7 +640,7 @@ export function InspectorMixerPanel({
               </>
             ) : (
               <div className="space-y-2.5">
-                <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
+                <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
                   {isZh
                     ? '在 A1 / A2 / A3 轨道中选中音频片段以调节增益、淡入淡出与自动闪避'
                     : 'Select an audio clip on A1 / A2 / A3 to inspect gain, fades & ducking'}
@@ -733,7 +733,7 @@ export function InspectorMixerPanel({
                 </div>
               </div>
             ) : (
-              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
+              <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
                 {isZh
                   ? '在 S1 轨道中选中字幕或在左侧「字幕」面板新建条目'
                   : 'Select a subtitle cue on S1 or add one in Subtitles tab'}

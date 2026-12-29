@@ -1093,7 +1093,7 @@ export function SceneStorylinePanel({
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
       {/* Storyline Generation Control Strip */}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -1195,7 +1195,7 @@ export function SceneStorylinePanel({
       </div>
 
       {/* Main Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-5">
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {errorText && (
           <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
             <div className="flex items-start gap-2">
@@ -1232,7 +1232,7 @@ export function SceneStorylinePanel({
 
         {!storyline ? (
           <div
-            className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-8 py-12 text-center"
+            className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-8 text-center"
             style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
           >
             <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-blue-500/30 bg-blue-500/12 text-blue-400">
@@ -1259,10 +1259,10 @@ export function SceneStorylinePanel({
             </button>
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-3.5">
             {/* Hero Treatment Card */}
             <article
-              className="overflow-hidden rounded-2xl border p-5 space-y-4"
+              className="overflow-hidden rounded-2xl border p-3.5 space-y-3"
               style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1701,7 +1701,7 @@ export function SceneStorylinePanel({
                       </div>
 
                       {/* Narrative + 6-Dimension Spatial Blueprint Column */}
-                      <div className="flex flex-col gap-3 p-4 lg:col-span-7">
+                      <div className="flex flex-col gap-2.5 p-3 lg:col-span-7">
                         <div className="flex items-start justify-between gap-2">
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1924,7 +1924,7 @@ export function SceneStorylinePanel({
       {lightbox && (
         <div
           onClick={() => setLightbox(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}

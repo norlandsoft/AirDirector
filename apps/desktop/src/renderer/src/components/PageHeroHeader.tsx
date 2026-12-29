@@ -73,7 +73,7 @@ export function PageHeroHeader({
 
   return (
     <div
-      className="relative flex h-16 shrink-0 flex-nowrap items-center justify-between gap-4 overflow-hidden border-b px-5"
+      className="relative flex h-16 shrink-0 flex-nowrap items-center justify-between gap-3 overflow-hidden border-b px-4"
       style={{
         background: 'var(--bg-strip)',
         borderColor: 'var(--border-subtle)',

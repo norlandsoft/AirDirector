@@ -121,7 +121,7 @@ export function ImportStoryboardModal({
       onClose={onClose}
       closeDisabled={submitting}
       panelClassName="max-w-2xl"
-      bodyClassName="p-6 pt-4"
+      bodyClassName="p-4 pt-3"
       icon={<FileJson className="h-4 w-4 text-blue-400" />}
       title="导入剧本与分镜（Gemini JSON）"
     >

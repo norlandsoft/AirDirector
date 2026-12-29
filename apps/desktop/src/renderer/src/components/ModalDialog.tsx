@@ -175,7 +175,7 @@ export function ModalDialog({
 
   const content = (
     <div
-      className={`titlebar-no-drag fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm`}
+      className={`titlebar-no-drag fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm`}
       role="dialog"
       aria-modal="true"
     >
@@ -196,7 +196,7 @@ export function ModalDialog({
             <>
               <header
                 onPointerDown={onHeaderPointerDown}
-                className={`flex shrink-0 cursor-default select-none items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5 ${headerClassName}`}
+                className={`flex shrink-0 cursor-default select-none items-center justify-between gap-3 border-b border-white/10 px-4 py-2.5 ${headerClassName}`}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   {icon && <span className="shrink-0">{icon}</span>}

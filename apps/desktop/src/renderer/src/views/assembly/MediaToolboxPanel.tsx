@@ -391,7 +391,7 @@ export function MediaToolboxPanel({
 
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {poolShots.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
+              <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
                 {shots.length === 0
                   ? isZh
                     ? '暂无可剪辑的镜头，请先导入分镜并完成拍摄。'
@@ -614,7 +614,7 @@ export function MediaToolboxPanel({
 
           <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-1.5">
             {audioItems.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[10px] text-slate-500">
+              <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[10px] text-slate-500">
                 <Volume2 className="mx-auto mb-1.5 h-4 w-4 opacity-60" />
                 {audioSourceTab === 'project'
                   ? isZh
@@ -759,7 +759,7 @@ export function MediaToolboxPanel({
 
           <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-1.5">
             {subtitleCues.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-slate-500">
+              <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
                 {isZh
                   ? '暂无字幕条目。可点击上方「新建字幕」、「同步台词」或导入 SRT 文件。'
                   : 'No subtitle cues yet. Add a cue, sync dialogue, or import SRT.'}

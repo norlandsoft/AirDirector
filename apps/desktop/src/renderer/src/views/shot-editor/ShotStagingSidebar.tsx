@@ -1327,7 +1327,7 @@ export function ShotStagingSidebar({
         }
         panelClassName="flex max-h-[82vh] max-w-4xl flex-col"
         footer={
-          <div className="flex items-center justify-between px-5 py-3">
+          <div className="flex items-center justify-between px-4 py-2.5">
             <span className="text-xs text-slate-400">
               {isZh
                 ? `当前已选参考图：${refs.length} / ${MAX_REFS}`
@@ -1343,7 +1343,7 @@ export function ShotStagingSidebar({
           </div>
         }
       >
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-3.5">
           {(chapter?.storyline?.beats?.length ?? 0) === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
               {isZh ? '当前场景暂无故事写实素描。' : 'No story realistic sketches yet.'}
@@ -1518,7 +1518,7 @@ export function ShotStagingSidebar({
         }
         panelClassName="flex max-h-[82vh] max-w-4xl flex-col"
         footer={
-          <div className="flex items-center justify-between px-5 py-3">
+          <div className="flex items-center justify-between px-4 py-2.5">
             <span className="text-xs text-slate-400">
               {isZh
                 ? `当前已选参考图：${refs.length} / ${MAX_REFS}`
@@ -1534,7 +1534,7 @@ export function ShotStagingSidebar({
           </div>
         }
       >
-        <div className="border-b border-white/8 px-5 py-2.5">
+        <div className="border-b border-white/8 px-4 py-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
             <input
@@ -1547,7 +1547,7 @@ export function ShotStagingSidebar({
             />
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-3.5">
           {imageProjectAssets.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
               {isZh ? '没有匹配的项目图片资产。' : 'No matching image assets found.'}
@@ -1607,7 +1607,7 @@ export function ShotStagingSidebar({
       {/* Fullscreen Lightbox */}
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
           onClick={() => setLightboxUrl(null)}
         >
           <div

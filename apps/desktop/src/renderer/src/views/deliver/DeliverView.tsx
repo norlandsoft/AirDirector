@@ -45,7 +45,7 @@ export function DeliverView(): React.JSX.Element {
 
     <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[1fr_360px]">
       {/* Left: Export Presets & DaVinci Resolve Handoff */}
-      <section className="flex flex-col gap-5 overflow-y-auto border-r p-6" style={{ borderColor: 'var(--border-subtle)' }}>
+      <section className="flex flex-col gap-3.5 overflow-y-auto border-r p-3.5" style={{ borderColor: 'var(--border-subtle)' }}>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {(Object.keys(EXPORT_PROFILES) as ExportProfileId[]).map((id) => {
             const p = EXPORT_PROFILES[id];
@@ -53,7 +53,7 @@ export function DeliverView(): React.JSX.Element {
             return (
               <div
                 key={id}
-                className={`rounded-xl border p-4 transition ${
+                className={`rounded-xl border p-3 transition ${
                   isDefault
                     ? 'border-blue-500/50 bg-blue-500/10'
                     : 'border-white/10 bg-[#151820] hover:border-white/25'
@@ -79,7 +79,7 @@ export function DeliverView(): React.JSX.Element {
           })}
 
           {/* DaVinci Resolve Handoff Card */}
-          <div className="rounded-xl border border-dashed border-white/15 bg-[#151820] p-4 transition hover:border-blue-500/40">
+          <div className="rounded-xl border border-dashed border-white/15 bg-[#151820] p-3 transition hover:border-blue-500/40">
             <div className="flex items-center gap-2">
               <FolderUp className="h-4 w-4 text-amber-400" />
               <span className="text-xs font-semibold text-slate-100">
@@ -110,7 +110,7 @@ export function DeliverView(): React.JSX.Element {
 
       {/* Right: Smart Archive & Asset Promotion */}
       <aside
-        className="flex flex-col gap-4 overflow-y-auto p-5"
+        className="flex flex-col gap-3 overflow-y-auto p-3.5"
         style={{ background: 'var(--bg-surface)' }}
       >
         <div className="flex items-center gap-2">

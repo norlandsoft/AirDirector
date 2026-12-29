@@ -744,7 +744,7 @@ export function ShotEditorView(): React.JSX.Element {
     <div className="flex h-full min-h-0 flex-col">
       {/* Top Action Bar */}
       <header
-        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-3 py-2"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -834,7 +834,7 @@ export function ShotEditorView(): React.JSX.Element {
       {/* Main Editor Body + Slide-Out Right Staging Sidebar */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left: Visual Inputs (Reference Scene / Start-End Frames + Reference Assets) & Script/Prompt */}
-        <div className="min-w-0 flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="min-w-0 flex-1 overflow-y-auto p-3 space-y-3">
           {/* Card 1: Unified Generation Input (Reference Scene + Assets OR Start/End Frames) + Prompt Editor Below */}
           <PromptAssetEditor
             mode={shootMode}
@@ -1205,7 +1205,7 @@ export function ShotEditorView(): React.JSX.Element {
           />
         ) : (
           <aside
-            className="hidden w-[340px] shrink-0 overflow-y-auto border-l p-4 space-y-5 lg:block"
+            className="hidden w-[340px] shrink-0 overflow-y-auto border-l p-3 space-y-3.5 lg:block"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
           {/* Generation Controls (ComfyUI: V78 for Ingredients / V80 for Frames) */}
@@ -1336,7 +1336,7 @@ export function ShotEditorView(): React.JSX.Element {
         }
       >
 
-            <div className="flex items-center gap-2 border-b border-white/8 px-5 py-2.5">
+            <div className="flex items-center gap-2 border-b border-white/8 px-3.5 py-2">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
                 <input
@@ -1361,7 +1361,7 @@ export function ShotEditorView(): React.JSX.Element {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-3.5">
               {pickerLoading ? (
                 <div className="py-12 text-center text-xs text-slate-500">
                   {isZh ? '加载项目图片资产...' : 'Loading project images...'}

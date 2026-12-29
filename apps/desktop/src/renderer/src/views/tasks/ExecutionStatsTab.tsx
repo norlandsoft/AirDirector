@@ -186,7 +186,7 @@ export function ExecutionStatsTab({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Outcome Distribution Donut */}
         <div
-          className="rounded-xl border p-4 lg:col-span-5"
+          className="rounded-xl border p-3 lg:col-span-5"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="mb-3 flex items-center justify-between">
@@ -310,7 +310,7 @@ export function ExecutionStatsTab({
 
         {/* Daily Execution Trend Stacked Bar Chart */}
         <div
-          className="flex flex-col rounded-xl border p-4 lg:col-span-7"
+          className="flex flex-col rounded-xl border p-3 lg:col-span-7"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -385,7 +385,7 @@ export function ExecutionStatsTab({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* By Kind */}
         <div
-          className="rounded-xl border p-4"
+          className="rounded-xl border p-3"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <h3 className="mb-3 text-xs font-semibold text-slate-100">
@@ -428,7 +428,7 @@ export function ExecutionStatsTab({
 
         {/* By Workstation */}
         <div
-          className="rounded-xl border p-4"
+          className="rounded-xl border p-3"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <h3 className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-slate-100">

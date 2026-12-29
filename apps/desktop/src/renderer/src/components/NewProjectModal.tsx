@@ -109,7 +109,7 @@ export function NewProjectModal({
       onClose={onClose}
       closeDisabled={submitting}
       panelClassName="max-w-xl"
-      bodyClassName="p-6 pt-4"
+      bodyClassName="p-4 pt-3"
       icon={<FolderPlus className="h-4 w-4 text-blue-400" />}
       title="新建项目"
       badge={

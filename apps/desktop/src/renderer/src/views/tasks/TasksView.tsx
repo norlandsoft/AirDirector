@@ -267,7 +267,7 @@ export function TasksView(): React.JSX.Element {
     <div className="flex h-full min-h-0 flex-col">
       {/* Top Header */}
       <header
-        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-3"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-3.5 py-2.5"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-3">
@@ -315,7 +315,7 @@ export function TasksView(): React.JSX.Element {
 
       {/* Compact Global Summary KPI Strip + Tab Bar */}
       <div
-        className="shrink-0 border-b px-5 pt-3.5"
+        className="shrink-0 border-b px-3.5 pt-2.5"
         style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
       >
         {/* 4 Summary Pills */}
@@ -431,7 +431,7 @@ export function TasksView(): React.JSX.Element {
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto p-5">
+      <div className="flex-1 overflow-y-auto p-3.5">
         <div className="mx-auto max-w-6xl">
           {activeTab === 'live' && (
             <LiveMonitorTab

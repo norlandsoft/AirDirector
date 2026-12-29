@@ -577,7 +577,7 @@ export function StoryConceptModal({
     >
       {/* Top Extraction & Scope Bar */}
       <div
-        className="shrink-0 space-y-3 border-b px-5 py-3.5"
+        className="shrink-0 space-y-2.5 border-b px-4 py-2.5"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -688,7 +688,7 @@ export function StoryConceptModal({
       {/* Main Split Blueprint Review Area */}
       <div className="grid flex-1 min-h-0 grid-cols-1 divide-y divide-white/8 overflow-y-auto lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         {/* Left Column: Scene Sketches */}
-        <section className="flex flex-col p-4 space-y-3">
+        <section className="flex flex-col p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <MapPin className="h-4 w-4 text-sky-400" />
@@ -834,7 +834,7 @@ export function StoryConceptModal({
         </section>
 
         {/* Right Column: Character Clay Models */}
-        <section className="flex flex-col p-4 space-y-3">
+        <section className="flex flex-col p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <UserRound className="h-4 w-4 text-violet-400" />
@@ -1014,7 +1014,7 @@ export function StoryConceptModal({
 
       {/* Footer Actions */}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t px-5 py-3"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t px-4 py-2.5"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="text-[11px] text-slate-400">

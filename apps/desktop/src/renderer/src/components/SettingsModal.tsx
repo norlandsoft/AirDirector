@@ -71,7 +71,7 @@ function SettingsDragHeader({
   return (
     <header
       onPointerDown={onPointerDown}
-      className="flex shrink-0 cursor-default select-none items-start justify-between border-b px-6 py-4"
+      className="flex shrink-0 cursor-default select-none items-start justify-between border-b px-4 py-3"
       style={{ borderColor: 'var(--border-subtle)' }}
     >
       <div>
@@ -286,7 +286,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
             className={
               isPrompts
                 ? 'flex flex-1 min-h-0 flex-col overflow-hidden px-4 py-3'
-                : 'flex-1 overflow-y-auto px-6 py-5 space-y-5'
+                : 'flex-1 overflow-y-auto px-4 py-3.5 space-y-4'
             }
           >
             {activeSection === 'display' ? (
@@ -469,7 +469,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               <AboutSection />
             ) : (
               <div
-                className="rounded-xl border border-dashed p-8 text-center"
+                className="rounded-xl border border-dashed p-5 text-center"
                 style={{ borderColor: 'var(--border-strong)' }}
               >
                 <div className="text-sm font-medium text-slate-200">{t.comingSoonTitle}</div>
@@ -479,7 +479,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
           </div>
 
           <footer
-            className="flex items-center justify-between border-t px-6 py-3"
+            className="flex items-center justify-between border-t px-4 py-2.5"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             {activeSection === 'display' ? (

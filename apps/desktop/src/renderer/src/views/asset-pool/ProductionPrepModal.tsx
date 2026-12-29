@@ -282,7 +282,7 @@ export function ProductionPrepModal({
       bodyClassName="flex max-h-[78vh] flex-col overflow-hidden p-0"
     >
       {/* Summary & Action Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#10141d] px-5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#10141d] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-md bg-white/8 px-2 py-1 text-slate-200">
             {isZh ? `共提取 ${summary?.total ?? 0} 项` : `${summary?.total ?? 0} Needed`}
@@ -334,7 +334,7 @@ export function ProductionPrepModal({
       </div>
 
       {/* Filter Bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/8 px-5 py-2 text-xs">
+      <div className="flex items-center justify-between gap-2 border-b border-white/8 px-4 py-2 text-xs">
         <div className="flex items-center gap-1">
           {(
             [
@@ -373,7 +373,7 @@ export function ProductionPrepModal({
       )}
 
       {/* Asset Needs List */}
-      <div className="flex-1 overflow-y-auto p-5">
+      <div className="flex-1 overflow-y-auto p-3.5">
         {loading ? (
           <div className="flex h-48 items-center justify-center gap-2 text-xs text-slate-400">
             <Loader2 className="h-4 w-4 animate-spin text-blue-400" />

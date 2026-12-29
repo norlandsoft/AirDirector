@@ -1352,7 +1352,7 @@ export function ScriptView(): React.JSX.Element {
 
       {/* Two-Stage Pipeline Bar */}
       <div
-        className="flex h-11 shrink-0 flex-nowrap items-center justify-between gap-2 border-b px-4"
+        className="flex h-11 shrink-0 flex-nowrap items-center justify-between gap-2 border-b px-3"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-2">
@@ -1600,7 +1600,7 @@ export function ScriptView(): React.JSX.Element {
         <section className="flex flex-1 min-w-0 flex-col overflow-hidden bg-[#0f1115]">
           {activeUnit && (
             <div
-              className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 border-b px-4"
+              className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 border-b px-3"
               style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -1864,11 +1864,11 @@ export function ScriptView(): React.JSX.Element {
           )}
 
           {/* Main Editor Area */}
-          <div className="relative flex-1 min-h-0 overflow-hidden p-4">
+          <div className="relative flex-1 min-h-0 overflow-hidden p-2">
             {selectionRange &&
               ((stage === 'story' && !storyLocked) || (stage === 'script' && !scriptLocked)) && (
                 <div
-                  className="toast-enter absolute bottom-7 right-7 z-20 flex items-center gap-2 rounded-xl border border-blue-500/40 px-3 py-1.5 text-xs backdrop-blur-xl"
+                  className="toast-enter absolute bottom-4 right-4 z-20 flex items-center gap-2 rounded-xl border border-blue-500/40 px-3 py-1.5 text-xs backdrop-blur-xl"
                   style={{
                     background: 'var(--bg-elevated)',
                     color: 'var(--text-primary)',
@@ -1892,7 +1892,7 @@ export function ScriptView(): React.JSX.Element {
               )}
             {activeUnit && !loadingUnit && !selectionRange && (
               <div
-                className="mono pointer-events-none select-none absolute bottom-7 right-7 z-10 rounded-full border px-2.5 py-0.5 text-[11px] text-slate-400 backdrop-blur-md"
+                className="mono pointer-events-none select-none absolute bottom-4 right-4 z-10 rounded-full border px-2.5 py-0.5 text-[11px] text-slate-400 backdrop-blur-md"
                 style={{
                   background: 'var(--bg-elevated)',
                   borderColor: 'var(--border-subtle)',
@@ -1927,25 +1927,25 @@ export function ScriptView(): React.JSX.Element {
                     ? '在这里编写或精修故事正文（选中任意段落可引用到右侧智能体进行修改或扩写）...'
                     : 'Write or refine your story here (select any passage to quote to the AI copilot)...'
                 }
-                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 pb-12 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
+                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-3 pb-10 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
               />
             ) : scriptViewMode === 'compare_story' ? (
-              <div className="grid h-full grid-cols-1 gap-3 lg:grid-cols-2">
+              <div className="grid h-full grid-cols-1 gap-2.5 lg:grid-cols-2">
                 <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#11151e]">
-                  <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3.5 py-2 text-[11px] text-slate-400">
+                  <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3 py-1.5 text-[11px] text-slate-400">
                     <span>{zh ? '本章小说正文 (只读对照)' : 'Chapter Story (Read-only)'}</span>
                     <span className="mono">
                       {countNonWhitespaceChars(expandedDraft.trim())} 字
                     </span>
                   </div>
-                  <div className="flex-1 overflow-y-auto whitespace-pre-wrap p-4 text-[13px] leading-7 text-slate-300">
+                  <div className="flex-1 overflow-y-auto whitespace-pre-wrap p-3 text-[13px] leading-7 text-slate-300">
                     {expandedDraft.trim() || (
                       <span className="text-slate-600">{zh ? '本章暂无故事内容' : 'Empty story'}</span>
                     )}
                   </div>
                 </div>
                 <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-blue-500/25 bg-[#141821]">
-                  <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3.5 py-2 text-[11px] text-blue-300">
+                  <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3 py-1.5 text-[11px] text-blue-300">
                     <span>
                       {zh ? `${profile.scriptStageLabelZh}正文` : profile.scriptStageLabelEn}
                     </span>
@@ -1967,7 +1967,7 @@ export function ScriptView(): React.JSX.Element {
                         ? '请先在「故事」页点击「转成剧本」，或直接在此编写可拍的分场剧本...'
                         : 'Convert this chapter from the Story tab, or write the screenplay directly...'
                     }
-                    className="flex-1 resize-none bg-transparent p-4 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none"
+                    className="flex-1 resize-none bg-transparent p-3 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none"
                   />
                 </div>
               </div>
@@ -1986,7 +1986,7 @@ export function ScriptView(): React.JSX.Element {
                     ? `在这里编写或审阅${profile.scriptStageLabelZh}（ADSP v1.0 规范：## SC01 标题 + - 场地/位置/光影天气/人物 + [画面]/[动作]/[对白]/[音效]）...\n\n也可以在「故事」页点击「转成剧本」，由智能体按平台规范一键转换。`
                     : 'Write or review chapter screenplay here (ADSP v1.0 format), or convert it from the Story tab...'
                 }
-                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 pb-12 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
+                className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-3 pb-10 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
               />
             )}
           </div>
@@ -1999,7 +1999,7 @@ export function ScriptView(): React.JSX.Element {
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
             <div
-              className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-4"
+              className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-300">
@@ -2026,7 +2026,7 @@ export function ScriptView(): React.JSX.Element {
               />
             </div>
 
-            <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3.5">
+            <div className="flex flex-1 min-h-0 flex-col gap-2.5 overflow-hidden p-2.5">
               {/* Quoted Selection Context Card */}
               {quotedSelection && (
                 <div className="shrink-0 rounded-xl border border-blue-500/35 bg-blue-500/[0.07] p-2.5">
@@ -2087,7 +2087,7 @@ export function ScriptView(): React.JSX.Element {
                           ? '输入润色或优化要求（⌘/Ctrl + Enter 执行）...\n例如：控制在 3 个场次内，节奏紧凑，用动作与微表情替代内心独白。'
                           : 'Describe how to polish or refine this screenplay section...'
                   }
-                  className="flex-1 w-full resize-none rounded-xl border border-white/10 bg-[#11141b] p-3 text-xs leading-6 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+                  className="flex-1 w-full resize-none rounded-xl border border-white/10 bg-[#11141b] p-2.5 text-xs leading-6 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -2254,7 +2254,7 @@ export function ScriptView(): React.JSX.Element {
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
             <div
-              className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5"
+              className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2.5"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <div className="min-w-0">
@@ -2286,7 +2286,7 @@ export function ScriptView(): React.JSX.Element {
             </div>
 
             <div
-              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex items-center gap-2">
@@ -2352,7 +2352,7 @@ export function ScriptView(): React.JSX.Element {
               </button>
             </div>
 
-            <div className="flex flex-1 min-h-0 flex-col p-5">
+            <div className="flex flex-1 min-h-0 flex-col p-3">
               <textarea
                 value={bibleDocDraft}
                 onChange={(e) => {
@@ -2364,7 +2364,7 @@ export function ScriptView(): React.JSX.Element {
                     ? '用分段文本统一描述全片设定，例如：\n\n## 故事梗概\n一句话或一段话概括核心主线与结局方向。\n\n## 视觉风格与基调\n画面气质、色调、光影、镜头语言与节奏。\n\n## 人物与核心设定\n主要角色姓名、外貌特征、性格与人物关系。\n\n## 世界观与背景约束\n时代背景、关键场景与不可违背的规则约束。'
                     : 'Describe shared project canon in structured paragraphs:\n\n## Logline\n...\n\n## Visual Style & Tone\n...\n\n## Characters & Core Setup\n...\n\n## World & Rules\n...'
                 }
-                className="flex-1 w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-4 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
+                className="flex-1 w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-3 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
               />
               <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
                 <span>
@@ -2393,7 +2393,7 @@ export function ScriptView(): React.JSX.Element {
           </span>
         }
         title={zh ? '覆盖已有剧本？' : 'Overwrite Existing Script?'}
-        bodyClassName="p-5"
+        bodyClassName="p-4"
       >
         {pendingOverwriteUnit && (
           <>

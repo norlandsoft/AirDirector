@@ -501,7 +501,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
   // Top: AirDirector Hero Title Area | Middle: Create New Project | Bottom: Existing Projects (Grid/List)
   if (!activeProject) {
     return (
-      <div className="home-ambient-bg h-full overflow-y-auto px-6 pb-12 pt-4 md:px-10">
+      <div className="home-ambient-bg h-full overflow-y-auto px-4 pb-8 pt-3 md:px-6">
         <div className="mx-auto max-w-5xl space-y-10">
           {/* Top: AirDirector Brand Lockup — Air [tilted icon] Director */}
           <header className="flex flex-col items-center pb-4 pt-12 text-center md:pt-16">
@@ -1058,7 +1058,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
       <section className="relative flex flex-1 flex-col min-w-0">
         {/* Right-Pane Tab Bar: 故事 (Story) & 镜头 (Shots) */}
         <div
-          className="flex h-10 shrink-0 items-center justify-between border-b px-5"
+          className="flex h-10 shrink-0 items-center justify-between border-b px-3.5"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#0d1119] p-0.5">
@@ -1148,7 +1148,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
         ) : (
         /* M1.3: Storyboard Shot Sheet Grid + Slide-Out Shot Staging Sidebar */
         <div className="flex flex-1 min-h-0 overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-3 space-y-3">
           {shotError && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               <span>{shotError}</span>
@@ -1249,7 +1249,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       setShotDragOverState(null);
                     }}
                     onClick={() => handleOpenShotEditor(shot.id, shot.chapterId)}
-                    className={`group relative flex cursor-pointer flex-col gap-2.5 rounded-xl border p-4 transition hover:border-blue-500/45 ${
+                    className={`group relative flex cursor-pointer flex-col gap-2 rounded-xl border p-3 transition hover:border-blue-500/45 ${
                       isDraggingShot ? 'opacity-40' : ''
                     } ${
                       isShotDragOverBefore || isShotDragOverAfter
@@ -1525,7 +1525,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                   e.preventDefault();
                   void handleCreateShot();
                 }}
-                className="flex min-h-[196px] flex-col gap-2.5 rounded-xl border border-blue-500/45 bg-blue-500/5 p-4"
+                className="flex min-h-[196px] flex-col gap-2.5 rounded-xl border border-blue-500/45 bg-blue-500/5 p-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="mono text-[10px] font-semibold text-blue-400">
@@ -1618,7 +1618,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                   setShotError(null);
                   setAddingShot(true);
                 }}
-                className="group flex min-h-[196px] h-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-center transition hover:border-blue-500/60 hover:bg-blue-500/5"
+                className="group flex min-h-[196px] h-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-3 text-center transition hover:border-blue-500/60 hover:bg-blue-500/5"
                 style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-400 transition group-hover:border-blue-500/40 group-hover:bg-blue-500/15 group-hover:text-blue-300">
@@ -1699,7 +1699,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
               ? '删除镜头？'
               : 'Delete Shot?'
         }
-        bodyClassName="p-5"
+        bodyClassName="p-4"
       >
         {pendingDelete && (
           <>

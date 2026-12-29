@@ -654,7 +654,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
     return found ? (isZh ? found.zh : found.en) : selectedCategory;
   }, [categories, isZh, selectedCategory]);
 
-  const gridClassName = 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]';
+  const gridClassName = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]';
 
   const sidebarTitle =
     scope === 'global'
@@ -744,7 +744,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           <SidebarCollapseButton onCollapse={toggleSidebar} isZh={isZh} />
         </div>
 
-        <div className="flex flex-1 min-h-0 flex-col gap-4 overflow-hidden p-3">
+        <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-2.5">
         {scope === 'global' && (
           <button
             type="button"
@@ -899,7 +899,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
       <section className="flex flex-1 flex-col min-w-0 overflow-hidden">
         {/* Search & Filter Row */}
         <div
-          className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-5 py-1.5"
+          className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3.5 py-1.5"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="relative flex-1 min-w-[160px] max-w-md">
@@ -1007,7 +1007,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
 
         {/* Active Tag Filters */}
         {selectedTags.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 pt-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {selectedTags.map((tag) => (
                 <button
@@ -1037,14 +1037,14 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         />
 
         {/* Asset Grid / List Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-3">
           {loading && visibleAssets.length === 0 ? (
-            <div className="py-16 text-center text-xs text-slate-500">
+            <div className="py-12 text-center text-xs text-slate-500">
               {isZh ? '正在加载资产...' : 'Loading assets...'}
             </div>
           ) : visibleAssets.length === 0 ? (
             <div
-              className="flex flex-col items-center justify-center rounded-2xl border border-dashed py-16 px-6 text-center"
+              className="flex flex-col items-center justify-center rounded-2xl border border-dashed py-10 px-5 text-center"
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
             >
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-400">
@@ -1111,7 +1111,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   <div
                     key={asset.key}
                     onClick={() => setPreviewAsset(asset)}
-                    className="flex cursor-pointer items-center gap-3 px-4 py-2.5 transition hover:bg-white/5"
+                    className="flex cursor-pointer items-center gap-3 px-3 py-2 transition hover:bg-white/5"
                   >
                     <div className="relative flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#10141c] border border-white/8">
                       {(isImage || isVideo) && thumbUrl ? (
@@ -1597,7 +1597,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         closeDisabled={importing}
         closeLabel={isZh ? '关闭' : 'Close'}
         panelClassName="max-w-lg"
-        bodyClassName="p-5 space-y-4"
+        bodyClassName="p-4 space-y-3"
         title={
           scope === 'global'
             ? isZh
@@ -1740,7 +1740,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               >
                 {/* Top Bar */}
                 <header
-                  className="titlebar-no-drag flex shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-black/50 px-5 py-3"
+                  className="titlebar-no-drag flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-black/50 px-4 py-2.5"
                   onClick={(e) => e.stopPropagation()}
                 >
               <div className="min-w-0 flex items-center gap-3">
@@ -1797,7 +1797,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             </header>
 
             {/* Main Media Stage */}
-            <div className="relative flex flex-1 min-h-0 items-center justify-center p-6 sm:p-10">
+            <div className="relative flex flex-1 min-h-0 items-center justify-center p-4 sm:p-6">
               {hasPrev && (
                 <button
                   type="button"
@@ -1887,7 +1887,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
 
             {/* Bottom Info Bar */}
             <footer
-              className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/50 px-5 py-2.5 text-[11px] text-slate-400"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/50 px-4 py-2 text-[11px] text-slate-400"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1935,7 +1935,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         }
       >
         {selectedAsset && (
-            <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3.5 p-3.5 md:grid-cols-2">
               {/* Left: Preview & File Info */}
               <div className="space-y-3">
                 <div className="aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#0d1118] flex items-center justify-center">

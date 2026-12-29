@@ -569,7 +569,7 @@ export function PromptsSection(): React.JSX.Element {
         <div className="grid flex-1 min-h-0 grid-cols-1 gap-3 lg:grid-cols-[228px_minmax(0,1fr)]">
           {/* Left: Work Item Directory (scrollbar flush to card right edge) */}
           <div
-            className="flex min-h-0 flex-col overflow-hidden rounded-xl border"
+            className="flex min-h-0 flex-col overflow-hidden rounded-lg border"
             style={{
               background: 'var(--bg-card)',
               borderColor: 'var(--border-subtle)',
@@ -638,7 +638,7 @@ export function PromptsSection(): React.JSX.Element {
 
           {/* Right: Maximized Prompt Viewer & Simple Editor (scrollbar flush to card right edge) */}
           <div
-            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border"
+            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border"
             style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
           >
             {/* Compact Header + Scope Bar */}
@@ -1092,7 +1092,7 @@ export function PromptsSection(): React.JSX.Element {
           </div>
 
           <div
-            className="flex flex-1 min-h-0 flex-col overflow-hidden rounded-xl border"
+            className="flex flex-1 min-h-0 flex-col overflow-hidden rounded-lg border"
             style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
           >
             <div
@@ -1251,7 +1251,7 @@ export function PromptsSection(): React.JSX.Element {
             return (
               <div
                 key={agentId}
-                className="overflow-hidden rounded-xl border"
+                className="overflow-hidden rounded-lg border"
                 style={{
                   background: 'var(--bg-card)',
                   borderColor:

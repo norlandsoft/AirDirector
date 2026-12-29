@@ -297,7 +297,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
                     {t.display.generalCard}
                   </div>
                   <div
-                    className="divide-y rounded-xl border"
+                    className="divide-y rounded-lg border"
                     style={{
                       background: 'var(--bg-card)',
                       borderColor: 'var(--border-subtle)',
@@ -340,7 +340,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
                               key={id}
                               type="button"
                               onClick={() => setThemeMode(id)}
-                              className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3.5 text-xs font-medium transition ${
+                              className={`flex flex-col items-center justify-center gap-1.5 rounded-lg border py-3.5 text-xs font-medium transition ${
                                 active
                                   ? 'border-blue-500 bg-blue-500/15 text-blue-300'
                                   : 'border-white/10 bg-[#11141b] text-slate-300 hover:border-white/25'
@@ -362,7 +362,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
                     {t.display.typographyCard}
                   </div>
                   <div
-                    className="divide-y rounded-xl border"
+                    className="divide-y rounded-lg border"
                     style={{
                       background: 'var(--bg-card)',
                       borderColor: 'var(--border-subtle)',
@@ -469,7 +469,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps): React.JSX.
               <AboutSection />
             ) : (
               <div
-                className="rounded-xl border border-dashed p-5 text-center"
+                className="rounded-lg border border-dashed p-5 text-center"
                 style={{ borderColor: 'var(--border-strong)' }}
               >
                 <div className="text-sm font-medium text-slate-200">{t.comingSoonTitle}</div>

@@ -651,7 +651,7 @@ export function PromptAssetEditor({
 
   return (
     <section
-      className="rounded-xl border p-4 space-y-4"
+      className="rounded-lg border p-4 space-y-4"
       style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
     >
       {/* Top Bar: Mode Switcher + Context Controls */}
@@ -857,7 +857,7 @@ export function PromptAssetEditor({
             onPaste={handlePaste}
             onMouseMove={handleEditorMouseMove}
             onMouseLeave={() => setHoverPreview(null)}
-            className="min-h-[240px] max-h-[540px] w-full overflow-y-auto rounded-xl border border-white/10 bg-[#11141b] px-3.5 py-3 text-[13px] leading-7 text-slate-100 outline-none transition focus:border-blue-500/60"
+            className="min-h-[240px] max-h-[540px] w-full overflow-y-auto rounded-lg border border-white/10 bg-[#11141b] px-3.5 py-3 text-[13px] leading-7 text-slate-100 outline-none transition focus:border-blue-500/60"
           />
         </div>
         {promptFooterBanner}
@@ -877,7 +877,7 @@ export function PromptAssetEditor({
               borderColor: 'var(--border-strong)',
               boxShadow: 'var(--shadow-float)',
             }}
-            className="z-[110] flex max-h-64 flex-col gap-[1px] overflow-y-auto rounded-xl border p-1.5 backdrop-blur-md"
+            className="z-[110] flex max-h-64 flex-col gap-[1px] overflow-y-auto rounded-lg border p-1.5 backdrop-blur-md"
           >
             <div className="flex items-center justify-between px-2 py-1 text-[10px] font-medium text-slate-400">
               <span>{isZh ? '选择嵌入素材' : 'Embed Asset'}</span>
@@ -959,7 +959,7 @@ export function PromptAssetEditor({
               borderColor: 'var(--border-strong)',
               boxShadow: 'var(--shadow-float)',
             }}
-            className="pointer-events-none z-[120] overflow-hidden rounded-xl border backdrop-blur-md"
+            className="pointer-events-none z-[120] overflow-hidden rounded-lg border backdrop-blur-md"
           >
             {hoverPreview.thumbUrl &&
             (isImagePath(hoverPreview.relPath, hoverPreview.mimeType) ||

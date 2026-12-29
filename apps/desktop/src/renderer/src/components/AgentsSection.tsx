@@ -685,7 +685,7 @@ export function AgentsSection(): React.JSX.Element {
             return (
               <div
                 key={id}
-                className="rounded-xl border transition"
+                className="rounded-lg border transition"
                 style={{
                   background: 'var(--bg-card)',
                   borderColor: isDefault ? 'rgba(59, 130, 246, 0.45)' : 'var(--border-subtle)',
@@ -1384,7 +1384,7 @@ export function AgentsSection(): React.JSX.Element {
         </div>
 
         <div
-          className="space-y-3 rounded-xl border p-4"
+          className="space-y-3 rounded-lg border p-4"
           style={{
             background: 'var(--bg-card)',
             borderColor: 'var(--border-subtle)',

@@ -1197,7 +1197,7 @@ export function SceneStorylinePanel({
       {/* Main Scrollable Content */}
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {errorText && (
-          <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+          <div className="flex items-start justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
               <span>{errorText}</span>
@@ -1213,7 +1213,7 @@ export function SceneStorylinePanel({
         )}
 
         {generating && (
-          <div className="flex items-center gap-3 rounded-xl border border-blue-500/35 bg-blue-500/10 px-4 py-3 text-xs text-blue-100">
+          <div className="flex items-center gap-3 rounded-lg border border-blue-500/35 bg-blue-500/10 px-4 py-3 text-xs text-blue-100">
             <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-400" />
             <div className="space-y-0.5">
               <div className="font-medium">
@@ -1232,10 +1232,10 @@ export function SceneStorylinePanel({
 
         {!storyline ? (
           <div
-            className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-8 text-center"
+            className="flex flex-col items-center justify-center rounded-lg border border-dashed px-6 py-8 text-center"
             style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
           >
-            <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-blue-500/30 bg-blue-500/12 text-blue-400">
+            <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/12 text-blue-400">
               <PenTool className="h-6 w-6" />
             </span>
             <h3 className="text-sm font-semibold text-slate-100">
@@ -1262,7 +1262,7 @@ export function SceneStorylinePanel({
           <div className="space-y-3.5">
             {/* Hero Treatment Card */}
             <article
-              className="overflow-hidden rounded-2xl border p-3.5 space-y-3"
+              className="overflow-hidden rounded-lg border p-3.5 space-y-3"
               style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1313,7 +1313,7 @@ export function SceneStorylinePanel({
               )}
 
               {storyline.visualTone && (
-                <div className="flex items-start gap-2 rounded-xl border border-white/8 bg-[#0e121a] px-3.5 py-2.5 text-[11px] text-slate-300">
+                <div className="flex items-start gap-2 rounded-lg border border-white/8 bg-[#0e121a] px-3.5 py-2.5 text-[11px] text-slate-300">
                   <Camera className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
                   <div>
                     <span className="font-medium text-slate-200">
@@ -1377,7 +1377,7 @@ export function SceneStorylinePanel({
                 return (
                   <article
                     key={beat.id}
-                    className="overflow-hidden rounded-2xl border transition hover:border-blue-500/35"
+                    className="overflow-hidden rounded-lg border transition hover:border-blue-500/35"
                     style={{
                       background: 'var(--bg-surface)',
                       borderColor: 'var(--border-subtle)',
@@ -1388,7 +1388,7 @@ export function SceneStorylinePanel({
                       <div className="flex flex-col justify-between gap-2.5 border-b border-white/8 bg-[#0b0f17] p-3 lg:col-span-5 lg:border-b-0 lg:border-r">
                         <div className="space-y-2.5">
                           {/* Frame 1: Opening / Establishing Realistic Sketch */}
-                          <div className="overflow-hidden rounded-xl border border-white/10 bg-[#111622]">
+                          <div className="overflow-hidden rounded-lg border border-white/10 bg-[#111622]">
                             <div className="relative aspect-video w-full overflow-hidden bg-[#111622]">
                               {frame1ThumbUrl ? (
                                 <button
@@ -1504,7 +1504,7 @@ export function SceneStorylinePanel({
                           </div>
 
                           {/* Frame 2: Progression / Dramatic Payoff Realistic Sketch */}
-                          <div className="overflow-hidden rounded-xl border border-white/10 bg-[#111622]">
+                          <div className="overflow-hidden rounded-lg border border-white/10 bg-[#111622]">
                             <div className="relative aspect-video w-full overflow-hidden bg-[#111622]">
                               {frame2ThumbUrl ? (
                                 <button
@@ -1799,7 +1799,7 @@ export function SceneStorylinePanel({
 
                         {/* 6-Dimension Story-Grounded Spatial Blueprint Grid */}
                         {hasSpatialSpecs && (
-                          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-white/8 bg-[#0e121a] p-3 text-[11px] sm:grid-cols-2">
+                          <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-white/8 bg-[#0e121a] p-3 text-[11px] sm:grid-cols-2">
                             {beat.cameraViewpoint && (
                               <div className="space-y-0.5">
                                 <div className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300">
@@ -1928,7 +1928,7 @@ export function SceneStorylinePanel({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-h-[90vh] w-full max-w-5xl overflow-hidden rounded-2xl border border-white/15 bg-[#0c1018] shadow-2xl"
+            className="relative max-h-[90vh] w-full max-w-5xl overflow-hidden rounded-lg border border-white/15 bg-[#0c1018] shadow-2xl"
           >
             <button
               type="button"

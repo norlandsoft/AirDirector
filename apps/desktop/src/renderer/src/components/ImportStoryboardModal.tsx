@@ -165,7 +165,7 @@ export function ImportStoryboardModal({
             value={rawJson}
             onChange={(e) => setRawJson(e.target.value)}
             placeholder={'{\n  "chapters": [\n    { "code": "ch01", "title": "Opening", "shots": [ ... ] }\n  ]\n}'}
-            className="mono w-full resize-none rounded-xl border border-white/10 bg-[#11141b] p-3 text-[11px] leading-relaxed text-slate-100 placeholder:text-slate-600 outline-none focus:border-blue-500"
+            className="mono w-full resize-none rounded-lg border border-white/10 bg-[#11141b] p-3 text-[11px] leading-relaxed text-slate-100 placeholder:text-slate-600 outline-none focus:border-blue-500"
           />
 
           {preview && (

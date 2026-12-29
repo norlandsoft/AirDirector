@@ -893,7 +893,7 @@ export function Venue3DViewer({
 
   return (
     <div
-      className="flex h-full w-full min-h-0 flex-col lg:flex-row overflow-hidden rounded-xl border border-white/12 bg-[#0d111a] shadow-2xl"
+      className="flex h-full w-full min-h-0 flex-col lg:flex-row overflow-hidden rounded-lg border border-white/12 bg-[#0d111a] shadow-2xl"
       onClick={(e) => e.stopPropagation()}
     >
       {/* Left: Interactive WebGL 3D Viewport */}
@@ -1105,7 +1105,7 @@ export function Venue3DViewer({
           </div>
 
           {/* Add New Camera at Current Viewport Pose */}
-          <div className="space-y-2 rounded-xl border border-white/10 bg-[#151a25] p-2.5">
+          <div className="space-y-2 rounded-lg border border-white/10 bg-[#151a25] p-2.5">
             <div className="text-[11px] font-medium text-slate-200">
               {isZh ? '将当前视角布置为新机位' : 'Place Camera at Current View'}
             </div>
@@ -1218,7 +1218,7 @@ export function Venue3DViewer({
 
           {/* Venue Dimensions & Metadata Info */}
           {metadata && (
-            <div className="space-y-1 rounded-xl border border-white/8 bg-[#141924] p-2.5 text-[10px] text-slate-400">
+            <div className="space-y-1 rounded-lg border border-white/8 bg-[#141924] p-2.5 text-[10px] text-slate-400">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1 text-slate-300">
                   <Layers className="h-3 w-3 text-blue-400" />
@@ -1263,7 +1263,7 @@ export function Venue3DViewer({
             type="button"
             disabled={loading || capturing}
             onClick={() => void handleCaptureCurrentPlate()}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-45"
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-45"
           >
             {capturing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1279,7 +1279,7 @@ export function Venue3DViewer({
               type="button"
               disabled={loading || capturing}
               onClick={() => void handleBatchCaptureAllPlates()}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-[#1a2030] px-3 py-1.5 text-[11px] font-medium text-slate-200 transition hover:bg-[#232b40] disabled:opacity-45"
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-[#1a2030] px-3 py-1.5 text-[11px] font-medium text-slate-200 transition hover:bg-[#232b40] disabled:opacity-45"
             >
               <Film className="h-3.5 w-3.5 text-cyan-400" />
               <span>

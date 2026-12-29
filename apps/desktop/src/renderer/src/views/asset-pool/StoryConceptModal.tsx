@@ -710,7 +710,7 @@ export function StoryConceptModal({
           </div>
 
           {scenes.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.015] p-6 text-center text-xs text-slate-400">
+            <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-white/10 bg-white/[0.015] p-6 text-center text-xs text-slate-400">
               <MapPin className="mb-2 h-6 w-6 text-slate-600" />
               <p>
                 {isZh
@@ -723,7 +723,7 @@ export function StoryConceptModal({
               {scenes.map((scene) => (
                 <div
                   key={scene.localId}
-                  className={`rounded-xl border p-3 transition ${
+                  className={`rounded-lg border p-3 transition ${
                     scene.selected
                       ? 'border-sky-500/35 bg-[#141925]'
                       : 'border-white/8 bg-[#10141d] opacity-60'
@@ -856,7 +856,7 @@ export function StoryConceptModal({
           </div>
 
           {characters.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.015] p-6 text-center text-xs text-slate-400">
+            <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-white/10 bg-white/[0.015] p-6 text-center text-xs text-slate-400">
               <Box className="mb-2 h-6 w-6 text-slate-600" />
               <p>
                 {isZh
@@ -869,7 +869,7 @@ export function StoryConceptModal({
               {characters.map((char) => (
                 <div
                   key={char.localId}
-                  className={`rounded-xl border p-3 transition ${
+                  className={`rounded-lg border p-3 transition ${
                     char.selected
                       ? 'border-violet-500/35 bg-[#141925]'
                       : 'border-white/8 bg-[#10141d] opacity-60'

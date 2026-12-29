@@ -299,7 +299,7 @@ export function SequenceReviewModal({
         </aside>
 
         <div className="flex flex-col bg-[#090c12] p-3 space-y-2.5">
-          <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-white/10 bg-black flex items-center justify-center">
+          <div className="relative flex-1 min-h-0 overflow-hidden rounded-lg border border-white/10 bg-black flex items-center justify-center">
             {activeVideoUrl ? (
               <video
                 key={activeVideoUrl}
@@ -327,7 +327,7 @@ export function SequenceReviewModal({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#10141d] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#10141d] px-3.5 py-2.5">
             <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
               <input
                 type="checkbox"

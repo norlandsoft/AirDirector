@@ -181,7 +181,7 @@ export function ModalDialog({
     >
       <div
         ref={panelRef}
-        className={`w-full overflow-hidden rounded-2xl border shadow-2xl ${panelClassName}`}
+        className={`w-full overflow-hidden rounded-lg border shadow-2xl ${panelClassName}`}
         style={{
           background: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',

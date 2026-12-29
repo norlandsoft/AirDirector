@@ -114,7 +114,7 @@ export function PageHeroHeader({
       {/* Left: Beautified Icon + Clean Title + Spaced Current Page Name */}
       <div className="relative z-10 flex min-w-0 items-center gap-3.5">
         <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-blue-500 shadow-sm backdrop-blur-md"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-blue-500 shadow-sm backdrop-blur-md"
           style={{
             background: 'var(--hero-pill-bg)',
             borderColor: 'var(--hero-pill-border)',

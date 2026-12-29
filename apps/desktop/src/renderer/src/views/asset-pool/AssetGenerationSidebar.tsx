@@ -1285,7 +1285,7 @@ export function AssetGenerationSidebar({
                     return (
                       <div
                         key={`${item.jobId}-${item.sha256}`}
-                        className="overflow-hidden rounded-xl border border-cyan-500/25 bg-[#10141c]"
+                        className="overflow-hidden rounded-lg border border-cyan-500/25 bg-[#10141c]"
                       >
                         {thumbUrl && (
                           <div className="aspect-video w-full overflow-hidden bg-[#ebe9e5]">
@@ -1425,7 +1425,7 @@ export function AssetGenerationSidebar({
 
           {references.length === 0 ? (
             <div
-              className="rounded-xl border border-dashed p-3.5 text-center text-[11px] leading-relaxed text-slate-400"
+              className="rounded-lg border border-dashed p-3.5 text-center text-[11px] leading-relaxed text-slate-400"
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
             >
               {isZh
@@ -1706,7 +1706,7 @@ export function AssetGenerationSidebar({
                 return (
                   <div
                     key={`${item.jobId}-${item.sha256}`}
-                    className="overflow-hidden rounded-xl border border-white/10 bg-[#10141c]"
+                    className="overflow-hidden rounded-lg border border-white/10 bg-[#10141c]"
                   >
                     {url && (
                       <div className="aspect-video w-full overflow-hidden bg-black/40">
@@ -1792,7 +1792,7 @@ export function AssetGenerationSidebar({
       >
 
         {generating && displayProgress && (
-          <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-2.5">
+          <div className="space-y-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 p-2.5">
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="flex min-w-0 items-center gap-1.5 font-medium text-blue-200">
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />
@@ -1815,7 +1815,7 @@ export function AssetGenerationSidebar({
           <button
             type="button"
             onClick={() => void handleCancel()}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
           >
             <Square className="h-3.5 w-3.5 fill-current" />
             <span>{isZh ? '取消生成' : 'Cancel Generation'}</span>
@@ -1825,7 +1825,7 @@ export function AssetGenerationSidebar({
             type="button"
             disabled={polishing || (blenderStatus !== null && !blenderStatus.blenderAvailable)}
             onClick={() => void handleGenerateVenue3d()}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-45"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Box className="h-3.5 w-3.5" />
             <span>
@@ -1843,7 +1843,7 @@ export function AssetGenerationSidebar({
             type="button"
             disabled={polishing}
             onClick={() => void handleGenerate()}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>
@@ -1866,7 +1866,7 @@ export function AssetGenerationSidebar({
         hoveredRef.item.thumbUrl &&
         createPortal(
           <div
-            className="pointer-events-none fixed z-50 w-[336px] overflow-hidden rounded-xl border border-white/15 bg-[#0e121a]/95 shadow-2xl backdrop-blur-md"
+            className="pointer-events-none fixed z-50 w-[336px] overflow-hidden rounded-lg border border-white/15 bg-[#0e121a]/95 shadow-2xl backdrop-blur-md"
             style={{ left: hoveredRef.left, top: hoveredRef.top }}
           >
             <div className="flex max-h-[320px] min-h-[180px] w-full items-center justify-center bg-black/50 p-2">

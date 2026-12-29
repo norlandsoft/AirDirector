@@ -53,7 +53,7 @@ export function DeliverView(): React.JSX.Element {
             return (
               <div
                 key={id}
-                className={`rounded-xl border p-3 transition ${
+                className={`rounded-lg border p-3 transition ${
                   isDefault
                     ? 'border-blue-500/50 bg-blue-500/10'
                     : 'border-white/10 bg-[#151820] hover:border-white/25'
@@ -79,7 +79,7 @@ export function DeliverView(): React.JSX.Element {
           })}
 
           {/* DaVinci Resolve Handoff Card */}
-          <div className="rounded-xl border border-dashed border-white/15 bg-[#151820] p-3 transition hover:border-blue-500/40">
+          <div className="rounded-lg border border-dashed border-white/15 bg-[#151820] p-3 transition hover:border-blue-500/40">
             <div className="flex items-center gap-2">
               <FolderUp className="h-4 w-4 text-amber-400" />
               <span className="text-xs font-semibold text-slate-100">

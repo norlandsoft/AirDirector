@@ -637,7 +637,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                         key={project.projectId}
                         type="button"
                         onClick={() => void handleOpenProject(project.projectId)}
-                        className="group flex flex-col items-stretch overflow-hidden rounded-2xl border text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-blue-500/50"
+                        className="group flex flex-col items-stretch overflow-hidden rounded-lg border text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-blue-500/50"
                         style={{
                           background: 'var(--bg-surface)',
                           borderColor: 'var(--border-subtle)',
@@ -693,7 +693,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                 </div>
               ) : (
                 <div
-                  className="divide-y overflow-hidden rounded-2xl border"
+                  className="divide-y overflow-hidden rounded-lg border"
                   style={{
                     background: 'var(--bg-surface)',
                     borderColor: 'var(--border-subtle)',
@@ -1249,7 +1249,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                       setShotDragOverState(null);
                     }}
                     onClick={() => handleOpenShotEditor(shot.id, shot.chapterId)}
-                    className={`group relative flex cursor-pointer flex-col gap-2 rounded-xl border p-3 transition hover:border-blue-500/45 ${
+                    className={`group relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3 transition hover:border-blue-500/45 ${
                       isDraggingShot ? 'opacity-40' : ''
                     } ${
                       isShotDragOverBefore || isShotDragOverAfter
@@ -1525,7 +1525,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                   e.preventDefault();
                   void handleCreateShot();
                 }}
-                className="flex min-h-[196px] flex-col gap-2.5 rounded-xl border border-blue-500/45 bg-blue-500/5 p-3"
+                className="flex min-h-[196px] flex-col gap-2.5 rounded-lg border border-blue-500/45 bg-blue-500/5 p-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="mono text-[10px] font-semibold text-blue-400">
@@ -1618,7 +1618,7 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                   setShotError(null);
                   setAddingShot(true);
                 }}
-                className="group flex min-h-[196px] h-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-3 text-center transition hover:border-blue-500/60 hover:bg-blue-500/5"
+                className="group flex min-h-[196px] h-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-3 text-center transition hover:border-blue-500/60 hover:bg-blue-500/5"
                 style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-400 transition group-hover:border-blue-500/40 group-hover:bg-blue-500/15 group-hover:text-blue-300">

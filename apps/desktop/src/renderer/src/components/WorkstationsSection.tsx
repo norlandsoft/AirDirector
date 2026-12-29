@@ -300,7 +300,7 @@ export function WorkstationsSection(): React.JSX.Element {
       {editing && (
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="space-y-3 rounded-xl border p-4"
+          className="space-y-3 rounded-lg border p-4"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-strong)' }}
         >
           <div className="text-xs font-semibold text-slate-100">
@@ -377,11 +377,11 @@ export function WorkstationsSection(): React.JSX.Element {
       )}
 
       {loading ? (
-        <div className="rounded-xl border border-white/10 p-6 text-center text-xs text-slate-500">
+        <div className="rounded-lg border border-white/10 p-6 text-center text-xs text-slate-500">
           {zh ? '加载中...' : 'Loading...'}
         </div>
       ) : items.length === 0 && !editing ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-white/15 p-8 text-center">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/15 p-8 text-center">
           <Server className="mb-2 h-6 w-6 text-slate-500" />
           <div className="text-xs font-medium text-slate-300">
             {zh ? '尚未配置任何算力工作站' : 'No workstations configured yet'}
@@ -397,7 +397,7 @@ export function WorkstationsSection(): React.JSX.Element {
           {items.map((ws) => (
             <div
               key={ws.id}
-              className="overflow-hidden rounded-xl border transition-colors"
+              className="overflow-hidden rounded-lg border transition-colors"
               style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
             >
               {/* Row 1: Identity, Specs & Primary Actions */}

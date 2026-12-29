@@ -140,7 +140,7 @@ export function TaskHistoryTab({
     <div className="space-y-4">
       {/* Search & Filter Toolbar */}
       <div
-        className="space-y-3 rounded-xl border p-3.5"
+        className="space-y-3 rounded-lg border p-3.5"
         style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -297,7 +297,7 @@ export function TaskHistoryTab({
       {/* History List */}
       {filtered.length === 0 ? (
         <div
-          className="flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed text-xs text-slate-500"
+          className="flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-xs text-slate-500"
           style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-card)' }}
         >
           <History className="h-6 w-6 opacity-50" />
@@ -313,7 +313,7 @@ export function TaskHistoryTab({
         </div>
       ) : (
         <div
-          className="overflow-hidden rounded-xl border divide-y"
+          className="overflow-hidden rounded-lg border divide-y"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           {filtered.map((task) => {

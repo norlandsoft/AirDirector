@@ -171,7 +171,7 @@ export function ConvertStoryboardModal({
 
         <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
           {index.units.length > 1 && activeUnit && (
-            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#121620] px-3.5 py-2.5">
+            <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#121620] px-3.5 py-2.5">
               <span className="text-xs text-slate-300">
                 {zh ? '转换范围' : 'Conversion Scope'}
               </span>
@@ -209,7 +209,7 @@ export function ConvertStoryboardModal({
               type="button"
               disabled={convertingRunId !== null}
               onClick={() => void handleAiConvert()}
-              className="flex flex-col items-start gap-1 rounded-xl border border-blue-500/40 bg-blue-500/10 p-3.5 text-left transition hover:bg-blue-500/20 disabled:opacity-50"
+              className="flex flex-col items-start gap-1 rounded-lg border border-blue-500/40 bg-blue-500/10 p-3.5 text-left transition hover:bg-blue-500/20 disabled:opacity-50"
             >
               <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-300">
                 {convertingRunId ? (
@@ -230,7 +230,7 @@ export function ConvertStoryboardModal({
               type="button"
               disabled={convertingRunId !== null}
               onClick={() => void handleLocalConvert()}
-              className="flex flex-col items-start gap-1 rounded-xl border border-white/10 bg-[#181d27] p-3.5 text-left transition hover:border-white/25 hover:bg-[#1f2633] disabled:opacity-50"
+              className="flex flex-col items-start gap-1 rounded-lg border border-white/10 bg-[#181d27] p-3.5 text-left transition hover:border-white/25 hover:bg-[#1f2633] disabled:opacity-50"
             >
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
                 <Wand2 className="h-3.5 w-3.5 text-emerald-400" />
@@ -277,7 +277,7 @@ export function ConvertStoryboardModal({
                 </span>
               </div>
 
-              <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-white/10 bg-[#0d1017] p-3">
+              <div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-white/10 bg-[#0d1017] p-3">
                 {previewPayload.chapters.map((ch) => (
                   <div
                     key={ch.code}

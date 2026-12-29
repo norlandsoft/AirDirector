@@ -417,7 +417,7 @@ export function ProductionPrepModal({
               return (
                 <div
                   key={item.key}
-                  className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#121620] px-3.5 py-3 transition hover:border-white/15"
+                  className="flex items-center justify-between gap-4 rounded-lg border border-white/10 bg-[#121620] px-3.5 py-3 transition hover:border-white/15"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     {/* Preview thumbnail or placeholder */}

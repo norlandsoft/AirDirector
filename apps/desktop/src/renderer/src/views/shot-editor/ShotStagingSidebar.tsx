@@ -1034,7 +1034,7 @@ export function ShotStagingSidebar({
                 ? '描述画面构图、人物站位、空间光影或改图指令…'
                 : 'Describe composition, blocking, lighting, or edit instruction…'
             }
-            className="w-full resize-none rounded-xl border border-white/10 bg-[#0d1119] px-2.5 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
+            className="w-full resize-none rounded-lg border border-white/10 bg-[#0d1119] px-2.5 py-2 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60 focus:outline-none"
           />
           <div className="flex flex-wrap items-center gap-1">
             {QUICK_CHIPS.map((chip) => (
@@ -1063,7 +1063,7 @@ export function ShotStagingSidebar({
             <button
               type="button"
               onClick={() => void handleCancel()}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-rose-500/50 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
               <span>{isZh ? '取消生成' : 'Cancel'}</span>
@@ -1074,7 +1074,7 @@ export function ShotStagingSidebar({
                 type="button"
                 disabled={!promptDraft.trim() || workstations.length === 0}
                 onClick={() => void handleGenerate(1)}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-40"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-40"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 <span>{primaryDrawLabel}</span>
@@ -1083,7 +1083,7 @@ export function ShotStagingSidebar({
                 type="button"
                 disabled={!promptDraft.trim() || workstations.length === 0}
                 onClick={() => void handleGenerate(2)}
-                className="inline-flex items-center gap-1 rounded-xl border border-blue-500/40 bg-blue-500/12 px-2.5 py-2 text-xs font-medium text-blue-200 transition hover:bg-blue-500/25 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/12 px-2.5 py-2 text-xs font-medium text-blue-200 transition hover:bg-blue-500/25 disabled:opacity-40"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>{isZh ? '双 Seed' : '2-Seed'}</span>
@@ -1116,7 +1116,7 @@ export function ShotStagingSidebar({
             )}
           </div>
 
-          <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50">
+          <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-black/50">
             {boundPreviewUrl ? (
               <>
                 <img
@@ -1253,7 +1253,7 @@ export function ShotStagingSidebar({
 
         {/* Compact Start <-> End Blink & Onion-Skin Check when both frames exist */}
         {activeSlot !== 'scene_ref' && startUrl && endUrl && (
-          <div className="space-y-2 rounded-xl border border-indigo-500/30 bg-[#101420] p-2.5">
+          <div className="space-y-2 rounded-lg border border-indigo-500/30 bg-[#101420] p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-200">
                 <Eye className="h-3 w-3 text-indigo-400" />
@@ -1345,7 +1345,7 @@ export function ShotStagingSidebar({
       >
         <div className="flex-1 overflow-y-auto p-3.5">
           {(chapter?.storyline?.beats?.length ?? 0) === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
+            <div className="rounded-lg border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
               {isZh ? '当前场景暂无故事写实素描。' : 'No story realistic sketches yet.'}
             </div>
           ) : (
@@ -1375,7 +1375,7 @@ export function ShotStagingSidebar({
                 return (
                   <div
                     key={beat.id}
-                    className="space-y-2 rounded-xl border border-white/10 bg-[#111521] p-3"
+                    className="space-y-2 rounded-lg border border-white/10 bg-[#111521] p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="truncate text-xs font-medium text-slate-100">
@@ -1549,7 +1549,7 @@ export function ShotStagingSidebar({
         </div>
         <div className="flex-1 overflow-y-auto p-3.5">
           {imageProjectAssets.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
+            <div className="rounded-lg border border-dashed border-white/10 py-12 text-center text-xs text-slate-400">
               {isZh ? '没有匹配的项目图片资产。' : 'No matching image assets found.'}
             </div>
           ) : (
@@ -1566,7 +1566,7 @@ export function ShotStagingSidebar({
                     type="button"
                     disabled={!added && refs.length >= MAX_REFS}
                     onClick={() => handleToggleProjectAssetRef(asset)}
-                    className={`group flex flex-col overflow-hidden rounded-xl border text-left transition disabled:opacity-45 ${
+                    className={`group flex flex-col overflow-hidden rounded-lg border text-left transition disabled:opacity-45 ${
                       added
                         ? 'border-emerald-500 ring-1 ring-emerald-500/60'
                         : 'border-white/10 hover:border-blue-500/60'
@@ -1611,7 +1611,7 @@ export function ShotStagingSidebar({
           onClick={() => setLightboxUrl(null)}
         >
           <div
-            className="relative max-h-[90vh] max-w-6xl overflow-hidden rounded-2xl border border-white/15 bg-black"
+            className="relative max-h-[90vh] max-w-6xl overflow-hidden rounded-lg border border-white/15 bg-black"
             onClick={(e) => e.stopPropagation()}
           >
             <img

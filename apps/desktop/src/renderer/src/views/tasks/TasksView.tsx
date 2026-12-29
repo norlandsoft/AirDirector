@@ -323,7 +323,7 @@ export function TasksView(): React.JSX.Element {
           <button
             type="button"
             onClick={() => setActiveTab('live')}
-            className="flex items-center justify-between rounded-xl border border-white/8 bg-[#141821] px-3.5 py-2.5 text-left transition hover:border-blue-500/35"
+            className="flex items-center justify-between rounded-lg border border-white/8 bg-[#141821] px-3.5 py-2.5 text-left transition hover:border-blue-500/35"
           >
             <div>
               <div className="text-[10px] text-slate-400">{isZh ? '运行 / 排队中' : 'Active / Queued'}</div>
@@ -343,7 +343,7 @@ export function TasksView(): React.JSX.Element {
           <button
             type="button"
             onClick={() => setActiveTab('history')}
-            className="flex items-center justify-between rounded-xl border border-white/8 bg-[#141821] px-3.5 py-2.5 text-left transition hover:border-blue-500/35"
+            className="flex items-center justify-between rounded-lg border border-white/8 bg-[#141821] px-3.5 py-2.5 text-left transition hover:border-blue-500/35"
           >
             <div>
               <div className="text-[10px] text-slate-400">{isZh ? '历史任务累计' : 'Total History'}</div>
@@ -359,7 +359,7 @@ export function TasksView(): React.JSX.Element {
           <button
             type="button"
             onClick={() => setActiveTab('stats')}
-            className="flex items-center justify-between rounded-xl border border-white/8 bg-[#141821] px-3.5 py-2.5 text-left transition hover:border-blue-500/35"
+            className="flex items-center justify-between rounded-lg border border-white/8 bg-[#141821] px-3.5 py-2.5 text-left transition hover:border-blue-500/35"
           >
             <div>
               <div className="text-[10px] text-slate-400">{isZh ? '历史成功率' : 'Success Rate'}</div>
@@ -375,7 +375,7 @@ export function TasksView(): React.JSX.Element {
           <button
             type="button"
             onClick={() => setActiveTab('resources')}
-            className="flex items-center justify-between rounded-xl border border-white/8 bg-[#141821] px-3.5 py-2.5 text-left transition hover:border-blue-500/35"
+            className="flex items-center justify-between rounded-lg border border-white/8 bg-[#141821] px-3.5 py-2.5 text-left transition hover:border-blue-500/35"
           >
             <div className="min-w-0">
               <div className="text-[10px] text-slate-400">{isZh ? '算力节点状态' : 'Compute Nodes'}</div>

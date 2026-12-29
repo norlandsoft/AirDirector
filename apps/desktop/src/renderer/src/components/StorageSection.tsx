@@ -147,7 +147,7 @@ export function StorageSection(): React.JSX.Element {
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-white/10 bg-[#11141b] p-6 text-xs text-slate-400">
+      <div className="rounded-lg border border-white/10 bg-[#11141b] p-6 text-xs text-slate-400">
         {t.loading}
       </div>
     );
@@ -175,7 +175,7 @@ export function StorageSection(): React.JSX.Element {
         </div>
 
         <div
-          className="divide-y rounded-xl border"
+          className="divide-y rounded-lg border"
           style={{
             background: 'var(--bg-card)',
             borderColor: 'var(--border-subtle)',
@@ -279,7 +279,7 @@ export function StorageSection(): React.JSX.Element {
           {t.layoutCard}
         </div>
         <div
-          className="divide-y rounded-xl border"
+          className="divide-y rounded-lg border"
           style={{
             background: 'var(--bg-card)',
             borderColor: 'var(--border-subtle)',

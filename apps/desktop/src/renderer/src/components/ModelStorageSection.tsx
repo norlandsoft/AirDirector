@@ -332,7 +332,7 @@ export function ModelStorageSection(): React.JSX.Element {
 
   if (workstations.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-white/15 p-10 text-center">
+      <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/15 p-10 text-center">
         <Server className="mb-2.5 h-6 w-6 text-slate-500" />
         <div className="text-xs font-medium text-slate-200">
           {zh ? '暂无已配置 Agent (:6008) 的远程工作站' : 'No workstation with Agent (:6008) configured'}
@@ -395,7 +395,7 @@ export function ModelStorageSection(): React.JSX.Element {
       {/* Storage Mount & Disk Overview Card */}
       {data && (
         <div
-          className="space-y-2.5 rounded-xl border p-3.5"
+          className="space-y-2.5 rounded-lg border p-3.5"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -477,13 +477,13 @@ export function ModelStorageSection(): React.JSX.Element {
 
       {/* Split Directory Structure + Model Files */}
       {loading && !data ? (
-        <div className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/10 py-14 text-xs text-slate-400">
+        <div className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-white/10 py-14 text-xs text-slate-400">
           <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
           <span>{zh ? '正在通过 Agent 读取模型存储结构…' : 'Fetching remote model storage via Agent…'}</span>
         </div>
       ) : data ? (
         <div
-          className="grid min-h-[340px] flex-1 grid-cols-1 overflow-hidden rounded-xl border lg:grid-cols-[268px_1fr]"
+          className="grid min-h-[340px] flex-1 grid-cols-1 overflow-hidden rounded-lg border lg:grid-cols-[268px_1fr]"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           {/* Left: Directory Tree */}
@@ -757,7 +757,7 @@ export function ModelStorageSection(): React.JSX.Element {
           </div>
         </div>
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/15 py-12 text-center text-xs text-slate-400">
+        <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 py-12 text-center text-xs text-slate-400">
           <span>{zh ? '无法读取该工作站的模型存储信息，请确认 Agent (:6008) 在线后重试。' : 'Failed to fetch model storage. Check Agent (:6008) and retry.'}</span>
         </div>
       )}

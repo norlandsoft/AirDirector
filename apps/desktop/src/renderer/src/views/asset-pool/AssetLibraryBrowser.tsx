@@ -1058,10 +1058,10 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             </div>
           ) : visibleAssets.length === 0 ? (
             <div
-              className="flex flex-col items-center justify-center rounded-2xl border border-dashed py-10 px-5 text-center"
+              className="flex flex-col items-center justify-center rounded-lg border border-dashed py-10 px-5 text-center"
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-strip)' }}
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-400">
+              <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-500/15 text-blue-400">
                 <Upload className="h-5 w-5" />
               </div>
               <div className="mt-3 text-sm font-medium text-slate-200">
@@ -1109,7 +1109,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             </div>
           ) : viewLayout === 'list' ? (
             <div
-              className="divide-y overflow-hidden rounded-xl border"
+              className="divide-y overflow-hidden rounded-lg border"
               style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
             >
               {visibleAssets.map((asset) => {
@@ -1263,7 +1263,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   <div
                     key={asset.key}
                     onClick={() => setPreviewAsset(asset)}
-                    className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border transition-all hover:border-blue-500/50"
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded-lg border transition-all hover:border-blue-500/50"
                     style={{
                       background: 'var(--bg-surface)',
                       borderColor: 'var(--border-subtle)',
@@ -1697,7 +1697,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 <button
                   type="button"
                   onClick={() => void handlePickImportFiles()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 bg-[#12161f] px-4 py-4 text-xs text-slate-300 transition hover:border-blue-500/60 hover:text-blue-300"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 bg-[#12161f] px-4 py-4 text-xs text-slate-300 transition hover:border-blue-500/60 hover:text-blue-300"
                 >
                   <Upload className="h-4 w-4" />
                   <span>
@@ -1936,9 +1936,9 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 ) : isAud && previewUrl ? (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="flex w-full max-w-md flex-col items-center gap-4 rounded-2xl border border-white/15 bg-[#12161f] p-8 shadow-2xl"
+                    className="flex w-full max-w-md flex-col items-center gap-4 rounded-lg border border-white/15 bg-[#12161f] p-8 shadow-2xl"
                   >
-                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
                       <AudioWaveform className="h-8 w-8" />
                     </div>
                     <div className="text-center">
@@ -1950,7 +1950,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 ) : (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="flex flex-col items-center gap-3 rounded-2xl border border-white/15 bg-[#12161f] p-8 text-center shadow-2xl"
+                    className="flex flex-col items-center gap-3 rounded-lg border border-white/15 bg-[#12161f] p-8 text-center shadow-2xl"
                   >
                     <AssetTypeIcon
                       mimeType={previewAsset.mimeType}
@@ -2041,7 +2041,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             <div className="grid grid-cols-1 gap-3.5 p-3.5 md:grid-cols-2">
               {/* Left: Preview & File Info */}
               <div className="space-y-3">
-                <div className="aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#0d1118] flex items-center justify-center">
+                <div className="aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-[#0d1118] flex items-center justify-center">
                   {selectedAsset.mimeType.startsWith('image/') &&
                   buildMediaUrl(selectedAsset, activeProject?.projectId ?? null) ? (
                     <img
@@ -2058,7 +2058,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   )}
                 </div>
 
-                <div className="space-y-1.5 rounded-xl border border-white/8 bg-[#10141c] p-3 text-[11px]">
+                <div className="space-y-1.5 rounded-lg border border-white/8 bg-[#10141c] p-3 text-[11px]">
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-500">{isZh ? '相对路径' : 'Rel Path'}</span>
                     <span className="mono truncate text-slate-300" title={selectedAsset.relPath}>
@@ -2109,7 +2109,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               {/* Right: Metadata & Tag Editor */}
               <div className="flex flex-col space-y-3">
                 {selectedAsset.source === 'global_link' ? (
-                  <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3 text-xs leading-relaxed text-blue-200">
+                  <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-xs leading-relaxed text-blue-200">
                     {isZh
                       ? '此资产来自全局素材库（逻辑引用，未复制物理文件）。如需编辑标题、分类或标签，请前往全局素材库统一修改，所有引用项目将同步生效。'
                       : 'This asset is logically linked from the Global Library. Edit its metadata in the Global Library so all linked projects stay in sync.'}

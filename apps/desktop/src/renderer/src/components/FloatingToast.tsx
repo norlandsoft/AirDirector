@@ -73,7 +73,7 @@ export function FloatingToast({
       className="pointer-events-none fixed bottom-6 left-1/2 z-[9999] flex max-w-[min(560px,calc(100vw-32px))] -translate-x-1/2 justify-center"
     >
       <div
-        className={`toast-enter pointer-events-auto flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium backdrop-blur-xl ${toneBorder}`}
+        className={`toast-enter pointer-events-auto flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs font-medium backdrop-blur-xl ${toneBorder}`}
         style={{
           background: 'var(--bg-elevated)',
           color: 'var(--text-primary)',

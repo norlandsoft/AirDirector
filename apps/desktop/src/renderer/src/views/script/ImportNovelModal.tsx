@@ -288,7 +288,7 @@ export function ImportNovelModal({
                 <button
                   type="button"
                   onClick={() => void handlePickFiles()}
-                  className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 bg-[#11151d] px-4 py-7 text-center transition hover:border-blue-500/50 hover:bg-blue-500/5"
+                  className="flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 bg-[#11151d] px-4 py-7 text-center transition hover:border-blue-500/50 hover:bg-blue-500/5"
                 >
                   <FileText className="h-6 w-6 text-blue-400" />
                   <div className="text-xs font-medium text-slate-200">
@@ -302,7 +302,7 @@ export function ImportNovelModal({
                 </button>
 
                 {importedFiles.length > 0 && (
-                  <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#0d1017] p-3">
+                  <div className="space-y-1.5 rounded-lg border border-white/10 bg-[#0d1017] p-3">
                     <div className="text-[11px] font-medium text-slate-400">
                       {zh ? `已载入 ${importedFiles.length} 个文件` : `${importedFiles.length} file(s) loaded`}
                     </div>
@@ -341,13 +341,13 @@ export function ImportNovelModal({
                       ? '将 Gemini 或豆包生成的小说/短文直接粘贴到这里...\n\n支持自动识别“第一章 …”、“Chapter 1 …”、“## 标题”或 --- 分隔线；无标题长文也可点击下方「AI 智能分章」。'
                       : 'Paste your novel or short story text here...'
                   }
-                  className="flex-1 resize-none rounded-xl border border-white/10 bg-[#11141b] p-3 text-xs leading-6 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
+                  className="flex-1 resize-none rounded-lg border border-white/10 bg-[#11141b] p-3 text-xs leading-6 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
                 />
               </div>
             )}
 
             {/* Splitting strategy controls */}
-            <div className="space-y-2 rounded-xl border border-white/10 bg-[#121620] p-3">
+            <div className="space-y-2 rounded-lg border border-white/10 bg-[#121620] p-3">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-slate-300">
                   {zh ? '分章方式' : 'Splitting Strategy'}
@@ -449,7 +449,7 @@ export function ImportNovelModal({
               </div>
             )}
 
-            <div className="flex-1 space-y-2 overflow-y-auto rounded-xl border border-white/10 bg-[#0d1017] p-3">
+            <div className="flex-1 space-y-2 overflow-y-auto rounded-lg border border-white/10 bg-[#0d1017] p-3">
               {computedDrafts.length === 0 ? (
                 <div className="flex h-full min-h-[200px] items-center justify-center text-center text-xs text-slate-500">
                   {zh

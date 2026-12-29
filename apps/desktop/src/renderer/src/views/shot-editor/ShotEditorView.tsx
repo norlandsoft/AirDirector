@@ -857,7 +857,7 @@ export function ShotEditorView(): React.JSX.Element {
             onOpenAssetPicker={() => void openAssetPicker('reference')}
             isZh={isZh}
             ingredientsHeaderContent={
-              <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+              <div className="rounded-lg border border-white/10 bg-black/20 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[11px]">
                     <Sparkles className="h-3.5 w-3.5 text-blue-400" />
@@ -1030,7 +1030,7 @@ export function ShotEditorView(): React.JSX.Element {
                     )}
                   </div>
                   {startPreviewUrl ? (
-                    <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
+                    <div className="group relative aspect-video overflow-hidden rounded-lg border border-white/10 bg-[#0d1017]">
                       <img
                         src={startPreviewUrl}
                         alt="Start Frame"
@@ -1061,7 +1061,7 @@ export function ShotEditorView(): React.JSX.Element {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-black/15 p-3 text-slate-400">
+                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/15 bg-black/15 p-3 text-slate-400">
                       <ImagePlus className="h-5 w-5 text-slate-500" />
                       <div className="flex flex-wrap items-center justify-center gap-1.5">
                         <button
@@ -1109,7 +1109,7 @@ export function ShotEditorView(): React.JSX.Element {
                     )}
                   </div>
                   {endPreviewUrl ? (
-                    <div className="group relative aspect-video overflow-hidden rounded-xl border border-white/10 bg-[#0d1017]">
+                    <div className="group relative aspect-video overflow-hidden rounded-lg border border-white/10 bg-[#0d1017]">
                       <img
                         src={endPreviewUrl}
                         alt="End Frame"
@@ -1140,7 +1140,7 @@ export function ShotEditorView(): React.JSX.Element {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-black/15 p-3 text-slate-400">
+                    <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/15 bg-black/15 p-3 text-slate-400">
                       <ImagePlus className="h-5 w-5 text-slate-500" />
                       <div className="flex flex-wrap items-center justify-center gap-1.5">
                         <button
@@ -1226,7 +1226,7 @@ export function ShotEditorView(): React.JSX.Element {
               </span>
             </div>
 
-            <div className="space-y-4 rounded-xl border p-3.5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
+            <div className="space-y-4 rounded-lg border p-3.5" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-400">{isZh ? '镜头时长' : 'Duration'}</span>
@@ -1259,7 +1259,7 @@ export function ShotEditorView(): React.JSX.Element {
               <span>{isZh ? 'AI 优化定向微调（可选）' : 'AI OPTIMIZE DIRECTION'}</span>
             </div>
             <div
-              className="space-y-2 rounded-xl border p-3"
+              className="space-y-2 rounded-lg border p-3"
               style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
             >
               <textarea
@@ -1292,7 +1292,7 @@ export function ShotEditorView(): React.JSX.Element {
                 {referenceDiagnostics.map((item) => (
                   <div
                     key={item.code}
-                    className={`rounded-xl border p-3 text-[11px] leading-relaxed ${
+                    className={`rounded-lg border p-3 text-[11px] leading-relaxed ${
                       item.severity === 'warn'
                         ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
                         : 'border-sky-500/25 bg-sky-500/8 text-slate-200'
@@ -1367,7 +1367,7 @@ export function ShotEditorView(): React.JSX.Element {
                   {isZh ? '加载项目图片资产...' : 'Loading project images...'}
                 </div>
               ) : filteredPickerAssets.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/10 py-12 text-center">
+                <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/10 py-12 text-center">
                   <ImagePlus className="h-6 w-6 text-slate-500" />
                   <div className="text-xs text-slate-300">
                     {isZh ? '项目资产库中暂无可选图片' : 'No images in Project Assets yet'}
@@ -1394,7 +1394,7 @@ export function ShotEditorView(): React.JSX.Element {
                         key={asset.id}
                         type="button"
                         onClick={() => handleSelectPickerAsset(asset)}
-                        className={`group flex flex-col overflow-hidden rounded-xl border text-left transition ${
+                        className={`group flex flex-col overflow-hidden rounded-lg border text-left transition ${
                           isAlreadySelected
                             ? 'border-blue-500 ring-1 ring-blue-500/60'
                             : 'border-white/10 hover:border-blue-500/50'
@@ -1472,7 +1472,7 @@ export function ShotEditorView(): React.JSX.Element {
                   : shotStartFrames;
             if (items.length === 0) {
               return (
-                <div className="rounded-xl border border-dashed border-white/10 py-10 text-center text-xs text-slate-400">
+                <div className="rounded-lg border border-dashed border-white/10 py-10 text-center text-xs text-slate-400">
                   {isZh ? '本镜尚无已生成的布景图，请点击生成在右侧边栏绘制。' : 'No staged frames for this shot yet.'}
                 </div>
               );
@@ -1494,7 +1494,7 @@ export function ShotEditorView(): React.JSX.Element {
                       key={frame.id}
                       type="button"
                       onClick={() => handleSelectShotFrame(frame)}
-                      className={`group overflow-hidden rounded-xl border text-left transition ${
+                      className={`group overflow-hidden rounded-lg border text-left transition ${
                         active
                           ? 'border-emerald-500 ring-1 ring-emerald-500/60'
                           : 'border-white/10 hover:border-blue-500/50'

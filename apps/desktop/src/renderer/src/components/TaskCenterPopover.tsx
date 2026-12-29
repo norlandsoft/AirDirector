@@ -165,7 +165,7 @@ export function TaskCenterPopover({
 
       {open && (
         <div
-          className="titlebar-no-drag absolute right-0 top-full z-[90] mt-2 flex w-[370px] max-w-[90vw] flex-col overflow-hidden rounded-xl border shadow-2xl backdrop-blur-xl"
+          className="titlebar-no-drag absolute right-0 top-full z-[90] mt-2 flex w-[370px] max-w-[90vw] flex-col overflow-hidden rounded-lg border shadow-2xl backdrop-blur-xl"
           style={{
             background: 'var(--bg-surface)',
             borderColor: 'var(--border-strong)',

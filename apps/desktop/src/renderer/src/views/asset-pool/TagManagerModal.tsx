@@ -218,7 +218,7 @@ export function TagManagerModal({
 
         {/* Existing Tags List */}
         {tagCounts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-white/10 py-10 text-center text-xs text-slate-500">
+          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/10 py-10 text-center text-xs text-slate-500">
             <Tag className="mb-2 h-6 w-6 opacity-40" />
             <p>{isZh ? '暂无标签，可在上方输入名称新建常用标签' : 'No tags yet. Add one above.'}</p>
           </div>

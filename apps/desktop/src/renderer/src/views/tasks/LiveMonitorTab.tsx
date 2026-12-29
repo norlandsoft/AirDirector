@@ -128,7 +128,7 @@ export function LiveMonitorTab({
       {/* Compact Live Node Strip */}
       {workstationSnapshots.length > 0 && (
         <div
-          className="rounded-xl border p-3.5"
+          className="rounded-lg border p-3.5"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -260,10 +260,10 @@ export function LiveMonitorTab({
       {/* Active Task Cards or Empty State */}
       {activeTasks.length === 0 ? (
         <div
-          className="flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed p-5 text-center"
+          className="flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed p-5 text-center"
           style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-card)' }}
         >
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-400">
+          <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-500/10 text-blue-400">
             <Activity className="h-6 w-6" />
           </div>
           <div className="space-y-1">
@@ -311,7 +311,7 @@ export function LiveMonitorTab({
             return (
               <div
                 key={task.taskId}
-                className={`space-y-2.5 rounded-xl border p-3 transition ${
+                className={`space-y-2.5 rounded-lg border p-3 transition ${
                   isQueued
                     ? 'border-amber-500/30 bg-amber-500/[0.04]'
                     : 'border-blue-500/35 bg-blue-500/[0.06]'

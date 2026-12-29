@@ -214,12 +214,12 @@ export function AboutSection(): React.JSX.Element {
 
       {/* Platform Version Card */}
       <div
-        className="overflow-hidden rounded-xl border"
+        className="overflow-hidden rounded-lg border"
         style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-blue-500/30 bg-blue-500/15 text-blue-300">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-blue-500/30 bg-blue-500/15 text-blue-300">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
@@ -309,7 +309,7 @@ export function AboutSection(): React.JSX.Element {
         </div>
 
         <div
-          className="rounded-xl border p-4"
+          className="rounded-lg border p-4"
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -388,7 +388,7 @@ export function AboutSection(): React.JSX.Element {
 
         {workstations.filter((ws) => Boolean(ws.agentUrl)).length === 0 ? (
           <div
-            className="rounded-xl border border-dashed p-5 text-center text-xs text-slate-400"
+            className="rounded-lg border border-dashed p-5 text-center text-xs text-slate-400"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             {zh
@@ -407,7 +407,7 @@ export function AboutSection(): React.JSX.Element {
                 return (
                   <div
                     key={ws.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3"
                     style={{
                       background: 'var(--bg-card)',
                       borderColor: diff.needsUpdate

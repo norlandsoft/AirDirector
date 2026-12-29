@@ -41,7 +41,7 @@ export function PresetCard({
       onClick={onClick}
       data-preset={id}
       data-selected={selected ? 'true' : 'false'}
-      className={`preset-card group relative flex w-full flex-col justify-end overflow-hidden rounded-[20px] text-left transition-all duration-200 ${
+      className={`preset-card group relative flex w-full flex-col justify-end overflow-hidden rounded-lg text-left transition-all duration-200 ${
         compact ? 'h-[116px] p-3.5' : 'h-[138px] p-4'
       } ${selected ? 'preset-card-selected' : ''}`}
     >
@@ -74,7 +74,7 @@ export function PresetCard({
       {/* Subtle inner glass border */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[20px] border border-white/15 transition-colors group-hover:border-white/30"
+        className="pointer-events-none absolute inset-0 rounded-lg border border-white/15 transition-colors group-hover:border-white/30"
       />
 
       {/* Top-right spec pill or selected indicator */}

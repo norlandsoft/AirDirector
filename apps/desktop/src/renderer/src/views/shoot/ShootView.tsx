@@ -922,7 +922,7 @@ export function ShootView(): React.JSX.Element {
           {/* Generation Viewport (Clean Monitor + Bottom Transport Control Bar) */}
           <div
             ref={monitorContainerRef}
-            className="flex min-h-[280px] flex-1 flex-col overflow-hidden rounded-2xl border"
+            className="flex min-h-[280px] flex-1 flex-col overflow-hidden rounded-lg border"
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
             {activeTakeVideoUrl && activeTake ? (
@@ -1178,7 +1178,7 @@ export function ShootView(): React.JSX.Element {
             </div>
             {takes.length === 0 ? (
               <div
-                className="flex items-center justify-center gap-2 rounded-xl border border-dashed py-6 text-xs text-slate-500"
+                className="flex items-center justify-center gap-2 rounded-lg border border-dashed py-6 text-xs text-slate-500"
                 style={{ borderColor: 'var(--border-strong)' }}
               >
                 <Film className="h-4 w-4 opacity-70" />
@@ -1208,7 +1208,7 @@ export function ShootView(): React.JSX.Element {
                       onClick={() => {
                         setSelectedTakeId(t.id);
                       }}
-                      className={`flex w-52 shrink-0 cursor-pointer flex-col gap-1 rounded-xl border p-1.5 transition ${
+                      className={`flex w-52 shrink-0 cursor-pointer flex-col gap-1 rounded-lg border p-1.5 transition ${
                         selected
                           ? 'border-blue-500/60 bg-blue-500/12'
                           : 'border-white/10 bg-[#12161f] hover:border-white/20'
@@ -1304,7 +1304,7 @@ export function ShootView(): React.JSX.Element {
         >
           {/* Section 1: Read-only Storyboard Setup */}
           <div
-            className="space-y-3 rounded-xl border p-3.5"
+            className="space-y-3 rounded-lg border p-3.5"
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
             {/* Mode & Duration Badges + Edit in Storyboard */}
@@ -1527,7 +1527,7 @@ export function ShootView(): React.JSX.Element {
                     type="button"
                     disabled={!activeShot || savingEngine}
                     onClick={() => void handleEngineChange(opt.id)}
-                    className={`flex w-full flex-col rounded-xl border px-3 py-2 text-left transition disabled:opacity-50 ${
+                    className={`flex w-full flex-col rounded-lg border px-3 py-2 text-left transition disabled:opacity-50 ${
                       selected
                         ? 'border-blue-500/60 bg-blue-500/15 text-blue-100'
                         : 'border-white/10 bg-[#11141b] text-slate-300 hover:border-white/20 hover:bg-[#171c27]'
@@ -1549,7 +1549,7 @@ export function ShootView(): React.JSX.Element {
 
             {/* Tela 2-Tier Quality Preset (Fast vs 1080p Best Quality) */}
             {engine === 'tela' && (
-              <div className="space-y-2 rounded-xl border border-white/8 bg-[#11141b] p-2.5">
+              <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
                 <div className="flex items-center justify-between gap-2 text-[10px] font-medium text-slate-300">
                   <span className="shrink-0">{isZh ? '生成档位' : 'Quality Tier'}</span>
                   <span className="truncate text-slate-500">
@@ -1642,7 +1642,7 @@ export function ShootView(): React.JSX.Element {
             />
 
             {shooting && (
-              <div className="space-y-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 p-2.5">
+              <div className="space-y-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 p-2.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="flex min-w-0 items-center gap-1.5 font-medium text-blue-200">
                     <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" />

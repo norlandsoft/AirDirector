@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   AudioWaveform,
   Box,
-  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -25,7 +24,6 @@ import {
   MapPin,
   Package,
   Palette,
-  PenTool,
   Pencil,
   Plus,
   Search,
@@ -100,8 +98,6 @@ export const PROJECT_CATEGORIES: CategoryOption[] = [
   { id: 'makeup', zh: '定妆照', en: 'Costume & Makeup', icon: UserRound },
   { id: 'props_wardrobe', zh: '服装与道具', en: 'Wardrobe & Props', icon: Shirt },
   { id: 'blank_scenes', zh: '空白场景', en: 'Blank Scenes', icon: MapPin },
-  { id: 'concept_drafts', zh: '素描与白模', en: 'Sketches & Clay', icon: PenTool },
-  { id: 'camera_designs', zh: '机位设计', en: 'Camera Designs', icon: Camera },
   { id: 'audio_inputs', zh: '音频输入', en: 'Audio Inputs', icon: AudioWaveform },
   { id: 'other', zh: '其他输入', en: 'Other Inputs', icon: Package },
 ];
@@ -184,6 +180,13 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   const isZh = language === 'zh';
 
   const categories = scope === 'global' ? GLOBAL_CATEGORIES : PROJECT_CATEGORIES;
+  const generationCategories = useMemo(
+    () =>
+      scope === 'project'
+        ? PROJECT_CATEGORIES.filter((c) => c.id !== 'other')
+        : GLOBAL_CATEGORIES,
+    [scope]
+  );
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -1549,8 +1552,12 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
         <AssetGenerationSidebar
           scope={scope}
           isZh={isZh}
-          categories={categories}
-          defaultCategory={selectedCategory !== 'all' ? selectedCategory : categories[0].id}
+          categories={generationCategories}
+          defaultCategory={
+            generationCategories.some((c) => c.id === selectedCategory)
+              ? selectedCategory
+              : generationCategories[0].id
+          }
           activeProjectId={activeProject?.projectId ?? null}
           references={genReferences}
           onChangeReferences={setGenReferences}

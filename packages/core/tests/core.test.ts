@@ -115,7 +115,7 @@ describe('Workspace isolation & ProjectDB WAL lifecycle', () => {
     expect(listed[0]?.projectId).toBe(created.summary.projectId);
 
     const db = new ProjectDB(path.join(created.projectRoot, 'project.db'));
-    expect(db.getSchemaVersion()).toBe(2);
+    expect(db.getSchemaVersion()).toBe(3);
     const chapters = db.listChapters();
     expect(chapters).toHaveLength(1);
 
@@ -392,7 +392,7 @@ describe('Scene creation (SC prefix) & drag-and-drop reorder persistence', () =>
       engine: 'minimax-h3',
       cfgScale: 7.5,
       seed: 123456,
-      startFrameRelPath: '01_brief/assets/makeup/iris.jpg',
+      startFrameRelPath: '02_frames/ch01/shot_001/start_iris.jpg',
       startFrameSource: 'local',
       referenceAssets: [
         {

@@ -16,6 +16,8 @@ import {
   type ProjectAssetCategory,
   type SceneAnchorPack,
   type ShotBriefMeta,
+  type ShotFrameRecord,
+  type ShotFrameSlot,
   type ShotRecord,
   type ShotStatus,
   type StoryboardImportPayload,
@@ -213,6 +215,29 @@ CREATE INDEX IF NOT EXISTS idx_project_assets_sha256 ON project_assets(sha256);
 CREATE INDEX IF NOT EXISTS idx_project_asset_tags_tag ON project_asset_tags(tag);
 `;
 
+const PROJECT_SCHEMA_V3 = `
+CREATE TABLE IF NOT EXISTS shot_frames (
+    id              TEXT PRIMARY KEY,
+    chapter_id      TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+    shot_id         TEXT NOT NULL REFERENCES shots(id) ON DELETE CASCADE,
+    slot            TEXT NOT NULL CHECK (slot IN ('start', 'end')),
+    rel_path        TEXT NOT NULL CHECK (rel_path LIKE '02_frames/%' AND rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
+    sha256          TEXT NOT NULL,
+    seed            INTEGER NOT NULL DEFAULT 0,
+    width           INTEGER,
+    height          INTEGER,
+    file_size_bytes INTEGER NOT NULL DEFAULT 0,
+    mime_type       TEXT NOT NULL DEFAULT 'image/png',
+    engine          TEXT NOT NULL DEFAULT 'tela',
+    prompt          TEXT NOT NULL DEFAULT '',
+    metadata_json   TEXT NOT NULL DEFAULT '{}',
+    created_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_shot_frames_scene_shot ON shot_frames(chapter_id, shot_id, slot, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shot_frames_sha256 ON shot_frames(sha256);
+`;
+
 const LIBRARY_SCHEMA_V1 = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -298,6 +323,12 @@ export class ProjectDB {
       this.db
         .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
         .run(2, now);
+    }
+    if (this.getSchemaVersion() < 3) {
+      this.db.exec(PROJECT_SCHEMA_V3);
+      this.db
+        .prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+        .run(3, now);
     }
     this.ensureShotBriefColumn();
     this.ensureChapterContinuityColumn();
@@ -661,10 +692,21 @@ export class ProjectDB {
     brief?: ShotBriefMeta;
   }): Promise<ShotRecord> {
     if (input.brief?.startFrameRelPath) {
-      RelativePathGuard.assertValidRelPath(input.brief.startFrameRelPath);
+      RelativePathGuard.assertShotFrameRelPath(input.brief.startFrameRelPath);
+      if (input.brief.startFrameSource === 'global_link') {
+        throw new Error('Shot start frame cannot reference global asset library.');
+      }
     }
     if (input.brief?.endFrameRelPath) {
-      RelativePathGuard.assertValidRelPath(input.brief.endFrameRelPath);
+      RelativePathGuard.assertShotFrameRelPath(input.brief.endFrameRelPath);
+      if (input.brief.endFrameSource === 'global_link') {
+        throw new Error('Shot end frame cannot reference global asset library.');
+      }
+    }
+    if (input.brief?.referenceAssets) {
+      for (const ref of input.brief.referenceAssets) {
+        RelativePathGuard.assertResourceAssetRelPath(ref.relPath);
+      }
     }
     return this.writeQueue.enqueue(() => {
       const now = new Date().toISOString();
@@ -741,7 +783,7 @@ export class ProjectDB {
     }
     if (patch.referenceAssets) {
       for (const ref of patch.referenceAssets) {
-        RelativePathGuard.assertValidRelPath(ref.relPath);
+        RelativePathGuard.assertResourceAssetRelPath(ref.relPath);
       }
     }
     return this.writeQueue.enqueue(() => {
@@ -756,7 +798,40 @@ export class ProjectDB {
 
       const { title: nextTitleInput, ...briefPatch } = patch;
       const prevBrief = this.parseShotBrief(existing.brief_json) ?? {};
+
+      // Enforce strict storage isolation whenever binding a new start/end frame path
+      if (
+        typeof briefPatch.startFrameRelPath === 'string' &&
+        briefPatch.startFrameRelPath !== prevBrief.startFrameRelPath
+      ) {
+        RelativePathGuard.assertShotFrameRelPath(briefPatch.startFrameRelPath);
+        if (briefPatch.startFrameSource === 'global_link') {
+          throw new Error('Shot start frame cannot reference global asset library.');
+        }
+      }
+      if (
+        typeof briefPatch.endFrameRelPath === 'string' &&
+        briefPatch.endFrameRelPath !== prevBrief.endFrameRelPath
+      ) {
+        RelativePathGuard.assertShotFrameRelPath(briefPatch.endFrameRelPath);
+        if (briefPatch.endFrameSource === 'global_link') {
+          throw new Error('Shot end frame cannot reference global asset library.');
+        }
+      }
+
       const nextBrief: ShotBriefMeta = { ...prevBrief, ...briefPatch };
+      if (
+        typeof briefPatch.startFrameRelPath === 'string' &&
+        RelativePathGuard.isShotFrameRelPath(briefPatch.startFrameRelPath)
+      ) {
+        nextBrief.startFrameSource = 'local';
+      }
+      if (
+        typeof briefPatch.endFrameRelPath === 'string' &&
+        RelativePathGuard.isShotFrameRelPath(briefPatch.endFrameRelPath)
+      ) {
+        nextBrief.endFrameSource = 'local';
+      }
       if (briefPatch.startFrameRelPath === null) {
         delete nextBrief.startFrameRelPath;
         delete nextBrief.startFrameSource;
@@ -900,10 +975,10 @@ export class ProjectDB {
 
         for (const shot of ch.shots) {
           if (shot.startFrameRelPath) {
-            RelativePathGuard.assertValidRelPath(shot.startFrameRelPath);
+            RelativePathGuard.assertShotFrameRelPath(shot.startFrameRelPath);
           }
           if (shot.endFrameRelPath) {
-            RelativePathGuard.assertValidRelPath(shot.endFrameRelPath);
+            RelativePathGuard.assertShotFrameRelPath(shot.endFrameRelPath);
           }
           const brief: ShotBriefMeta = {
             ...(shot.prompt ? { prompt: shot.prompt } : {}),
@@ -1305,7 +1380,7 @@ export class ProjectDB {
     metadataJson?: string;
     tags?: string[];
   }): Promise<StoredProjectAsset> {
-    const safeRel = RelativePathGuard.assertValidRelPath(input.relPath);
+    const safeRel = RelativePathGuard.assertResourceAssetRelPath(input.relPath);
     const normalizedTags = normalizeTags(input.tags ?? []);
 
     return this.writeQueue.enqueue(() => {
@@ -1376,7 +1451,7 @@ export class ProjectDB {
     tags?: string[];
   }): Promise<StoredProjectAsset | null> {
     const safeRel =
-      input.relPath !== undefined ? RelativePathGuard.assertValidRelPath(input.relPath) : undefined;
+      input.relPath !== undefined ? RelativePathGuard.assertResourceAssetRelPath(input.relPath) : undefined;
     return this.writeQueue.enqueue(() => {
       const current = this.getProjectAsset(input.id);
       if (!current) return null;
@@ -1414,7 +1489,7 @@ export class ProjectDB {
   }
 
   async setProjectAssetRelPath(id: string, relPath: string): Promise<void> {
-    const safeRel = RelativePathGuard.assertValidRelPath(relPath);
+    const safeRel = RelativePathGuard.assertResourceAssetRelPath(relPath);
     return this.writeQueue.enqueue(() => {
       const now = new Date().toISOString();
       this.db
@@ -1422,6 +1497,147 @@ export class ProjectDB {
           `UPDATE project_assets SET rel_path = ?, integrity_state = 'ok', updated_at = ? WHERE id = ?`
         )
         .run(safeRel, now, id);
+    });
+  }
+
+  private mapShotFrameRow(r: Record<string, unknown>): ShotFrameRecord {
+    return {
+      id: String(r.id),
+      chapterId: String(r.chapter_id),
+      shotId: String(r.shot_id),
+      slot: String(r.slot) as ShotFrameSlot,
+      relPath: String(r.rel_path),
+      sha256: String(r.sha256),
+      seed: Number(r.seed ?? 0),
+      width: r.width !== null && r.width !== undefined ? Number(r.width) : null,
+      height: r.height !== null && r.height !== undefined ? Number(r.height) : null,
+      fileSizeBytes: Number(r.file_size_bytes ?? 0),
+      mimeType: String(r.mime_type ?? 'image/png'),
+      engine: String(r.engine) === 'comfyui' ? 'comfyui' : 'tela',
+      prompt: String(r.prompt ?? ''),
+      metadataJson: String(r.metadata_json ?? '{}'),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async insertShotFrame(input: {
+    id: string;
+    chapterId: string;
+    shotId: string;
+    slot: ShotFrameSlot;
+    relPath: string;
+    sha256: string;
+    seed: number;
+    width?: number | null;
+    height?: number | null;
+    fileSizeBytes: number;
+    mimeType: string;
+    engine?: 'tela' | 'comfyui';
+    prompt?: string;
+    metadataJson?: string;
+  }): Promise<ShotFrameRecord> {
+    const safeRel = RelativePathGuard.assertShotFrameRelPath(input.relPath);
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO shot_frames (
+            id, chapter_id, shot_id, slot, rel_path, sha256, seed,
+            width, height, file_size_bytes, mime_type, engine, prompt, metadata_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          input.id,
+          input.chapterId,
+          input.shotId,
+          input.slot,
+          safeRel,
+          input.sha256,
+          input.seed,
+          input.width ?? null,
+          input.height ?? null,
+          input.fileSizeBytes,
+          input.mimeType,
+          input.engine ?? 'tela',
+          input.prompt ?? '',
+          input.metadataJson ?? '{}',
+          now
+        );
+      return this.getShotFrame(input.id)!;
+    });
+  }
+
+  getShotFrame(id: string): ShotFrameRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, chapter_id, shot_id, slot, rel_path, sha256, seed, width, height,
+                file_size_bytes, mime_type, engine, prompt, metadata_json, created_at
+         FROM shot_frames WHERE id = ?`
+      )
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapShotFrameRow(row) : null;
+  }
+
+  findShotFrameBySha256(sha256: string, shotId?: string): ShotFrameRecord | null {
+    const row = (
+      shotId
+        ? this.db
+            .prepare(
+              `SELECT id, chapter_id, shot_id, slot, rel_path, sha256, seed, width, height,
+                      file_size_bytes, mime_type, engine, prompt, metadata_json, created_at
+               FROM shot_frames WHERE sha256 = ? AND shot_id = ? ORDER BY created_at DESC LIMIT 1`
+            )
+            .get(sha256, shotId)
+        : this.db
+            .prepare(
+              `SELECT id, chapter_id, shot_id, slot, rel_path, sha256, seed, width, height,
+                      file_size_bytes, mime_type, engine, prompt, metadata_json, created_at
+               FROM shot_frames WHERE sha256 = ? ORDER BY created_at DESC LIMIT 1`
+            )
+            .get(sha256)
+    ) as Record<string, unknown> | undefined;
+    return row ? this.mapShotFrameRow(row) : null;
+  }
+
+  listShotFramesByShot(chapterId: string, shotId: string): ShotFrameRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, chapter_id, shot_id, slot, rel_path, sha256, seed, width, height,
+                file_size_bytes, mime_type, engine, prompt, metadata_json, created_at
+         FROM shot_frames
+         WHERE chapter_id = ? AND shot_id = ?
+         ORDER BY created_at DESC`
+      )
+      .all(chapterId, shotId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapShotFrameRow(r));
+  }
+
+  listShotFramesByChapter(chapterId: string): ShotFrameRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, chapter_id, shot_id, slot, rel_path, sha256, seed, width, height,
+                file_size_bytes, mime_type, engine, prompt, metadata_json, created_at
+         FROM shot_frames
+         WHERE chapter_id = ?
+         ORDER BY created_at DESC`
+      )
+      .all(chapterId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapShotFrameRow(r));
+  }
+
+  countShotFramesByRelPath(relPath: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM shot_frames WHERE rel_path = ?')
+      .get(relPath) as { cnt: number };
+    return Number(row?.cnt ?? 0);
+  }
+
+  async deleteShotFrame(id: string): Promise<ShotFrameRecord | null> {
+    return this.writeQueue.enqueue(() => {
+      const existing = this.getShotFrame(id);
+      if (!existing) return null;
+      this.db.prepare('DELETE FROM shot_frames WHERE id = ?').run(id);
+      return existing;
     });
   }
 

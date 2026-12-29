@@ -3,6 +3,8 @@ import type {
   AssetQueryInput,
   GenerateAssetImg2ImgInput,
   GenerateAssetImg2ImgResult,
+  GenerateShotFrameInput,
+  GenerateShotFrameResult,
   GlobalAssetListResponse,
   GlobalAssetRecord,
   ImportAssetsResult,
@@ -54,6 +56,7 @@ import type {
   ShootShotResult,
   ShotBriefMeta,
   ShotFrameQaResult,
+  ShotFrameRecord,
   ShotRecord,
   StoryboardImportPayload,
   StoryboardImportResult,
@@ -117,6 +120,10 @@ export const IPC_CHANNELS = {
   STORYLINE_SAVE_BLENDER_SCRIPT: 'storyline:saveBlenderScript',
   STORYLINE_RUN_BLENDER_MULTICAM: 'storyline:runBlenderMultiCam',
   STORYLINE_READ_TEXT_ASSET: 'storyline:readTextAsset',
+  FRAMES_GENERATE: 'frames:generate',
+  FRAMES_LIST_BY_SHOT: 'frames:listByShot',
+  FRAMES_LIST_BY_CHAPTER: 'frames:listByChapter',
+  FRAMES_DELETE: 'frames:delete',
   FRAMES_RUN_QA: 'frames:runQa',
   SHOT_LIST_BY_CHAPTER: 'shot:listByChapter',
   SHOT_LIST_ALL: 'shot:listAll',
@@ -260,6 +267,10 @@ export interface AirDirectorBridgeApi {
     blenderError?: string | null;
     chapter?: ChapterRecord | null;
   }>;
+  generateShotFrame(input: GenerateShotFrameInput): Promise<GenerateShotFrameResult>;
+  listShotFramesByShot(chapterId: string, shotId: string): Promise<ShotFrameRecord[]>;
+  listShotFramesByChapter(chapterId: string): Promise<ShotFrameRecord[]>;
+  deleteShotFrame(frameId: string, deleteFile?: boolean): Promise<boolean>;
   runShotFrameQa(shotId: string): Promise<ShotFrameQaResult>;
   saveStorylineSketchPng(input: {
     base64Png: string;

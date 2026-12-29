@@ -17,22 +17,26 @@ import {
 import {
   type AssetAspectRatio,
   type AssetGenerationProgress,
-  type AssetImg2ImgReference,
-  type GenerateAssetImg2ImgResult,
+  type GenerateShotFrameResult,
   type ProjectAssetRecord,
+  type ShotFrameReference,
   type ShotReferenceAsset,
   type WorkstationRecord,
 } from '@airdirector/shared';
 import { ModalDialog } from '../../components/ModalDialog';
 import { SelectMenu } from '../../components/SelectMenu';
-import { toThumbUrl } from '../../utils/mediaUrl';
+import {
+  buildResourceAssetMediaUrl,
+  buildShotFrameMediaUrl,
+  isShotFrameRelPath,
+} from '../../utils/mediaUrl';
 
 export type FrameStudioTarget = 'start' | 'end';
 export type FrameStudioIntent = 'create' | 'edit' | 'derive_end';
 
 interface FrameRefItem {
   id: string;
-  kind: 'global' | 'project' | 'local_file';
+  kind: 'global' | 'project' | 'shot_frame' | 'local_file';
   relPath?: string;
   absPath?: string;
   title: string;
@@ -46,45 +50,39 @@ export interface FrameStudioModalProps {
   intent: FrameStudioIntent;
   isZh: boolean;
   projectId: string | null;
+  chapterId: string;
+  shotId: string;
   shotLabel: string;
   shotTitle: string;
   shotPrompt: string;
   defaultAspectRatio?: AssetAspectRatio;
-  /** Existing bound start/end frames on this shot (used for editing or deriving end from start). */
+  /** Existing bound start/end frames on this shot (stored under 02_frames/, used for editing or deriving end from start). */
   startFrameRelPath: string | null;
-  startFrameSource: 'local' | 'global_link';
   endFrameRelPath: string | null;
-  endFrameSource: 'local' | 'global_link';
-  /** Shot reference images (characters / locations / props) to prefill for start-frame drawing. */
+  /** Shot reference images (characters / locations / props) to prefill as generation inputs for start-frame staging. */
   shotReferences: ShotReferenceAsset[];
-  /** All project image assets for quick inline adding. */
+  /** All project resource image assets for quick inline adding as generation inputs (never stored or bound as shot frames). */
   projectAssets: ProjectAssetRecord[];
   onClose: () => void;
   /** Called when user applies a generated frame to bind it directly as start/end frame. */
-  onApplyFrame: (result: GenerateAssetImg2ImgResult, target: FrameStudioTarget) => Promise<void>;
+  onApplyFrame: (result: GenerateShotFrameResult, target: FrameStudioTarget) => Promise<void>;
 }
 
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
 
-function encodeRelPath(relPath: string): string {
-  return relPath
-    .split('/')
-    .map((seg) => encodeURIComponent(seg))
-    .join('/');
-}
-
-function makeMediaUrl(
-  kind: 'global' | 'project',
+function makeRefMediaUrl(
+  kind: 'global' | 'project' | 'shot_frame',
   relPath: string,
   projectId: string | null,
   sha256?: string
 ): string | null {
-  if (kind === 'global') {
-    return toThumbUrl(`airmedia://library/${encodeRelPath(relPath)}`, sha256);
+  if (kind === 'shot_frame') {
+    return buildShotFrameMediaUrl(projectId, relPath, sha256);
   }
-  if (!projectId) return null;
-  return toThumbUrl(
-    `airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`,
+  return buildResourceAssetMediaUrl(
+    projectId,
+    relPath,
+    kind === 'global' ? 'global_link' : 'local',
     sha256
   );
 }
@@ -116,14 +114,14 @@ export function FrameStudioModal({
   intent,
   isZh,
   projectId,
+  chapterId,
+  shotId,
   shotLabel,
   shotTitle,
   shotPrompt,
   defaultAspectRatio = '16:9',
   startFrameRelPath,
-  startFrameSource,
   endFrameRelPath,
-  endFrameSource,
   shotReferences,
   projectAssets,
   onClose,
@@ -142,8 +140,8 @@ export function FrameStudioModal({
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<AssetGenerationProgress | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [history, setHistory] = useState<GenerateAssetImg2ImgResult[]>([]);
-  const [selectedResult, setSelectedResult] = useState<GenerateAssetImg2ImgResult | null>(null);
+  const [history, setHistory] = useState<GenerateShotFrameResult[]>([]);
+  const [selectedResult, setSelectedResult] = useState<GenerateShotFrameResult | null>(null);
   const [applying, setApplying] = useState(false);
 
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
@@ -175,25 +173,25 @@ export function FrameStudioModal({
     setAspectRatio(defaultAspectRatio);
 
     const initialRefs: FrameRefItem[] = [];
-    const pushFrameRef = (relPath: string, source: 'local' | 'global_link', label: string): void => {
-      const kind: 'global' | 'project' = source === 'global_link' ? 'global' : 'project';
-      const id = `${kind}:${relPath}`;
+    const pushShotFrameRef = (relPath: string, label: string): void => {
+      if (!isShotFrameRelPath(relPath)) return;
+      const id = `shot_frame:${relPath}`;
       if (initialRefs.some((r) => r.id === id)) return;
       initialRefs.push({
         id,
-        kind,
+        kind: 'shot_frame',
         relPath,
         title: label,
         fileName: relPath.split('/').pop() ?? label,
-        thumbUrl: makeMediaUrl(kind, relPath, projectId),
+        thumbUrl: makeRefMediaUrl('shot_frame', relPath, projectId),
       });
     };
 
     if (intent === 'edit') {
       if (target === 'start' && startFrameRelPath) {
-        pushFrameRef(startFrameRelPath, startFrameSource, isZh ? '当前首帧' : 'Current Start Frame');
+        pushShotFrameRef(startFrameRelPath, isZh ? '当前首帧' : 'Current Start Frame');
       } else if (target === 'end' && endFrameRelPath) {
-        pushFrameRef(endFrameRelPath, endFrameSource, isZh ? '当前尾帧' : 'Current End Frame');
+        pushShotFrameRef(endFrameRelPath, isZh ? '当前尾帧' : 'Current End Frame');
       }
       setPrompt(
         isZh
@@ -201,16 +199,17 @@ export function FrameStudioModal({
           : 'Keep the exact scene, lighting, and character identity from <Picture 1>, modifying only: '
       );
     } else if (intent === 'derive_end' && startFrameRelPath) {
-      pushFrameRef(startFrameRelPath, startFrameSource, isZh ? '本镜首帧' : 'Shot Start Frame');
+      pushShotFrameRef(startFrameRelPath, isZh ? '本镜首帧' : 'Shot Start Frame');
       setPrompt(
         isZh
           ? '保持图1的室内空间、光线、镜头质感与人物外貌服饰完全一致，绘制本镜头的结束画面（尾帧）：'
           : 'Keep the exact room, lighting, film look, and characters from <Picture 1>, rendering the closing end-frame state: '
       );
     } else {
-      // Fresh start/end frame creation: prefill bound shot image references
+      // Fresh start/end frame staging: prefill bound shot resource images as generation inputs
       for (const sr of shotReferences) {
         if (!IMAGE_EXT_REGEX.test(sr.relPath)) continue;
+        if (isShotFrameRelPath(sr.relPath)) continue;
         if (initialRefs.length >= 6) break;
         const kind: 'global' | 'project' = sr.source === 'global_link' ? 'global' : 'project';
         initialRefs.push({
@@ -219,7 +218,7 @@ export function FrameStudioModal({
           relPath: sr.relPath,
           title: sr.title,
           fileName: sr.relPath.split('/').pop() ?? sr.title,
-          thumbUrl: makeMediaUrl(kind, sr.relPath, projectId, sr.sha256),
+          thumbUrl: makeRefMediaUrl(kind, sr.relPath, projectId, sr.sha256),
         });
       }
       const cleanShotSummary = shotPrompt
@@ -239,16 +238,18 @@ export function FrameStudioModal({
     }
 
     setRefs(initialRefs);
+    setHistory([]);
+    setSelectedResult(null);
   }, [
     open,
     target,
     intent,
     defaultAspectRatio,
     projectId,
+    chapterId,
+    shotId,
     startFrameRelPath,
-    startFrameSource,
     endFrameRelPath,
-    endFrameSource,
     shotReferences,
     shotPrompt,
     shotTitle,
@@ -295,6 +296,7 @@ export function FrameStudioModal({
   };
 
   const handleAddProjectAsset = (asset: ProjectAssetRecord): void => {
+    if (isShotFrameRelPath(asset.relPath)) return;
     const kind: 'global' | 'project' = asset.source === 'global_link' ? 'global' : 'project';
     const id = `${kind}:${asset.relPath}`;
     setRefs((prev) => {
@@ -307,7 +309,7 @@ export function FrameStudioModal({
           relPath: asset.relPath,
           title: asset.title,
           fileName: asset.fileName,
-          thumbUrl: makeMediaUrl(kind, asset.relPath, projectId, asset.sha256),
+          thumbUrl: makeRefMediaUrl(kind, asset.relPath, projectId, asset.sha256),
         },
       ];
     });
@@ -343,13 +345,13 @@ export function FrameStudioModal({
     });
   };
 
-  const handleUseResultAsPrimaryRef = (res: GenerateAssetImg2ImgResult): void => {
-    const thumbUrl = makeMediaUrl(res.scope, res.relPath, projectId, res.sha256);
+  const handleUseResultAsPrimaryRef = (res: GenerateShotFrameResult): void => {
+    const thumbUrl = buildShotFrameMediaUrl(projectId, res.relPath, res.sha256);
     const primary: FrameRefItem = {
-      id: `${res.scope}:${res.relPath}`,
-      kind: res.scope,
+      id: `shot_frame:${res.relPath}`,
+      kind: 'shot_frame',
       relPath: res.relPath,
-      title: res.title,
+      title: `${res.slot === 'start' ? (isZh ? '首帧' : 'Start') : isZh ? '尾帧' : 'End'} #${res.seed}`,
       fileName: res.fileName,
       thumbUrl,
     };
@@ -365,7 +367,7 @@ export function FrameStudioModal({
     const bridge = window.airDirector;
     if (!bridge || generating) return;
     if (!prompt.trim()) {
-      setErrorText(isZh ? '请输入首尾帧绘制或改图提示词。' : 'Please enter a prompt.');
+      setErrorText(isZh ? '请输入首尾帧布景或改图提示词。' : 'Please enter a prompt.');
       return;
     }
     const wsId = selectedWsId || workstations[0]?.id;
@@ -387,33 +389,28 @@ export function FrameStudioModal({
       stage: 'queued',
       percent: 4,
       message: isZh
-        ? '正在准备 Tela H3-Image 首尾帧绘制…'
-        : 'Preparing Tela H3-Image render…',
+        ? '正在准备 Tela H3-Image 首尾帧布景…'
+        : 'Preparing Tela H3-Image shot frame staging…',
     });
 
-    const payloadRefs: AssetImg2ImgReference[] = refs.slice(0, maxRefs).map((r) =>
+    const payloadRefs: ShotFrameReference[] = refs.slice(0, maxRefs).map((r) =>
       r.kind === 'local_file'
         ? { kind: 'local_file', absPath: r.absPath!, fileName: r.fileName }
         : { kind: r.kind, relPath: r.relPath!, fileName: r.fileName }
     );
 
-    const frameRoleZh = target === 'start' ? '首帧' : '尾帧';
-    const frameRoleEn = target === 'start' ? 'Start Frame' : 'End Frame';
-
     try {
-      const res = await bridge.generateAssetImg2Img({
+      const res = await bridge.generateShotFrame({
         jobId,
-        scope: 'project',
+        chapterId,
+        shotId,
+        slot: target,
         workstationId: wsId,
-        engine: 'tela',
-        category: 'camera_designs',
         prompt: prompt.trim(),
         references: payloadRefs,
         aspectRatio,
         upscale4k,
         steps: 6,
-        title: `${shotLabel} · ${isZh ? frameRoleZh : frameRoleEn}${intent === 'edit' ? (isZh ? '（改图）' : ' (Edit)') : ''}`,
-        tags: [target === 'start' ? '首帧' : '尾帧', 'h3-image'],
       });
       setHistory((prev) => [res, ...prev.slice(0, 7)]);
       setSelectedResult(res);
@@ -466,7 +463,7 @@ export function FrameStudioModal({
             : 'Draw End Frame';
 
   const selectedPreviewUrl = selectedResult
-    ? makeMediaUrl(selectedResult.scope, selectedResult.relPath, projectId, selectedResult.sha256)
+    ? buildShotFrameMediaUrl(projectId, selectedResult.relPath, selectedResult.sha256)
     : null;
 
   return (
@@ -532,7 +529,9 @@ export function FrameStudioModal({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-medium text-slate-300">
-              {isZh ? `参考图 (${refs.length}/${maxRefs})` : `References (${refs.length}/${maxRefs})`}
+              {isZh
+                ? `生成参考输入 (${refs.length}/${maxRefs}) · 仅作生图参考`
+                : `Conditioning Inputs (${refs.length}/${maxRefs})`}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -542,7 +541,7 @@ export function FrameStudioModal({
                 className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1a1f2b] px-2 py-1 text-[10px] text-slate-200 hover:bg-[#23293a] disabled:opacity-40"
               >
                 <FolderOpen className="h-3 w-3 text-blue-400" />
-                <span>{isZh ? '从资产库添加' : 'From Library'}</span>
+                <span>{isZh ? '角色/空白场地参考' : 'Character/Set Ref'}</span>
               </button>
               <button
                 type="button"
@@ -603,7 +602,7 @@ export function FrameStudioModal({
                 <input
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}
-                  placeholder={isZh ? '搜索项目资产（角色/场景/首尾帧）…' : 'Search project images…'}
+                  placeholder={isZh ? '搜索角色定妆 / 道具 / 空白场地作为生图参考…' : 'Search characters / props / blank scenes as conditioning input…'}
                   className="flex-1 bg-transparent text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
                 />
                 <button
@@ -620,7 +619,7 @@ export function FrameStudioModal({
                     asset.source === 'global_link' ? 'global' : 'project';
                   const id = `${kind}:${asset.relPath}`;
                   const added = refs.some((r) => r.id === id);
-                  const url = makeMediaUrl(kind, asset.relPath, projectId, asset.sha256);
+                  const url = makeRefMediaUrl(kind, asset.relPath, projectId, asset.sha256);
                   return (
                     <button
                       key={asset.id}
@@ -746,7 +745,7 @@ export function FrameStudioModal({
           {selectedPreviewUrl ? (
             <img
               src={selectedPreviewUrl}
-              alt={selectedResult?.title ?? 'Preview'}
+              alt={selectedResult?.fileName ?? 'Preview'}
               className="h-full w-full object-contain"
             />
           ) : generating ? (
@@ -769,8 +768,8 @@ export function FrameStudioModal({
               <ImagePlus className="h-8 w-8 text-slate-600" />
               <p className="text-xs">
                 {isZh
-                  ? '点击左侧生成按钮，结果将自动入库项目资产库并在此预览，可多轮改图后一键绑定。'
-                  : 'Click Generate on the left. Results save to your project library and can be iteratively edited before binding.'}
+                  ? '点击左侧生成按钮，结果将独立存入本场景/本镜头的首尾帧目录（02_frames/），不进入项目资源图片库，可多轮改图后一键绑定。'
+                  : 'Click Generate on the left. Results save exclusively to this shot’s isolated 02_frames/ folder (never the asset library).'}
               </p>
             </div>
           )}
@@ -824,12 +823,12 @@ export function FrameStudioModal({
         {history.length > 0 && (
           <div className="space-y-1.5 border-t border-white/10 pt-3">
             <div className="flex items-center justify-between text-[10px] text-slate-400">
-              <span>{isZh ? '本次绘制历史（已自动入库）' : 'Session History (Auto-Saved)'}</span>
+              <span>{isZh ? '本镜布景本次历史（独立存储于 02_frames/）' : 'Session History (Isolated in 02_frames/)'}</span>
               <span className="mono">{history.length}</span>
             </div>
             <div className="grid grid-cols-3 gap-2">
               {history.map((item) => {
-                const url = makeMediaUrl(item.scope, item.relPath, projectId, item.sha256);
+                const url = buildShotFrameMediaUrl(projectId, item.relPath, item.sha256);
                 const active = selectedResult?.jobId === item.jobId;
                 return (
                   <button
@@ -843,10 +842,10 @@ export function FrameStudioModal({
                     }`}
                   >
                     <div className="aspect-video bg-black/40">
-                      {url && <img src={url} alt={item.title} className="h-full w-full object-cover" />}
+                      {url && <img src={url} alt={`Seed ${item.seed}`} className="h-full w-full object-cover" />}
                     </div>
                     <div className="mono flex items-center justify-between px-1.5 py-1 text-[9px] text-slate-400">
-                      <span>{item.workflowId === 'H3-IMAGE' ? 'H3-Img' : item.workflowId}</span>
+                      <span>Seed {item.seed}</span>
                       <span>{(item.durationMs / 1000).toFixed(1)}s</span>
                     </div>
                   </button>

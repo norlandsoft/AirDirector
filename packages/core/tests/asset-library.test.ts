@@ -114,7 +114,7 @@ describe('Global & Project Asset Library Services', () => {
 
     const libDb = new LibraryDB(path.join(libraryDir, 'library.db'));
     const projDb = new ProjectDB(path.join(created.projectRoot, 'project.db'));
-    expect(projDb.getSchemaVersion()).toBe(2);
+    expect(projDb.getSchemaVersion()).toBe(3);
 
     // 1. Import global actor
     await importGlobalAssets(libraryDir, libDb, {

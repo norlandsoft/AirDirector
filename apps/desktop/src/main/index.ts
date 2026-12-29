@@ -27,6 +27,7 @@ import {
   CreateScriptUnitInputSchema,
   DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
   GenerateAssetImg2ImgInputSchema,
+  GenerateShotFrameInputSchema,
   GlobalAssetCategorySchema,
   IPC_CHANNELS,
   ImportGlobalAssetsInputSchema,
@@ -63,6 +64,7 @@ import {
   type SceneBlenderCameraPlate,
   type DisplaySettings,
   type GenerateAssetImg2ImgResult,
+  type GenerateShotFrameResult,
   type LocalHostTelemetry,
   type PlatformWorkspaceSubdir,
   type ProjectSummary,
@@ -73,6 +75,7 @@ import {
   type SetWorkspaceDirResult,
   type ShootGenerationProgress,
   type ShootShotResult,
+  type ShotFrameRecord,
   type TelaMode,
   type TelaQualityPreset,
   type WorkspaceConfigInfo,
@@ -124,6 +127,7 @@ import {
   createProjectScaffold,
   deleteGlobalAsset,
   deleteProjectAsset,
+  deleteShotFrameResource,
   detectMimeType,
   ensurePlatformWorkspaceScaffold,
   importGlobalAssets,
@@ -142,6 +146,7 @@ import {
   saveEditTimeline,
   saveGeneratedGlobalAsset,
   saveGeneratedProjectAsset,
+  saveGeneratedShotFrame,
   scanProjects,
   toProjectSummary,
   unlinkProjectAsset,
@@ -667,6 +672,11 @@ function cleanupThumbnailIfUnreferenced(sha256: string | null | undefined): void
   } catch {
     // ignore
   }
+  try {
+    if (activeProjectDb?.findShotFrameBySha256(sha256)) return;
+  } catch {
+    // ignore
+  }
   thumbnailService.deleteThumbnail(sha256);
 }
 
@@ -719,6 +729,23 @@ function registerAirMediaProtocol(): void {
       }
     }
 
+    if (url.host === 'shot-frame') {
+      const reqProjectId = parts.shift();
+      const relPath = parts.map((segment) => decodeURIComponent(segment)).join('/');
+
+      if (!reqProjectId || reqProjectId !== activeProjectId || !activeProjectRoot) {
+        return new Response('Project not active (isolated)', { status: 403 });
+      }
+
+      try {
+        const safeRel = RelativePathGuard.assertShotFrameRelPath(relPath);
+        const resolvedAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot, safeRel);
+        return await serveAirMediaFile(resolvedAbs, url, request);
+      } catch {
+        return new Response('Forbidden shot frame path', { status: 403 });
+      }
+    }
+
     if (url.host !== 'project') {
       return new Response('Unsupported airmedia host', { status: 404 });
     }
@@ -728,6 +755,11 @@ function registerAirMediaProtocol(): void {
     // Strict project isolation: only serve media belonging to the currently active project.
     if (!reqProjectId || reqProjectId !== activeProjectId || !activeProjectRoot) {
       return new Response('Project not active (isolated)', { status: 403 });
+    }
+
+    // Strict mutual isolation: resource asset URLs cannot access isolated shot frame storage (02_frames/).
+    if (RelativePathGuard.isShotFrameRelPath(relPath)) {
+      return new Response('Shot frames are isolated from project resource assets', { status: 403 });
     }
 
     try {
@@ -1147,6 +1179,425 @@ function registerIpcHandlers(): void {
         blenderError,
         chapter: updatedChapter,
       };
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FRAMES_LIST_BY_SHOT,
+    (_event, rawChapterId: unknown, rawShotId: unknown): ShotFrameRecord[] => {
+      if (!activeProjectDb) return [];
+      const chapterId = typeof rawChapterId === 'string' ? rawChapterId.trim() : '';
+      const shotId = typeof rawShotId === 'string' ? rawShotId.trim() : '';
+      if (!chapterId || !shotId) return [];
+      return activeProjectDb.listShotFramesByShot(chapterId, shotId);
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FRAMES_LIST_BY_CHAPTER,
+    (_event, rawChapterId: unknown): ShotFrameRecord[] => {
+      if (!activeProjectDb) return [];
+      const chapterId = typeof rawChapterId === 'string' ? rawChapterId.trim() : '';
+      if (!chapterId) return [];
+      return activeProjectDb.listShotFramesByChapter(chapterId);
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FRAMES_DELETE,
+    async (_event, rawFrameId: unknown, deleteFile = true): Promise<boolean> => {
+      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+        throw new Error('请先打开一个项目后再删除首尾帧。');
+      }
+      const frameId = typeof rawFrameId === 'string' ? rawFrameId.trim() : '';
+      if (!frameId) return false;
+      const res = await deleteShotFrameResource(
+        activeProjectRoot,
+        activeProjectDb,
+        frameId,
+        Boolean(deleteFile)
+      );
+      if (res.deleted) {
+        cleanupThumbnailIfUnreferenced(res.sha256);
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      }
+      return res.deleted;
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FRAMES_GENERATE,
+    async (_event, rawInput: unknown): Promise<GenerateShotFrameResult> => {
+      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+        throw new Error('请先打开一个项目后再进行镜头首尾帧布景。');
+      }
+      const input = GenerateShotFrameInputSchema.parse(rawInput);
+      const chapter = activeProjectDb.listChapters().find((c) => c.id === input.chapterId);
+      if (!chapter) {
+        throw new Error('未找到目标场景，无法定位首尾帧存储路径。');
+      }
+      const shot = activeProjectDb
+        .listShotsByChapter(input.chapterId)
+        .find((s) => s.id === input.shotId);
+      if (!shot) {
+        throw new Error('未在当前场景下找到对应镜头。');
+      }
+
+      const workstations = getSettingsDb().listWorkstations().filter((w) => w.enabled);
+      const targetWs =
+        (input.workstationId
+          ? workstations.find((w) => w.id === input.workstationId)
+          : undefined) ??
+        workstations.find((w) => w.isDefault) ??
+        workstations[0];
+      if (!targetWs) {
+        throw new Error('未找到可用的远程算力节点，请先在「设置 → 算力工作站」中启用 Tela 节点。');
+      }
+
+      const refBuffers: Array<{
+        fileName: string;
+        mimeType: string;
+        data: Buffer;
+        sha256: string;
+        remotePath?: string | null;
+      }> = [];
+      for (const ref of input.references) {
+        let absPath: string;
+        if (ref.kind === 'shot_frame') {
+          const safeFrameRel = RelativePathGuard.assertShotFrameRelPath(ref.relPath);
+          absPath = RelativePathGuard.resolveInsideProject(activeProjectRoot, safeFrameRel);
+        } else if (ref.kind === 'project') {
+          const safeAssetRel = RelativePathGuard.assertResourceAssetRelPath(ref.relPath);
+          absPath = RelativePathGuard.resolveInsideProject(activeProjectRoot, safeAssetRel);
+        } else if (ref.kind === 'global') {
+          absPath = RelativePathGuard.resolveInsideProject(
+            getWorkspaceLayout().libraryDir,
+            ref.relPath
+          );
+        } else {
+          if (!path.isAbsolute(ref.absPath)) {
+            throw new Error('本地参考图路径无效。');
+          }
+          absPath = path.resolve(ref.absPath);
+        }
+        if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+          throw new Error(`参考图文件不存在：${ref.fileName ?? path.basename(absPath)}`);
+        }
+        const data = fs.readFileSync(absPath);
+        const fileName = ref.fileName || path.basename(absPath);
+        const mimeType = detectMimeType(absPath);
+        const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+        refBuffers.push({ fileName, mimeType, data, sha256 });
+      }
+
+      const seed =
+        typeof input.seed === 'number' && input.seed >= 0
+          ? input.seed
+          : crypto.randomInt(1, 2_147_483_647);
+      const jobId =
+        input.jobId ?? `frame-${input.slot}-${crypto.randomUUID().slice(0, 10)}`;
+      const startedAt = Date.now();
+
+      const telaImgAdapter =
+        targetWs.agentUrl || targetWs.telaUrl
+          ? new TelaEngineAdapter({
+              mode: targetWs.telaMode,
+              comfyUrl: targetWs.baseUrl,
+              telaUrl: targetWs.telaUrl || undefined,
+              agentUrl: targetWs.agentUrl || undefined,
+              authToken: targetWs.authToken || undefined,
+            })
+          : null;
+      const agentForTelaImg = targetWs.agentUrl
+        ? new AgentClient({
+            agentUrl: targetWs.agentUrl,
+            authToken: targetWs.authToken || undefined,
+          })
+        : null;
+      if (!telaImgAdapter) {
+        throw new Error(
+          '当前算力工作站未配置 Agent (:6008) 或 Tela 地址，无法调用 Tela H3-Image 引擎。'
+        );
+      }
+
+      let probe = await telaImgAdapter.probeStandalone();
+      if (!probe.reachable && agentForTelaImg) {
+        const startRes = await agentForTelaImg.startTela().catch(() => null);
+        if (startRes?.ok) {
+          probe = await telaImgAdapter.probeStandalone();
+        }
+      }
+      if (!probe.reachable) {
+        throw new Error(
+          `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中部署并启动 Tela。`
+        );
+      }
+
+      const installedCards = await telaImgAdapter.listModels().catch(() => []);
+      const telaImgModels = installedCards.map((c) => c.id);
+      const effectiveSteps = input.steps ?? 6;
+      let builtTelaImage = buildTelaImageRequest({
+        prompt: input.prompt,
+        seed,
+        aspectRatio: input.aspectRatio,
+        upscale4k: input.upscale4k,
+        refImages: refBuffers,
+        availableModels: telaImgModels,
+        steps: effectiveSteps,
+        negativePrompt: input.negativePrompt,
+      });
+
+      const controller = new AbortController();
+      activeAssetGenJobs.set(jobId, controller);
+      const shotCode = `S${String(shot.shotNo).padStart(3, '0')}`;
+      const slotLabel = input.slot === 'start' ? '首帧' : '尾帧';
+      globalTaskRegistry.register(
+        {
+          taskId: jobId,
+          kind: 'asset_image',
+          projectId: activeProjectId,
+          scope: 'project',
+          workstationId: targetWs.id,
+          priority: 'interactive',
+          label: `布景${slotLabel} · ${chapter.code} ${shotCode}`,
+          percent: 5,
+          status: 'queued',
+          message: `等待算力节点「${targetWs.name}」空闲…`,
+        },
+        () => {
+          controller.abort();
+        }
+      );
+
+      emitAssetGenProgress({
+        jobId,
+        stage: 'queued',
+        percent: 5,
+        message: `等待算力节点「${targetWs.name}」空闲…`,
+      });
+
+      let result: GenerateShotFrameResult | null = null;
+      try {
+        await gpuJobScheduler.enqueue({
+          jobId,
+          serverId: targetWs.id,
+          workflowShape: builtTelaImage.workflowShape,
+          run: async ({ previousShape }) => {
+            if (controller.signal.aborted) {
+              throw new Error('已取消布景生成任务');
+            }
+            const client = new ComfyClient({
+              comfyUrl: targetWs.baseUrl,
+              authToken: targetWs.authToken || undefined,
+            });
+            if (previousShape === null || !previousShape.startsWith('tela:')) {
+              try {
+                await client.freeVram();
+              } catch {
+                // Non-fatal
+              }
+            }
+
+            const extFromName = (name: string): string => {
+              const m = /\.([a-z0-9]+)$/i.exec(name);
+              return m ? m[1].toLowerCase() : 'png';
+            };
+            if (agentForTelaImg && refBuffers.length > 0) {
+              emitAssetGenProgress({
+                jobId,
+                stage: 'uploading',
+                percent: 14,
+                message: `正在按 SHA-256 同步 ${refBuffers.length} 张参考图至 Tela 缓存…`,
+              });
+              for (const rf of refBuffers) {
+                const remotePath = await agentForTelaImg.ensureTelaRefUploaded(
+                  rf.sha256,
+                  extFromName(rf.fileName),
+                  rf.data,
+                  controller.signal
+                );
+                if (remotePath) {
+                  rf.remotePath = remotePath;
+                }
+              }
+              builtTelaImage = buildTelaImageRequest({
+                prompt: input.prompt,
+                seed,
+                aspectRatio: input.aspectRatio,
+                upscale4k: input.upscale4k,
+                refImages: refBuffers,
+                availableModels: telaImgModels,
+                steps: effectiveSteps,
+                negativePrompt: input.negativePrompt,
+              });
+            }
+
+            emitAssetGenProgress({
+              jobId,
+              stage: 'submitting',
+              percent: 24,
+              message: `正在提交 Tela H3-Image 布景${slotLabel} (${builtTelaImage.width}×${builtTelaImage.height})…`,
+            });
+
+            const stageLabelMap: Record<string, string> = {
+              queued: '队列等待',
+              preparing: '准备参考图',
+              calibrating: 'CUDA 校准',
+              encoding: '编码多模态条件',
+              sampling: 'H3-Image 采样',
+              decoding: '图像 VAE 解码',
+              muxing: '无损 PNG 封装',
+            };
+
+            const submitted = await telaImgAdapter.submitImage(
+              builtTelaImage.payload,
+              controller.signal
+            );
+            let completedImgJob: Awaited<ReturnType<typeof telaImgAdapter.waitForImage>>;
+            let finalBuffer: Buffer;
+            try {
+              completedImgJob = await telaImgAdapter.waitForImage(submitted.id, {
+                pollIntervalMs: 800,
+                timeoutMs: 600_000,
+                useSse: true,
+                signal: controller.signal,
+                onProgress: (prog, status, elapsedSec, detail) => {
+                  const pct = Math.round(26 + (prog / 100) * 60);
+                  const stageText = detail?.stage
+                    ? stageLabelMap[detail.stage] ?? detail.stage
+                    : status === 'queued'
+                      ? '队列等待'
+                      : '推理中';
+                  const stepText =
+                    detail?.steps && detail.steps > 0
+                      ? ` (${detail.step ?? 0}/${detail.steps})`
+                      : '';
+                  emitAssetGenProgress({
+                    jobId,
+                    stage: 'running',
+                    percent: pct,
+                    step: detail?.step ?? prog,
+                    maxSteps:
+                      detail?.steps && detail.steps > 0 ? detail.steps : builtTelaImage.steps,
+                    message: `Tela ${stageText}${stepText} ${prog}%${typeof elapsedSec === 'number' ? ` · ${elapsedSec.toFixed(1)}s` : ''}…`,
+                  });
+                },
+              });
+
+              emitAssetGenProgress({
+                jobId,
+                stage: 'downloading',
+                percent: 88,
+                message: '正在从 Tela 回传首尾帧图像…',
+              });
+              finalBuffer = await telaImgAdapter.downloadImage(submitted.id, controller.signal);
+            } finally {
+              await telaImgAdapter.deleteImage(submitted.id);
+            }
+
+            const finalWidth = completedImgJob.metrics?.output_width ?? builtTelaImage.width;
+            const finalHeight = completedImgJob.metrics?.output_height ?? builtTelaImage.height;
+            const upscaled4k = builtTelaImage.upscaled4k;
+            const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            const outFileName = `${input.slot}_${timestamp}_${seed}.png`;
+
+            emitAssetGenProgress({
+              jobId,
+              stage: 'saving',
+              percent: 96,
+              message: `正在按场景与镜头落盘至 02_frames/…`,
+            });
+
+            const saved = await saveGeneratedShotFrame(activeProjectRoot!, activeProjectDb!, {
+              chapterId: input.chapterId,
+              shotId: input.shotId,
+              slot: input.slot,
+              data: finalBuffer,
+              fileName: outFileName,
+              seed,
+              width: finalWidth,
+              height: finalHeight,
+              engine: 'tela',
+              prompt: input.prompt,
+              metadata: {
+                generator: 'tela:h3-image:shot-frame',
+                model: builtTelaImage.model,
+                telaMetrics: completedImgJob.metrics ?? null,
+                aspectRatio: input.aspectRatio,
+                upscaled4k,
+                steps: effectiveSteps,
+                referenceCount: refBuffers.length,
+                workstationId: targetWs.id,
+                workstationName: targetWs.name,
+                normalizedPrompt: builtTelaImage.normalizedPrompt,
+                negativePrompt: input.negativePrompt,
+              },
+            });
+
+            if (input.autoBind) {
+              await activeProjectDb!.updateShotBrief(input.shotId, {
+                shootMode: 'frames',
+                ...(input.slot === 'start'
+                  ? { startFrameRelPath: saved.record.relPath, startFrameSource: 'local' }
+                  : { endFrameRelPath: saved.record.relPath, endFrameSource: 'local' }),
+              });
+            }
+
+            const savedAbs = RelativePathGuard.resolveInsideProject(
+              activeProjectRoot!,
+              saved.record.relPath
+            );
+            void thumbnailService.ensureThumbnail(savedAbs, saved.record.sha256).catch(() => {});
+            mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId!);
+
+            result = {
+              jobId,
+              frameId: saved.record.id,
+              chapterId: saved.record.chapterId,
+              shotId: saved.record.shotId,
+              slot: saved.record.slot,
+              sha256: saved.record.sha256,
+              relPath: saved.record.relPath,
+              fileName: path.basename(saved.record.relPath),
+              seed: saved.record.seed,
+              width: finalWidth,
+              height: finalHeight,
+              durationMs: Date.now() - startedAt,
+              deduplicated: saved.deduplicated,
+              upscaled4k,
+              engine: 'tela',
+              createdAt: saved.record.createdAt,
+            };
+
+            emitAssetGenProgress({
+              jobId,
+              stage: 'completed',
+              percent: 100,
+              message: `布景${slotLabel}已独立存入 ${saved.record.relPath}`,
+            });
+          },
+        });
+      } catch (err) {
+        const cancelled = controller.signal.aborted;
+        emitAssetGenProgress({
+          jobId,
+          stage: cancelled ? 'cancelled' : 'failed',
+          percent: 0,
+          message: cancelled
+            ? '已取消布景生成任务'
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        });
+        throw err;
+      } finally {
+        activeAssetGenJobs.delete(jobId);
+      }
+
+      if (!result) {
+        throw new Error('首尾帧布景任务未产生结果。');
+      }
+      return result;
     }
   );
 
@@ -3500,7 +3951,8 @@ function registerIpcHandlers(): void {
           if (!activeProjectRoot) {
             throw new Error('当前无打开项目，无法读取项目参考图。');
           }
-          absPath = RelativePathGuard.resolveInsideProject(activeProjectRoot, ref.relPath);
+          const safeAssetRel = RelativePathGuard.assertResourceAssetRelPath(ref.relPath);
+          absPath = RelativePathGuard.resolveInsideProject(activeProjectRoot, safeAssetRel);
         } else {
           if (!path.isAbsolute(ref.absPath)) {
             throw new Error('本地参考图路径无效。');

@@ -22,10 +22,11 @@ import {
 } from 'lucide-react';
 import {
   resolveShotShootMode,
-  type GenerateAssetImg2ImgResult,
+  type GenerateShotFrameResult,
   type ProjectAssetRecord,
   type ShootMode,
   type ShotBriefMeta,
+  type ShotFrameRecord,
   type ShotReferenceAsset,
   type ShotReferenceRole,
 } from '@airdirector/shared';
@@ -33,7 +34,11 @@ import { FloatingToast } from '../../components/FloatingToast';
 import { ModalDialog } from '../../components/ModalDialog';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
-import { toThumbUrl } from '../../utils/mediaUrl';
+import {
+  buildResourceAssetMediaUrl,
+  buildShotFrameMediaUrl,
+  isShotFrameRelPath,
+} from '../../utils/mediaUrl';
 import {
   FrameStudioModal,
   type FrameStudioIntent,
@@ -48,26 +53,15 @@ import {
   validateH3PromptStructure,
 } from './h3PromptOptimizer';
 
-type PickerTarget = 'start' | 'end' | 'reference' | null;
-
-function encodeRelPath(relPath: string): string {
-  return relPath
-    .split('/')
-    .map((seg) => encodeURIComponent(seg))
-    .join('/');
-}
+type PickerTarget = 'reference' | null;
+type ShotFramePickerSlot = 'start' | 'end' | null;
 
 function buildAssetMediaUrl(
   relPath: string | null | undefined,
   source: 'local' | 'global_link' | undefined,
   projectId: string | null
 ): string | null {
-  if (!relPath) return null;
-  if (source === 'global_link') {
-    return toThumbUrl(`airmedia://library/${encodeRelPath(relPath)}`);
-  }
-  if (!projectId) return null;
-  return toThumbUrl(`airmedia://project/${encodeURIComponent(projectId)}/${encodeRelPath(relPath)}`);
+  return buildResourceAssetMediaUrl(projectId, relPath, source ?? 'local');
 }
 
 export function ShotEditorView(): React.JSX.Element {
@@ -80,6 +74,7 @@ export function ShotEditorView(): React.JSX.Element {
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const setSelectedChapterId = useAppStore((s) => s.setSelectedChapterId);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
+  const setStoryboardRightTab = useAppStore((s) => s.setStoryboardRightTab);
 
   const shot = useMemo(
     () => shots.find((s) => s.id === selectedShotId) ?? shots[0] ?? null,
@@ -130,30 +125,47 @@ export function ShotEditorView(): React.JSX.Element {
     text: string;
   } | null>(null);
 
-  // Asset picker modal state
+  // Asset picker modal state (strictly for Ingredients mode resource references, NEVER start/end frames)
   const [pickerTarget, setPickerTarget] = useState<PickerTarget>(null);
   const [pickerAssets, setPickerAssets] = useState<ProjectAssetRecord[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerSearch, setPickerSearch] = useState('');
 
-  // Tela H3-Image Start/End Frame drawing & editing studio modal
+  // Isolated shot-frame library for THIS shot (02_frames/<scene>/<shot>/)
+  const [shotFrames, setShotFrames] = useState<ShotFrameRecord[]>([]);
+  const [shotFramePickerSlot, setShotFramePickerSlot] = useState<ShotFramePickerSlot>(null);
+
+  // Tela H3-Image Start/End Frame staging modal
   const [frameStudio, setFrameStudio] = useState<{
     open: boolean;
     target: FrameStudioTarget;
     intent: FrameStudioIntent;
   }>({ open: false, target: 'start', intent: 'create' });
 
+  const refreshShotFrames = useCallback(async () => {
+    const bridge = window.airDirector;
+    if (!bridge || !shot) {
+      setShotFrames([]);
+      return;
+    }
+    try {
+      const list = await bridge.listShotFramesByShot(shot.chapterId, shot.id);
+      setShotFrames(list);
+    } catch {
+      setShotFrames([]);
+    }
+  }, [shot?.chapterId, shot?.id]);
+
   const handleApplyGeneratedFrame = async (
-    result: GenerateAssetImg2ImgResult,
+    result: GenerateShotFrameResult,
     target: FrameStudioTarget
   ): Promise<void> => {
-    const nextSource: 'local' | 'global_link' = result.scope === 'global' ? 'global_link' : 'local';
     if (target === 'start') {
       setStartFrameRelPath(result.relPath);
-      setStartFrameSource(nextSource);
+      setStartFrameSource('local');
     } else {
       setEndFrameRelPath(result.relPath);
-      setEndFrameSource(nextSource);
+      setEndFrameSource('local');
     }
     setShootMode('frames');
     const bridge = window.airDirector;
@@ -161,24 +173,21 @@ export function ShotEditorView(): React.JSX.Element {
       await bridge.updateShotBrief(shot.id, {
         shootMode: 'frames',
         ...(target === 'start'
-          ? { startFrameRelPath: result.relPath, startFrameSource: nextSource }
-          : { endFrameRelPath: result.relPath, endFrameSource: nextSource }),
+          ? { startFrameRelPath: result.relPath, startFrameSource: 'local' }
+          : { endFrameRelPath: result.relPath, endFrameSource: 'local' }),
       });
-      void bridge
-        .queryProjectAssets()
-        .then((res) => setAllProjectAssets(res.assets))
-        .catch(() => {});
+      await refreshShotFrames();
     }
     setSaveNotice({
       tone: 'ok',
       text:
         target === 'start'
           ? isZh
-            ? '已绑定新生成的首帧并切换为首尾帧模式'
-            : 'Start frame bound & switched to Frames mode'
+            ? '已绑定本镜新布景首帧（独立存入 02_frames/）'
+            : 'Start frame bound (stored in 02_frames/)'
           : isZh
-            ? '已绑定新生成的尾帧并切换为首尾帧模式'
-            : 'End frame bound & switched to Frames mode',
+            ? '已绑定本镜新布景尾帧（独立存入 02_frames/）'
+            : 'End frame bound (stored in 02_frames/)',
     });
   };
 
@@ -211,22 +220,20 @@ export function ShotEditorView(): React.JSX.Element {
     setDirty(false);
     setSaveNotice(null);
     setOptimizeFeedback(null);
-  }, [shot?.id]);
+    void refreshShotFrames();
+  }, [shot?.id, refreshShotFrames]);
 
   const openAssetPicker = async (target: PickerTarget): Promise<void> => {
+    if (target !== 'reference') return;
     setPickerTarget(target);
     setPickerSearch('');
     const bridge = window.airDirector;
     if (!bridge) return;
     setPickerLoading(true);
     try {
-      const res = await bridge.queryProjectAssets(
-        target === 'start' || target === 'end' ? { format: 'image' } : undefined
-      );
+      const res = await bridge.queryProjectAssets();
       setPickerAssets(res.assets);
-      if (target === 'reference') {
-        setAllProjectAssets(res.assets);
-      }
+      setAllProjectAssets(res.assets);
     } catch {
       setPickerAssets([]);
     } finally {
@@ -246,17 +253,7 @@ export function ShotEditorView(): React.JSX.Element {
   }, [pickerAssets, pickerSearch]);
 
   const handleSelectPickerAsset = (asset: ProjectAssetRecord): void => {
-    if (pickerTarget === 'start') {
-      setStartFrameRelPath(asset.relPath);
-      setStartFrameSource(asset.source);
-      setShootMode('frames');
-      setDirty(true);
-    } else if (pickerTarget === 'end') {
-      setEndFrameRelPath(asset.relPath);
-      setEndFrameSource(asset.source);
-      setShootMode('frames');
-      setDirty(true);
-    } else if (pickerTarget === 'reference') {
+    if (pickerTarget === 'reference') {
       const defaultRole: ShotReferenceRole =
         asset.category === 'makeup'
           ? 'character'
@@ -286,6 +283,29 @@ export function ShotEditorView(): React.JSX.Element {
       setDirty(true);
     }
     setPickerTarget(null);
+  };
+
+  const handleSelectShotFrame = (frame: ShotFrameRecord): void => {
+    if (shotFramePickerSlot === 'start') {
+      setStartFrameRelPath(frame.relPath);
+      setStartFrameSource('local');
+      setShootMode('frames');
+      setDirty(true);
+    } else if (shotFramePickerSlot === 'end') {
+      setEndFrameRelPath(frame.relPath);
+      setEndFrameSource('local');
+      setShootMode('frames');
+      setDirty(true);
+    }
+    setShotFramePickerSlot(null);
+  };
+
+  const handleGoToStoryboardStaging = (): void => {
+    if (!shot) return;
+    setSelectedChapterId(shot.chapterId);
+    setSelectedShotId(shot.id);
+    setStoryboardRightTab('staging');
+    setActiveRoute('workbench');
   };
 
   const persistShotBrief = useCallback(
@@ -320,14 +340,14 @@ export function ShotEditorView(): React.JSX.Element {
           : hadOriginalPrompt
             ? { originalPrompt: null }
             : {}),
-        ...(startFrameRelPath
-          ? { startFrameRelPath, startFrameSource }
-          : hadStartFrame
+        ...(startFrameRelPath && isShotFrameRelPath(startFrameRelPath)
+          ? { startFrameRelPath, startFrameSource: 'local' as const }
+          : !startFrameRelPath && hadStartFrame
             ? { startFrameRelPath: null }
             : {}),
-        ...(endFrameRelPath
-          ? { endFrameRelPath, endFrameSource }
-          : hadEndFrame
+        ...(endFrameRelPath && isShotFrameRelPath(endFrameRelPath)
+          ? { endFrameRelPath, endFrameSource: 'local' as const }
+          : !endFrameRelPath && hadEndFrame
             ? { endFrameRelPath: null }
             : {}),
         referenceAssets,
@@ -657,15 +677,21 @@ export function ShotEditorView(): React.JSX.Element {
     shotLightingNote: shot?.brief?.lighting,
   });
 
-  const startPreviewUrl = buildAssetMediaUrl(
-    startFrameRelPath,
-    startFrameSource,
-    activeProject?.projectId ?? null
+  const startPreviewUrl = buildShotFrameMediaUrl(
+    activeProject?.projectId ?? null,
+    startFrameRelPath
   );
-  const endPreviewUrl = buildAssetMediaUrl(
-    endFrameRelPath,
-    endFrameSource,
-    activeProject?.projectId ?? null
+  const endPreviewUrl = buildShotFrameMediaUrl(
+    activeProject?.projectId ?? null,
+    endFrameRelPath
+  );
+  const shotStartFrames = useMemo(
+    () => shotFrames.filter((f) => f.slot === 'start'),
+    [shotFrames]
+  );
+  const shotEndFrames = useMemo(
+    () => shotFrames.filter((f) => f.slot === 'end'),
+    [shotFrames]
   );
 
   const handleGoToShoot = async (): Promise<void> => {
@@ -910,13 +936,15 @@ export function ShotEditorView(): React.JSX.Element {
                           >
                             {isZh ? '改图' : 'Edit'}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void openAssetPicker('start')}
-                            className="rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
-                          >
-                            {isZh ? '更换' : 'Replace'}
-                          </button>
+                          {shotStartFrames.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setShotFramePickerSlot('start')}
+                              className="rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
+                            >
+                              {isZh ? `切换 (${shotStartFrames.length})` : `Switch (${shotStartFrames.length})`}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -932,18 +960,28 @@ export function ShotEditorView(): React.JSX.Element {
                           className="flex items-center gap-1 rounded-lg bg-blue-600/90 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-500"
                         >
                           <Sparkles className="h-3 w-3" />
-                          <span>{isZh ? 'Tela 绘制首帧' : 'Draw Start Frame'}</span>
+                          <span>{isZh ? '首帧布景生成' : 'Stage Start Frame'}</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void openAssetPicker('start')}
-                          className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
-                        >
-                          {isZh ? '资产库选择' : 'Pick Asset'}
-                        </button>
+                        {shotStartFrames.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setShotFramePickerSlot('start')}
+                            className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
+                          >
+                            {isZh ? `本镜首帧库 (${shotStartFrames.length})` : `Shot Frames (${shotStartFrames.length})`}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleGoToStoryboardStaging}
+                            className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
+                          >
+                            {isZh ? '前往分镜布景' : 'Open Staging Tab'}
+                          </button>
+                        )}
                       </div>
                       <span className="text-[10px] text-slate-500">
-                        {isZh ? '支持多图融合绘制或从资产库绑定' : 'Draw with H3-Image or pick from library'}
+                        {isZh ? '首尾帧独立存储于 02_frames/，与资产库空白场地分离' : 'Stored strictly in 02_frames/ (isolated from asset library)'}
                       </span>
                     </div>
                   )}
@@ -1013,13 +1051,15 @@ export function ShotEditorView(): React.JSX.Element {
                           >
                             {isZh ? '改图' : 'Edit'}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void openAssetPicker('end')}
-                            className="rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
-                          >
-                            {isZh ? '更换' : 'Replace'}
-                          </button>
+                          {shotEndFrames.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setShotFramePickerSlot('end')}
+                              className="rounded bg-white/15 px-2 py-0.5 text-[10px] text-white backdrop-blur hover:bg-white/25"
+                            >
+                              {isZh ? `切换 (${shotEndFrames.length})` : `Switch (${shotEndFrames.length})`}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1033,32 +1073,34 @@ export function ShotEditorView(): React.JSX.Element {
                             setFrameStudio({
                               open: true,
                               target: 'end',
-                              intent: startFrameRelPath ? 'derive_end' : 'create',
+                              intent: startFrameRelPath && isShotFrameRelPath(startFrameRelPath) ? 'derive_end' : 'create',
                             })
                           }
                           className="flex items-center gap-1 rounded-lg bg-blue-600/90 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-blue-500"
                         >
                           <Sparkles className="h-3 w-3" />
                           <span>
-                            {startFrameRelPath
+                            {startFrameRelPath && isShotFrameRelPath(startFrameRelPath)
                               ? isZh
                                 ? '由首帧改出尾帧'
                                 : 'Derive End Frame'
                               : isZh
-                                ? 'Tela 绘制尾帧'
-                                : 'Draw End Frame'}
+                                ? '尾帧布景生成'
+                                : 'Stage End Frame'}
                           </span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void openAssetPicker('end')}
-                          className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
-                        >
-                          {isZh ? '资产库选择' : 'Pick Asset'}
-                        </button>
+                        {shotEndFrames.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShotFramePickerSlot('end')}
+                            className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10"
+                          >
+                            {isZh ? `本镜尾帧库 (${shotEndFrames.length})` : `Shot Frames (${shotEndFrames.length})`}
+                          </button>
+                        )}
                       </div>
                       <span className="text-[10px] text-slate-500">
-                        {isZh ? '可选 · 用于首尾帧起止状态精准控制' : 'Optional · End-state guidance'}
+                        {isZh ? '可选 · 仅限本镜首尾帧目录（不可选用资源图片）' : 'Optional · Strictly isolated to this shot’s 02_frames/ folder'}
                       </span>
                     </div>
                   )}
@@ -1182,24 +1224,16 @@ export function ShotEditorView(): React.JSX.Element {
         </aside>
       </div>
 
-      {/* Project Asset Image Picker Modal */}
+      {/* Project Asset Picker Modal (Strictly for Reference/Ingredients Mode) */}
       <ModalDialog
         open={Boolean(pickerTarget)}
         onClose={() => setPickerTarget(null)}
         closeLabel={isZh ? '关闭' : 'Close'}
         panelClassName="flex max-h-[82vh] max-w-3xl flex-col"
         title={
-          pickerTarget === 'start'
-            ? isZh
-              ? '选择首帧参考图'
-              : 'Select Start Frame'
-            : pickerTarget === 'end'
-              ? isZh
-                ? '选择尾帧参考图'
-                : 'Select End Frame'
-              : isZh
-                ? '选择参考素材（图片 / 视频 / 音频）'
-                : 'Select Reference Asset (Image / Video / Audio)'
+          isZh
+            ? '选择参考素材（图片 / 视频 / 音频）'
+            : 'Select Reference Asset (Image / Video / Audio)'
         }
         subtitle={
           isZh
@@ -1259,10 +1293,8 @@ export function ShotEditorView(): React.JSX.Element {
                       activeProject?.projectId ?? null
                     );
                     const isAlreadySelected =
-                      (pickerTarget === 'start' && startFrameRelPath === asset.relPath) ||
-                      (pickerTarget === 'end' && endFrameRelPath === asset.relPath) ||
-                      (pickerTarget === 'reference' &&
-                        referenceAssets.some((r) => r.sha256 === asset.sha256));
+                      pickerTarget === 'reference' &&
+                      referenceAssets.some((r) => r.sha256 === asset.sha256);
                     return (
                       <button
                         key={asset.id}
@@ -1311,19 +1343,104 @@ export function ShotEditorView(): React.JSX.Element {
               )}
             </div>
       </ModalDialog>
+      {/* Isolated Shot Frame Picker Modal (Strictly THIS shot's 02_frames/ records) */}
+      <ModalDialog
+        open={Boolean(shotFramePickerSlot)}
+        onClose={() => setShotFramePickerSlot(null)}
+        closeLabel={isZh ? '关闭' : 'Close'}
+        panelClassName="flex max-h-[78vh] max-w-3xl flex-col"
+        title={
+          shotFramePickerSlot === 'start'
+            ? isZh
+              ? '选择本镜首帧（独立布景库）'
+              : 'Select Shot Start Frame (Isolated)'
+            : isZh
+              ? '选择本镜尾帧（独立布景库）'
+              : 'Select Shot End Frame (Isolated)'
+        }
+        subtitle={
+          isZh
+            ? '仅显示当前场景与当前镜头下已生成的首尾帧（02_frames/），与资源图片库完全隔离。'
+            : 'Shows only start/end frames staged for this exact scene & shot (02_frames/).'
+        }
+      >
+        <div className="flex-1 overflow-y-auto p-5">
+          {(() => {
+            const items = shotFramePickerSlot === 'end' ? shotEndFrames : shotStartFrames;
+            if (items.length === 0) {
+              return (
+                <div className="rounded-xl border border-dashed border-white/10 py-10 text-center text-xs text-slate-400">
+                  {isZh ? '本镜尚无已生成的首尾帧，请先进行布景生成。' : 'No staged frames for this shot yet.'}
+                </div>
+              );
+            }
+            return (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {items.map((frame) => {
+                  const url = buildShotFrameMediaUrl(
+                    activeProject?.projectId ?? null,
+                    frame.relPath,
+                    frame.sha256
+                  );
+                  const active =
+                    (shotFramePickerSlot === 'start' && startFrameRelPath === frame.relPath) ||
+                    (shotFramePickerSlot === 'end' && endFrameRelPath === frame.relPath);
+                  return (
+                    <button
+                      key={frame.id}
+                      type="button"
+                      onClick={() => handleSelectShotFrame(frame)}
+                      className={`group overflow-hidden rounded-xl border text-left transition ${
+                        active
+                          ? 'border-emerald-500 ring-1 ring-emerald-500/60'
+                          : 'border-white/10 hover:border-blue-500/50'
+                      }`}
+                      style={{ background: 'var(--bg-card)' }}
+                    >
+                      <div className="relative aspect-video w-full bg-black/40">
+                        {url && (
+                          <img
+                            src={url}
+                            alt={`Seed ${frame.seed}`}
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                        {active && (
+                          <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </div>
+                      <div className="mono flex items-center justify-between px-2 py-1.5 text-[10px] text-slate-400">
+                        <span>Seed {frame.seed}</span>
+                        {frame.width && frame.height && (
+                          <span>
+                            {frame.width}×{frame.height}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      </ModalDialog>
+
       <FrameStudioModal
         open={frameStudio.open}
         target={frameStudio.target}
         intent={frameStudio.intent}
         isZh={isZh}
         projectId={activeProject?.projectId ?? null}
+        chapterId={shot.chapterId}
+        shotId={shot.id}
         shotLabel={`${sceneCode ? `${sceneCode}-` : ''}S${String(shot.shotNo).padStart(2, '0')}`}
         shotTitle={title}
         shotPrompt={prompt}
         startFrameRelPath={startFrameRelPath}
-        startFrameSource={startFrameSource}
         endFrameRelPath={endFrameRelPath}
-        endFrameSource={endFrameSource}
         shotReferences={referenceAssets}
         projectAssets={allProjectAssets}
         onClose={() => setFrameStudio((prev) => ({ ...prev, open: false }))}

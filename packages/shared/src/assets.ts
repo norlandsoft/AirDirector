@@ -374,6 +374,71 @@ export interface AssetGenerationProgress {
   message: string;
 }
 
+export const ShotFrameReferenceSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('global'),
+    relPath: z.string().trim().min(1).max(512),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  }),
+  z.object({
+    kind: z.literal('project'),
+    relPath: z.string().trim().min(1).max(512),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  }),
+  z.object({
+    kind: z.literal('shot_frame'),
+    relPath: z.string().trim().min(1).max(512),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  }),
+  z.object({
+    kind: z.literal('local_file'),
+    absPath: z.string().trim().min(1).max(1024),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  }),
+]);
+export type ShotFrameReference = z.infer<typeof ShotFrameReferenceSchema>;
+
+export const GenerateShotFrameInputSchema = z.object({
+  jobId: z.string().trim().min(1).max(128).optional(),
+  chapterId: z.string().trim().min(1).max(128),
+  shotId: z.string().trim().min(1).max(128),
+  slot: z.enum(['start', 'end']),
+  workstationId: z.string().trim().min(1).max(128).optional(),
+  prompt: z.string().trim().min(1, '请输入首尾帧布景提示词').max(8000),
+  negativePrompt: z.string().trim().max(4000).optional().default(''),
+  references: z
+    .array(ShotFrameReferenceSchema)
+    .max(9, '最多支持 9 张参考图')
+    .optional()
+    .default([]),
+  aspectRatio: AssetAspectRatioSchema.optional().default('16:9'),
+  upscale4k: z.boolean().optional().default(true),
+  steps: z.number().int().min(1).max(60).optional().default(6),
+  seed: z.number().int().min(-1).max(9007199254740991).nullable().optional().default(null),
+  autoBind: z.boolean().optional().default(false),
+});
+export type GenerateShotFrameInput = z.input<typeof GenerateShotFrameInputSchema>;
+export type ParsedGenerateShotFrameInput = z.infer<typeof GenerateShotFrameInputSchema>;
+
+export interface GenerateShotFrameResult {
+  jobId: string;
+  frameId: string;
+  chapterId: string;
+  shotId: string;
+  slot: 'start' | 'end';
+  sha256: string;
+  relPath: string;
+  fileName: string;
+  seed: number;
+  width: number;
+  height: number;
+  durationMs: number;
+  deduplicated: boolean;
+  upscaled4k: boolean;
+  engine: ImageGenerationEngine;
+  createdAt: string;
+}
+
 export interface GenerateAssetImg2ImgResult {
   jobId: string;
   workflowId: 'G01' | 'G02' | 'H3-IMAGE';

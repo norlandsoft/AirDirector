@@ -49,7 +49,10 @@ import { ModalDialog } from '../../components/ModalDialog';
 import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { useAppStore } from '../../stores/useAppStore';
-import { toThumbUrl } from '../../utils/mediaUrl';
+import {
+  buildShotFrameMediaUrl,
+  toThumbUrl,
+} from '../../utils/mediaUrl';
 import { SequenceReviewModal } from './SequenceReviewModal';
 
 type QueueFilter = 'all' | 'pending' | 'review' | 'approved';
@@ -138,7 +141,9 @@ export function ShootView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
+  const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const shots = useAppStore((s) => s.shots);
+  const setShots = useAppStore((s) => s.setShots);
   const selectedShotId = useAppStore((s) => s.selectedShotId);
   const setSelectedShotId = useAppStore((s) => s.setSelectedShotId);
   const tasks = useAppStore((s) => s.tasks);
@@ -604,9 +609,7 @@ export function ShootView(): React.JSX.Element {
     .trim();
   const referenceAssets = brief?.referenceAssets ?? [];
   const startFrameRelPath = brief?.startFrameRelPath ?? null;
-  const startFrameSource = brief?.startFrameSource ?? 'local';
   const endFrameRelPath = brief?.endFrameRelPath ?? null;
-  const endFrameSource = brief?.endFrameSource ?? 'local';
   const engine: ShootEngine = brief?.engine === 'tela' ? 'tela' : 'comfyui';
   const telaQuality: TelaQualityPreset = brief?.telaQuality === 'draft' ? 'draft' : '1080p';
   const activeLivePreviewUrl = activeShot ? livePreviewByShotId[activeShot.id] ?? null : null;
@@ -695,15 +698,13 @@ export function ShootView(): React.JSX.Element {
       ? '尚未选择镜头'
       : 'No shot selected';
 
-  const startPreviewUrl = buildAssetThumbUrl(
-    startFrameRelPath,
-    startFrameSource,
-    activeProject?.projectId ?? null
+  const startPreviewUrl = buildShotFrameMediaUrl(
+    activeProject?.projectId ?? null,
+    startFrameRelPath
   );
-  const endPreviewUrl = buildAssetThumbUrl(
-    endFrameRelPath,
-    endFrameSource,
-    activeProject?.projectId ?? null
+  const endPreviewUrl = buildShotFrameMediaUrl(
+    activeProject?.projectId ?? null,
+    endFrameRelPath
   );
 
   const needsLocalWorkstation = true;

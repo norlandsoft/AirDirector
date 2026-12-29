@@ -586,7 +586,7 @@ export function SceneAnchorPackPanel({
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-500"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>{isZh ? '进入双 Seed 首尾帧批产' : 'Batch 2-Seed Frames'}</span>
+            <span>{isZh ? '进入首尾帧布景' : 'Go to Frame Staging'}</span>
           </button>
         </div>
       </div>

@@ -37,9 +37,12 @@ import { SelectMenu } from '../../components/SelectMenu';
 import { CollapsedSidebarRail, SidebarCollapseButton } from '../../components/SidebarToggle';
 import { UI_MESSAGES } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
-import { toThumbUrl } from '../../utils/mediaUrl';
-import { BatchFrameReviewModal } from './BatchFrameReviewModal';
+import {
+  buildResourceAssetMediaUrl,
+  buildShotFrameMediaUrl,
+} from '../../utils/mediaUrl';
 import { SceneAnchorPackPanel } from './SceneAnchorPackPanel';
+import { SceneStagingPanel } from './SceneStagingPanel';
 import { SceneStorylinePanel } from './SceneStorylinePanel';
 
 type ProjectsViewMode = 'grid' | 'list';
@@ -109,16 +112,7 @@ function buildShotAssetUrl(
   source: 'local' | 'global_link' | undefined,
   projectId: string | null
 ): string | null {
-  if (!relPath) return null;
-  const encoded = relPath
-    .split('/')
-    .map((seg) => encodeURIComponent(seg))
-    .join('/');
-  if (source === 'global_link') {
-    return toThumbUrl(`airmedia://library/${encoded}`);
-  }
-  if (!projectId) return null;
-  return toThumbUrl(`airmedia://project/${encodeURIComponent(projectId)}/${encoded}`);
+  return buildResourceAssetMediaUrl(projectId, relPath, source ?? 'local');
 }
 
 function formatDisplayGroupCode(index: number, preset: PresetId): string {
@@ -192,7 +186,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     | null
   >(null);
   const [deleting, setDeleting] = useState(false);
-  const [batchReviewOpen, setBatchReviewOpen] = useState(false);
   const t = UI_MESSAGES[language].workbench;
 
   const preset = activeProject?.preset ?? 'film';
@@ -226,6 +219,12 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
     setSelectedChapterId(chapterId);
     setSelectedShotId(shotId);
     setActiveRoute('shoot');
+  };
+
+  const handleOpenShotStaging = (shotId: string, chapterId: string): void => {
+    setSelectedChapterId(chapterId);
+    setSelectedShotId(shotId);
+    setRightTab('staging');
   };
 
   const switchProjectsView = (mode: ProjectsViewMode): void => {
@@ -1107,19 +1106,34 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                 {chapterShots.length}
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('staging')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition ${
+                rightTab === 'staging'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{isZh ? '布景' : 'Staging'}</span>
+              {chapterShots.length > 0 && (
+                <span
+                  className={`mono rounded px-1.5 py-0.2 text-[10px] ${
+                    rightTab === 'staging'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white/8 text-slate-400'
+                  }`}
+                >
+                  {chapterShots.filter((s) => s.brief?.frameReviewStatus === 'frames_approved').length}/
+                  {chapterShots.length}
+                </span>
+              )}
+            </button>
           </div>
 
           {activeChapter && (
             <div className="flex items-center gap-2 text-[11px] text-slate-400">
-              <button
-                type="button"
-                disabled={chapterShots.length === 0}
-                onClick={() => setBatchReviewOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/15 px-2.5 py-1 text-[11px] font-medium text-blue-200 transition hover:bg-blue-500/25 disabled:opacity-40"
-              >
-                <Sparkles className="h-3 w-3 text-blue-400" />
-                <span>{isZh ? '双Seed首尾帧 & 审图台' : '2-Seed Frames & QA'}</span>
-              </button>
               <span className="mono hidden rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300 sm:inline">
                 {activeChapterCode}
               </span>
@@ -1169,7 +1183,29 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
             onChapterUpdated={(updated) => {
               setChapters(chapters.map((c) => (c.id === updated.id ? updated : c)));
             }}
-            onOpenBatchFrames={() => setBatchReviewOpen(true)}
+            onOpenBatchFrames={() => setRightTab('staging')}
+          />
+        ) : rightTab === 'staging' ? (
+          <SceneStagingPanel
+            projectId={activeProject.projectId}
+            chapter={activeChapter ?? chapters[0] ?? null}
+            displayCode={activeChapterCode}
+            displayTitle={
+              activeChapter
+                ? formatSceneDisplayTitle(activeChapter.title)
+                : isZh
+                  ? '全部镜头'
+                  : 'All Shots'
+            }
+            shots={chapterShots}
+            isZh={isZh}
+            onShotsChanged={async () => {
+              if (!window.airDirector) return;
+              const allShots = await window.airDirector.listAllShots();
+              setShots(allShots);
+            }}
+            onOpenShotEditor={handleOpenShotEditor}
+            onGoToShoot={() => setActiveRoute('shoot')}
           />
         ) : (
         /* M1.3: Storyboard Shot Sheet Grid (live from project.db) */
@@ -1215,15 +1251,13 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                     : shot.status === 'reviewing' || isPrepared
                       ? 'bg-blue-500/15 text-blue-300'
                       : 'bg-amber-500/15 text-amber-300';
-                const startThumbUrl = buildShotAssetUrl(
-                  brief?.startFrameRelPath,
-                  brief?.startFrameSource,
-                  activeProject.projectId
+                const startThumbUrl = buildShotFrameMediaUrl(
+                  activeProject.projectId,
+                  brief?.startFrameRelPath
                 );
-                const endThumbUrl = buildShotAssetUrl(
-                  brief?.endFrameRelPath,
-                  brief?.endFrameSource,
-                  activeProject.projectId
+                const endThumbUrl = buildShotFrameMediaUrl(
+                  activeProject.projectId,
+                  brief?.endFrameRelPath
                 );
                 const isDraggingShot = draggingShotId === shot.id;
                 const isShotDragOverBefore =
@@ -1448,16 +1482,29 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleSendToShoot(shot.id, shot.chapterId);
-                        }}
-                        className="shrink-0 text-[11px] font-medium text-blue-400 hover:underline"
-                      >
-                        {isZh ? '送到拍摄 →' : 'Shoot →'}
-                      </button>
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenShotStaging(shot.id, shot.chapterId);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-300 hover:text-indigo-200 hover:underline"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          <span>{isZh ? '布景' : 'Stage'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSendToShoot(shot.id, shot.chapterId);
+                          }}
+                          className="shrink-0 text-[11px] font-medium text-blue-400 hover:underline"
+                        >
+                          {isZh ? '送到拍摄 →' : 'Shoot →'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1645,26 +1692,6 @@ export function WorkbenchView({ onOpenNewProject }: WorkbenchViewProps): React.J
           </>
         )}
       </ModalDialog>
-
-      <BatchFrameReviewModal
-        open={batchReviewOpen}
-        projectId={activeProject.projectId}
-        chapter={activeChapter ?? chapters[0] ?? null}
-        displayCode={activeChapterCode}
-        shots={chapterShots}
-        isZh={isZh}
-        onClose={() => setBatchReviewOpen(false)}
-        onShotsChanged={async () => {
-          if (!window.airDirector) return;
-          const allShots = await window.airDirector.listAllShots();
-          setShots(allShots);
-        }}
-        onOpenShotEditor={(shotId) => {
-          const target = shots.find((s) => s.id === shotId);
-          if (target) handleOpenShotEditor(target.id, target.chapterId);
-        }}
-        onGoToShoot={() => setActiveRoute('shoot')}
-      />
     </div>
   );
 }

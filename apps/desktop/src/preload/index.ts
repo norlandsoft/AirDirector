@@ -29,6 +29,13 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.CHAPTER_UPDATE_ANCHOR_PACK, chapterId, anchorPack),
   runSceneBlenderMultiCam: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.STORYLINE_RUN_BLENDER_MULTICAM, input),
+  generateShotFrame: (input) => ipcRenderer.invoke(IPC_CHANNELS.FRAMES_GENERATE, input),
+  listShotFramesByShot: (chapterId, shotId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FRAMES_LIST_BY_SHOT, chapterId, shotId),
+  listShotFramesByChapter: (chapterId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FRAMES_LIST_BY_CHAPTER, chapterId),
+  deleteShotFrame: (frameId, deleteFile) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FRAMES_DELETE, frameId, deleteFile),
   runShotFrameQa: (shotId) => ipcRenderer.invoke(IPC_CHANNELS.FRAMES_RUN_QA, shotId),
   saveStorylineSketchPng: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.STORYLINE_SAVE_SKETCH_PNG, input),

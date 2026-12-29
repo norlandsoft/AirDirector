@@ -106,6 +106,33 @@ function allocateUniqueDestPath(destDir: string, fileName: string, sha256: strin
 }
 
 const PROJECT_VIDEO_OUTPUT_DIRS = new Set(['02_takes', '03_edit', '04_out']);
+const SHOT_FRAMES_DIR_NAME = '02_frames';
+
+function isIsolatedShotFrameFile(resolvedSrc: string, projectRoot?: string): boolean {
+  if (projectRoot) {
+    const resolvedProject = path.resolve(projectRoot);
+    if (resolvedSrc.startsWith(resolvedProject + path.sep)) {
+      const rel = path.relative(resolvedProject, resolvedSrc).split(path.sep);
+      if (rel.length > 0 && rel[0] === SHOT_FRAMES_DIR_NAME) {
+        return true;
+      }
+    }
+  }
+
+  let current = path.dirname(resolvedSrc);
+  const rootPath = path.parse(current).root;
+  while (current !== rootPath) {
+    const base = path.basename(current);
+    const parent = path.dirname(current);
+    if (base === SHOT_FRAMES_DIR_NAME && fs.existsSync(path.join(parent, 'project.json'))) {
+      return true;
+    }
+    if (parent === current) break;
+    current = parent;
+  }
+
+  return false;
+}
 
 function isProjectVideoOutputFile(resolvedSrc: string, projectRoot?: string): boolean {
   const mimeType = detectMimeType(resolvedSrc);
@@ -287,6 +314,14 @@ export async function importGlobalAssets(
         continue;
       }
 
+      if (isIsolatedShotFrameFile(resolvedSrc)) {
+        skipped++;
+        errors.push(
+          `Skipped shot start/end frame "${path.basename(srcPath)}": shot frames are isolated in 02_frames/ and cannot be imported into the asset library.`
+        );
+        continue;
+      }
+
       if (isProjectVideoOutputFile(resolvedSrc)) {
         skipped++;
         errors.push(
@@ -429,7 +464,9 @@ export function queryProjectAssets(
   libraryDb: LibraryDB,
   query?: AssetQueryInput
 ): ProjectAssetListResponse {
-  const localStored = projectDb.listProjectAssets();
+  const localStored = projectDb
+    .listProjectAssets()
+    .filter((item) => !RelativePathGuard.isShotFrameRelPath(item.relPath));
   const localRecords: ProjectAssetRecord[] = localStored.map((item) => ({
     id: item.id,
     source: 'local',
@@ -514,6 +551,14 @@ export async function importProjectAssets(
       if (!fs.existsSync(resolvedSrc) || !fs.statSync(resolvedSrc).isFile()) {
         skipped++;
         errors.push(`File not found: ${path.basename(srcPath)}`);
+        continue;
+      }
+
+      if (isIsolatedShotFrameFile(resolvedSrc, projectRoot)) {
+        skipped++;
+        errors.push(
+          `Skipped shot start/end frame "${path.basename(srcPath)}": shot frames are isolated in 02_frames/ and cannot be imported into project resource images.`
+        );
         continue;
       }
 
@@ -905,6 +950,8 @@ export async function relinkGlobalOffline(
   for (const filePath of files) {
     if (missingBySha.size === 0) break;
     try {
+      const resolvedCandidate = path.resolve(filePath);
+      if (isIsolatedShotFrameFile(resolvedCandidate)) continue;
       const hash = await computeFileSha256(filePath);
       const target = missingBySha.get(hash);
       if (!target) continue;
@@ -963,12 +1010,13 @@ export async function relinkProjectAssetsOffline(
   for (const filePath of files) {
     if (missingBySha.size === 0) break;
     try {
+      const resolvedFile = path.resolve(filePath);
+      if (isIsolatedShotFrameFile(resolvedFile, projectRoot)) continue;
       const hash = await computeFileSha256(filePath);
       const targets = missingBySha.get(hash);
       if (!targets || targets.length === 0) continue;
 
       const resolvedRoot = path.resolve(projectRoot);
-      const resolvedFile = path.resolve(filePath);
 
       for (const target of targets) {
         let nextRelPath: string;

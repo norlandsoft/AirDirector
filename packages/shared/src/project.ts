@@ -9,6 +9,8 @@ export const PROJECT_SUBDIRS = [
   'archive',
 ] as const;
 
+export const SHOT_FRAMES_DIR = '02_frames' as const;
+
 export const ProjectIdSchema = z
   .string()
   .min(1)
@@ -259,9 +261,30 @@ export function resolveShotShootMode(brief?: ShotBriefMeta | null): ShootMode {
 export const ShotFrameRouteSchema = z.enum(['start_only', 'start_end', 'ingredients']);
 export type ShotFrameRoute = z.infer<typeof ShotFrameRouteSchema>;
 
+export const ShotFrameSlotSchema = z.enum(['start', 'end']);
+export type ShotFrameSlot = z.infer<typeof ShotFrameSlotSchema>;
+
+export interface ShotFrameRecord {
+  id: string;
+  chapterId: string;
+  shotId: string;
+  slot: ShotFrameSlot;
+  relPath: string;
+  sha256: string;
+  seed: number;
+  width: number | null;
+  height: number | null;
+  fileSizeBytes: number;
+  mimeType: string;
+  engine: 'tela' | 'comfyui';
+  prompt: string;
+  metadataJson: string;
+  createdAt: string;
+}
+
 export const ShotFrameCandidateSchema = z.object({
   id: z.string().trim().min(1).max(128),
-  slot: z.enum(['start', 'end']),
+  slot: ShotFrameSlotSchema,
   relPath: PosixRelPathSchema,
   source: z.enum(['local', 'global_link']).optional().default('local'),
   sha256: z.string().trim().max(128).optional().default(''),

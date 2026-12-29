@@ -1511,87 +1511,53 @@ export function ScriptView(): React.JSX.Element {
                         </span>
                       </div>
 
-                      {isSelected &&
-                        (stage === 'story' ? (
-                          <div
-                            className="flex h-5 items-center gap-0.5"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {idx > 0 && (
-                              <button
-                                type="button"
-                                title={zh ? '上移' : 'Move up'}
-                                onClick={() => void handleMoveUnit(u.id, -1)}
-                                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
-                              >
-                                <ArrowUp className="h-3 w-3" />
-                              </button>
-                            )}
-                            {idx + 1 < index.units.length && (
-                              <>
-                                <button
-                                  type="button"
-                                  title={zh ? '下移' : 'Move down'}
-                                  onClick={() => void handleMoveUnit(u.id, 1)}
-                                  className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
-                                >
-                                  <ArrowDown className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  title={zh ? '与下一段合并' : 'Merge with next'}
-                                  onClick={() => void handleMergeWithNext(u.id)}
-                                  className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
-                                >
-                                  <Merge className="h-3 w-3" />
-                                </button>
-                              </>
-                            )}
-                            {index.units.length > 1 && (
-                              <button
-                                type="button"
-                                title={zh ? '删除段落' : 'Delete section'}
-                                onClick={() => void handleDeleteUnit(u.id)}
-                                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <div
-                            className="flex h-5 items-center gap-1"
-                            onClick={(e) => e.stopPropagation()}
-                          >
+                      {isSelected && stage === 'story' && (
+                        <div
+                          className="flex h-5 items-center gap-0.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {idx > 0 && (
                             <button
                               type="button"
-                              disabled={
-                                aiRunningId !== null ||
-                                (u.scriptStatus === 'empty' &&
-                                  u.scriptCharCount === 0 &&
-                                  !(u.id === activeUnitId && scriptDraft.trim().length > 0))
-                              }
-                              title={
-                                u.scriptStatus === 'empty' && u.scriptCharCount === 0
-                                  ? zh
-                                    ? '请先在故事页将本章转成剧本'
-                                    : 'Convert this chapter to script from Story first'
-                                  : zh
-                                    ? '根据当前剧本生成分镜场景与镜头'
-                                    : 'Generate storyboard scenes & shots from this script'
-                              }
-                              onClick={() => void handleGenerateStoryboardForUnit(u)}
-                              className="inline-flex h-5 items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 text-[10px] font-medium text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-45"
+                              title={zh ? '上移' : 'Move up'}
+                              onClick={() => void handleMoveUnit(u.id, -1)}
+                              className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
                             >
-                              {aiRunningId === `unit-to-sb-${u.id}` ? (
-                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                              ) : (
-                                <Layers className="h-2.5 w-2.5" />
-                              )}
-                              <span>{zh ? '分镜' : 'Shots'}</span>
+                              <ArrowUp className="h-3 w-3" />
                             </button>
-                          </div>
-                        ))}
+                          )}
+                          {idx + 1 < index.units.length && (
+                            <>
+                              <button
+                                type="button"
+                                title={zh ? '下移' : 'Move down'}
+                                onClick={() => void handleMoveUnit(u.id, 1)}
+                                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
+                              >
+                                <ArrowDown className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                title={zh ? '与下一段合并' : 'Merge with next'}
+                                onClick={() => void handleMergeWithNext(u.id)}
+                                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-white/10 hover:text-white"
+                              >
+                                <Merge className="h-3 w-3" />
+                              </button>
+                            </>
+                          )}
+                          {index.units.length > 1 && (
+                            <button
+                              type="button"
+                              title={zh ? '删除段落' : 'Delete section'}
+                              onClick={() => void handleDeleteUnit(u.id)}
+                              className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -1838,6 +1804,39 @@ export function ScriptView(): React.JSX.Element {
                           <span>{zh ? '锁定确认稿' : 'Lock Draft'}</span>
                         </>
                       )}
+                    </button>
+
+                    <span className="mx-0.5 h-3.5 w-px bg-white/10" aria-hidden="true" />
+
+                    <button
+                      type="button"
+                      disabled={aiRunningId !== null || !scriptDraft.trim()}
+                      title={
+                        !scriptDraft.trim()
+                          ? zh
+                            ? '请先在「故事」页将本章转成剧本'
+                            : 'Convert this chapter to script from Story first'
+                          : zh
+                            ? '根据当前剧本生成分镜场景与镜头'
+                            : 'Generate storyboard scenes & shots from this script'
+                      }
+                      onClick={() => void handleGenerateStoryboardForUnit(activeUnit)}
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-45"
+                    >
+                      {aiRunningId === `unit-to-sb-${activeUnit.id}` ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Layers className="h-3 w-3" />
+                      )}
+                      <span>
+                        {aiRunningId === `unit-to-sb-${activeUnit.id}`
+                          ? zh
+                            ? '生成中...'
+                            : 'Generating...'
+                          : zh
+                            ? '生成分镜'
+                            : 'Generate Storyboard'}
+                      </span>
                     </button>
                   </>
                 )}

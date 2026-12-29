@@ -122,6 +122,40 @@ export class ThumbnailService {
   }
 
   /**
+   * Stores an already-rendered image buffer (e.g. a Blender 3D venue isometric preview PNG)
+   * directly into the content-addressed JPEG thumbnail cache keyed by the asset's SHA-256.
+   */
+  storeThumbnailFromBuffer(sha256: string, imageBuffer: Buffer): string | null {
+    const thumbPath = resolveThumbnailPath(this.getCacheDir(), sha256);
+    if (!thumbPath || imageBuffer.length === 0) return null;
+    fs.mkdirSync(path.dirname(thumbPath), { recursive: true });
+    const tmpPath = `${thumbPath}.${crypto.randomBytes(4).toString('hex')}.tmp.jpg`;
+    try {
+      const img = nativeImage.createFromBuffer(imageBuffer);
+      if (img.isEmpty()) return null;
+      const size = img.getSize();
+      const resized =
+        size.width > THUMB_MAX_DIM || size.height > THUMB_MAX_DIM
+          ? img.resize(
+              size.width >= size.height ? { width: THUMB_MAX_DIM } : { height: THUMB_MAX_DIM }
+            )
+          : img;
+      const jpegBuf = resized.toJPEG(88);
+      if (jpegBuf.length === 0) return null;
+      fs.writeFileSync(tmpPath, jpegBuf);
+      fs.renameSync(tmpPath, thumbPath);
+      return thumbPath;
+    } catch {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore
+      }
+      return null;
+    }
+  }
+
+  /**
    * Removes the cached thumbnail for a SHA-256 when its main resource is deleted/orphaned.
    */
   deleteThumbnail(sha256: string): boolean {

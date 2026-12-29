@@ -5,6 +5,8 @@ import type {
   GenerateAssetImg2ImgResult,
   GenerateShotFrameInput,
   GenerateShotFrameResult,
+  GenerateVenue3DInput,
+  GenerateVenue3DResult,
   GlobalAssetListResponse,
   GlobalAssetRecord,
   ImportAssetsResult,
@@ -15,8 +17,13 @@ import type {
   ProjectAssetRecord,
   PromoteProjectAssetInput,
   RelinkOfflineResult,
+  SaveVenue3DCamerasInput,
+  SaveVenue3DSnapshotInput,
+  SaveVenue3DSnapshotResult,
   UpdateGlobalAssetInput,
   UpdateProjectAssetInput,
+  Venue3DAssetMetadata,
+  Venue3DEnvironmentStatus,
   VerifyChecksumsResult,
 } from './assets.js';
 import type {
@@ -194,6 +201,11 @@ export const IPC_CHANNELS = {
   ASSETS_GENERATE_IMG2IMG: 'assets:generateImg2Img',
   ASSETS_CANCEL_GENERATION: 'assets:cancelGeneration',
   ASSETS_GENERATION_PROGRESS: 'assets:generationProgress',
+  ASSETS_VENUE_3D_STATUS: 'assets:getVenue3dStatus',
+  ASSETS_GENERATE_VENUE_3D: 'assets:generateVenue3d',
+  ASSETS_VENUE_3D_SAVE_CAMERAS: 'assets:saveVenue3dCameras',
+  ASSETS_VENUE_3D_SAVE_SNAPSHOT: 'assets:saveVenue3dSnapshot',
+  ASSETS_VENUE_3D_OPEN_IN_BLENDER: 'assets:openVenue3dInBlender',
   SETTINGS_GET_DISPLAY: 'settings:getDisplay',
   SETTINGS_SET_DISPLAY: 'settings:setDisplay',
   WORKSTATION_LIST: 'workstation:list',
@@ -420,6 +432,11 @@ export interface AirDirectorBridgeApi {
   generateAssetImg2Img(input: GenerateAssetImg2ImgInput): Promise<GenerateAssetImg2ImgResult>;
   cancelAssetGeneration(jobId: string): Promise<boolean>;
   onAssetGenerationProgress(cb: (progress: AssetGenerationProgress) => void): () => void;
+  getVenue3dStatus(): Promise<Venue3DEnvironmentStatus>;
+  generateVenue3d(input: GenerateVenue3DInput): Promise<GenerateVenue3DResult>;
+  saveVenue3dCameras(input: SaveVenue3DCamerasInput): Promise<Venue3DAssetMetadata | null>;
+  saveVenue3dSnapshot(input: SaveVenue3DSnapshotInput): Promise<SaveVenue3DSnapshotResult>;
+  openVenue3dInBlender(input: { scope: 'global' | 'project'; blendRelPath: string }): Promise<{ ok: boolean; error?: string }>;
   getDisplaySettings(): Promise<DisplaySettings>;
   setDisplaySettings(patch: Partial<DisplaySettings>): Promise<DisplaySettings>;
   listWorkstations(): Promise<WorkstationRecord[]>;

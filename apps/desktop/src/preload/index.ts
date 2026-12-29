@@ -145,6 +145,14 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.on(IPC_CHANNELS.ASSETS_GENERATION_PROGRESS, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.ASSETS_GENERATION_PROGRESS, listener);
   },
+  getVenue3dStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ASSETS_VENUE_3D_STATUS),
+  generateVenue3d: (input) => ipcRenderer.invoke(IPC_CHANNELS.ASSETS_GENERATE_VENUE_3D, input),
+  saveVenue3dCameras: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ASSETS_VENUE_3D_SAVE_CAMERAS, input),
+  saveVenue3dSnapshot: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ASSETS_VENUE_3D_SAVE_SNAPSHOT, input),
+  openVenue3dInBlender: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ASSETS_VENUE_3D_OPEN_IN_BLENDER, input),
   getDisplaySettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_DISPLAY),
   setDisplaySettings: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET_DISPLAY, patch),
   listWorkstations: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_LIST),

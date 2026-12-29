@@ -49,12 +49,15 @@ import type {
   ProjectAssetCategory,
   ProjectAssetRecord,
   RelinkOfflineResult,
+  Venue3DAssetMetadata,
   VerifyChecksumsResult,
 } from '@airdirector/shared';
 import {
   buildConceptToFinalDerivePrompt,
+  is3DModelAsset,
   mapProjectToGlobalCategory,
   parseAssetConceptMeta,
+  parseVenue3DMetadata,
 } from '@airdirector/shared';
 import {
   HeroActionButton,
@@ -73,6 +76,7 @@ import {
 } from './AssetGenerationSidebar';
 import { ProductionPrepModal } from './ProductionPrepModal';
 import { TagManagerModal, type TagChangeEvent } from './TagManagerModal';
+import { Venue3DViewer } from './Venue3DViewer';
 
 export interface CategoryOption {
   id: string;
@@ -116,6 +120,7 @@ interface NormalizedAsset {
   mimeType: string;
   metadataJson: string;
   conceptMeta: AssetConceptMetadata | null;
+  venue3dMeta: Venue3DAssetMetadata | null;
   integrityState: AssetIntegrityState;
   tags: string[];
   updatedAt: string;
@@ -275,6 +280,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           mimeType: a.mimeType,
           metadataJson: a.metadataJson,
           conceptMeta: parseAssetConceptMeta(a.metadataJson, a.tags),
+          venue3dMeta: parseVenue3DMetadata(a.metadataJson),
           integrityState: a.integrityState,
           tags: a.tags,
           updatedAt: a.updatedAt,
@@ -300,6 +306,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
           mimeType: a.mimeType,
           metadataJson: a.metadataJson,
           conceptMeta: parseAssetConceptMeta(a.metadataJson, a.tags),
+          venue3dMeta: parseVenue3DMetadata(a.metadataJson),
           integrityState: a.integrityState,
           tags: a.tags,
           updatedAt: a.updatedAt,
@@ -375,6 +382,13 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
   useEffect(() => {
     if (!previewAsset) return;
     const onKeyDown = (e: KeyboardEvent): void => {
+      const targetTag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (targetTag === 'input' || targetTag === 'textarea' || targetTag === 'select') {
+        if (e.key === 'Escape') {
+          (e.target as HTMLElement).blur();
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         setPreviewAsset(null);
@@ -1102,6 +1116,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 const thumbUrl = buildThumbUrl(asset, activeProject?.projectId ?? null);
                 const isImage = asset.mimeType.startsWith('image/');
                 const isVideo = asset.mimeType.startsWith('video/');
+                const is3D = is3DModelAsset(asset.mimeType, asset.fileName);
                 const alreadyLinkedInActive =
                   scope === 'global' &&
                   Boolean(activeProject) &&
@@ -1114,7 +1129,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                     className="flex cursor-pointer items-center gap-3 px-3 py-2 transition hover:bg-white/5"
                   >
                     <div className="relative flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#10141c] border border-white/8">
-                      {(isImage || isVideo) && thumbUrl ? (
+                      {(isImage || isVideo || (is3D && Boolean(asset.venue3dMeta))) && thumbUrl ? (
                         <>
                           <img
                             src={thumbUrl}
@@ -1125,6 +1140,11 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                           {isVideo && (
                             <span className="absolute right-0.5 bottom-0.5 rounded bg-black/75 px-1 text-[8px] font-semibold text-white">
                               VID
+                            </span>
+                          )}
+                          {is3D && (
+                            <span className="absolute right-0.5 bottom-0.5 rounded bg-cyan-600/90 px-1 text-[8px] font-semibold text-white">
+                              3D
                             </span>
                           )}
                         </>
@@ -1233,6 +1253,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                 const thumbUrl = buildThumbUrl(asset, activeProject?.projectId ?? null);
                 const isImage = asset.mimeType.startsWith('image/');
                 const isVideo = asset.mimeType.startsWith('video/');
+                const is3D = is3DModelAsset(asset.mimeType, asset.fileName);
                 const alreadyLinkedInActive =
                   scope === 'global' &&
                   Boolean(activeProject) &&
@@ -1250,7 +1271,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                   >
                     {/* Preview Area */}
                     <div className="relative aspect-video w-full overflow-hidden bg-[#0e121a]">
-                      {(isImage || isVideo) && thumbUrl ? (
+                      {(isImage || isVideo || (is3D && Boolean(asset.venue3dMeta))) && thumbUrl ? (
                         <>
                           <img
                             src={thumbUrl}
@@ -1262,6 +1283,18 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                             <span className="absolute right-2 bottom-2 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-md">
                               <Film className="h-3 w-3" />
                               <span>{isZh ? '视频' : 'Video'}</span>
+                            </span>
+                          )}
+                          {is3D && (
+                            <span className="absolute right-2 bottom-2 flex items-center gap-1 rounded-md bg-cyan-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow backdrop-blur-md">
+                              <Box className="h-3 w-3" />
+                              <span>
+                                {asset.venue3dMeta
+                                  ? isZh
+                                    ? `3D · ${asset.venue3dMeta.cameras.length}机位`
+                                    : `3D · ${asset.venue3dMeta.cameras.length} Cams`
+                                  : '3D GLB'}
+                              </span>
                             </span>
                           )}
                         </>
@@ -1395,6 +1428,17 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
                         onClick={(e) => e.stopPropagation()}
                         className="mt-auto flex flex-wrap items-center justify-end gap-1.5 border-t border-white/6 pt-2"
                       >
+                        {is3D && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewAsset(asset)}
+                            title={isZh ? '在 3D 浏览器中播放并布置机位' : 'Open 3D Player & Camera Rig'}
+                            className="flex items-center gap-1 whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[10px] font-medium text-cyan-300 transition hover:bg-cyan-500/25"
+                          >
+                            <Box className="h-3 w-3 shrink-0" />
+                            <span>{isZh ? '3D 播放' : '3D Play'}</span>
+                          </button>
+                        )}
                         {scope === 'project' && isImage && asset.conceptMeta?.conceptRole && (
                           <button
                             type="button"
@@ -1569,6 +1613,37 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             });
             void loadAssets();
           }}
+          onGeneratedVenue3d={(res) => {
+            setStatusBanner({
+              tone: res.usedFallbackTemplate ? 'warn' : 'ok',
+              text: isZh
+                ? `3D 场地「${res.title}」已生成入库（${res.metadata.cameras.length} 个预设机位），点击卡片即可在浏览器中 3D 播放与布机位。`
+                : `3D Venue "${res.title}" saved (${res.metadata.cameras.length} preset cameras). Click to play in 3D.`,
+            });
+            void loadAssets();
+          }}
+          onOpenVenue3dPreview={(res) => {
+            setPreviewAsset({
+              key: res.assetId ?? res.sha256,
+              scope: res.scope,
+              source: res.scope === 'global' ? 'global' : 'local',
+              sha256: res.sha256,
+              category: res.category,
+              globalCategory: res.scope === 'global' ? (res.category as GlobalAssetCategory) : null,
+              title: res.title,
+              fileName: res.fileName,
+              relPath: res.relPath,
+              fileSizeBytes: res.fileSizeBytes,
+              mimeType: 'model/gltf-binary',
+              metadataJson: JSON.stringify(res.metadata),
+              conceptMeta: null,
+              venue3dMeta: res.metadata,
+              integrityState: 'ok',
+              tags: ['3d场地', 'glb', 'blender'],
+              updatedAt: res.metadata.updatedAt ?? new Date().toISOString(),
+              projectAssetId: res.assetId,
+            });
+          }}
         />
       )}
       </div>
@@ -1730,6 +1805,7 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
             const isImg = previewAsset.mimeType.startsWith('image/');
             const isVid = previewAsset.mimeType.startsWith('video/');
             const isAud = previewAsset.mimeType.startsWith('audio/');
+            const is3dModel = is3DModelAsset(previewAsset.mimeType, previewAsset.fileName);
             const hasPrev = previewIndex > 0;
             const hasNext = previewIndex >= 0 && previewIndex < visibleAssets.length - 1;
 
@@ -1813,7 +1889,34 @@ export function AssetLibraryBrowser({ scope }: AssetLibraryBrowserProps): React.
               )}
 
               <div className="flex h-full w-full items-center justify-center">
-                {isImg && previewUrl ? (
+                {is3dModel && previewUrl ? (
+                  <Venue3DViewer
+                    key={`${previewAsset.sha256}-${previewUrl}`}
+                    modelUrl={previewUrl}
+                    scope={previewAsset.source === 'local' ? 'project' : 'global'}
+                    assetSha256={previewAsset.sha256}
+                    assetId={previewAsset.projectAssetId}
+                    assetTitle={previewAsset.title}
+                    metadata={previewAsset.venue3dMeta}
+                    canEditCameras={previewAsset.source !== 'global_link'}
+                    isZh={isZh}
+                    onCamerasSaved={(updatedMeta) => {
+                      setPreviewAsset((prev) =>
+                        prev && prev.sha256 === previewAsset.sha256
+                          ? {
+                              ...prev,
+                              metadataJson: JSON.stringify(updatedMeta),
+                              venue3dMeta: updatedMeta,
+                            }
+                          : prev
+                      );
+                      void loadAssets();
+                    }}
+                    onSnapshotSaved={() => {
+                      void loadAssets();
+                    }}
+                  />
+                ) : isImg && previewUrl ? (
                   <img
                     src={previewUrl}
                     alt={previewAsset.title}

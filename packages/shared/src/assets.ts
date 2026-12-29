@@ -467,3 +467,298 @@ export interface GenerateAssetImg2ImgResult {
   sheetType?: 'portrait_3zone_4k' | 'clay_3zone_4k';
   assetId?: string;
 }
+
+// ============================================================================
+// 3D Venue / Location Model Generation & Camera Staging
+// ============================================================================
+
+export const VENUE_3D_PRESET_TYPES = [
+  'apartment',
+  'office',
+  'villa',
+  'street',
+  'cafe',
+  'custom',
+] as const;
+
+export const Venue3DPresetTypeSchema = z.enum(VENUE_3D_PRESET_TYPES);
+export type Venue3DPresetType = z.infer<typeof Venue3DPresetTypeSchema>;
+
+export const Venue3DStyleModeSchema = z.enum(['cutaway', 'enclosed', 'exterior']);
+export type Venue3DStyleMode = z.infer<typeof Venue3DStyleModeSchema>;
+
+export const Venue3DCameraRoleSchema = z.enum([
+  'overview',
+  'wide',
+  'medium',
+  'closeup',
+  'ots',
+  'reverse',
+  'custom',
+]);
+export type Venue3DCameraRole = z.infer<typeof Venue3DCameraRoleSchema>;
+
+const FiniteVec3Schema = z.tuple([
+  z.number().finite().min(-2000).max(2000),
+  z.number().finite().min(-2000).max(2000),
+  z.number().finite().min(-2000).max(2000),
+]);
+
+export const Venue3DCameraPresetSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(120),
+  role: Venue3DCameraRoleSchema.optional().default('custom'),
+  lensMm: z.number().finite().min(10).max(250).default(35),
+  /** Position in glTF/Three.js Y-up world meters [x, y, z]. */
+  position: FiniteVec3Schema,
+  /** Look-at target in glTF/Three.js Y-up world meters [x, y, z]. */
+  target: FiniteVec3Schema,
+  note: z.string().trim().max(400).optional(),
+});
+export type Venue3DCameraPreset = z.infer<typeof Venue3DCameraPresetSchema>;
+
+export const Venue3DAssetMetadataSchema = z.object({
+  kind: z.literal('venue_3d'),
+  preset: Venue3DPresetTypeSchema.default('custom'),
+  prompt: z.string().max(8000).default(''),
+  styleMode: Venue3DStyleModeSchema.default('cutaway'),
+  generatedBy: z.enum(['ai_blender', 'template_blender']).default('template_blender'),
+  dimensionsMeters: FiniteVec3Schema.optional(),
+  cameras: z.array(Venue3DCameraPresetSchema).max(64).default([]),
+  /** POSIX relative path to companion .blend file inside project/library root (if saved). */
+  blendRelPath: z.string().max(512).nullable().optional(),
+  /** POSIX relative path to companion .py bpy script inside project/library root (if saved). */
+  scriptRelPath: z.string().max(512).nullable().optional(),
+  blenderVersion: z.string().max(120).nullable().optional(),
+  aiNote: z.string().max(500).nullable().optional(),
+  updatedAt: z.string().max(64).optional(),
+});
+export type Venue3DAssetMetadata = z.infer<typeof Venue3DAssetMetadataSchema>;
+
+export function is3DModelAsset(mimeType: string, fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return (
+    mimeType === 'model/gltf-binary' ||
+    mimeType === 'model/gltf+json' ||
+    lower.endsWith('.glb') ||
+    lower.endsWith('.gltf')
+  );
+}
+
+export function parseVenue3DMetadata(metadataJson: string | null | undefined): Venue3DAssetMetadata | null {
+  if (!metadataJson || metadataJson === '{}') return null;
+  try {
+    const raw = JSON.parse(metadataJson) as unknown;
+    if (!raw || typeof raw !== 'object') return null;
+    if ((raw as Record<string, unknown>).kind !== 'venue_3d') return null;
+    const parsed = Venue3DAssetMetadataSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export const GenerateVenue3DInputSchema = z.object({
+  jobId: z.string().trim().min(1).max(128).optional(),
+  scope: z.enum(['global', 'project']),
+  category: z.string().trim().min(1).max(64),
+  preset: Venue3DPresetTypeSchema.default('apartment'),
+  styleMode: Venue3DStyleModeSchema.default('cutaway'),
+  title: z.string().trim().max(200).optional(),
+  prompt: z.string().trim().max(8000).optional().default(''),
+  cameraCount: z.number().int().min(3).max(12).optional().default(6),
+  /** Optional AI-authored bpy Python script; if omitted, uses AirDirector's parametric Blender builder. */
+  pythonCode: z.string().max(120000).optional(),
+  generatedBy: z.enum(['ai_blender', 'template_blender']).optional().default('template_blender'),
+  tags: z.array(AssetTagSchema).optional().default([]),
+});
+export type GenerateVenue3DInput = z.input<typeof GenerateVenue3DInputSchema>;
+export type ParsedGenerateVenue3DInput = z.infer<typeof GenerateVenue3DInputSchema>;
+
+export interface GenerateVenue3DResult {
+  jobId: string;
+  scope: 'global' | 'project';
+  sha256: string;
+  relPath: string;
+  fileName: string;
+  title: string;
+  category: string;
+  fileSizeBytes: number;
+  durationMs: number;
+  deduplicated: boolean;
+  assetId?: string;
+  metadata: Venue3DAssetMetadata;
+  usedFallbackTemplate?: boolean;
+  fallbackReason?: string | null;
+}
+
+export interface Venue3DEnvironmentStatus {
+  blenderAvailable: boolean;
+  blenderPath: string | null;
+  blenderVersion: string | null;
+}
+
+export const SaveVenue3DCamerasInputSchema = z.object({
+  scope: z.enum(['global', 'project']),
+  sha256: z.string().trim().min(16).max(128),
+  assetId: z.string().trim().min(1).max(128).optional(),
+  cameras: z.array(Venue3DCameraPresetSchema).max(64),
+});
+export type SaveVenue3DCamerasInput = z.input<typeof SaveVenue3DCamerasInputSchema>;
+
+export const SaveVenue3DSnapshotInputSchema = z.object({
+  scope: z.enum(['global', 'project']),
+  category: z.string().trim().min(1).max(64),
+  dataUrl: z.string().min(32).max(32 * 1024 * 1024),
+  title: z.string().trim().min(1).max(200),
+  fileName: z.string().trim().min(1).max(200),
+  cameraName: z.string().trim().max(120).optional(),
+  lensMm: z.number().finite().min(10).max(250).optional(),
+  venueSha256: z.string().trim().min(16).max(128),
+  venueTitle: z.string().trim().max(200),
+  tags: z.array(AssetTagSchema).optional().default([]),
+});
+export type SaveVenue3DSnapshotInput = z.input<typeof SaveVenue3DSnapshotInputSchema>;
+
+export interface SaveVenue3DSnapshotResult {
+  scope: 'global' | 'project';
+  sha256: string;
+  relPath: string;
+  fileName: string;
+  title: string;
+  category: string;
+  deduplicated: boolean;
+  assetId?: string;
+}
+
+export interface Venue3DPresetDescriptor {
+  id: Venue3DPresetType;
+  zh: string;
+  en: string;
+  defaultStyleMode: Venue3DStyleMode;
+  defaultTitleZh: string;
+  defaultTitleEn: string;
+  samplePromptZh: string;
+  samplePromptEn: string;
+}
+
+export const VENUE_3D_PRESETS: readonly Venue3DPresetDescriptor[] = [
+  {
+    id: 'apartment',
+    zh: '精装公寓',
+    en: 'Apartment',
+    defaultStyleMode: 'cutaway',
+    defaultTitleZh: '现代原木风精装公寓',
+    defaultTitleEn: 'Modern Oak Apartment',
+    samplePromptZh:
+      '三室一厅现代原木风公寓剖面模型，含客厅（浅蓝三人沙发、绿单人椅、木茶几、电视柜、绿植）、开放式餐厨（鼠尾草绿橱柜、抽油烟机、灶台、冰箱、洗衣区）、卫生间、主卧（双人床、原木衣柜、书桌）与书房。',
+    samplePromptEn:
+      'Modern cutaway 3-room apartment with warm oak floors, living room (blue sofa, sage armchair, coffee table, TV, plants), kitchen (sage cabinetry, hood, stove, fridge, laundry), bathroom, bedroom, and study.',
+  },
+  {
+    id: 'office',
+    zh: '现代办公室',
+    en: 'Office',
+    defaultStyleMode: 'cutaway',
+    defaultTitleZh: '现代创意办公室',
+    defaultTitleEn: 'Modern Creative Office',
+    samplePromptZh:
+      '开放式科技创意办公室，含玻璃隔断会议室（长会议桌与座椅、大屏）、6人协作工位区（双屏显示器与人体工学椅）、前台接待区、咖啡茶水吧台与落地窗休闲沙发角。',
+    samplePromptEn:
+      'Open-plan creative office with glass-walled conference room, 6-desk workstation pods with dual monitors, reception counter, coffee pantry bar, and window lounge corner.',
+  },
+  {
+    id: 'villa',
+    zh: '独栋别墅',
+    en: 'Villa',
+    defaultStyleMode: 'cutaway',
+    defaultTitleZh: '现代庭院独栋别墅',
+    defaultTitleEn: 'Modern Courtyard Villa',
+    samplePromptZh:
+      '现代极简双层庭院别墅，挑空落地窗客厅、开放式岛台厨房、木质露台与蓝绿色户外泳池、躺椅遮阳伞、二层悬挑露台与景观绿植围墙。',
+    samplePromptEn:
+      'Modern two-level courtyard villa with open living hall, kitchen island, timber terrace deck, turquoise swimming pool with loungers, cantilevered upper loft, and landscaped garden.',
+  },
+  {
+    id: 'street',
+    zh: '城市街道',
+    en: 'City Street',
+    defaultStyleMode: 'exterior',
+    defaultTitleZh: '影视实景城市街区',
+    defaultTitleEn: 'Cinematic Urban Street',
+    samplePromptZh:
+      '都市商业步行街区，双向沥青路面与斑马线、石材人行道、两侧错落多层商铺建筑（咖啡遮阳棚、橱窗、阳台上层、竖招灯箱、屋顶设备）、路灯、长椅、行道树与路边停放车辆。',
+    samplePromptEn:
+      'Cinematic urban street block with asphalt road, crosswalk, stone sidewalks, multi-story storefronts with awnings and signage, streetlamps, benches, trees, and parked cars.',
+  },
+  {
+    id: 'cafe',
+    zh: '文艺咖啡馆',
+    en: 'Cafe',
+    defaultStyleMode: 'cutaway',
+    defaultTitleZh: '转角精品咖啡馆',
+    defaultTitleEn: 'Boutique Corner Cafe',
+    samplePromptZh:
+      '温暖复古转角咖啡馆，人字拼木地板、水磨石与胡桃木意式咖啡吧台（咖啡机、甜品玻璃柜、黑板菜单、吊灯）、大面积临街格子窗与户外遮阳篷外摆桌椅、皮质卡座与满墙书架。',
+    samplePromptEn:
+      'Warm corner boutique cafe with oak floors, espresso bar counter, pastry showcase, hanging menu board, pendant lights, large street-facing windows, leather booths, bookshelf wall, and sidewalk seating.',
+  },
+  {
+    id: 'custom',
+    zh: '自定义场地',
+    en: 'Custom Set',
+    defaultStyleMode: 'cutaway',
+    defaultTitleZh: '自定义 3D 拍摄场地',
+    defaultTitleEn: 'Custom 3D Production Set',
+    samplePromptZh:
+      '自由描述任意拍摄空间（如复古书店、病房、法院、拳击馆、实验室、古风庭院等），AI 将结合 Blender 定制完整空间布局、陈设与多机位。',
+    samplePromptEn:
+      'Describe any filming location (bookstore, hospital room, courtroom, boxing gym, lab, courtyard, etc.) and AI + Blender will construct the 3D set and camera rig.',
+  },
+] as const;
+
+export function buildVenue3DAgentPrompt(options: {
+  preset: Venue3DPresetType;
+  styleMode: Venue3DStyleMode;
+  title?: string;
+  prompt: string;
+  cameraCount: number;
+  hasReferenceImages?: boolean;
+  isZh?: boolean;
+}): string {
+  const presetInfo = VENUE_3D_PRESETS.find((p) => p.id === options.preset) ?? VENUE_3D_PRESETS[5];
+  const styleDesc =
+    options.styleMode === 'cutaway'
+      ? '剖面鸟瞰模型（无顶板/低矮或敞开剖切外墙高度约 2.15–2.4m，像建筑展示沙盘与精装户型 3D 模型一样，俯视即可看清全部房间格局与陈设，同时室内机位平拍构图真实）'
+      : options.styleMode === 'enclosed'
+        ? '封闭室内实景建筑（含完整墙体与顶板，适合室内平拍机位）'
+        : '户外开放街区/建筑实景（含道路、立面、景观与自然天空视野）';
+  const camCount = Math.max(3, Math.min(12, Math.floor(options.cameraCount || 6)));
+  const userDesc = options.prompt.trim() || presetInfo.samplePromptZh;
+
+  return [
+    options.isZh !== false
+      ? `你是一位精通建筑空间设计与影视美术置景的 Blender Python (bpy) 技术美术师。请为场地「${options.title?.trim() || presetInfo.defaultTitleZh}」（类型：${presetInfo.zh}）编写一段可直接由无头 Blender 4.x / 5.x 执行的完整 3D 场地建模与机位导出脚本。`
+      : `You are an architectural technical artist. Write a standalone headless Blender 4.x/5.x Python (bpy) script to build a rich 3D architectural venue for "${options.title?.trim() || presetInfo.defaultTitleEn}" (${presetInfo.en}).`,
+    '',
+    `【空间形态】${styleDesc}`,
+    `【用户场地需求】${userDesc}`,
+    options.hasReferenceImages
+      ? '【参考图对齐】用户已附加参考图片，请仔细分析参考图中的房间布局、空间朝向、核心家具陈设、门窗位置与色彩材质搭配，尽量还原其空间结构与视觉风格。'
+      : '',
+    '',
+    '【必须严格遵守的技术契约（仅输出一个 ```python ... ``` 代码块，不要任何多余文字）】',
+    '1. 严禁使用 `subprocess`、`os.system`、`os.remove`、`shutil.rmtree`、`urllib`、`requests`、`socket`、`eval`、`exec` 等危险调用。仅使用 `bpy`、`bmesh`、`mathutils`、`math`、`json`、`os`（仅限 `os.environ.get`、`os.makedirs`、`os.path.join`）。',
+    '2. 开头必须执行 `bpy.ops.wm.read_factory_settings(use_empty=True)` 并从 `OUT_DIR = os.environ.get("AIRDIRECTOR_OUT_DIR", os.getcwd())` 读取输出目录。',
+    '3. 材质规范：每个材质同时设置 `mat.diffuse_color = (r, g, b, a)` 以及 Principled BSDF 的 `Base Color`、`Roughness`、`Metallic`（兼容 Blender 4.x/5.x），使用柔和高级的建筑配色（原木、暖白墙、深灰金属、布艺沙发、绿植、半透明玻璃等），让模型像精致的建筑 3D 沙盘一样细节丰富。',
+    '4. 空间与家具细节：严格使用真实米制单位（层高/剖面墙高、桌高 0.75m、沙发座高 0.42m、门宽 0.9m、人眼机位高度 1.45–1.60m），通过封装函数批量创建墙体、门窗框、地板/地毯、主要家具、灯具、绿植与道具，物体数量保持在 40–180 个清晰命名的网格之间，结构整齐无穿模。',
+    `5. 必须布置 ${camCount} 台命名影视机位（第 1 台固定为 \`CAM_01_OVERVIEW\` 3/4 高角度全景/鸟瞰机位，其余为不同房间/角度的广角、中景、过肩、反打、特写机位，确保机位视线不被墙体遮挡），并将所有机位的 Blender Z-up 坐标 (x, y, z) 转换为 glTF/Three.js Y-up 坐标 \`[round(x, 3), round(z, 3), round(-y, 3)]\` 写入列表。`,
+    '6. 结尾必须依次完成以下 4 项输出：',
+    '   a) `bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT_DIR, "venue.blend"))`',
+    '   b) `bpy.ops.export_scene.gltf(filepath=os.path.join(OUT_DIR, "venue.glb"), export_format="GLB", export_cameras=True, export_lights=True, export_apply=True, export_yup=True)`',
+    '   c) 使用 `scene.render.engine = "BLENDER_WORKBENCH"`（STUDIO 光照、MATERIAL 颜色、开启 shadows 和 cavity、1280x720 PNG）从 `CAM_01_OVERVIEW` 渲染 `os.path.join(OUT_DIR, "preview.png")`',
+    '   d) 写入 `os.path.join(OUT_DIR, "venue_meta.json")`，JSON 格式严格为：`{"blenderVersion": bpy.app.version_string, "dimensionsMeters": [width, depth, height], "cameras": [{"id": "CAM_01_OVERVIEW", "name": "鸟瞰总览 (35mm)", "role": "overview", "lensMm": 35, "position": [x, y_up, z_gl], "target": [tx, ty_up, tz_gl], "note": "..."}]}`，其中 `role` 只能是 `overview` / `wide` / `medium` / `closeup` / `ots` / `reverse` / `custom`。',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}

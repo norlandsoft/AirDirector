@@ -28,6 +28,7 @@ import {
   DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
   GenerateAssetImg2ImgInputSchema,
   GenerateShotFrameInputSchema,
+  GenerateVenue3DInputSchema,
   GlobalAssetCategorySchema,
   IPC_CHANNELS,
   ImportGlobalAssetsInputSchema,
@@ -42,6 +43,8 @@ import {
   PromoteProjectAssetInputSchema,
   SaveScriptIndexPatchSchema,
   SaveUnitContentInputSchema,
+  SaveVenue3DCamerasInputSchema,
+  SaveVenue3DSnapshotInputSchema,
   SceneAnchorPackSchema,
   SetAgentCliSecretInputSchema,
   SetWorkspaceDirInputSchema,
@@ -55,6 +58,7 @@ import {
   WorkstationProvisionSyncInputSchema,
   extractBlenderPythonScript,
   inferWorkstationProvider,
+  parseVenue3DMetadata,
   resolveShotShootMode,
   type AgentCliAuthStatus,
   type AgentCliProfile,
@@ -65,12 +69,14 @@ import {
   type DisplaySettings,
   type GenerateAssetImg2ImgResult,
   type GenerateShotFrameResult,
+  type GenerateVenue3DResult,
   type LocalHostTelemetry,
   type PlatformWorkspaceSubdir,
   type ProjectSummary,
   type RemoteServiceAction,
   type RemoteServiceActionResult,
   type RemoteSystemTelemetry,
+  type SaveVenue3DSnapshotResult,
   type ServerResourcesSnapshot,
   type SetWorkspaceDirResult,
   type ShootGenerationProgress,
@@ -78,6 +84,8 @@ import {
   type ShotFrameRecord,
   type TelaMode,
   type TelaQualityPreset,
+  type Venue3DAssetMetadata,
+  type Venue3DEnvironmentStatus,
   type WorkspaceConfigInfo,
   type WorkstationInput,
   type WorkstationProvisionProgress,
@@ -91,10 +99,12 @@ import {
   GlobalTaskRegistry,
   GpuJobScheduler,
   TelaEngineAdapter,
+  VENUE_3D_PRESETS,
   analyzeShotFramePairQa,
   balanceTakeAudioFile,
   buildDefaultSceneMultiCamBpyScript,
   buildDshRuntimePatchYaml,
+  buildParametricVenueBpyScript,
   buildShotVideoWorkflow,
   buildTelaImageRequest,
   buildTelaShotVideoRequest,
@@ -114,6 +124,7 @@ import {
   resolveComfyBundleDir,
   rewriteH3PromptForExpandedSheets,
   runBlenderMultiCamStage,
+  runBlenderVenueStage,
   splitPortraitSheet4kZones,
   stitchPortraitSheet4k,
   syncWorkstationResources,
@@ -201,6 +212,9 @@ const MIME_TYPES: Record<string, string> = {
   '.flac': 'audio/flac',
   '.ogg': 'audio/ogg',
   '.aac': 'audio/aac',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.blend': 'application/x-blender',
   '.json': 'application/json',
   '.srt': 'text/plain; charset=utf-8',
 };
@@ -4721,6 +4735,460 @@ function registerIpcHandlers(): void {
         throw new Error('图生图任务未产生结果。');
       }
       return result;
+    }
+  );
+
+  // =========================================================================
+  // 3D Venue / Location Model Generation (AI + Blender) & Camera Staging
+  // =========================================================================
+
+  let cachedBlenderStatus: { checkedAt: number; status: Venue3DEnvironmentStatus } | null = null;
+  const detectLocalBlenderStatus = (): Venue3DEnvironmentStatus => {
+    if (cachedBlenderStatus && Date.now() - cachedBlenderStatus.checkedAt < 15_000) {
+      return cachedBlenderStatus.status;
+    }
+    const bin = findLocalBlenderExecutable();
+    if (!bin) {
+      const status: Venue3DEnvironmentStatus = {
+        blenderAvailable: false,
+        blenderPath: null,
+        blenderVersion: null,
+      };
+      cachedBlenderStatus = { checkedAt: Date.now(), status };
+      return status;
+    }
+    let version: string | null = null;
+    try {
+      const out = execFileSync(bin, ['--version'], {
+        encoding: 'utf8',
+        timeout: 4000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const firstLine = out.split(/\r?\n/).find((l) => l.trim().length > 0)?.trim();
+      if (firstLine) version = firstLine;
+    } catch {
+      // Ignore version probe errors
+    }
+    const status: Venue3DEnvironmentStatus = {
+      blenderAvailable: true,
+      blenderPath: bin,
+      blenderVersion: version,
+    };
+    cachedBlenderStatus = { checkedAt: Date.now(), status };
+    return status;
+  };
+
+  ipcMain.handle(IPC_CHANNELS.ASSETS_VENUE_3D_STATUS, (): Venue3DEnvironmentStatus =>
+    detectLocalBlenderStatus()
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ASSETS_GENERATE_VENUE_3D,
+    async (_event, rawInput: unknown): Promise<GenerateVenue3DResult> => {
+      const input = GenerateVenue3DInputSchema.parse(rawInput);
+      const startedAt = Date.now();
+      const jobId =
+        input.jobId ??
+        `venue3d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+      if (input.scope === 'project' && (!activeProjectDb || !activeProjectRoot || !activeProjectId)) {
+        throw new Error('请先打开一个项目后再生成项目 3D 场地资产。');
+      }
+
+      const blenderBin = findLocalBlenderExecutable();
+      if (!blenderBin) {
+        throw new Error(
+          '本机未检测到 Blender（支持 /Applications/Blender.app 或 Homebrew blender）。请先安装 Blender 4.x/5.x 后再生成 3D 场地模型。'
+        );
+      }
+
+      const presetInfo =
+        VENUE_3D_PRESETS.find((p) => p.id === input.preset) ?? VENUE_3D_PRESETS[5];
+      const baseTitle =
+        input.title?.trim() ||
+        (input.prompt.trim()
+          ? `${presetInfo.zh} · ${input.prompt.trim().slice(0, 18)}${input.prompt.trim().length > 18 ? '…' : ''}`
+          : presetInfo.defaultTitleZh);
+
+      globalTaskRegistry.register({
+        taskId: jobId,
+        kind: 'asset_image',
+        projectId: input.scope === 'project' ? activeProjectId : null,
+        scope: input.scope,
+        priority: 'interactive',
+        label: `3D 场地建模 · ${baseTitle.slice(0, 22)}`,
+        percent: 15,
+        status: 'running',
+        message: '正在启动本地 Blender 构建 3D 场地模型与机位…',
+      });
+
+      emitAssetGenProgress({
+        jobId,
+        stage: 'running',
+        percent: 25,
+        message: '正在启动本地 Blender 构建 3D 场地几何、材质与机位…',
+      });
+
+      let usedFallbackTemplate = false;
+      let fallbackReason: string | null = null;
+      let effectiveCode = '';
+      let effectiveGeneratedBy: 'ai_blender' | 'template_blender' = input.generatedBy;
+
+      const templateCode = buildParametricVenueBpyScript({
+        preset: input.preset,
+        styleMode: input.styleMode,
+        title: baseTitle,
+        prompt: input.prompt,
+      });
+
+      if (input.pythonCode && input.pythonCode.trim()) {
+        try {
+          effectiveCode = extractBlenderPythonScript(input.pythonCode);
+          effectiveGeneratedBy = 'ai_blender';
+        } catch (err) {
+          usedFallbackTemplate = true;
+          fallbackReason = err instanceof Error ? err.message : String(err);
+          effectiveCode = templateCode;
+          effectiveGeneratedBy = 'template_blender';
+        }
+      } else {
+        effectiveCode = templateCode;
+        effectiveGeneratedBy = 'template_blender';
+      }
+
+      try {
+        let rendered;
+        try {
+          rendered = await runBlenderVenueStage({
+            blenderBin,
+            pythonCode: effectiveCode,
+            timeoutMs: 120_000,
+          });
+        } catch (err) {
+          if (effectiveGeneratedBy === 'ai_blender') {
+            // Graceful fallback to parametric Blender builder so user always gets a usable 3D venue
+            usedFallbackTemplate = true;
+            fallbackReason = err instanceof Error ? err.message : String(err);
+            effectiveCode = templateCode;
+            effectiveGeneratedBy = 'template_blender';
+            emitAssetGenProgress({
+              jobId,
+              stage: 'running',
+              percent: 58,
+              message: 'AI 自定义脚本执行受阻，正在使用参数化建筑引擎重试构建 3D 模型…',
+            });
+            rendered = await runBlenderVenueStage({
+              blenderBin,
+              pythonCode: templateCode,
+              timeoutMs: 120_000,
+            });
+          } else {
+            throw err;
+          }
+        }
+
+        emitAssetGenProgress({
+          jobId,
+          stage: 'saving',
+          percent: 85,
+          message: '正在写入 .glb 3D 资产、缩略图与机位元数据…',
+        });
+
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const safeSlug = `venue3d_${input.preset}_${timestamp}`;
+
+        // Persist optional companion .blend & .py inside a dedicated relative companion directory
+        // (zero absolute paths — strictly POSIX relative paths stored inside metadataJson)
+        let blendRelPath: string | null = null;
+        let scriptRelPath: string | null = null;
+        const rootDir =
+          input.scope === 'global' ? getWorkspaceLayout().libraryDir : activeProjectRoot!;
+        const companionSubdir =
+          input.scope === 'global' ? '_venue3d_sources' : '01_brief/assets/_venue3d_sources';
+        const companionDirAbs = RelativePathGuard.resolveInsideProject(rootDir, companionSubdir);
+        fs.mkdirSync(companionDirAbs, { recursive: true });
+
+        try {
+          const scriptAbs = path.join(companionDirAbs, `${safeSlug}.py`);
+          fs.writeFileSync(scriptAbs, effectiveCode, 'utf8');
+          scriptRelPath = RelativePathGuard.toProjectRelative(scriptAbs, rootDir);
+        } catch {
+          // Best-effort companion script persistence
+        }
+        if (rendered.blendBuffer && rendered.blendBuffer.length > 0) {
+          try {
+            const blendAbs = path.join(companionDirAbs, `${safeSlug}.blend`);
+            fs.writeFileSync(blendAbs, rendered.blendBuffer);
+            blendRelPath = RelativePathGuard.toProjectRelative(blendAbs, rootDir);
+          } catch {
+            // Best-effort companion .blend persistence
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        const metadata: Venue3DAssetMetadata = {
+          kind: 'venue_3d',
+          preset: input.preset,
+          prompt: input.prompt,
+          styleMode: input.preset === 'street' ? 'exterior' : input.styleMode,
+          generatedBy: effectiveGeneratedBy,
+          dimensionsMeters: rendered.dimensionsMeters,
+          cameras: rendered.cameras,
+          blendRelPath,
+          scriptRelPath,
+          blenderVersion: rendered.blenderVersion,
+          aiNote: usedFallbackTemplate ? fallbackReason?.slice(0, 300) ?? null : null,
+          updatedAt: nowIso,
+        };
+
+        const mergedTags = Array.from(
+          new Set(['3d场地', 'glb', presetInfo.zh, 'blender', ...input.tags])
+        );
+
+        const saved =
+          input.scope === 'global'
+            ? await saveGeneratedGlobalAsset(
+                getWorkspaceLayout().libraryDir,
+                getLibraryDb(),
+                GlobalAssetCategorySchema.parse(input.category),
+                {
+                  data: rendered.glbBuffer,
+                  fileName: `${safeSlug}.glb`,
+                  title: baseTitle,
+                  tags: mergedTags,
+                  metadata: metadata as unknown as Record<string, unknown>,
+                }
+              )
+            : await saveGeneratedProjectAsset(
+                activeProjectRoot!,
+                activeProjectDb!,
+                ProjectAssetCategorySchema.parse(input.category),
+                {
+                  data: rendered.glbBuffer,
+                  fileName: `${safeSlug}.glb`,
+                  title: baseTitle,
+                  tags: mergedTags,
+                  metadata: metadata as unknown as Record<string, unknown>,
+                }
+              );
+
+        if (rendered.previewPngBuffer && rendered.previewPngBuffer.length > 0) {
+          thumbnailService.storeThumbnailFromBuffer(saved.sha256, rendered.previewPngBuffer);
+        }
+
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId ?? '');
+
+        emitAssetGenProgress({
+          jobId,
+          stage: 'completed',
+          percent: 100,
+          message: `3D 场地「${saved.title}」已生成并入库（${rendered.cameras.length} 个预设机位）`,
+        });
+
+        return {
+          jobId,
+          scope: input.scope,
+          sha256: saved.sha256,
+          relPath: saved.relPath,
+          fileName: saved.fileName,
+          title: saved.title,
+          category: saved.category,
+          fileSizeBytes: rendered.glbBuffer.length,
+          durationMs: Date.now() - startedAt,
+          deduplicated: saved.deduplicated,
+          assetId: saved.assetId,
+          metadata,
+          usedFallbackTemplate,
+          fallbackReason,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        emitAssetGenProgress({
+          jobId,
+          stage: 'failed',
+          percent: 0,
+          message: msg,
+        });
+        throw err;
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ASSETS_VENUE_3D_SAVE_CAMERAS,
+    async (_event, rawInput: unknown): Promise<Venue3DAssetMetadata | null> => {
+      const input = SaveVenue3DCamerasInputSchema.parse(rawInput);
+      const nowIso = new Date().toISOString();
+
+      if (input.scope === 'global') {
+        const db = getLibraryDb();
+        const existing = db.getAsset(input.sha256);
+        if (!existing) return null;
+        const prevMeta = parseVenue3DMetadata(existing.metadataJson);
+        const nextMeta: Venue3DAssetMetadata = {
+          kind: 'venue_3d',
+          preset: prevMeta?.preset ?? 'custom',
+          prompt: prevMeta?.prompt ?? '',
+          styleMode: prevMeta?.styleMode ?? 'cutaway',
+          generatedBy: prevMeta?.generatedBy ?? 'template_blender',
+          dimensionsMeters: prevMeta?.dimensionsMeters,
+          cameras: input.cameras,
+          blendRelPath: prevMeta?.blendRelPath ?? null,
+          scriptRelPath: prevMeta?.scriptRelPath ?? null,
+          blenderVersion: prevMeta?.blenderVersion ?? null,
+          aiNote: prevMeta?.aiNote ?? null,
+          updatedAt: nowIso,
+        };
+        await db.updateAsset({
+          sha256: input.sha256,
+          metadataJson: JSON.stringify(nextMeta),
+        });
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId ?? '');
+        return nextMeta;
+      }
+
+      if (!activeProjectDb || !activeProjectId) {
+        throw new Error('请先打开项目再保存机位配置。');
+      }
+      const existing = input.assetId
+        ? activeProjectDb.getProjectAsset(input.assetId)
+        : activeProjectDb.findProjectAssetBySha256(input.sha256);
+      if (!existing) return null;
+      const prevMeta = parseVenue3DMetadata(existing.metadataJson);
+      const nextMeta: Venue3DAssetMetadata = {
+        kind: 'venue_3d',
+        preset: prevMeta?.preset ?? 'custom',
+        prompt: prevMeta?.prompt ?? '',
+        styleMode: prevMeta?.styleMode ?? 'cutaway',
+        generatedBy: prevMeta?.generatedBy ?? 'template_blender',
+        dimensionsMeters: prevMeta?.dimensionsMeters,
+        cameras: input.cameras,
+        blendRelPath: prevMeta?.blendRelPath ?? null,
+        scriptRelPath: prevMeta?.scriptRelPath ?? null,
+        blenderVersion: prevMeta?.blenderVersion ?? null,
+        aiNote: prevMeta?.aiNote ?? null,
+        updatedAt: nowIso,
+      };
+      await activeProjectDb.updateProjectAsset({
+        id: existing.id,
+        metadataJson: JSON.stringify(nextMeta),
+      });
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      return nextMeta;
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ASSETS_VENUE_3D_SAVE_SNAPSHOT,
+    async (_event, rawInput: unknown): Promise<SaveVenue3DSnapshotResult> => {
+      const input = SaveVenue3DSnapshotInputSchema.parse(rawInput);
+      const base64 = input.dataUrl.replace(/^data:image\/png;base64,/i, '').trim();
+      if (!base64) {
+        throw new Error('机位截图 PNG 数据为空');
+      }
+      const pngBuffer = Buffer.from(base64, 'base64');
+      if (pngBuffer.length < 32 || pngBuffer.length > 25 * 1024 * 1024) {
+        throw new Error('机位截图文件体积异常');
+      }
+      const safeFileName = input.fileName.toLowerCase().endsWith('.png')
+        ? input.fileName
+        : `${input.fileName}.png`;
+      const mergedTags = Array.from(
+        new Set([
+          '3d机位图',
+          '场景参考',
+          ...(input.lensMm ? [`${Math.round(input.lensMm)}mm`] : []),
+          ...input.tags,
+        ])
+      );
+      const metadata: Record<string, unknown> = {
+        generator: 'airdirector:venue3d-camera-plate',
+        conceptRole: 'scene_sketch',
+        derivedFromSha256: input.venueSha256,
+        derivedFromTitle: input.venueTitle,
+        derivedFromRole: 'scene_sketch',
+        cameraName: input.cameraName ?? '',
+        lensMm: input.lensMm ?? 35,
+        createdAt: new Date().toISOString(),
+      };
+
+      let saved;
+      if (input.scope === 'global') {
+        const libDir = getWorkspaceLayout().libraryDir;
+        saved = await saveGeneratedGlobalAsset(
+          libDir,
+          getLibraryDb(),
+          GlobalAssetCategorySchema.parse(input.category),
+          {
+            data: pngBuffer,
+            fileName: safeFileName,
+            title: input.title,
+            tags: mergedTags,
+            metadata,
+          }
+        );
+        const abs = RelativePathGuard.resolveInsideProject(libDir, saved.relPath);
+        void thumbnailService.ensureThumbnail(abs, saved.sha256).catch(() => {});
+      } else {
+        if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+          throw new Error('请先打开项目再保存机位参考图。');
+        }
+        saved = await saveGeneratedProjectAsset(
+          activeProjectRoot,
+          activeProjectDb,
+          ProjectAssetCategorySchema.parse(input.category),
+          {
+            data: pngBuffer,
+            fileName: safeFileName,
+            title: input.title,
+            tags: mergedTags,
+            metadata,
+          }
+        );
+        const abs = RelativePathGuard.resolveInsideProject(activeProjectRoot, saved.relPath);
+        void thumbnailService.ensureThumbnail(abs, saved.sha256).catch(() => {});
+      }
+
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId ?? '');
+      return {
+        scope: input.scope,
+        sha256: saved.sha256,
+        relPath: saved.relPath,
+        fileName: saved.fileName,
+        title: saved.title,
+        category: saved.category,
+        deduplicated: saved.deduplicated,
+        assetId: saved.assetId,
+      };
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ASSETS_VENUE_3D_OPEN_IN_BLENDER,
+    async (
+      _event,
+      rawInput: { scope?: unknown; blendRelPath?: unknown }
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const scope = rawInput?.scope === 'global' ? 'global' : 'project';
+      const rel = typeof rawInput?.blendRelPath === 'string' ? rawInput.blendRelPath.trim() : '';
+      if (!rel || !rel.toLowerCase().endsWith('.blend')) {
+        return { ok: false, error: '无效的 .blend 相对路径' };
+      }
+      const rootDir =
+        scope === 'global' ? getWorkspaceLayout().libraryDir : activeProjectRoot;
+      if (!rootDir) {
+        return { ok: false, error: '未打开项目' };
+      }
+      try {
+        const absPath = RelativePathGuard.resolveInsideProject(rootDir, rel);
+        if (!fs.existsSync(absPath)) {
+          return { ok: false, error: '关联的 .blend 工程文件不存在' };
+        }
+        const openErr = await shell.openPath(absPath);
+        return openErr ? { ok: false, error: openErr } : { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
     }
   );
 

@@ -1498,6 +1498,7 @@ export class ProjectDB {
     title?: string;
     category?: ProjectAssetCategory;
     relPath?: string;
+    metadataJson?: string;
     tags?: string[];
   }): Promise<StoredProjectAsset | null> {
     const safeRel =
@@ -1509,11 +1510,13 @@ export class ProjectDB {
       const nextTitle = input.title !== undefined ? input.title.trim() || current.title : current.title;
       const nextCategory = input.category ?? current.category;
       const nextRelPath = safeRel ?? current.relPath;
+      const nextMetadataJson =
+        input.metadataJson !== undefined ? input.metadataJson : current.metadataJson;
       this.db
         .prepare(
-          'UPDATE project_assets SET title = ?, category = ?, rel_path = ?, updated_at = ? WHERE id = ?'
+          'UPDATE project_assets SET title = ?, category = ?, rel_path = ?, metadata_json = ?, updated_at = ? WHERE id = ?'
         )
-        .run(nextTitle, nextCategory, nextRelPath, now, input.id);
+        .run(nextTitle, nextCategory, nextRelPath, nextMetadataJson, now, input.id);
 
       if (input.tags !== undefined) {
         const normalized = normalizeTags(input.tags);
@@ -1969,6 +1972,7 @@ export class LibraryDB {
     title?: string;
     category?: GlobalAssetCategory;
     relPath?: string;
+    metadataJson?: string;
     tags?: string[];
   }): Promise<GlobalAssetRecord | null> {
     const safeRel =
@@ -1980,11 +1984,13 @@ export class LibraryDB {
       const nextTitle = input.title !== undefined ? input.title.trim() || current.title : current.title;
       const nextCategory = input.category ?? current.category;
       const nextRelPath = safeRel ?? current.relPath;
+      const nextMetadataJson =
+        input.metadataJson !== undefined ? input.metadataJson : current.metadataJson;
       this.db
         .prepare(
-          'UPDATE assets SET title = ?, category = ?, rel_path = ?, updated_at = ? WHERE sha256 = ?'
+          'UPDATE assets SET title = ?, category = ?, rel_path = ?, metadata_json = ?, updated_at = ? WHERE sha256 = ?'
         )
-        .run(nextTitle, nextCategory, nextRelPath, now, input.sha256);
+        .run(nextTitle, nextCategory, nextRelPath, nextMetadataJson, now, input.sha256);
 
       if (input.tags !== undefined) {
         const normalized = normalizeTags(input.tags);

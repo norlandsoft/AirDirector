@@ -480,4 +480,91 @@ describe('Global & Project Asset Library Services', () => {
     await projDb.closeSafely();
     await libDb.closeSafely();
   });
+
+  it('persists 3D venue GLB assets and updates camera metadataJson cleanly in both project and global libraries', async () => {
+    const root = makeTempDir('airdirector-venue3d-');
+    const workspaceDir = path.join(root, 'workspace');
+    const layout = ensurePlatformWorkspaceScaffold(workspaceDir, workspaceDir);
+    const created = await createProjectScaffold(layout.projectsDir, {
+      preset: 'film',
+      slug: 'venue3d-test',
+      title: 'Venue 3D Test',
+    });
+
+    const libDb = new LibraryDB(layout.libraryDbPath);
+    const projDb = new ProjectDB(path.join(created.projectRoot, 'project.db'));
+
+    const fakeGlb = Buffer.from('glTF\x02\x00\x00\x00venue-binary-stub', 'binary');
+    const initialMeta = {
+      kind: 'venue_3d',
+      preset: 'cafe',
+      prompt: 'Boutique corner cafe',
+      styleMode: 'cutaway',
+      generatedBy: 'ai_blender',
+      cameras: [
+        {
+          id: 'CAM_01_OVERVIEW',
+          name: '鸟瞰总览 (35mm)',
+          role: 'overview',
+          lensMm: 35,
+          position: [0, 10, 12],
+          target: [0, 0.8, 0],
+        },
+      ],
+      blendRelPath: '01_brief/assets/_venue3d_sources/cafe.blend',
+    };
+
+    const savedProj = await saveGeneratedProjectAsset(
+      created.projectRoot,
+      projDb,
+      'blank_scenes',
+      {
+        data: fakeGlb,
+        fileName: 'venue3d_cafe.glb',
+        title: '转角精品咖啡馆',
+        tags: ['3d场地', 'glb'],
+        metadata: initialMeta,
+      }
+    );
+    expect(savedProj.assetId).toBeTruthy();
+    expect(path.isAbsolute(savedProj.relPath)).toBe(false);
+
+    const updatedCamerasMeta = {
+      ...initialMeta,
+      cameras: [
+        ...initialMeta.cameras,
+        {
+          id: 'CAM_02_BAR',
+          name: '吧台反打 (50mm)',
+          role: 'reverse',
+          lensMm: 50,
+          position: [2.5, 1.5, -2.0],
+          target: [0, 1.1, 2.0],
+        },
+      ],
+    };
+    const updatedProj = await projDb.updateProjectAsset({
+      id: savedProj.assetId!,
+      metadataJson: JSON.stringify(updatedCamerasMeta),
+    });
+    expect(updatedProj).not.toBeNull();
+    expect(JSON.parse(updatedProj!.metadataJson).cameras).toHaveLength(2);
+
+    const savedGlobal = await saveGeneratedGlobalAsset(layout.libraryDir, libDb, 'locations', {
+      data: fakeGlb,
+      fileName: 'venue3d_cafe_global.glb',
+      title: '全局咖啡馆场地',
+      tags: ['3d场地', 'glb'],
+      metadata: initialMeta,
+    });
+    const updatedGlobal = await libDb.updateAsset({
+      sha256: savedGlobal.sha256,
+      metadataJson: JSON.stringify(updatedCamerasMeta),
+    });
+    expect(updatedGlobal).not.toBeNull();
+    expect(JSON.parse(updatedGlobal!.metadataJson).cameras).toHaveLength(2);
+
+    await projDb.closeSafely();
+    await libDb.closeSafely();
+  });
 });

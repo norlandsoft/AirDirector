@@ -2,6 +2,7 @@ export * from './scheduler.js';
 export * from './adapters.js';
 export * from './agent-cli-runner.js';
 export * from './blender-stage.js';
+export * from './blender-venue.js';
 export * from './ffmpeg-adapter.js';
 export * from './frame-qa.js';
 export * from './portrait-sheet.js';

@@ -1047,7 +1047,7 @@ export function SceneStorylinePanel({
 
         {!storyline ? (
           <div
-            className="mx-auto flex max-w-2xl flex-col items-center justify-center rounded-2xl border border-dashed px-8 py-12 text-center"
+            className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-8 py-12 text-center"
             style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-surface)' }}
           >
             <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-blue-500/30 bg-blue-500/12 text-blue-400">
@@ -1074,7 +1074,7 @@ export function SceneStorylinePanel({
             </button>
           </div>
         ) : (
-          <div className="mx-auto max-w-5xl space-y-6">
+          <div className="space-y-5">
             {/* Hero Treatment Card */}
             <article
               className="overflow-hidden rounded-2xl border p-5 space-y-4"

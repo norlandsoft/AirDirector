@@ -858,7 +858,7 @@ export function AgentsSection(): React.JSX.Element {
                 {isExpanded && draft && (
                   <div
                     className="space-y-3 border-t px-3.5 py-3"
-                    style={{ borderColor: 'var(--border-subtle)', background: 'rgba(17, 20, 27, 0.55)' }}
+                    style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-strip)' }}
                   >
                     {/* Per-agent Authentication Section */}
                     <div className="space-y-2.5 rounded-lg border border-white/10 bg-[#11141b]/80 p-3">

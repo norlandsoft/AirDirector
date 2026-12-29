@@ -562,7 +562,7 @@ export function ProgramMonitor({
                 }
               : undefined
           }
-          className="relative flex aspect-video max-h-full max-w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-black shadow-2xl"
+          className="dark-overlay relative flex aspect-video max-h-full max-w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-black shadow-2xl"
         >
           {/* Persistent Dual-Deck Video Layer with Live Transition Compositing */}
           {!videoMuted && (

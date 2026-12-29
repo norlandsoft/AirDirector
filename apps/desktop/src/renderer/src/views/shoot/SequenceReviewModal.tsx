@@ -299,7 +299,7 @@ export function SequenceReviewModal({
         </aside>
 
         <div className="flex flex-col bg-[#090c12] p-3 space-y-2.5">
-          <div className="relative flex-1 min-h-0 overflow-hidden rounded-lg border border-white/10 bg-black flex items-center justify-center">
+          <div className="dark-overlay relative flex-1 min-h-0 overflow-hidden rounded-lg border border-white/10 bg-black flex items-center justify-center">
             {activeVideoUrl ? (
               <video
                 key={activeVideoUrl}

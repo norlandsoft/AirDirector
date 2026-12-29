@@ -1813,7 +1813,7 @@ export function AssetGenerationSidebar({
             className="pointer-events-none fixed z-50 w-[336px] overflow-hidden rounded-lg border border-white/15 bg-[#0e121a]/95 shadow-2xl backdrop-blur-md"
             style={{ left: hoveredRef.left, top: hoveredRef.top }}
           >
-            <div className="flex max-h-[320px] min-h-[180px] w-full items-center justify-center bg-black/50 p-2">
+            <div className="flex max-h-[320px] min-h-[180px] w-full items-center justify-center bg-black/20 p-2">
               <img
                 src={hoveredRef.item.thumbUrl}
                 alt={hoveredRef.item.title}

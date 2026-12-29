@@ -74,7 +74,6 @@ type ScriptViewMode = 'edit' | 'compare_story';
 type AiPreviewKind =
   | 'expand_chapter'
   | 'expand_selection'
-  | 'convert_script'
   | 'polish_script'
   | 'stress_test';
 
@@ -1050,7 +1049,9 @@ export function ScriptView(): React.JSX.Element {
       if (!scriptText) {
         setFeedback({
           type: 'err',
-          text: zh ? '该段尚未生成剧本，请先点击「生成」将故事转为剧本。' : 'Generate script for this section first.',
+          text: zh
+            ? '该段尚未生成剧本，请先在「故事」页点击「转成剧本」。'
+            : 'Convert this section to a script from the Story tab first.',
         });
         return;
       }
@@ -1141,68 +1142,6 @@ export function ScriptView(): React.JSX.Element {
           ? `已根据「${unit.title}」生成 ${imported.chaptersUpserted} 个分镜场景，共 ${imported.shotsUpserted} 个镜头`
           : `Generated ${imported.chaptersUpserted} scene(s) and ${imported.shotsUpserted} shot(s) for "${unit.title}".`,
       });
-    } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setAiRunningId(null);
-      setAiRunningLabel('');
-    }
-  };
-
-  const handleConvertCurrentToScript = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !index || !activeUnit) return;
-    if (activeUnit.scriptStatus === 'locked') {
-      setFeedback({
-        type: 'err',
-        text: zh ? '本章剧本已锁定，请先解锁后再重新改编。' : 'Unlock script before converting.',
-      });
-      return;
-    }
-
-    const storyText = expandedDraft.trim();
-    if (!storyText) {
-      setFeedback({
-        type: 'err',
-        text: zh ? '本章故事内容为空，请先导入或扩写故事。' : 'Write or import chapter story first.',
-      });
-      return;
-    }
-
-    const runId = `to-script-${Date.now().toString(36)}`;
-    setAiRunningId(runId);
-    setAiRunningLabel(
-      zh ? `正在将 ${activeUnit.code} 改编为${profile.scriptStageLabelZh}...` : `Adapting ${activeUnit.code}...`
-    );
-    setAiPreview(null);
-    setFeedback(null);
-
-    try {
-      const latest = (await flushPendingSaves()) ?? index;
-      const rolling = await buildRollingContextForIndex(latest, activeUnitIndex);
-      const prompt = buildScreenplayConvertPrompt({
-        index: latest,
-        preset,
-        unit: activeUnit,
-        storyText,
-        prevSummaries: rolling.prevSummaries,
-        voiceoverPolicy,
-        customInstruction: aiInstruction,
-        promptSettings: useAppStore.getState().promptSettings,
-        agentId: selectedAgentId,
-      });
-
-      const res = await bridge.runAgentCliTask({ runId, agentId: selectedAgentId, prompt });
-      if (res.ok && res.stdout.trim()) {
-        setStage('script');
-        setAiPreview({
-          kind: 'convert_script',
-          text: res.stdout.trim(),
-          sourceCharCount: countNonWhitespaceChars(storyText),
-        });
-      } else {
-        setFeedback({ type: 'err', text: res.error || res.stderr.trim() || '转剧本失败' });
-      }
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -1661,28 +1600,6 @@ export function ScriptView(): React.JSX.Element {
                           >
                             <button
                               type="button"
-                              disabled={aiRunningId !== null || u.scriptStatus === 'locked'}
-                              title={
-                                u.scriptStatus === 'locked'
-                                  ? zh
-                                    ? '该段剧本已锁定'
-                                    : 'Script is locked'
-                                  : zh
-                                    ? '将此段故事生成为剧本'
-                                    : 'Generate script from section story'
-                              }
-                              onClick={() => requestConvertUnit(u)}
-                              className="inline-flex h-5 items-center gap-1 rounded border border-blue-500/35 bg-blue-500/15 px-1.5 text-[10px] font-medium text-blue-300 transition hover:bg-blue-500/25 disabled:opacity-45"
-                            >
-                              {aiRunningId === `direct-to-script-${u.id}` ? (
-                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                              ) : (
-                                <Sparkles className="h-2.5 w-2.5" />
-                              )}
-                              <span>{zh ? '生成' : 'Generate'}</span>
-                            </button>
-                            <button
-                              type="button"
                               disabled={
                                 aiRunningId !== null ||
                                 (u.scriptStatus === 'empty' &&
@@ -1692,8 +1609,8 @@ export function ScriptView(): React.JSX.Element {
                               title={
                                 u.scriptStatus === 'empty' && u.scriptCharCount === 0
                                   ? zh
-                                    ? '请先生成该段剧本'
-                                    : 'Generate script first'
+                                    ? '请先在故事页将本章转成剧本'
+                                    : 'Convert this chapter to script from Story first'
                                   : zh
                                     ? '根据当前剧本生成分镜场景与镜头'
                                     : 'Generate storyboard scenes & shots from this script'
@@ -1815,102 +1732,169 @@ export function ScriptView(): React.JSX.Element {
                   </>
                 )}
 
-                {stage === 'story' && !storyLocked && (
-                  <button
-                    type="button"
-                    onClick={() => void handleSplitAtCursor()}
-                    title={zh ? '在光标处拆分为两段' : 'Split section at cursor'}
-                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#171c27] px-2 py-1 text-[11px] text-slate-300 hover:border-white/20 hover:text-white"
-                  >
-                    <Scissors className="h-3 w-3" />
-                    <span className="hidden xl:inline">{zh ? '拆分' : 'Split'}</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => void handleToggleLock(stage)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
-                    (stage === 'story' ? storyLocked : scriptLocked)
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                      : 'border-white/10 bg-[#171c27] text-slate-300 hover:border-white/25 hover:text-white'
-                  }`}
-                >
-                  {(stage === 'story' ? storyLocked : scriptLocked) ? (
-                    <>
-                      <Lock className="h-3 w-3" />
-                      <span>{zh ? '已锁定 · 解锁' : 'Locked · Unlock'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <LockOpen className="h-3 w-3" />
-                      <span>{zh ? '锁定确认稿' : 'Lock Draft'}</span>
-                    </>
-                  )}
-                </button>
-
                 {stage === 'story' ? (
-                  <button
-                    key="save-story"
-                    type="button"
-                    disabled={saving || storyLocked}
-                    onClick={() => void handleSaveStory()}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
-                      unitDirty.expanded || bibleDirty
-                        ? 'border-blue-500/40 bg-blue-600 text-white hover:bg-blue-500'
-                        : 'border-white/10 bg-[#171c27] text-slate-200 hover:border-white/25 hover:text-white'
-                    }`}
-                  >
-                    {saving ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Save className="h-3 w-3" />
+                  <>
+                    {!storyLocked && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSplitAtCursor()}
+                        title={zh ? '在光标处拆分为两段' : 'Split section at cursor'}
+                        className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#171c27] px-2 py-1 text-[11px] text-slate-300 hover:border-white/20 hover:text-white"
+                      >
+                        <Scissors className="h-3 w-3" />
+                        <span className="hidden xl:inline">{zh ? '拆分' : 'Split'}</span>
+                      </button>
                     )}
-                    <span>
-                      {saving
-                        ? zh
-                          ? '保存中...'
-                          : 'Saving...'
-                        : unitDirty.expanded || bibleDirty
+
+                    <button
+                      key="save-story"
+                      type="button"
+                      disabled={saving || storyLocked}
+                      onClick={() => void handleSaveStory()}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                        unitDirty.expanded || bibleDirty
+                          ? 'border-blue-500/40 bg-blue-600 text-white hover:bg-blue-500'
+                          : 'border-white/10 bg-[#171c27] text-slate-200 hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {saving ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Save className="h-3 w-3" />
+                      )}
+                      <span>
+                        {saving
                           ? zh
-                            ? '保存*'
-                            : 'Save*'
+                            ? '保存中...'
+                            : 'Saving...'
+                          : unitDirty.expanded || bibleDirty
+                            ? zh
+                              ? '保存*'
+                              : 'Save*'
+                            : zh
+                              ? '保存'
+                              : 'Save'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleLock('story')}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                        storyLocked
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                          : 'border-white/10 bg-[#171c27] text-slate-300 hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {storyLocked ? (
+                        <>
+                          <Lock className="h-3 w-3" />
+                          <span>{zh ? '已锁定 · 解锁' : 'Locked · Unlock'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <LockOpen className="h-3 w-3" />
+                          <span>{zh ? '锁定确认稿' : 'Lock Draft'}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <span className="mx-0.5 h-3.5 w-px bg-white/10" aria-hidden="true" />
+
+                    <button
+                      type="button"
+                      disabled={
+                        aiRunningId !== null ||
+                        activeUnit.scriptStatus === 'locked' ||
+                        !expandedDraft.trim()
+                      }
+                      title={
+                        activeUnit.scriptStatus === 'locked'
+                          ? zh
+                            ? '该章剧本已锁定，请先在剧本页解锁后再转换'
+                            : 'Unlock script in Script tab before converting'
+                          : !expandedDraft.trim()
+                            ? zh
+                              ? '请先编写或导入本章故事内容'
+                              : 'Write or import chapter story first'
+                            : zh
+                              ? '将当前故事章节转换为对应剧本章节'
+                              : 'Convert this story chapter into its screenplay chapter'
+                      }
+                      onClick={() => requestConvertUnit(activeUnit)}
+                      className="inline-flex items-center gap-1 rounded-md border border-blue-500/40 bg-blue-500/15 px-2.5 py-1 text-[11px] font-medium text-blue-200 transition hover:bg-blue-500/25 disabled:opacity-45"
+                    >
+                      {aiRunningId === `direct-to-script-${activeUnit.id}` ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      <span>
+                        {aiRunningId === `direct-to-script-${activeUnit.id}`
+                          ? zh
+                            ? '转换中...'
+                            : 'Converting...'
                           : zh
-                            ? '保存'
-                            : 'Save'}
-                    </span>
-                  </button>
+                            ? '转成剧本'
+                            : 'To Script'}
+                      </span>
+                    </button>
+                  </>
                 ) : (
-                  <button
-                    key="save-script"
-                    type="button"
-                    disabled={saving || scriptLocked || viewingVersion !== null}
-                    onClick={() => void handleSaveScript()}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
-                      unitDirty.script
-                        ? 'border-blue-500/40 bg-blue-600 text-white hover:bg-blue-500'
-                        : 'border-white/10 bg-[#171c27] text-slate-200 hover:border-white/25 hover:text-white'
-                    }`}
-                  >
-                    {saving ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Save className="h-3 w-3" />
-                    )}
-                    <span>
-                      {saving
-                        ? zh
-                          ? '保存中...'
-                          : 'Saving...'
-                        : unitDirty.script
+                  <>
+                    <button
+                      key="save-script"
+                      type="button"
+                      disabled={saving || scriptLocked || viewingVersion !== null}
+                      onClick={() => void handleSaveScript()}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                        unitDirty.script
+                          ? 'border-blue-500/40 bg-blue-600 text-white hover:bg-blue-500'
+                          : 'border-white/10 bg-[#171c27] text-slate-200 hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {saving ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Save className="h-3 w-3" />
+                      )}
+                      <span>
+                        {saving
                           ? zh
-                            ? '保存*'
-                            : 'Save*'
-                          : zh
-                            ? '保存'
-                            : 'Save'}
-                    </span>
-                  </button>
+                            ? '保存中...'
+                            : 'Saving...'
+                          : unitDirty.script
+                            ? zh
+                              ? '保存*'
+                              : 'Save*'
+                            : zh
+                              ? '保存'
+                              : 'Save'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleLock('script')}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                        scriptLocked
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                          : 'border-white/10 bg-[#171c27] text-slate-300 hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {scriptLocked ? (
+                        <>
+                          <Lock className="h-3 w-3" />
+                          <span>{zh ? '已锁定 · 解锁' : 'Locked · Unlock'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <LockOpen className="h-3 w-3" />
+                          <span>{zh ? '锁定确认稿' : 'Lock Draft'}</span>
+                        </>
+                      )}
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1922,19 +1906,16 @@ export function ScriptView(): React.JSX.Element {
               <span className="inline-flex items-center gap-1.5">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 {zh
-                  ? '本章上游故事内容已更新，当前剧本可能滞后。可仅重新改编本章，不影响其他章节。'
-                  : 'Upstream story changed; this screenplay chapter may be out of sync.'}
+                  ? '本章上游故事内容已更新，当前剧本可能滞后。请在「故事」页重新执行「转成剧本」。'
+                  : 'Upstream story changed; this screenplay chapter may be out of sync. Re-convert it from the Story tab.'}
               </span>
-              {!scriptLocked && (
-                <button
-                  type="button"
-                  disabled={aiRunningId !== null}
-                  onClick={() => void handleConvertCurrentToScript()}
-                  className="shrink-0 rounded-md bg-amber-500/25 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-500/35 disabled:opacity-50"
-                >
-                  {zh ? '重新改编本章' : 'Re-adapt Chapter'}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setStage('story')}
+                className="shrink-0 rounded-md bg-amber-500/25 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-500/35"
+              >
+                {zh ? '前往故事页' : 'Go to Story'}
+              </button>
             </div>
           )}
 
@@ -2045,8 +2026,8 @@ export function ScriptView(): React.JSX.Element {
                     }}
                     placeholder={
                       zh
-                        ? '点击右侧「将本章小说转为剧本」，自动将环境细节与心理活动外化为可拍的分场剧本...'
-                        : 'Convert chapter story into screenplay...'
+                        ? '请先在「故事」页点击「转成剧本」，或直接在此编写可拍的分场剧本...'
+                        : 'Convert this chapter from the Story tab, or write the screenplay directly...'
                     }
                     className="flex-1 resize-none bg-transparent p-4 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none"
                   />
@@ -2064,8 +2045,8 @@ export function ScriptView(): React.JSX.Element {
                 }}
                 placeholder={
                   zh
-                    ? `在这里编写或审阅${profile.scriptStageLabelZh}（推荐使用 ## SC01 场次标题，写清 [画面]、[动作]、[对白]、[音效]）...\n\n也可以直接点击右侧「将本章小说转为剧本」，由智能体一键改编。`
-                    : 'Write or review chapter screenplay here...'
+                    ? `在这里编写或审阅${profile.scriptStageLabelZh}（推荐使用 ## SC01 场次标题，写清 [画面]、[动作]、[对白]、[音效]）...\n\n也可以在「故事」页点击「转成剧本」，由智能体一键转换。`
+                    : 'Write or review chapter screenplay here, or convert it from the Story tab...'
                 }
                 className="h-full w-full resize-none rounded-xl border border-white/10 bg-[#141821] p-5 pb-12 text-[13px] leading-7 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500/60"
               />
@@ -2150,8 +2131,8 @@ export function ScriptView(): React.JSX.Element {
                         void handleExpandSelection(quotedSelection);
                       } else if (stage === 'story' && !storyLocked) {
                         void handleExpandCurrentChapter();
-                      } else if (stage === 'script' && !scriptLocked) {
-                        void handleConvertCurrentToScript();
+                      } else if (stage === 'script' && !scriptLocked && scriptDraft.trim()) {
+                        void handlePolishOrStressTest('polish_script');
                       }
                     }
                   }}
@@ -2165,38 +2146,39 @@ export function ScriptView(): React.JSX.Element {
                           ? '输入扩写、润色或优化思路（⌘/Ctrl + Enter 执行）...\n例如：扩写至 2 倍篇幅并加强雨夜压迫感，或精简本段节奏、优化人物对白。'
                           : 'Describe how to expand, polish, or refine this section...'
                         : zh
-                          ? '输入改编或优化要求（⌘/Ctrl + Enter 执行）...\n例如：控制在 3 个场次内，节奏紧凑，用动作与微表情替代内心独白。'
-                          : 'Describe how to adapt or refine this screenplay section...'
+                          ? '输入润色或优化要求（⌘/Ctrl + Enter 执行）...\n例如：控制在 3 个场次内，节奏紧凑，用动作与微表情替代内心独白。'
+                          : 'Describe how to polish or refine this screenplay section...'
                   }
                   className="flex-1 w-full resize-none rounded-xl border border-white/10 bg-[#11141b] p-3 text-xs leading-6 text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
                 />
               </div>
 
-              {/* Minimal Auxiliary Option */}
-              {stage === 'story' ? (
-                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 px-0.5 text-[11px] text-slate-400 hover:text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={faithfulToSource}
-                    onChange={(e) => setFaithfulToSource(e.target.checked)}
-                    className="accent-blue-500"
-                  />
-                  <span>{zh ? '严守原著主线与结局' : 'Stay faithful to source plot'}</span>
-                </label>
-              ) : (
-                preset === 'film' && (
-                  <label className="flex shrink-0 cursor-pointer items-center gap-1.5 px-0.5 text-[11px] text-slate-400 hover:text-slate-200">
+              {/* Minimal Auxiliary Options (Story stage) */}
+              {stage === 'story' && (
+                <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-0.5">
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400 hover:text-slate-200">
                     <input
                       type="checkbox"
-                      checked={voiceoverPolicy === 'allow_vo'}
-                      onChange={(e) =>
-                        setVoiceoverPolicy(e.target.checked ? 'allow_vo' : 'visual_first')
-                      }
+                      checked={faithfulToSource}
+                      onChange={(e) => setFaithfulToSource(e.target.checked)}
                       className="accent-blue-500"
                     />
-                    <span>{zh ? '允许关键画外音 (V.O.)' : 'Allow selective voiceover (V.O.)'}</span>
+                    <span>{zh ? '严守原著主线与结局' : 'Stay faithful to source plot'}</span>
                   </label>
-                )
+                  {preset === 'film' && (
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400 hover:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={voiceoverPolicy === 'allow_vo'}
+                        onChange={(e) =>
+                          setVoiceoverPolicy(e.target.checked ? 'allow_vo' : 'visual_first')
+                        }
+                        className="accent-blue-500"
+                      />
+                      <span>{zh ? '转剧本允许画外音 (V.O.)' : 'Allow voiceover (V.O.)'}</span>
+                    </label>
+                  )}
+                </div>
               )}
 
               {/* Running status banner (Copilot prompt tasks only) */}

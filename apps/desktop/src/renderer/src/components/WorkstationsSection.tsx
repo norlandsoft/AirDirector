@@ -440,7 +440,17 @@ export function WorkstationsSection(): React.JSX.Element {
                         : st.agent;
                       const tip = [
                         `Agent: ${st.agent}`,
-                        `Tela Bridge: ${st.telaBridgeVersion ? `v${st.telaBridgeVersion}` : zh ? '未上报/旧版' : 'legacy'}`,
+                        `Tela Bridge: ${
+                          st.telaBridgeVersion
+                            ? `v${st.telaBridgeVersion}`
+                            : st.telaVersion
+                              ? zh
+                                ? '原生直连'
+                                : 'native'
+                              : zh
+                                ? '未运行'
+                                : 'idle'
+                        }`,
                         bundledProbe
                           ? `${zh ? '本地内置' : 'Bundled'}: v${bundledProbe.agentVersion}`
                           : '',

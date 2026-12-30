@@ -48,15 +48,16 @@ export function isProbeUpdateAvailable(
       reason: `Agent ${remoteAgent || 'unknown'} → ${bundledAgentVer}`,
     };
   }
+  const remoteBridge = remote.telaBridgeVersion?.trim() || '';
   if (
     bundledBridgeVer &&
     bundledBridgeVer !== 'unknown' &&
-    remote.telaVersion &&
-    remote.telaBridgeVersion !== bundledBridgeVer
+    remoteBridge &&
+    remoteBridge !== bundledBridgeVer
   ) {
     return {
       needsUpdate: true,
-      reason: `Tela Bridge ${remote.telaBridgeVersion || 'old'} → ${bundledBridgeVer}`,
+      reason: `Tela Bridge ${remoteBridge} → ${bundledBridgeVer}`,
     };
   }
   return { needsUpdate: false, reason: '' };
@@ -451,7 +452,7 @@ export function AboutSection(): React.JSX.Element {
                             Bridge:{' '}
                             <span
                               className={
-                                st.telaVersion && st.telaBridgeVersion !== bundledBridgeVer
+                                st.telaBridgeVersion && st.telaBridgeVersion !== bundledBridgeVer
                                   ? 'text-amber-300'
                                   : 'text-slate-200'
                               }
@@ -460,8 +461,8 @@ export function AboutSection(): React.JSX.Element {
                                 ? formatVersionLabel(st.telaBridgeVersion)
                                 : st.telaVersion
                                   ? zh
-                                    ? '旧版（未上报）'
-                                    : 'legacy (unreported)'
+                                    ? '原生直连'
+                                    : 'native'
                                   : '—'}
                             </span>
                           </span>

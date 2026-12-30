@@ -147,6 +147,48 @@ def mat_emissive(rgba=(1.0, 0.92, 0.78, 1.0), strength=0.75, name=None):
 # Core Sculpted Geometry Primitives
 # =============================================================================
 
+def _v3(v, default_z=0.0):
+    """Normalizes a 2-tuple, 3-tuple, Vector, or scalar into a 3-float tuple (x, y, z)."""
+    if isinstance(v, (int, float)):
+        return (float(v), float(v), float(v))
+    seq = list(v)
+    if len(seq) == 2:
+        return (float(seq[0]), float(seq[1]), float(default_z))
+    if len(seq) >= 3:
+        return (float(seq[0]), float(seq[1]), float(seq[2]))
+    if len(seq) == 1:
+        return (float(seq[0]), float(seq[0]), float(default_z))
+    return (0.0, 0.0, float(default_z))
+
+
+def _size3(s, default_h=0.10):
+    """Normalizes a 2-tuple (w, d), 3-tuple (w, d, h), or scalar into positive 3D dimensions."""
+    x, y, z = _v3(s, default_z=default_h)
+    return (max(0.002, abs(x)), max(0.002, abs(y)), max(0.002, abs(z)))
+
+
+def _as_mat(m, fallback_fn, roughness=0.72):
+    if m is None:
+        return fallback_fn()
+    if isinstance(m, bpy.types.Material):
+        return m
+    if isinstance(m, (tuple, list)) and len(m) >= 3:
+        return mat_solid(m, roughness=roughness)
+    return fallback_fn()
+
+
+def _yaw(rot_z=None, rot_z_deg=None, kwargs=None):
+    if rot_z_deg is not None:
+        return float(rot_z_deg)
+    if rot_z is not None:
+        return float(rot_z)
+    if kwargs:
+        for k in ("rot_z_deg", "rot_z", "yaw_deg", "yaw", "rotation_z", "angle"):
+            if k in kwargs and kwargs[k] is not None:
+                return float(kwargs[k])
+    return 0.0
+
+
 def _set_smooth(obj, smooth=True):
     mesh = obj.data
     if isinstance(mesh, bpy.types.Mesh) and len(mesh.polygons) > 0:
@@ -159,15 +201,19 @@ def _rot_xy(dx, dy, yaw_deg):
     return dx * c - dy * s, dx * s + dy * c
 
 
-def add_slab(name, loc, size, mat, rot_z_deg=0.0, bevel=0.008, uv_tile=1.4, smooth=False):
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+def add_slab(name, loc, size, mat=None, rot_z_deg=None, bevel=0.008, uv_tile=1.4, smooth=False, **kwargs):
+    loc3 = _v3(loc, 0.0)
+    size3 = _size3(size, default_h=float(kwargs.get("thickness", kwargs.get("height", 0.10))))
+    yaw = _yaw(kwargs.get("rot_z"), rot_z_deg, kwargs)
+    m = _as_mat(mat, mat_plaster)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc3)
     obj = bpy.context.active_object
     obj.name = name
-    obj.scale = (float(size[0]), float(size[1]), float(size[2]))
-    if rot_z_deg:
-        obj.rotation_euler = (0.0, 0.0, math.radians(rot_z_deg))
+    obj.scale = size3
+    if yaw:
+        obj.rotation_euler = (0.0, 0.0, math.radians(yaw))
     if bevel and bevel > 0.0:
-        min_dim = min(abs(size[0]), abs(size[1]), abs(size[2]))
+        min_dim = min(size3[0], size3[1], size3[2])
         eff_bev = min(float(bevel), min_dim * 0.22)
         if eff_bev > 0.001:
             bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
@@ -177,19 +223,23 @@ def add_slab(name, loc, size, mat, rot_z_deg=0.0, bevel=0.008, uv_tile=1.4, smoo
             mod.limit_method = "ANGLE"
     if smooth:
         _set_smooth(obj, True)
-    obj.data.materials.append(mat)
+    obj.data.materials.append(m)
     return obj
 
 
-def add_cushion(name, loc, size, mat, rot_z_deg=0.0, rot_x_deg=0.0, rot_y_deg=0.0, subsurf=2, bevel_ratio=0.16):
+def add_cushion(name, loc, size, mat=None, rot_z_deg=None, rot_x_deg=0.0, rot_y_deg=0.0, subsurf=2, bevel_ratio=0.16, **kwargs):
     """Creates an organically plump, pillowy, smooth-shaded cushion or upholstery volume."""
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+    loc3 = _v3(loc, 0.0)
+    size3 = _size3(size, 0.18)
+    yaw = _yaw(kwargs.get("rot_z"), rot_z_deg, kwargs)
+    m = _as_mat(mat, mat_fabric, roughness=0.92)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc3)
     obj = bpy.context.active_object
     obj.name = name
-    obj.scale = (float(size[0]), float(size[1]), float(size[2]))
+    obj.scale = size3
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    obj.rotation_euler = (math.radians(rot_x_deg), math.radians(rot_y_deg), math.radians(rot_z_deg))
-    min_dim = min(abs(size[0]), abs(size[1]), abs(size[2]))
+    obj.rotation_euler = (math.radians(rot_x_deg), math.radians(rot_y_deg), math.radians(yaw))
+    min_dim = min(size3[0], size3[1], size3[2])
     bev = obj.modifiers.new("Bevel", "BEVEL")
     bev.width = max(0.006, min_dim * bevel_ratio)
     bev.segments = 2
@@ -198,59 +248,64 @@ def add_cushion(name, loc, size, mat, rot_z_deg=0.0, rot_x_deg=0.0, rot_y_deg=0.
         sub.levels = int(subsurf)
         sub.render_levels = int(subsurf)
     _set_smooth(obj, True)
-    obj.data.materials.append(mat)
+    obj.data.materials.append(m)
     return obj
 
 
-def add_cyl(name, loc, radius, depth, mat, vertices=28, rot_euler=(0.0, 0.0, 0.0), smooth=True):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=float(radius), depth=float(depth), location=loc)
+def add_cyl(name, loc, radius, depth, mat=None, vertices=28, rot_euler=(0.0, 0.0, 0.0), smooth=True, **kwargs):
+    loc3 = _v3(loc, 0.0)
+    m = _as_mat(mat, mat_metal)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=int(vertices), radius=float(radius), depth=float(depth), location=loc3)
     obj = bpy.context.active_object
     obj.name = name
     obj.rotation_euler = rot_euler
     if smooth:
         _set_smooth(obj, True)
-    obj.data.materials.append(mat)
+    obj.data.materials.append(m)
     return obj
 
 
-def add_cone(name, loc, r1, r2, depth, mat, vertices=28, rot_euler=(0.0, 0.0, 0.0), smooth=True):
-    bpy.ops.mesh.primitive_cone_add(vertices=vertices, radius1=float(r1), radius2=float(r2), depth=float(depth), location=loc)
+def add_cone(name, loc, r1, r2, depth, mat=None, vertices=28, rot_euler=(0.0, 0.0, 0.0), smooth=True, **kwargs):
+    loc3 = _v3(loc, 0.0)
+    m = _as_mat(mat, mat_plaster)
+    bpy.ops.mesh.primitive_cone_add(vertices=int(vertices), radius1=float(r1), radius2=float(r2), depth=float(depth), location=loc3)
     obj = bpy.context.active_object
     obj.name = name
     obj.rotation_euler = rot_euler
     if smooth:
         _set_smooth(obj, True)
-    obj.data.materials.append(mat)
+    obj.data.materials.append(m)
     return obj
 
 
 def add_tapered_leg(name, top_loc, bottom_loc, r_top=0.024, r_bot=0.015, mat=None):
     """Creates a realistic angled/splayed tapered furniture leg between two 3D points."""
-    p1 = Vector(top_loc)
-    p2 = Vector(bottom_loc)
+    p1 = Vector(_v3(top_loc, 0.4))
+    p2 = Vector(_v3(bottom_loc, 0.0))
     vec = p1 - p2
     length = vec.length
     if length < 0.01:
         return None
     mid = (p1 + p2) * 0.5
     quat = vec.normalized().to_track_quat("Z", "Y")
-    return add_cone(name, mid, r_bot, r_top, length, mat or mat_wood_oak(), vertices=14, rot_euler=quat.to_euler(), smooth=True)
+    return add_cone(name, mid, r_bot, r_top, length, _as_mat(mat, mat_wood_oak), vertices=14, rot_euler=quat.to_euler(), smooth=True)
 
 
-def add_tube_path(name, points, radius, mat, segments=12):
+def add_tube_path(name, points, radius, mat=None, segments=12):
     """Creates a smooth curved cylindrical pipe along a list of 3D points (faucets, lamp necks, shower pipes)."""
     curve_data = bpy.data.curves.new(name=f"{name}_Curve", type="CURVE")
     curve_data.dimensions = "3D"
     curve_data.bevel_depth = float(radius)
-    curve_data.bevel_resolution = max(3, segments // 3)
+    curve_data.bevel_resolution = max(3, int(segments) // 3)
     curve_data.use_fill_caps = True
     spline = curve_data.splines.new("POLY")
     spline.points.add(len(points) - 1)
     for i, pt in enumerate(points):
-        spline.points[i].co = (float(pt[0]), float(pt[1]), float(pt[2]), 1.0)
+        p3 = _v3(pt, 0.0)
+        spline.points[i].co = (p3[0], p3[1], p3[2], 1.0)
     obj = bpy.data.objects.new(name, curve_data)
     bpy.context.scene.collection.objects.link(obj)
-    obj.data.materials.append(mat)
+    obj.data.materials.append(_as_mat(mat, mat_chrome))
     return obj
 
 
@@ -258,34 +313,38 @@ def add_tube_path(name, points, radius, mat, segments=12):
 # Architectural Elements (Walls, Floors, Recessed Windows, Curtains, Doors)
 # =============================================================================
 
-def add_plank_floor(name, loc, size, base_mat=None, accent_mat=None, accent_count=10):
-    """Clean solid-color oak floor with flush-inlaid subtle tonal accent planks (zero noisy grain)."""
-    bm = base_mat or mat_wood_oak((0.83, 0.73, 0.60))
-    am = accent_mat or mat_wood_oak((0.76, 0.64, 0.50))
-    slab = add_slab(name, loc, size, bm, bevel=0.006)
-    w, d, h = float(size[0]), float(size[1]), float(size[2])
-    top_z = float(loc[2]) + h * 0.5 + 0.0015
+def add_plank_floor(name, loc, size, base_mat=None, accent_mat=None, accent_count=10, **kwargs):
+    """Clean solid-color oak floor with flush-inlaid subtle tonal accent planks (accepts 2D or 3D loc/size)."""
+    bm = _as_mat(base_mat, lambda: mat_wood_oak((0.83, 0.73, 0.60)), roughness=0.58)
+    am = _as_mat(accent_mat, lambda: mat_wood_oak((0.76, 0.64, 0.50)), roughness=0.58)
+    default_h = float(kwargs.get("thickness", kwargs.get("height", 0.10)))
+    size3 = _size3(size, default_h=default_h)
+    loc3 = _v3(loc, default_z=-size3[2] * 0.5)
+    slab = add_slab(name, loc3, size3, bm, bevel=0.006)
+    w, d, h = size3
+    top_z = loc3[2] + h * 0.5 + 0.0015
     for i in range(int(accent_count)):
         fx = (((i * 37 + 13) % 88) / 100.0 - 0.44) * w
         fy = (((i * 53 + 7) % 82) / 100.0 - 0.41) * d
         pw = 0.24
         pd = min(d * 0.22, 1.3 + (i % 3) * 0.45)
-        add_slab(f"{name}_Plank_{i}", (loc[0] + fx, loc[1] + fy, top_z), (pw, pd, 0.003), am, bevel=0.0)
+        add_slab(f"{name}_Plank_{i}", (loc3[0] + fx, loc3[1] + fy, top_z), (pw, pd, 0.003), am, bevel=0.0)
     return slab
 
 
-def add_wall_with_baseboard(name, p1, p2, height=2.85, thickness=0.22, wall_mat=None, baseboard_mat=None):
-    wm = wall_mat or mat_plaster((0.86, 0.85, 0.84, 1.0))
-    bm = baseboard_mat or mat_wood_oak((0.79, 0.68, 0.55))
+def add_wall_with_baseboard(name, p1, p2, height=2.85, thickness=0.22, wall_mat=None, baseboard_mat=None, **kwargs):
+    wm = _as_mat(wall_mat, lambda: mat_plaster((0.86, 0.85, 0.84, 1.0)), roughness=0.86)
+    bm = _as_mat(baseboard_mat, lambda: mat_wood_oak((0.79, 0.68, 0.55)), roughness=0.58)
     x1, y1 = float(p1[0]), float(p1[1])
     x2, y2 = float(p2[0]), float(p2[1])
+    z_base = float(p1[2]) if len(p1) >= 3 else 0.0
     length = math.hypot(x2 - x1, y2 - y1)
     if length < 0.05:
         return None
     cx, cy = (x1 + x2) * 0.5, (y1 + y2) * 0.5
     angle_deg = math.degrees(math.atan2(y2 - y1, x2 - x1))
-    wall = add_slab(name, (cx, cy, height * 0.5), (length, thickness, height), wm, rot_z_deg=angle_deg, bevel=0.006)
-    add_slab(f"{name}_Baseboard", (cx, cy, 0.055), (length, thickness + 0.022, 0.11), bm, rot_z_deg=angle_deg, bevel=0.004)
+    wall = add_slab(name, (cx, cy, z_base + height * 0.5), (length, thickness, height), wm, rot_z_deg=angle_deg, bevel=0.006)
+    add_slab(f"{name}_Baseboard", (cx, cy, z_base + 0.055), (length, thickness + 0.022, 0.11), bm, rot_z_deg=angle_deg, bevel=0.004)
     return wall
 
 
@@ -329,10 +388,12 @@ def add_pleated_curtain(name, loc, width, height, depth=0.10, rot_z_deg=0.0, mat
     return obj
 
 
-def add_window_frame(prefix, loc, size, frame_mat=None, glass_mat=None, curtain_mat=None):
-    fm = frame_mat or mat_metal((0.18, 0.19, 0.21, 1.0), roughness=0.35)
-    gm = glass_mat or mat_glass()
-    w, d, h = float(size[0]), float(size[1]), float(size[2])
+def add_window_frame(prefix, loc, size, frame_mat=None, glass_mat=None, curtain_mat=None, **kwargs):
+    fm = _as_mat(frame_mat, lambda: mat_metal((0.18, 0.19, 0.21, 1.0), roughness=0.35), roughness=0.35)
+    gm = _as_mat(glass_mat, mat_glass, roughness=0.06)
+    cm_mat = _as_mat(curtain_mat, mat_fabric, roughness=0.92) if curtain_mat is not None else None
+    loc = _v3(loc, 1.5)
+    w, d, h = _size3(size, 1.5)
     t = 0.055
     if w >= d:
         add_slab(f"{prefix}_Top", (loc[0], loc[1], loc[2] + h * 0.5 - t * 0.5), (w, d, t), fm, bevel=0.004)
@@ -343,11 +404,11 @@ def add_window_frame(prefix, loc, size, frame_mat=None, glass_mat=None, curtain_
         add_slab(f"{prefix}_Mid", (loc[0], loc[1], loc[2]), (t * 0.75, d * 0.85, h - t), fm, bevel=0.003)
         add_slab(f"{prefix}_Transom", (loc[0], loc[1], loc[2] + h * 0.22), (w - t * 2, d * 0.55, t * 0.65), fm, bevel=0.002)
         add_slab(f"{prefix}_Glass", loc, (w - t * 2, max(0.02, d * 0.16), h - t * 2), gm, bevel=0.0)
-        if curtain_mat is not None:
+        if cm_mat is not None:
             add_cyl(f"{prefix}_CurtainRod", (loc[0], loc[1] + d * 0.5 + 0.10, loc[2] + h * 0.5 + 0.06), 0.014, w + 0.40, mat_metal((0.20, 0.20, 0.22, 1.0)), 14, (0.0, math.radians(90), 0.0))
             cw = max(0.32, w * 0.22)
-            add_pleated_curtain(f"{prefix}_Curtain_L", (loc[0] - w * 0.5 + cw * 0.35, loc[1] + d * 0.5 + 0.10, loc[2] - 0.10), cw, h + 0.30, 0.11, 0.0, curtain_mat)
-            add_pleated_curtain(f"{prefix}_Curtain_R", (loc[0] + w * 0.5 - cw * 0.35, loc[1] + d * 0.5 + 0.10, loc[2] - 0.10), cw, h + 0.30, 0.11, 0.0, curtain_mat)
+            add_pleated_curtain(f"{prefix}_Curtain_L", (loc[0] - w * 0.5 + cw * 0.35, loc[1] + d * 0.5 + 0.10, loc[2] - 0.10), cw, h + 0.30, 0.11, 0.0, cm_mat)
+            add_pleated_curtain(f"{prefix}_Curtain_R", (loc[0] + w * 0.5 - cw * 0.35, loc[1] + d * 0.5 + 0.10, loc[2] - 0.10), cw, h + 0.30, 0.11, 0.0, cm_mat)
     else:
         add_slab(f"{prefix}_Top", (loc[0], loc[1], loc[2] + h * 0.5 - t * 0.5), (w, d, t), fm, bevel=0.004)
         add_slab(f"{prefix}_Sill", (loc[0], loc[1], loc[2] - h * 0.5 + t * 0.5), (w + 0.08, d + 0.08, t), mat_plaster((0.84, 0.83, 0.81, 1.0)), bevel=0.005)
@@ -355,17 +416,18 @@ def add_window_frame(prefix, loc, size, frame_mat=None, glass_mat=None, curtain_
         add_slab(f"{prefix}_R", (loc[0], loc[1] + d * 0.5 - t * 0.5, loc[2]), (w, t, h), fm, bevel=0.004)
         add_slab(f"{prefix}_Mid", (loc[0], loc[1], loc[2]), (w * 0.85, t * 0.75, h - t), fm, bevel=0.003)
         add_slab(f"{prefix}_Glass", loc, (max(0.02, w * 0.16), d - t * 2, h - t * 2), gm, bevel=0.0)
-        if curtain_mat is not None:
+        if cm_mat is not None:
             cw = max(0.32, d * 0.22)
-            add_pleated_curtain(f"{prefix}_Curtain_L", (loc[0] + w * 0.5 + 0.10, loc[1] - d * 0.5 + cw * 0.35, loc[2] - 0.10), cw, h + 0.30, 0.11, 90.0, curtain_mat)
-            add_pleated_curtain(f"{prefix}_Curtain_R", (loc[0] + w * 0.5 + 0.10, loc[1] + d * 0.5 - cw * 0.35, loc[2] - 0.10), cw, h + 0.30, 0.11, 90.0, curtain_mat)
+            add_pleated_curtain(f"{prefix}_Curtain_L", (loc[0] + w * 0.5 + 0.10, loc[1] - d * 0.5 + cw * 0.35, loc[2] - 0.10), cw, h + 0.30, 0.11, 90.0, cm_mat)
+            add_pleated_curtain(f"{prefix}_Curtain_R", (loc[0] + w * 0.5 + 0.10, loc[1] + d * 0.5 - cw * 0.35, loc[2] - 0.10), cw, h + 0.30, 0.11, 90.0, cm_mat)
 
 
-def add_door_frame(prefix, loc, width=0.92, height=2.15, depth=0.22, rot_z_deg=0.0, open_angle_deg=32.0, wood_mat=None):
+def add_door_frame(prefix, loc, width=0.92, height=2.15, depth=0.22, rot_z_deg=None, open_angle_deg=32.0, wood_mat=None, **kwargs):
     """Architectural framed wooden interior door ajar with metallic lever handle."""
-    wm = wood_mat or mat_wood_oak((0.79, 0.67, 0.53))
+    wm = _as_mat(wood_mat, lambda: mat_wood_oak((0.79, 0.67, 0.53)), roughness=0.58)
     hm = mat_brass()
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    x, y, z = _v3(loc, 0.0)
+    rot_z_deg = _yaw(kwargs.get("rot_z"), rot_z_deg, kwargs)
     jamb_t = 0.055
     for side, lx in (("L", -width * 0.5), ("R", width * 0.5)):
         rx, ry = _rot_xy(lx, 0.0, rot_z_deg)
@@ -387,12 +449,14 @@ def add_door_frame(prefix, loc, width=0.92, height=2.15, depth=0.22, rot_z_deg=0
 # Lifelike Sculpted Furniture & Fixtures
 # =============================================================================
 
-def add_sofa(prefix, loc, length=2.55, depth=0.98, rot_z=0.0, fabric_mat=None, wood_mat=None, pillow_mats=None):
+def add_sofa(prefix, loc, length=2.55, depth=0.98, rot_z=None, fabric_mat=None, wood_mat=None, pillow_mats=None, **kwargs):
     """Plush sculpted multi-cushion sofa with rounded Subsurf pillows, bolster arms, and splayed legs."""
-    fm = fabric_mat or mat_fabric((0.53, 0.65, 0.74, 1.0))
-    wm = wood_mat or mat_wood_walnut()
-    pms = pillow_mats or [mat_fabric((0.88, 0.85, 0.80, 1.0)), mat_fabric((0.84, 0.56, 0.47, 1.0))]
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    length = float(kwargs.get("width", length))
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    fm = _as_mat(fabric_mat, lambda: mat_fabric((0.53, 0.65, 0.74, 1.0)), roughness=0.92)
+    wm = _as_mat(wood_mat, mat_wood_walnut, roughness=0.52)
+    pms = [_as_mat(pm, mat_fabric, roughness=0.92) for pm in pillow_mats] if pillow_mats else [mat_fabric((0.88, 0.85, 0.80, 1.0)), mat_fabric((0.84, 0.56, 0.47, 1.0))]
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -423,12 +487,13 @@ def add_sofa(prefix, loc, length=2.55, depth=0.98, rot_z=0.0, fabric_mat=None, w
     add_cushion(f"{prefix}_PillowR", _p(inner_w * 0.39, depth * 0.08, 0.56), (0.40, 0.16, 0.38), pms[-1], rot_z_deg=rot_z - 18.0, rot_x_deg=-14.0, subsurf=2, bevel_ratio=0.28)
 
 
-def add_armchair(prefix, loc, rot_z=0.0, fabric_mat=None, wood_mat=None, pillow_mat=None):
+def add_armchair(prefix, loc, rot_z=None, fabric_mat=None, wood_mat=None, pillow_mat=None, **kwargs):
     """Plush sculpted single-seat armchair with splayed tapered legs and accent cushion."""
-    fm = fabric_mat or mat_fabric((0.55, 0.67, 0.56, 1.0))
-    wm = wood_mat or mat_wood_walnut()
-    pm = pillow_mat or mat_fabric((0.86, 0.62, 0.54, 1.0))
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    fm = _as_mat(fabric_mat, lambda: mat_fabric((0.55, 0.67, 0.56, 1.0)), roughness=0.92)
+    wm = _as_mat(wood_mat, mat_wood_walnut, roughness=0.52)
+    pm = _as_mat(pillow_mat, lambda: mat_fabric((0.86, 0.62, 0.54, 1.0)), roughness=0.92)
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -444,11 +509,12 @@ def add_armchair(prefix, loc, rot_z=0.0, fabric_mat=None, wood_mat=None, pillow_
     add_cushion(f"{prefix}_Pillow", _p(0.02, 0.14, 0.56), (0.36, 0.14, 0.34), pm, rot_z_deg=rot_z - 8.0, rot_x_deg=-15.0, subsurf=2, bevel_ratio=0.28)
 
 
-def add_chair(prefix, loc, rot_z=0.0, seat_mat=None, wood_mat=None):
+def add_chair(prefix, loc, rot_z=None, seat_mat=None, wood_mat=None, **kwargs):
     """Sculpted Scandinavian dining/study chair with splayed tapered legs and curved backrest."""
-    sm = seat_mat or mat_fabric((0.86, 0.83, 0.78, 1.0))
-    wm = wood_mat or mat_wood_oak()
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    sm = _as_mat(seat_mat, lambda: mat_fabric((0.86, 0.83, 0.78, 1.0)), roughness=0.90)
+    wm = _as_mat(wood_mat, mat_wood_oak, roughness=0.58)
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -463,11 +529,12 @@ def add_chair(prefix, loc, rot_z=0.0, seat_mat=None, wood_mat=None):
     add_cushion(f"{prefix}_BackShell", _p(0.0, 0.22, 0.74), (0.44, 0.05, 0.24), sm, rot_z_deg=rot_z, rot_x_deg=-8.0, subsurf=1, bevel_ratio=0.28)
 
 
-def add_coffee_table(prefix, loc, width=1.40, depth=0.80, height=0.42, rot_z=0.0, top_mat=None, leg_mat=None):
+def add_coffee_table(prefix, loc, width=1.40, depth=0.80, height=0.42, rot_z=None, top_mat=None, leg_mat=None, **kwargs):
     """Chamfered solid wood coffee table with splayed tapered legs, art book, and ceramic vessel."""
-    tm = top_mat or mat_wood_walnut((0.56, 0.43, 0.31))
-    lm = leg_mat or tm
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    tm = _as_mat(top_mat, lambda: mat_wood_walnut((0.56, 0.43, 0.31)), roughness=0.52)
+    lm = _as_mat(leg_mat, lambda: tm, roughness=0.52)
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -481,11 +548,12 @@ def add_coffee_table(prefix, loc, width=1.40, depth=0.80, height=0.42, rot_z=0.0
     add_cone(f"{prefix}_Vase", _p(width * 0.22, -0.05, height + 0.095), 0.068, 0.042, 0.19, mat_ceramic((0.82, 0.79, 0.74, 1.0)), 22)
 
 
-def add_dining_set(prefix, loc, seats=4, rot_z=0.0, wood_mat=None, chair_mat=None):
+def add_dining_set(prefix, loc, seats=4, rot_z=None, wood_mat=None, chair_mat=None, **kwargs):
     """Lifelike dining table with splayed legs, sculpted chairs, and tabletop centerpiece."""
-    wm = wood_mat or mat_wood_oak()
-    cm = chair_mat or mat_fabric((0.86, 0.83, 0.78, 1.0))
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    wm = _as_mat(wood_mat, mat_wood_oak, roughness=0.58)
+    cm = _as_mat(chair_mat, lambda: mat_fabric((0.86, 0.83, 0.78, 1.0)), roughness=0.90)
+    x, y, z = _v3(loc, 0.0)
     tw = 2.05 if seats >= 6 else 1.55
     td = 0.96
 
@@ -505,12 +573,13 @@ def add_dining_set(prefix, loc, seats=4, rot_z=0.0, wood_mat=None, chair_mat=Non
     add_cone(f"{prefix}_CenterVase", _p(0.0, 0.0, 0.87), 0.075, 0.045, 0.22, mat_ceramic(), 22)
 
 
-def add_bed(prefix, loc, width=1.85, length=2.15, rot_z=0.0, wood_mat=None, sheet_mat=None, duvet_mat=None):
+def add_bed(prefix, loc, width=1.85, length=2.15, rot_z=None, wood_mat=None, sheet_mat=None, duvet_mat=None, **kwargs):
     """Sculpted bedroom centerpiece with upholstered headboard, Subsurf mattress, folded duvet, pillows, and nightstands."""
-    wm = wood_mat or mat_wood_oak()
-    sm = sheet_mat or mat_fabric((0.88, 0.87, 0.85, 1.0))
-    dm = duvet_mat or mat_fabric((0.86, 0.72, 0.66, 1.0))
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    wm = _as_mat(wood_mat, mat_wood_oak, roughness=0.58)
+    sm = _as_mat(sheet_mat, lambda: mat_fabric((0.88, 0.87, 0.85, 1.0)), roughness=0.92)
+    dm = _as_mat(duvet_mat, lambda: mat_fabric((0.86, 0.72, 0.66, 1.0)), roughness=0.92)
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -531,11 +600,12 @@ def add_bed(prefix, loc, width=1.85, length=2.15, rot_z=0.0, wood_mat=None, shee
         add_cone(f"{prefix}_LampShade_{side}", _p(sx, length * 0.35, 0.74), 0.13, 0.085, 0.19, mat_emissive((0.97, 0.91, 0.80, 1.0), 0.55), 22)
 
 
-def add_wardrobe(prefix, loc, width=2.1, depth=0.62, height=2.25, rot_z=0.0, wood_mat=None):
+def add_wardrobe(prefix, loc, width=2.1, depth=0.62, height=2.25, rot_z=None, wood_mat=None, **kwargs):
     """Multi-door architectural wardrobe with crisp vertical door shadow gaps and slim handles."""
-    wm = wood_mat or mat_wood_oak((0.82, 0.72, 0.59))
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    wm = _as_mat(wood_mat, lambda: mat_wood_oak((0.82, 0.72, 0.59)), roughness=0.58)
     hm = mat_brass()
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -552,14 +622,16 @@ def add_wardrobe(prefix, loc, width=2.1, depth=0.62, height=2.25, rot_z=0.0, woo
         add_slab(f"{prefix}_Handle_{i}", _p(hx, -depth * 0.5 - 0.012, 1.05), (0.016, 0.024, 0.32), hm, rot_z_deg=rot_z, bevel=0.004)
 
 
-def add_kitchen_run(prefix, loc, length=3.2, rot_z=0.0, cab_mat=None, top_mat=None):
+def add_kitchen_run(prefix, loc, length=3.2, rot_z=None, cab_mat=None, top_mat=None, **kwargs):
     """Complete lifelike kitchen cabinetry run with shaker door gaps, cooktop, sink + curved swan-neck faucet, range hood, and upper cabinets."""
-    cm = cab_mat or mat_solid((0.55, 0.64, 0.56, 1.0), roughness=0.55)
-    tm = top_mat or mat_marble((0.88, 0.87, 0.85, 1.0))
+    length = float(kwargs.get("width", length))
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    cm = _as_mat(cab_mat, lambda: mat_solid((0.55, 0.64, 0.56, 1.0), roughness=0.55), roughness=0.55)
+    tm = _as_mat(top_mat, lambda: mat_marble((0.88, 0.87, 0.85, 1.0)), roughness=0.22)
     ucm = mat_plaster((0.87, 0.86, 0.84, 1.0))
     steel = mat_chrome()
     dark = mat_metal((0.14, 0.15, 0.17, 1.0), roughness=0.18)
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -605,13 +677,14 @@ def add_kitchen_run(prefix, loc, length=3.2, rot_z=0.0, cab_mat=None, top_mat=No
         add_slab(f"{prefix}_UpperCab_{side}", _p(ux, 0.14, 1.98), (uw, 0.36, 0.76), ucm, rot_z_deg=rot_z, bevel=0.008)
 
 
-def add_desk_setup(prefix, loc, width=1.55, rot_z=0.0, wood_mat=None, chair_mat=None):
+def add_desk_setup(prefix, loc, width=1.55, rot_z=None, wood_mat=None, chair_mat=None, **kwargs):
     """Lifelike modern study/work desk with tapered legs, widescreen display, keyboard, desk lamp, and sculpted chair."""
-    wm = wood_mat or mat_wood_oak()
-    cm = chair_mat or mat_fabric((0.55, 0.65, 0.56, 1.0))
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    wm = _as_mat(wood_mat, mat_wood_oak, roughness=0.58)
+    cm = _as_mat(chair_mat, lambda: mat_fabric((0.55, 0.65, 0.56, 1.0)), roughness=0.90)
     dark = mat_metal((0.15, 0.16, 0.18, 1.0), roughness=0.22)
     alum = mat_chrome()
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -634,11 +707,12 @@ def add_desk_setup(prefix, loc, width=1.55, rot_z=0.0, wood_mat=None, chair_mat=
     add_chair(f"{prefix}_Chair", _p(0.0, -0.58, 0.0), rot_z=rot_z + 180.0, seat_mat=cm, wood_mat=wm)
 
 
-def add_tv_console(prefix, loc, width=2.1, rot_z=0.0, wood_mat=None):
+def add_tv_console(prefix, loc, width=2.1, rot_z=None, wood_mat=None, **kwargs):
     """Low modern media console with tapered legs and ultra-slim widescreen TV."""
-    wm = wood_mat or mat_wood_oak()
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    wm = _as_mat(wood_mat, mat_wood_oak, roughness=0.58)
     dark = mat_metal((0.12, 0.13, 0.15, 1.0), roughness=0.16)
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    x, y, z = _v3(loc, 0.0)
 
     def _p(lx, ly, lz):
         rx, ry = _rot_xy(lx, ly, rot_z)
@@ -652,14 +726,20 @@ def add_tv_console(prefix, loc, width=2.1, rot_z=0.0, wood_mat=None):
         add_slab(f"{prefix}_TVFoot_{side}", _p(sx, 0.04, 0.50), (0.04, 0.24, 0.025), dark, rot_z_deg=rot_z, bevel=0.003)
 
 
-def add_rug(name, loc, w, d, fabric_mat=None, rot_z=0.0):
-    fm = fabric_mat or mat_fabric((0.86, 0.84, 0.79, 1.0))
-    return add_slab(name, (loc[0], loc[1], loc[2] + 0.010), (w, d, 0.018), fm, rot_z_deg=rot_z, bevel=0.008, smooth=True)
+def add_rug(name, loc, w=3.0, d=2.2, fabric_mat=None, rot_z=None, **kwargs):
+    if isinstance(w, (tuple, list)):
+        w, d = float(w[0]), float(w[1])
+    if "size" in kwargs and isinstance(kwargs["size"], (tuple, list)):
+        w, d = float(kwargs["size"][0]), float(kwargs["size"][1])
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    fm = _as_mat(fabric_mat or kwargs.get("mat"), lambda: mat_fabric((0.86, 0.84, 0.79, 1.0)), roughness=0.92)
+    loc3 = _v3(loc, 0.0)
+    return add_slab(name, (loc3[0], loc3[1], loc3[2] + 0.010), (float(w), float(d), 0.018), fm, rot_z_deg=rot_z, bevel=0.008, smooth=True)
 
 
-def add_plant(prefix, loc, height=1.55):
+def add_plant(prefix, loc, height=1.55, **kwargs):
     """Sculpted botanical potted plant with tapered ceramic planter, branching curved stems, and arched broad leaves."""
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+    x, y, z = _v3(loc, 0.0)
     pot_mat = mat_ceramic((0.84, 0.81, 0.76, 1.0))
     soil_mat = mat_solid((0.26, 0.21, 0.16, 1.0), roughness=0.95)
     stem_mat = mat_solid((0.30, 0.40, 0.26, 1.0), roughness=0.72)
@@ -729,8 +809,8 @@ def add_plant(prefix, loc, height=1.55):
         leaf_obj.data.materials.append(leaf_dark if i % 2 == 0 else leaf_light)
 
 
-def add_floor_lamp(prefix, loc, height=1.72):
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+def add_floor_lamp(prefix, loc, height=1.72, **kwargs):
+    x, y, z = _v3(loc, 0.0)
     bm = mat_brass()
     sm = mat_emissive((0.96, 0.91, 0.80, 1.0), strength=0.60)
     add_cyl(f"{prefix}_Base", (x, y, z + 0.018), 0.18, 0.036, bm, 26)
@@ -738,10 +818,10 @@ def add_floor_lamp(prefix, loc, height=1.72):
     add_cone(f"{prefix}_Shade", (x, y, z + height - 0.14), 0.23, 0.13, 0.30, sm, 28)
 
 
-def add_pendant_lamp(prefix, loc, drop_h=0.75, shade_mat=None):
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+def add_pendant_lamp(prefix, loc, drop_h=0.75, shade_mat=None, **kwargs):
+    x, y, z = _v3(loc, 2.2)
     bm = mat_brass()
-    sm = shade_mat or mat_solid((0.86, 0.84, 0.80, 1.0), roughness=0.45)
+    sm = _as_mat(shade_mat, lambda: mat_solid((0.86, 0.84, 0.80, 1.0), roughness=0.45), roughness=0.45)
     add_cyl(f"{prefix}_Cord", (x, y, z + drop_h * 0.5), 0.007, drop_h, bm, 10)
     add_cone(f"{prefix}_Shade", (x, y, z), 0.20, 0.06, 0.22, sm, 26)
     bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.045, location=(x, y, z - 0.04))
@@ -751,9 +831,13 @@ def add_pendant_lamp(prefix, loc, drop_h=0.75, shade_mat=None):
     bulb.data.materials.append(mat_emissive((1.0, 0.93, 0.78, 1.0), strength=0.90))
 
 
-def add_bookshelf(prefix, loc, w=1.8, h=2.1, d=0.38, rot_z=0.0, wood_mat=None):
-    wm = wood_mat or mat_wood_oak()
-    x, y, z = float(loc[0]), float(loc[1]), float(loc[2])
+def add_bookshelf(prefix, loc, w=1.8, h=2.1, d=0.38, rot_z=None, wood_mat=None, **kwargs):
+    w = float(kwargs.get("width", w))
+    h = float(kwargs.get("height", h))
+    d = float(kwargs.get("depth", d))
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    wm = _as_mat(wood_mat, mat_wood_oak, roughness=0.58)
+    x, y, z = _v3(loc, 0.0)
     add_slab(f"{prefix}_Back", (x, y, z + h * 0.5), (w, 0.025, h), wm, rot_z_deg=rot_z, bevel=0.004)
     for side, lx in (("L", -w * 0.5 + 0.018), ("R", w * 0.5 - 0.018)):
         rx, ry = _rot_xy(lx, 0.0, rot_z)
@@ -776,9 +860,13 @@ def add_bookshelf(prefix, loc, w=1.8, h=2.1, d=0.38, rot_z=0.0, wood_mat=None):
                 add_slab(f"{prefix}_Books_{s}_{b}", (x + rx, y + ry, z + sz + 0.015 + bh * 0.5), (w * 0.12, d * 0.58, bh), book_mats[(s + b) % len(book_mats)], rot_z_deg=rot_z, bevel=0.005)
 
 
-def add_wall_art(prefix, loc, w=1.1, h=0.8, rot_z=0.0, canvas_rgba=(0.64, 0.70, 0.72, 1.0)):
+def add_wall_art(prefix, loc, w=1.1, h=0.8, rot_z=None, canvas_rgba=(0.64, 0.70, 0.72, 1.0), **kwargs):
+    w = float(kwargs.get("width", w))
+    h = float(kwargs.get("height", h))
+    rot_z = _yaw(rot_z, kwargs.get("rot_z_deg"), kwargs)
+    loc = _v3(loc, 1.65)
     fm = mat_wood_walnut()
-    cm = mat_solid(canvas_rgba, roughness=0.82)
+    cm = _as_mat(canvas_rgba, lambda: mat_solid((0.64, 0.70, 0.72, 1.0), roughness=0.82), roughness=0.82)
     add_slab(f"{prefix}_Frame", loc, (w + 0.07, 0.036, h + 0.07), fm, rot_z_deg=rot_z, bevel=0.006)
     rx, ry = _rot_xy(0.0, -0.014, rot_z)
     add_slab(f"{prefix}_Canvas", (loc[0] + rx, loc[1] + ry, loc[2]), (w, 0.016, h), cm, rot_z_deg=rot_z, bevel=0.002)
@@ -786,6 +874,8 @@ def add_wall_art(prefix, loc, w=1.1, h=0.8, rot_z=0.0, canvas_rgba=(0.64, 0.70, 
 
 def add_cinema_camera(cam_id, name, role, loc, target, lens_mm=35.0, note=""):
     scene = bpy.context.scene
+    loc = _v3(loc, 1.55)
+    target = _v3(target, 1.0)
     cam_data = bpy.data.cameras.new(cam_id)
     cam_data.lens = float(lens_mm)
     cam_data.sensor_width = 36.0
@@ -813,6 +903,7 @@ def add_cinema_camera(cam_id, name, role, loc, target, lens_mm=35.0, note=""):
 
 
 def finalize_venue(dimensions_meters=(16.0, 12.0, 3.0)):
+    dims3 = _size3(dimensions_meters, default_h=3.0)
     scene = bpy.context.scene
     blend_path = os.path.join(OUT_DIR, "venue.blend")
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
@@ -837,7 +928,7 @@ def finalize_venue(dimensions_meters=(16.0, 12.0, 3.0)):
     with open(meta_path, "w", encoding="utf-8") as fp:
         json.dump({
             "blenderVersion": bpy.app.version_string,
-            "dimensionsMeters": [float(dimensions_meters[0]), float(dimensions_meters[1]), float(dimensions_meters[2])],
+            "dimensionsMeters": [float(dims3[0]), float(dims3[1]), float(dims3[2])],
             "cameras": CAMERAS_MANIFEST,
         }, fp, ensure_ascii=False, indent=2)
 

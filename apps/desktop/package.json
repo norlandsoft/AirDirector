@@ -6,8 +6,11 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
+    "brand:macos": "node scripts/brand-electron-macos.mjs",
+    "predev": "node scripts/brand-electron-macos.mjs",
     "dev": "electron-vite dev --watch",
     "build": "electron-vite build",
+    "prepreview": "node scripts/brand-electron-macos.mjs",
     "preview": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit"
   },

@@ -10,7 +10,6 @@ import {
   Download,
   FileText,
   Film,
-  FlaskConical,
   Image as ImageIcon,
   Loader2,
   Maximize2,
@@ -39,7 +38,6 @@ import {
   type TakeRecord,
   type TaskProgress,
   type TelaQualityPreset,
-  type V78Variant,
   type WorkstationRecord,
 } from '@airdirector/shared';
 import {
@@ -106,59 +104,6 @@ const TELA_QUALITY_OPTIONS: Array<{
   },
 ];
 
-const V78_VARIANT_OPTIONS: Array<{
-  id: V78Variant;
-  label: string;
-  tagZh: string;
-  tagEn: string;
-  descZh: string;
-  descEn: string;
-}> = [
-  {
-    id: 'V78',
-    label: 'V78',
-    tagZh: '基线',
-    tagEn: 'Base',
-    descZh: '官方 8step LoRA + Sol 1.2/0.35（无 Hourglass）',
-    descEn: 'Official 8step LoRA + Sol 1.2/0.35 (baseline)',
-  },
-  {
-    id: 'V78-1',
-    label: 'V78-1',
-    tagZh: '方案A',
-    tagEn: 'Plan A',
-    descZh: '官方 8step LoRA + Stage 2 Hourglass（6/14 · 自适应 16%）',
-    descEn: 'Official 8step LoRA + Stage 2 Hourglass (6/14 adaptive)',
-  },
-  {
-    id: 'V78-2',
-    label: 'V78-2',
-    tagZh: '方案B',
-    tagEn: 'Plan B',
-    descZh: 'Pika Flex 8step HD + Sol 1.3/0.2 + Hourglass（4/16 · 人脸 20%）',
-    descEn: 'Pika Flex 8step HD + Sol 1.3/0.2 + Hourglass (4/16 face 20%)',
-  },
-];
-
-function parseTakeRunMeta(take: TakeRecord): { workflowId?: string; elapsedSec?: number } {
-  if (!take.paramsJson) return {};
-  try {
-    const parsed = JSON.parse(take.paramsJson) as {
-      workflowId?: unknown;
-      elapsedMs?: unknown;
-    };
-    return {
-      workflowId: typeof parsed.workflowId === 'string' ? parsed.workflowId : undefined,
-      elapsedSec:
-        typeof parsed.elapsedMs === 'number' && Number.isFinite(parsed.elapsedMs) && parsed.elapsedMs > 0
-          ? Math.round(parsed.elapsedMs / 1000)
-          : undefined,
-    };
-  } catch {
-    return {};
-  }
-}
-
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i;
 const VIDEO_EXT_REGEX = /\.(mp4|mov|webm|mkv|avi|m4v)$/i;
 const AUDIO_EXT_REGEX = /\.(mp3|wav|m4a|aac|ogg|flac)$/i;
@@ -211,7 +156,6 @@ export function ShootView(): React.JSX.Element {
   const [filter, setFilter] = useState<QueueFilter>('all');
   const [promptExpanded, setPromptExpanded] = useState(false);
   const [savingEngine, setSavingEngine] = useState(false);
-  const [v78Variant, setV78Variant] = useState<V78Variant>('V78');
   const [workstations, setWorkstations] = useState<WorkstationRecord[]>([]);
   const [loadingWorkstations, setLoadingWorkstations] = useState(false);
   const [selectedWorkstationId, setSelectedWorkstationId] = useState<string>('');
@@ -482,9 +426,8 @@ export function ShootView(): React.JSX.Element {
     if (!bridge || !activeShot || shooting) return;
 
     const targetShotId = activeShot.id;
-    const workflowId =
-      mode === 'frames' ? 'V80' : engine === 'comfyui' ? v78Variant : 'V78';
-    const jobId = `${workflowId.toLowerCase().replace('-', '_')}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const workflowId: 'V78' | 'V80' = mode === 'frames' ? 'V80' : 'V78';
+    const jobId = `${workflowId.toLowerCase()}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     setSubmittingShotIds((prev) => (prev.includes(targetShotId) ? prev : [...prev, targetShotId]));
     setShootErrorByShotId((prev) => {
       if (!(targetShotId in prev)) return prev;
@@ -499,7 +442,6 @@ export function ShootView(): React.JSX.Element {
         shotId: targetShotId,
         workstationId: selectedWorkstationId || undefined,
         engine,
-        ...(engine === 'comfyui' && mode === 'ingredients' ? { workflowVariant: v78Variant } : {}),
         ...(engine === 'tela' ? { telaQuality } : {}),
       });
       const st = useAppStore.getState();
@@ -732,8 +674,8 @@ export function ShootView(): React.JSX.Element {
   const activeWorkflowLabel =
     mode === 'ingredients'
       ? isZh
-        ? `${engineLabelMap[engine]} · ${engine === 'comfyui' ? `${v78Variant} ` : ''}参考图模式`
-        : `${engineLabelMap[engine]} · ${engine === 'comfyui' ? `${v78Variant} ` : ''}Reference`
+        ? `${engineLabelMap[engine]} · 参考图模式`
+        : `${engineLabelMap[engine]} · Reference`
       : isZh
         ? `${engineLabelMap[engine]} · 首尾帧模式`
         : `${engineLabelMap[engine]} · Frames`;
@@ -1056,12 +998,7 @@ export function ShootView(): React.JSX.Element {
                       {activeTake.version}
                     </span>
                     <span className="hidden text-[10px] text-slate-400 sm:inline">
-                      {activeTake.engine.startsWith('tela')
-                        ? 'Tela'
-                        : (() => {
-                            const meta = parseTakeRunMeta(activeTake);
-                            return meta.workflowId ? `ComfyUI · ${meta.workflowId}` : 'ComfyUI';
-                          })()}
+                      {activeTake.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
                     </span>
                     <span className="text-slate-200">{formatSec(videoTimeSec)}</span>
                     <span className="text-slate-500">
@@ -1259,12 +1196,6 @@ export function ShootView(): React.JSX.Element {
                 {takes.map((t) => {
                   const selected = activeTake?.id === t.id;
                   const approved = activeShot?.approvedTakeId === t.id;
-                  const takeRunMeta = parseTakeRunMeta(t);
-                  const takeEngineTag = t.engine.startsWith('tela')
-                    ? 'Tela'
-                    : takeRunMeta.workflowId
-                      ? `${takeRunMeta.workflowId}${takeRunMeta.elapsedSec ? ` · ${takeRunMeta.elapsedSec}s` : ''}`
-                      : 'ComfyUI';
                   const takeThumbUrl = activeProject?.projectId
                     ? toThumbUrl(
                         `airmedia://project/${encodeURIComponent(activeProject.projectId)}/${encodeRelPath(t.fileRelPath)}`,
@@ -1295,7 +1226,7 @@ export function ShootView(): React.JSX.Element {
                             {t.version}
                           </span>
                           <span className="mono absolute top-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white backdrop-blur">
-                            {takeEngineTag}
+                            {t.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
                           </span>
                         </div>
                       )}
@@ -1305,7 +1236,7 @@ export function ShootView(): React.JSX.Element {
                             {t.version}
                           </span>
                           <span className="mono text-[10px] text-slate-400">
-                            {takeEngineTag}
+                            {t.engine.startsWith('tela') ? 'Tela' : 'ComfyUI'}
                           </span>
                         </div>
                       )}
@@ -1615,60 +1546,6 @@ export function ShootView(): React.JSX.Element {
                 );
               })}
             </div>
-
-            {/* Temporary ComfyUI V78 Acceleration Variant Switcher (A/B Verification) */}
-            {engine === 'comfyui' && mode === 'ingredients' && (
-              <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-2.5">
-                <div className="flex items-center justify-between gap-2 text-[10px] font-medium">
-                  <span className="flex items-center gap-1 text-amber-200">
-                    <FlaskConical className="h-3 w-3 text-amber-400" />
-                    <span>{isZh ? 'V78 加速验证入口（临时）' : 'V78 Speed Test (Temp)'}</span>
-                  </span>
-                  <span className="mono rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] text-amber-300">
-                    {v78Variant}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {V78_VARIANT_OPTIONS.map((opt) => {
-                    const active = v78Variant === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        disabled={!activeShot || shooting}
-                        onClick={() => setV78Variant(opt.id)}
-                        className={`flex flex-col items-center rounded-lg border px-1.5 py-1.5 text-center transition disabled:opacity-50 ${
-                          active
-                            ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
-                            : 'border-white/10 bg-[#0d1017] text-slate-400 hover:border-white/20 hover:text-slate-200'
-                        }`}
-                      >
-                        <span className="mono text-[11px] font-semibold leading-tight">
-                          {opt.label}
-                        </span>
-                        <span className="mt-0.5 text-[9px] opacity-80">
-                          {isZh ? opt.tagZh : opt.tagEn}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[10px] leading-relaxed text-slate-300">
-                  {isZh
-                    ? V78_VARIANT_OPTIONS.find((o) => o.id === v78Variant)?.descZh
-                    : V78_VARIANT_OPTIONS.find((o) => o.id === v78Variant)?.descEn}
-                </p>
-                {v78Variant !== 'V78' && (
-                  <p className="text-[9px] leading-relaxed text-amber-300/80">
-                    {isZh
-                      ? v78Variant === 'V78-1'
-                        ? '首次验证前请在「设置 → 算力工作站」同步自定义节点（ComfyUI-H3-Hourglass）与工作流。'
-                        : '首次验证前请在「设置 → 算力工作站」同步 Hourglass 节点、工作流并下载 Pika Flex 8step HD LoRA。'
-                      : 'Sync custom nodes & workflows (and Pika Flex LoRA for V78-2) in Settings → Workstations before first run.'}
-                  </p>
-                )}
-              </div>
-            )}
 
             {/* Tela 2-Tier Quality Preset (Fast vs 1080p Best Quality) */}
             {engine === 'tela' && (

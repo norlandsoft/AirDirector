@@ -116,6 +116,11 @@
       "node": "282",
       "input": "height",
       "role": "cropHeight"
+    },
+    {
+      "node": "350",
+      "input": "face_percent",
+      "role": "facePercent"
     }
   ],
   "chunkFeedForward": {

@@ -481,19 +481,11 @@ export interface TakeRecord {
   createdAt: string;
 }
 
-export const V78VariantSchema = z.enum(['V78', 'V78-1', 'V78-2']);
-export type V78Variant = z.infer<typeof V78VariantSchema>;
-
-export const ComfyVideoWorkflowIdSchema = z.enum(['V78', 'V78-1', 'V78-2', 'V80']);
-export type ComfyVideoWorkflowId = z.infer<typeof ComfyVideoWorkflowIdSchema>;
-
 export const ShootShotInputSchema = z.object({
   jobId: z.string().trim().min(1).max(128).optional(),
   shotId: z.string().trim().min(1).max(128),
   workstationId: z.string().trim().min(1).max(128).optional(),
   engine: z.enum(['comfyui', 'tela']).optional(),
-  /** Temporary ComfyUI Ref2VA workflow variant selector (`V78` baseline, `V78-1` Hourglass, `V78-2` Hourglass + Pika Flex). */
-  workflowVariant: V78VariantSchema.optional(),
   telaQuality: TelaQualityPresetSchema.optional(),
   remixFromTakeId: z.string().trim().min(1).max(128).optional(),
   seed: z.number().int().min(-1).max(9007199254740991).nullable().optional(),
@@ -515,7 +507,7 @@ export type ShootGenerationStage =
 export interface ShootGenerationProgress {
   jobId: string;
   shotId: string;
-  workflowId: ComfyVideoWorkflowId;
+  workflowId: 'V78' | 'V80';
   stage: ShootGenerationStage;
   percent: number;
   step?: number;
@@ -529,7 +521,7 @@ export interface ShootGenerationProgress {
 export interface ShootShotResult {
   jobId: string;
   shotId: string;
-  workflowId: ComfyVideoWorkflowId;
+  workflowId: 'V78' | 'V80';
   engine: 'comfyui' | 'tela';
   take: TakeRecord;
   seed: number;

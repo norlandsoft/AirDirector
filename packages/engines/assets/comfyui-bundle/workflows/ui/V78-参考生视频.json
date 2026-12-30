@@ -1,5 +1,5 @@
 {
-  "last_link_id": 78,
+  "last_link_id": 79,
   "nodes": [
     {
       "id": 115,
@@ -644,8 +644,8 @@
       },
       "widgets_values": [
         "sol-attn",
-        1.2,
-        0.35,
+        1.3,
+        0.2,
         1,
         "",
         12288,
@@ -713,10 +713,10 @@
         "Node name for S&R": "MiniMaxH3SigmaShift"
       },
       "widgets_values": [
-        6,
+        12,
         3
       ],
-      "title": "Sigma Shift（video 6 / audio 3，8step 768p 匹配档）"
+      "title": "Sigma Shift（video 12 / audio 3，Pika Flex Ref2VA 匹配档）"
     },
     {
       "id": 217,
@@ -824,10 +824,10 @@
         "Node name for S&R": "LoraLoaderModelOnly"
       },
       "widgets_values": [
-        "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+        "pika_h3_flex_turbo_8step_hd_ref2va.safetensors",
         1
       ],
-      "title": "LoRA · Ref2V Turbo 8step 768p（1.0）"
+      "title": "LoRA · Pika H3 Flex Turbo 8step HD Ref2VA（1.0）"
     },
     {
       "id": 235,
@@ -1554,13 +1554,13 @@
         "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
         "scale by multiplier",
         2,
-        32,
+        64,
         true,
         true,
         "cuda",
         "fp16"
       ],
-      "title": "潜空间 2× 放大（2048×1152）"
+      "title": "潜空间放大（2× → 2048×1152 · 64 对齐适配 Hourglass）"
     },
     {
       "id": 259,
@@ -1579,7 +1579,7 @@
       "inputs": [
         {
           "name": "model",
-          "link": 27,
+          "link": 79,
           "label": "model",
           "type": "MODEL",
           "localized_name": "model"
@@ -3023,6 +3023,64 @@
         "match"
       ],
       "title": "条件 · 参考生视频（第二段 文本/视觉条件，不重注视频参考 latent）"
+    },
+    {
+      "id": 350,
+      "type": "MiniMaxH3TokenHourglass",
+      "pos": [
+        3535,
+        50
+      ],
+      "size": [
+        315,
+        430
+      ],
+      "flags": {},
+      "order": 30,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 27,
+          "label": "model",
+          "localized_name": "model"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            79
+          ],
+          "label": "MODEL",
+          "localized_name": "MODEL"
+        }
+      ],
+      "title": "Token Hourglass（Stage 2 · 4/16 视频同款提速档）",
+      "properties": {
+        "cnr_id": "ComfyUI-H3-Hourglass",
+        "Node name for S&R": "MiniMaxH3TokenHourglass"
+      },
+      "widgets_values": [
+        4,
+        16,
+        1.0,
+        0.0,
+        false,
+        0.0,
+        20.0,
+        0,
+        0.0,
+        0,
+        0.0,
+        false,
+        0,
+        0.0,
+        0.0,
+        false
+      ]
     }
   ],
   "extra": {},
@@ -3341,7 +3399,7 @@
       27,
       229,
       0,
-      259,
+      350,
       0,
       "MODEL"
     ],
@@ -3664,11 +3722,19 @@
       263,
       0,
       "LATENT"
+    ],
+    [
+      79,
+      350,
+      0,
+      259,
+      0,
+      "MODEL"
     ]
   ],
   "id": "e67e4aa9-7047-4e15-9318-be90219ba37b",
   "config": {},
   "version": 0.4,
-  "last_node_id": 343,
+  "last_node_id": 350,
   "revision": 0
 }

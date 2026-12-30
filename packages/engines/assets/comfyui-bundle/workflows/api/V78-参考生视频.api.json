@@ -106,8 +106,8 @@
         0
       ],
       "selection": "sol-attn",
-      "selection.tau": 1.2,
-      "start_percent": 0.35,
+      "selection.tau": 1.3,
+      "start_percent": 0.2,
       "end_percent": 1,
       "dense_blocks": "",
       "min_tokens": 12288,
@@ -123,11 +123,11 @@
         "168",
         0
       ],
-      "shift_video": 6,
+      "shift_video": 12,
       "shift_audio": 3
     },
     "_meta": {
-      "title": "Sigma Shift（video 6 / audio 3，8step 768p 匹配档）"
+      "title": "Sigma Shift（video 12 / audio 3，Pika Flex Ref2VA 匹配档）"
     }
   },
   "217": {
@@ -146,11 +146,11 @@
         "207",
         0
       ],
-      "lora_name": "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+      "lora_name": "pika_h3_flex_turbo_8step_hd_ref2va.safetensors",
       "strength_model": 1
     },
     "_meta": {
-      "title": "LoRA · Ref2V Turbo 8step 768p（1.0）"
+      "title": "LoRA · Pika H3 Flex Turbo 8step HD Ref2VA（1.0）"
     }
   },
   "235": {
@@ -285,21 +285,21 @@
         "267",
         0
       ],
-      "align": 32,
+      "align": 64,
       "enable_temporal_chunking": true,
       "force_unload": true,
       "device": "cuda",
       "precision": "fp16"
     },
     "_meta": {
-      "title": "潜空间放大（2× → 2048×1152）"
+      "title": "潜空间放大（2× → 2048×1152 · 64 对齐适配 Hourglass）"
     }
   },
   "259": {
     "class_type": "BasicGuider",
     "inputs": {
       "model": [
-        "229",
+        "350",
         0
       ],
       "conditioning": [
@@ -583,6 +583,34 @@
     },
     "_meta": {
       "title": "条件 · 参考生视频（第二段 文本/视觉条件，不重注视频参考 latent）"
+    }
+  },
+  "350": {
+    "class_type": "MiniMaxH3TokenHourglass",
+    "inputs": {
+      "model": [
+        "229",
+        0
+      ],
+      "first_blocks": 4,
+      "last_blocks": 16,
+      "start_sigma": 1.0,
+      "end_sigma": 0.0,
+      "keep_norm": false,
+      "detail_percent": 0.0,
+      "face_percent": 20.0,
+      "native_every": 0,
+      "size_bias": 0.0,
+      "light_blocks": 0,
+      "adaptive_percent": 0.0,
+      "hierarchical": false,
+      "preserve_audio": 0,
+      "temporal_protection": 0.0,
+      "temporal_consistency": 0.0,
+      "live_metrics": false
+    },
+    "_meta": {
+      "title": "Token Hourglass（Stage 2 · 4/16 视频同款提速档）"
     }
   }
 }

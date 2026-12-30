@@ -65,7 +65,6 @@ import {
   type AgentCliProvider,
   type AppVersionInfo,
   type AssetGenerationProgress,
-  type ComfyVideoWorkflowId,
   type SceneBlenderCameraPlate,
   type DisplaySettings,
   type GenerateAssetImg2ImgResult,
@@ -85,7 +84,6 @@ import {
   type ShotFrameRecord,
   type TelaMode,
   type TelaQualityPreset,
-  type V78Variant,
   type Venue3DAssetMetadata,
   type Venue3DEnvironmentStatus,
   type WorkspaceConfigInfo,
@@ -3050,15 +3048,9 @@ function registerIpcHandlers(): void {
 
       const brief = shot.brief ?? {};
       const shootMode = resolveShotShootMode(brief);
+      const workflowId: 'V78' | 'V80' = shootMode === 'frames' ? 'V80' : 'V78';
       const engine: 'comfyui' | 'tela' =
         input.engine ?? (brief.engine === 'tela' ? 'tela' : 'comfyui');
-      const workflowVariant: V78Variant =
-        shootMode === 'ingredients' && engine === 'comfyui' && input.workflowVariant
-          ? input.workflowVariant
-          : 'V78';
-      const workflowId: ComfyVideoWorkflowId =
-        shootMode === 'frames' ? 'V80' : workflowVariant;
-      const isRef2vWorkflow = workflowId !== 'V80';
       const telaQuality: TelaQualityPreset =
         input.telaQuality ?? brief.telaQuality ?? '1080p';
       let prompt = (brief.prompt ?? '').trim();
@@ -3138,7 +3130,7 @@ function registerIpcHandlers(): void {
         sha256: string;
       } | null = null;
 
-      if (isRef2vWorkflow) {
+      if (workflowId === 'V78') {
         const rawAudioRef = (brief.referenceAssets ?? []).find((r) => audioExtRe.test(r.relPath));
         if (rawAudioRef) {
           try {
@@ -3298,9 +3290,7 @@ function registerIpcHandlers(): void {
           ? input.seed
           : crypto.randomInt(1, 2_147_483_647);
 
-      const jobId =
-        input.jobId ??
-        `${workflowId.toLowerCase().replace('-', '_')}-${crypto.randomUUID().slice(0, 10)}`;
+      const jobId = input.jobId ?? `${workflowId.toLowerCase()}-${crypto.randomUUID().slice(0, 10)}`;
       const startedAt = Date.now();
 
       const telaAdapter =
@@ -3376,7 +3366,6 @@ function registerIpcHandlers(): void {
         // Build placeholder workflow once to compute model fingerprint for GPU affinity
         const placeholder = buildShotVideoWorkflow({
           mode: shootMode,
-          workflowVariant,
           prompt,
           durationSec,
           seed,
@@ -3401,13 +3390,7 @@ function registerIpcHandlers(): void {
           shotId: shot.id,
           workstationId: targetWs.id,
           priority: 'interactive',
-          label: `拍摄 ${shotLabel}${
-            engine === 'tela'
-              ? ' (Tela)'
-              : workflowId === 'V78-1' || workflowId === 'V78-2'
-                ? ` (${workflowId})`
-                : ''
-          }`,
+          label: `拍摄 ${shotLabel}${engine === 'tela' ? ' (Tela)' : ''}`,
           percent: 4,
           status: 'queued',
           message: `等待算力节点「${targetWs.name}」空闲…`,
@@ -3759,7 +3742,7 @@ function registerIpcHandlers(): void {
               let uploadedStartFrame: string | null = null;
               let uploadedEndFrame: string | null = null;
 
-              if (isRef2vWorkflow) {
+              if (workflowId === 'V78') {
                 for (let i = 0; i < refFiles.length; i++) {
                   const rf = refFiles[i];
                   emitShootProgress({
@@ -3819,14 +3802,14 @@ function registerIpcHandlers(): void {
                 workflowId,
                 stage: 'submitting',
                 percent: 22,
-                message: isRef2vWorkflow
-                  ? `正在提交参考图生视频任务（${workflowId}）…`
-                  : '正在提交首尾帧生视频任务…',
+                message:
+                  workflowId === 'V78'
+                    ? '正在提交参考图生视频任务…'
+                    : '正在提交首尾帧生视频任务…',
               });
 
               const built = buildShotVideoWorkflow({
                 mode: shootMode,
-                workflowVariant,
                 prompt,
                 durationSec,
                 seed,
@@ -3834,7 +3817,7 @@ function registerIpcHandlers(): void {
                 refSha256Order: refFiles.map((r) => r.sha256),
                 uploadedStartFrame,
                 uploadedEndFrame,
-                filenamePrefix: `ad_${workflowId.toLowerCase().replace('-', '_')}_s${String(shot.shotNo).padStart(3, '0')}_${jobId.slice(-6)}`,
+                filenamePrefix: `ad_${workflowId.toLowerCase()}_s${String(shot.shotNo).padStart(3, '0')}_${jobId.slice(-6)}`,
                 bundleDir,
               });
 

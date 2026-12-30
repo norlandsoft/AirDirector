@@ -8,7 +8,7 @@ latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors|LBH
 # ===== MiniMax-H3 官方 base（fl2va / ref2va 的 pruned 版）=====
 diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors|20.97GB
 diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors|Comfy-Org/MiniMax-H3|diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors|20.97GB
-# V78 主模型配套的 Ref2V Turbo LoRA（定版 8step 768p 强度 0.88；4step 保留登记；V78-2 验证用 Pika Flex 8step HD）
+# V78 主模型配套的 Ref2V Turbo LoRA（V78 定版采用 Pika Flex 8step HD；官方 8step/4step 保留供 Tela 引擎使用）
 loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors|Comfy-Org/MiniMax-H3|loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors|1.96GB
 loras/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors|-|-|1.96GB
 loras/pika_h3_flex_turbo_8step_hd_ref2va.safetensors|Pika-Labs/Pika-H3-Flex-Turbo-LoRA|pika_h3_flex_turbo_8step_hd_ref2va.safetensors|3.64GB

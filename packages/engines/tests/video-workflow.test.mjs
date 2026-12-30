@@ -174,6 +174,68 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
     assert.deepEqual(t2v.workflow['126'].inputs.conditioning, ['300', 0]);
   });
 
+  it('builds V81 FL2VA Hourglass workflow with 1920x1088 (<=10s), 1536x896 (>10s), Pika FL2VA LoRA, and ChunkFF -> Hourglass ordering', () => {
+    const shortV81 = buildShotVideoWorkflow({
+      mode: 'frames',
+      framesWorkflowId: 'V81',
+      prompt: '镜头从图1平滑过渡到图2',
+      durationSec: 8,
+      seed: 42,
+      uploadedStartFrame: 'start.png',
+      uploadedEndFrame: 'end.png',
+    });
+    assert.equal(shortV81.workflowId, 'V81');
+    assert.equal(shortV81.workflow['229'].inputs.lora_name, 'pika_h3_flex_turbo_8step_hd_fl2va.safetensors');
+    assert.equal(shortV81.workflow['207'].inputs.shift_video, 6);
+    assert.equal(shortV81.workflow['207'].inputs.shift_audio, 3);
+    assert.equal(shortV81.workflow['168'].inputs['selection.tau'], 1.3);
+    assert.equal(shortV81.workflow['168'].inputs.start_percent, 0.2);
+    assert.equal(shortV81.workflow['258'].inputs['mode.width'], 1920);
+    assert.equal(shortV81.workflow['258'].inputs['mode.height'], 1088);
+    assert.equal(shortV81.workflow['258'].inputs.align, 64);
+    assert.equal(shortV81.workflow['300b'].inputs.width, 1920);
+    assert.equal(shortV81.workflow['300b'].inputs.height, 1088);
+    assert.equal(shortV81.workflow['350'].class_type, 'MiniMaxH3TokenHourglass');
+    assert.equal(shortV81.workflow['350'].inputs.first_blocks, 4);
+    assert.equal(shortV81.workflow['350'].inputs.last_blocks, 16);
+    assert.equal(shortV81.workflow['350'].inputs.face_percent, 20);
+    assert.equal(shortV81.workflow['901']?.class_type, 'MiniMaxChunkFeedForward');
+    assert.deepEqual(shortV81.workflow['126'].inputs.model, ['901', 0]);
+    assert.deepEqual(shortV81.workflow['350'].inputs.model, ['901', 0]);
+    assert.deepEqual(shortV81.workflow['259'].inputs.model, ['350', 0]);
+
+    const longV81 = buildShotVideoWorkflow({
+      mode: 'frames',
+      framesWorkflowId: 'V81',
+      facePercent: 15,
+      prompt: '15秒首尾帧长镜头',
+      durationSec: 15,
+      seed: 42,
+      uploadedStartFrame: 'start.png',
+      uploadedEndFrame: 'end.png',
+    });
+    assert.equal(longV81.durationSec, 15);
+    assert.equal(longV81.workflow['258'].inputs['mode.width'], 1536);
+    assert.equal(longV81.workflow['258'].inputs['mode.height'], 896);
+    assert.equal(longV81.workflow['300b'].inputs.width, 1536);
+    assert.equal(longV81.workflow['300b'].inputs.height, 896);
+    assert.equal(longV81.workflow['350'].inputs.face_percent, 15);
+
+    const i2vV81 = buildShotVideoWorkflow({
+      mode: 'frames',
+      framesWorkflowId: 'V81',
+      prompt: '仅首帧',
+      durationSec: 6,
+      seed: 1,
+      uploadedStartFrame: 'start.png',
+      uploadedEndFrame: null,
+    });
+    assert.equal(i2vV81.branch, 'frame:i2v');
+    assert.equal(i2vV81.workflow['401'], undefined);
+    assert.deepEqual(i2vV81.workflow['259'].inputs.conditioning, ['402', 0]);
+    assert.deepEqual(i2vV81.workflow['259'].inputs.model, ['350', 0]);
+  });
+
   it('picks non-temp mp4 outputs from VHS_VideoCombine gifs and SaveVideo videos', () => {
     const picked = pickComfyVideoOutputs({
       '253': {

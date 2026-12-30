@@ -41,7 +41,7 @@ interface VideoManifestChunkFFSpec {
 }
 
 interface VideoWorkflowManifest {
-  id: 'V78' | 'V80';
+  id: 'V78' | 'V80' | 'V81';
   workflow: string;
   refs?: VideoManifestRefSpec[];
   params?: VideoManifestParamSpec[];
@@ -128,7 +128,9 @@ function applyChunkFeedForward(
 
 export interface BuildShotVideoWorkflowOptions {
   mode: ShootMode;
-  /** Optional override for Token Hourglass `face_percent` (0..100) on V78. */
+  /** Optional workflow selector for `frames` mode (`V80` baseline vs `V81` Hourglass + Pika FL2VA). Default `'V80'`. */
+  framesWorkflowId?: 'V80' | 'V81';
+  /** Optional override for Token Hourglass `face_percent` (0..100) on V78 / V81. */
   facePercent?: number;
   prompt: string;
   durationSec: number;
@@ -137,16 +139,16 @@ export interface BuildShotVideoWorkflowOptions {
   uploadedRefNames?: string[];
   /** Optional ordered SHA-256 list matching `uploadedRefNames` so `@{{sha|label}}` chips resolve accurately. */
   refSha256Order?: string[];
-  /** Uploaded ComfyUI input filename for V80 start frame (`frames` mode). */
+  /** Uploaded ComfyUI input filename for V80/V81 start frame (`frames` mode). */
   uploadedStartFrame?: string | null;
-  /** Uploaded ComfyUI input filename for V80 end frame (`frames` mode). */
+  /** Uploaded ComfyUI input filename for V80/V81 end frame (`frames` mode). */
   uploadedEndFrame?: string | null;
   filenamePrefix?: string;
   bundleDir?: string;
 }
 
 export interface BuiltShotVideoWorkflow {
-  workflowId: 'V78' | 'V80';
+  workflowId: 'V78' | 'V80' | 'V81';
   workflowName: string;
   workflow: ComfyWorkflowGraph;
   normalizedPrompt: string;
@@ -157,12 +159,13 @@ export interface BuiltShotVideoWorkflow {
 /**
  * Builds an API-format ComfyUI video workflow from the authoritative `comfyui-bundle`:
  * - `ingredients` mode -> `V78` (`V78-参考生视频.api.json`)
- * - `frames` mode -> `V80` (`V80-首尾帧生视频1080p.api.json`)
+ * - `frames` mode -> `V80` (`V80-首尾帧生视频1080p.api.json`) or `V81` (`V81-首尾帧生视频1080pHourglass.api.json`)
  */
 export function buildShotVideoWorkflow(
   options: BuildShotVideoWorkflowOptions
 ): BuiltShotVideoWorkflow {
-  const workflowId: 'V78' | 'V80' = options.mode === 'frames' ? 'V80' : 'V78';
+  const workflowId: 'V78' | 'V80' | 'V81' =
+    options.mode === 'frames' ? (options.framesWorkflowId ?? 'V80') : 'V78';
   const bundleDir = options.bundleDir ?? resolveComfyBundleDir();
   const manifestPath = path.join(bundleDir, 'manifests', `${workflowId}.json`);
   if (!fs.existsSync(manifestPath)) {
@@ -229,7 +232,14 @@ export function buildShotVideoWorkflow(
     ...(workflowId === 'V78' && (options.uploadedRefNames?.length ?? 0) > 6
       ? { refImageSize: 'match' }
       : {}),
-    ...(workflowId === 'V78' && typeof options.facePercent === 'number' && Number.isFinite(options.facePercent)
+    ...(workflowId === 'V81'
+      ? durationSec > 10
+        ? { stage2Width: 1536, stage2Height: 896, guideWidth: 1536, guideHeight: 896 }
+        : { stage2Width: 1920, stage2Height: 1088, guideWidth: 1920, guideHeight: 1088 }
+      : {}),
+    ...((workflowId === 'V78' || workflowId === 'V81') &&
+    typeof options.facePercent === 'number' &&
+    Number.isFinite(options.facePercent)
       ? { facePercent: Math.max(0, Math.min(100, options.facePercent)) }
       : {}),
   };
@@ -292,7 +302,8 @@ export function buildShotVideoWorkflow(
 
   // Override output filename prefix on VHS_VideoCombine / SaveVideo
   const prefix =
-    options.filenamePrefix ?? (workflowId === 'V78' ? 'ad_v78_shot' : 'ad_v80_shot');
+    options.filenamePrefix ??
+    (workflowId === 'V78' ? 'ad_v78_shot' : workflowId === 'V81' ? 'ad_v81_shot' : 'ad_v80_shot');
   for (const node of Object.values(workflow)) {
     if (node.class_type === 'VHS_VideoCombine' || node.class_type === 'SaveVideo') {
       node.inputs.filename_prefix = prefix;

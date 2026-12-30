@@ -1,0 +1,156 @@
+{
+  "id": "V81",
+  "workflow": "V81-首尾帧生视频1080pHourglass",
+  "version": 1,
+  "primary": false,
+  "outputs": {
+    "count": 1,
+    "media": "video"
+  },
+  "extension": "mp4",
+  "domain": "video",
+  "shotVideo": {
+    "promptMode": "frames",
+    "keepNativeSize": true
+  },
+  "refs": [
+    {
+      "node": "149",
+      "role": "firstFrame",
+      "removeWhenUnused": true
+    },
+    {
+      "node": "177",
+      "role": "lastFrame",
+      "removeWhenUnused": true
+    }
+  ],
+  "params": [
+    {
+      "node": "217",
+      "input": "value",
+      "role": "prompt"
+    },
+    {
+      "node": "129",
+      "input": "noise_seed",
+      "role": "seed"
+    },
+    {
+      "node": "236",
+      "input": "value",
+      "role": "durationSec"
+    },
+    {
+      "node": "163",
+      "input": "steps",
+      "role": "steps"
+    },
+    {
+      "node": "115",
+      "input": "megapixels",
+      "role": "megapixels"
+    },
+    {
+      "node": "282",
+      "input": "width",
+      "role": "cropWidth"
+    },
+    {
+      "node": "282",
+      "input": "height",
+      "role": "cropHeight"
+    },
+    {
+      "node": "258",
+      "input": "mode.width",
+      "role": "stage2Width"
+    },
+    {
+      "node": "258",
+      "input": "mode.height",
+      "role": "stage2Height"
+    },
+    {
+      "node": "300b",
+      "input": "width",
+      "role": "guideWidth"
+    },
+    {
+      "node": "300b",
+      "input": "height",
+      "role": "guideHeight"
+    },
+    {
+      "node": "350",
+      "input": "face_percent",
+      "role": "facePercent"
+    }
+  ],
+  "branches": [
+    {
+      "when": "frame:t2v",
+      "remove": [
+        "400",
+        "401",
+        "402",
+        "403",
+        "300b"
+      ],
+      "rewire": {
+        "126.conditioning": [
+          "300",
+          0
+        ],
+        "259.conditioning": [
+          "300",
+          0
+        ]
+      }
+    },
+    {
+      "when": "frame:i2v",
+      "remove": [
+        "401",
+        "403"
+      ],
+      "rewire": {
+        "126.conditioning": [
+          "400",
+          0
+        ],
+        "259.conditioning": [
+          "402",
+          0
+        ]
+      }
+    },
+    {
+      "when": "frame:last",
+      "remove": [
+        "400",
+        "402"
+      ],
+      "rewire": {
+        "403.positive": [
+          "300",
+          0
+        ],
+        "126.conditioning": [
+          "401",
+          0
+        ],
+        "259.conditioning": [
+          "403",
+          0
+        ]
+      }
+    }
+  ],
+  "chunkFeedForward": {
+    "node": "901",
+    "model": "229",
+    "chunks": 2,
+    "seqThreshold": 4096
+  }
+}

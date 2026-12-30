@@ -15,9 +15,10 @@ loras/pika_h3_flex_turbo_8step_hd_ref2va.safetensors|Pika-Labs/Pika-H3-Flex-Turb
 vae_approx/taeh3.safetensors|Kijai/MiniMax-H3-TAE|vae_approx/taeh3.safetensors|0.01GB
 diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors|Comfy-Org/RelayVSR|diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors|5.16GB
 vae/relayvsr_flash_vae_x2_fp32.safetensors|Comfy-Org/RelayVSR|vae/relayvsr_flash_vae_x2_fp32.safetensors|0.12GB
-# V80 首尾帧生视频用官方 fl2va 主模型与 DMAD 蒸馏 LoRA（PDMD 4nfe 供 Tela 极速档使用）
+# V80 首尾帧生视频用官方 fl2va 主模型与 DMAD 蒸馏 LoRA（PDMD 4nfe 供 Tela 极速档；Pika Flex 8step HD FL2VA 供 V81 验证）
 loras/dmad_minimax_h3_8step_full_critic_comfyui.safetensors|ZhengmingYu/DMAD|minimax_h3/dmad_minimax_h3_8step_full_critic_comfyui.safetensors|1.96GB
 loras/minimax_h3_pdmd_4nfe_comfyui_v6.safetensors|Iwannapose/minimax_h3_pdmd_4nfe_comfyui|minimax_h3_pdmd_4nfe_comfyui_v6.safetensors|1.96GB
+loras/pika_h3_flex_turbo_8step_hd_fl2va.safetensors|Pika-Labs/Pika-H3-Flex-Turbo-LoRA|pika_h3_flex_turbo_8step_hd_fl2va.safetensors|3.64GB
 # Qwen3-TTS 0.6B Base（音色克隆：超过 3 秒的参考声音 → 固定句 3 秒成品）
 qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/config.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|config.json|4.5KB
 qwen-tts/Qwen3-TTS-12Hz-0.6B-Base/configuration.json|Qwen/Qwen3-TTS-12Hz-0.6B-Base|configuration.json|0.1KB

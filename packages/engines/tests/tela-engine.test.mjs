@@ -877,6 +877,22 @@ with tempfile.TemporaryDirectory() as td:
     assert cfg.tela_vram_budget == "28gb"
     assert cfg.tela_gpu_limit == 90
     tm = ag.TelaManager(cfg, td)
+    # Verify libtela.so bridge is preferred in default auto mode for Tela v0.6.3+ (ABI v5)
+    fake_root = pathlib.Path(td) / "opt_tela"
+    (fake_root / "bin").mkdir(parents=True)
+    (fake_root / "lib").mkdir(parents=True)
+    fake_bin = fake_root / "bin" / "tela"
+    fake_bin.write_text("#!/bin/sh\\necho 'sfumato tela 0.6.3 (abi v5)'\\n")
+    fake_bin.chmod(0o755)
+    (fake_root / "lib" / "libtela.so").write_bytes(b"ELF")
+    (pathlib.Path(td) / "tela_serve_bridge.py").write_text("# bridge\\n")
+    os.environ.pop("TELA_SERVE_BACKEND", None)
+    use_b, _, _, _ = tm._should_use_libtela_bridge(str(fake_bin))
+    assert use_b is True, "expected libtela bridge enabled in auto mode for Tela 0.6.3"
+    os.environ["TELA_SERVE_BACKEND"] = "native"
+    use_n, _, _, _ = tm._should_use_libtela_bridge(str(fake_bin))
+    assert use_n is False, "expected native mode override to disable bridge"
+    os.environ.pop("TELA_SERVE_BACKEND", None)
     try:
         tm.stat_ref_cache("../etc/passwd")
         raise AssertionError("expected HttpError for invalid sha256")

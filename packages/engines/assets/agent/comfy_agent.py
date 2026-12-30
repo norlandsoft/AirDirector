@@ -56,7 +56,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/1.7.3"
+AGENT_VERSION = "airdirector-agent/1.7.4"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
@@ -1474,13 +1474,12 @@ class TelaManager:
             return False, lib_path, tok_path, bridge_script
         if mode == "bridge":
             return bridge_ready, lib_path, tok_path, bridge_script
-        # Upstream `tela serve` v0.6.0/v0.6.1 has a shared->exclusive ledger gate upgrade bug
-        # on ref-image requests (PR #576). Use official libtela.so bridge for affected versions;
-        # automatically return to native `tela serve` once v0.6.2+ ships the fix.
-        semver = self._extract_semver(self._detect_version(binary))
-        if semver in ("0.6.0", "0.6.1") and bridge_ready:
-            return True, lib_path, tok_path, bridge_script
-        return False, lib_path, tok_path, bridge_script
+        # AirDirector's Tela HTTP contract relies on `tela_serve_bridge.py` over official
+        # libtela.so (ABI v5) for features not provided by upstream `tela serve` (including v0.6.3+):
+        # `output-size` exact 1080p/4K crop & Lanczos normalization, async `POST /v1/images`
+        # (MiniMax-H3-Image), zero-copy RGB24 -> ffmpeg stdin muxing, and live preview telemetry.
+        # Prefer the libtela.so bridge whenever both files are present (override via TELA_SERVE_BACKEND=native).
+        return bridge_ready, lib_path, tok_path, bridge_script
 
     def build_launch(self, binary: str) -> dict:
         env = os.environ.copy()

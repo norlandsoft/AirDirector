@@ -3,6 +3,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import {
   Box,
   Camera,
@@ -34,6 +38,152 @@ type LightingPreset = 'studio' | 'dark' | 'warm' | 'clay';
 type PlayMode = 'off' | 'tour' | 'orbit';
 
 const LENS_OPTIONS = [18, 24, 28, 35, 50, 85] as const;
+
+/**
+ * View-space Screen-Space Ambient Occlusion (SSAO) shader pass.
+ * Reconstructs view-space positions & normals from the depth buffer and adds soft,
+ * Cycles-like architectural contact shading in room corners, under cushions, and beneath furniture.
+ */
+const ArchitecturalSsaoShader = {
+  uniforms: {
+    tColor: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.DepthTexture | null },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+    uInvProjection: { value: new THREE.Matrix4() },
+    uProjection: { value: new THREE.Matrix4() },
+    uRadius: { value: 0.62 },
+    uBias: { value: 0.025 },
+    uIntensity: { value: 0.52 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tColor;
+    uniform sampler2D tDepth;
+    uniform vec2 uResolution;
+    uniform mat4 uInvProjection;
+    uniform mat4 uProjection;
+    uniform float uRadius;
+    uniform float uBias;
+    uniform float uIntensity;
+    varying vec2 vUv;
+
+    vec3 getViewPos(vec2 uv, float depth) {
+      vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+      vec4 view = uInvProjection * clip;
+      return view.xyz / view.w;
+    }
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    void main() {
+      vec4 baseColor = texture2D(tColor, vUv);
+      float depth = texture2D(tDepth, vUv).x;
+      if (depth >= 0.9999 || uIntensity <= 0.001) {
+        gl_FragColor = baseColor;
+        return;
+      }
+
+      vec3 pos = getViewPos(vUv, depth);
+      vec3 dpdx = dFdx(pos);
+      vec3 dpdy = dFdy(pos);
+      vec3 normal = normalize(cross(dpdx, dpdy));
+
+      float randAngle = hash12(gl_FragCoord.xy) * 6.2831853;
+      vec3 tangent = normalize(vec3(cos(randAngle), sin(randAngle), 0.0) - normal * dot(vec3(cos(randAngle), sin(randAngle), 0.0), normal));
+      vec3 bitangent = cross(normal, tangent);
+
+      float occ = 0.0;
+      const int SAMPLES = 16;
+      for (int i = 0; i < SAMPLES; i++) {
+        float fi = float(i) + 0.5;
+        float r = sqrt(fi / float(SAMPLES));
+        float theta = fi * 2.3999632 + randAngle;
+        float zDir = 0.18 + 0.82 * fract(fi * 0.6180339);
+        vec3 hemiDir = normalize(vec3(cos(theta) * r, sin(theta) * r, zDir));
+        float scale = mix(0.15, 1.0, (fi / float(SAMPLES)) * (fi / float(SAMPLES)));
+        vec3 samplePos = pos + (tangent * hemiDir.x + bitangent * hemiDir.y + normal * hemiDir.z) * (uRadius * scale);
+
+        vec4 offset = uProjection * vec4(samplePos, 1.0);
+        vec2 sampleUv = (offset.xy / offset.w) * 0.5 + 0.5;
+        if (sampleUv.x < 0.0 || sampleUv.x > 1.0 || sampleUv.y < 0.0 || sampleUv.y > 1.0) continue;
+
+        float sampleDepth = texture2D(tDepth, sampleUv).x;
+        if (sampleDepth >= 0.9999) continue;
+        vec3 actualPos = getViewPos(sampleUv, sampleDepth);
+        float dz = actualPos.z - samplePos.z;
+        float rangeCheck = smoothstep(0.0, 1.0, uRadius / max(0.001, abs(pos.z - actualPos.z)));
+        if (dz > uBias) {
+          occ += rangeCheck;
+        }
+      }
+
+      float ao = 1.0 - (occ / float(SAMPLES));
+      ao = pow(clamp(ao, 0.0, 1.0), 1.35);
+      // Warm architectural ambient occlusion tint (avoids muddy grey shadows)
+      vec3 aoTint = mix(vec3(0.84, 0.81, 0.78), vec3(1.0), ao);
+      vec3 finalRgb = mix(baseColor.rgb, baseColor.rgb * aoTint * mix(0.55, 1.0, ao), uIntensity);
+      gl_FragColor = vec4(finalRgb, baseColor.a);
+    }
+  `,
+};
+
+/**
+ * Subtle bilateral-guided denoise pass that smooths SSAO dither while keeping sharp architectural edges crisp.
+ */
+const SoftBilateralDenoiseShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.DepthTexture | null },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
+    uniform vec2 uResolution;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 centerCol = texture2D(tDiffuse, vUv);
+      float centerDepth = texture2D(tDepth, vUv).x;
+      if (centerDepth >= 0.9999) {
+        gl_FragColor = centerCol;
+        return;
+      }
+      vec2 texel = 1.0 / max(uResolution, vec2(1.0));
+      vec3 sum = centerCol.rgb * 2.0;
+      float wSum = 2.0;
+      for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+          if (x == 0 && y == 0) continue;
+          vec2 offUv = vUv + vec2(float(x), float(y)) * texel * 1.15;
+          float d = texture2D(tDepth, offUv).x;
+          float depthDiff = abs(d - centerDepth);
+          float w = exp(-depthDiff * 2400.0) * 0.45;
+          sum += texture2D(tDiffuse, offUv).rgb * w;
+          wSum += w;
+        }
+      }
+      gl_FragColor = vec4(sum / wSum, centerCol.a);
+    }
+  `,
+};
 
 function lensMmToVerticalFov(lensMm: number): number {
   const clamped = Math.max(10, Math.min(250, lensMm || 35));
@@ -123,6 +273,11 @@ export function Venue3DViewer({
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const renderPipelineRef = useRef<{
+    renderFrame: () => void;
+    resize: (w: number, h: number) => void;
+    setAoIntensity: (v: number) => void;
+  } | null>(null);
   const modelRootRef = useRef<THREE.Object3D | null>(null);
   const gizmoGroupRef = useRef<THREE.Group | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
@@ -130,6 +285,7 @@ export function Venue3DViewer({
     hemi: THREE.HemisphereLight;
     key: THREE.DirectionalLight;
     fill: THREE.DirectionalLight;
+    rim: THREE.DirectionalLight;
     ambient: THREE.AmbientLight;
   } | null>(null);
   const originalMaterialsRef = useRef<Map<THREE.Mesh, THREE.Material | THREE.Material[]>>(new Map());
@@ -162,7 +318,7 @@ export function Venue3DViewer({
   const [lighting, setLighting] = useState<LightingPreset>('studio');
   const [playMode, setPlayMode] = useState<PlayMode>('off');
   const [showGizmos, setShowGizmos] = useState(false);
-  const [showGrid, setShowGrid] = useState(true);
+  const [showGrid, setShowGrid] = useState(false);
   const [showViewfinder, setShowViewfinder] = useState(true);
 
   const [newCamName, setNewCamName] = useState('');
@@ -198,64 +354,85 @@ export function Venue3DViewer({
     const model = modelRootRef.current;
     if (!scene || !lights) return;
 
+    const { radius } = modelBoundsRef.current;
     if (mode === 'studio') {
-      scene.background = new THREE.Color(0xdcd7cf);
-      scene.environmentIntensity = 0.52;
-      if (renderer) renderer.toneMappingExposure = 0.92;
-      lights.ambient.intensity = 0.16;
-      lights.hemi.color.setHex(0xfffdf8);
-      lights.hemi.groundColor.setHex(0xb8aea0);
-      lights.hemi.intensity = 0.62;
-      lights.key.color.setHex(0xfff4e4);
-      lights.key.intensity = 1.38;
-      lights.fill.color.setHex(0xc8dcf5);
-      lights.fill.intensity = 0.36;
-    } else if (mode === 'dark') {
-      scene.background = new THREE.Color(0x11151e);
-      scene.environmentIntensity = 0.42;
+      const bg = 0xe8e5e0;
+      scene.background = new THREE.Color(bg);
+      scene.fog = new THREE.Fog(bg, Math.max(radius * 2.8, 28), Math.max(radius * 7.8, 85));
+      scene.environmentIntensity = 0.62;
       if (renderer) renderer.toneMappingExposure = 0.96;
-      lights.ambient.intensity = 0.12;
+      renderPipelineRef.current?.setAoIntensity(0.56);
+      lights.ambient.intensity = 0.14;
+      lights.hemi.color.setHex(0xfffefb);
+      lights.hemi.groundColor.setHex(0xcbc2b5);
+      lights.hemi.intensity = 0.68;
+      lights.key.color.setHex(0xfff6ea);
+      lights.key.intensity = 1.42;
+      lights.fill.color.setHex(0xd6e4f7);
+      lights.fill.intensity = 0.42;
+      lights.rim.color.setHex(0xfff4e6);
+      lights.rim.intensity = 0.28;
+    } else if (mode === 'dark') {
+      const bg = 0x11151e;
+      scene.background = new THREE.Color(bg);
+      scene.fog = new THREE.Fog(bg, Math.max(radius * 3.0, 30), Math.max(radius * 8.5, 95));
+      scene.environmentIntensity = 0.45;
+      if (renderer) renderer.toneMappingExposure = 0.98;
+      renderPipelineRef.current?.setAoIntensity(0.46);
+      lights.ambient.intensity = 0.10;
       lights.hemi.color.setHex(0xd4e0f2);
       lights.hemi.groundColor.setHex(0x283040);
       lights.hemi.intensity = 0.48;
       lights.key.color.setHex(0xfff1dc);
       lights.key.intensity = 1.48;
       lights.fill.color.setHex(0x7aa2f7);
-      lights.fill.intensity = 0.42;
+      lights.fill.intensity = 0.44;
+      lights.rim.color.setHex(0x9ec5ff);
+      lights.rim.intensity = 0.34;
     } else if (mode === 'warm') {
-      scene.background = new THREE.Color(0x1d1713);
-      scene.environmentIntensity = 0.38;
-      if (renderer) renderer.toneMappingExposure = 0.96;
-      lights.ambient.intensity = 0.10;
+      const bg = 0x1e1814;
+      scene.background = new THREE.Color(bg);
+      scene.fog = new THREE.Fog(bg, Math.max(radius * 3.0, 30), Math.max(radius * 8.5, 95));
+      scene.environmentIntensity = 0.42;
+      if (renderer) renderer.toneMappingExposure = 0.98;
+      renderPipelineRef.current?.setAoIntensity(0.50);
+      lights.ambient.intensity = 0.08;
       lights.hemi.color.setHex(0xffd7a8);
       lights.hemi.groundColor.setHex(0x3a2a20);
-      lights.hemi.intensity = 0.44;
+      lights.hemi.intensity = 0.46;
       lights.key.color.setHex(0xffc380);
       lights.key.intensity = 1.65;
       lights.fill.color.setHex(0x637db0);
-      lights.fill.intensity = 0.32;
+      lights.fill.intensity = 0.34;
+      lights.rim.color.setHex(0xffd8a8);
+      lights.rim.intensity = 0.36;
     } else {
       // clay white-box
-      scene.background = new THREE.Color(0xcfd4dc);
-      scene.environmentIntensity = 0.38;
-      if (renderer) renderer.toneMappingExposure = 0.92;
+      const bg = 0xd8dce2;
+      scene.background = new THREE.Color(bg);
+      scene.fog = new THREE.Fog(bg, Math.max(radius * 2.8, 28), Math.max(radius * 7.8, 85));
+      scene.environmentIntensity = 0.44;
+      if (renderer) renderer.toneMappingExposure = 0.94;
+      renderPipelineRef.current?.setAoIntensity(0.64);
       lights.ambient.intensity = 0.14;
       lights.hemi.color.setHex(0xffffff);
-      lights.hemi.groundColor.setHex(0x88919e);
-      lights.hemi.intensity = 0.56;
+      lights.hemi.groundColor.setHex(0x919aa8);
+      lights.hemi.intensity = 0.60;
       lights.key.color.setHex(0xfffdf9);
-      lights.key.intensity = 1.32;
+      lights.key.intensity = 1.36;
       lights.fill.color.setHex(0xcbd5e1);
-      lights.fill.intensity = 0.34;
+      lights.fill.intensity = 0.38;
+      lights.rim.color.setHex(0xffffff);
+      lights.rim.intensity = 0.24;
     }
 
     if (model) {
       if (!clayMaterialRef.current) {
         clayMaterialRef.current = new THREE.MeshStandardMaterial({
-          color: 0xc5cad3,
+          color: 0xc8cdd6,
           roughness: 0.88,
           metalness: 0.02,
-          envMapIntensity: 0.42,
+          envMapIntensity: 0.46,
         });
       }
       model.traverse((obj) => {
@@ -349,42 +526,113 @@ export function Venue3DViewer({
     const height = Math.max(container.clientHeight, 240);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xdcd7cf);
+    scene.background = new THREE.Color(0xe8e5e0);
+    scene.fog = new THREE.Fog(0xe8e5e0, 28, 85);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
       lensMmToVerticalFov(metadata?.cameras?.[0]?.lensMm ?? 35),
       width / height,
-      0.05,
-      600
+      0.08,
+      280
     );
     camera.position.set(0, 10, 12);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(dpr);
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.92;
+    renderer.toneMappingExposure = 0.96;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // Realistic studio RoomEnvironment IBL for natural architectural reflections & bounce light
+    // Realistic studio RoomEnvironment IBL for natural architectural reflections & soft indirect bounce
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.52;
+    scene.environmentIntensity = 0.62;
     roomEnv.dispose();
     pmremGenerator.dispose();
+
+    // Post-processing pipeline: HDR Scene + DepthTexture -> Architectural SSAO -> Bilateral Denoise -> ACES Filmic Output -> SMAA
+    const initRtW = Math.max(1, Math.floor(width * dpr));
+    const initRtH = Math.max(1, Math.floor(height * dpr));
+    const depthTex = new THREE.DepthTexture(initRtW, initRtH, THREE.UnsignedIntType);
+    const sceneRT = new THREE.WebGLRenderTarget(initRtW, initRtH, {
+      type: THREE.HalfFloatType,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+      depthTexture: depthTex,
+    });
+
+    const composerRT = new THREE.WebGLRenderTarget(initRtW, initRtH, {
+      type: THREE.HalfFloatType,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    const composer = new EffectComposer(renderer, composerRT);
+    composer.setPixelRatio(dpr);
+    composer.setSize(width, height);
+
+    const ssaoPass = new ShaderPass(ArchitecturalSsaoShader, 'tUnused');
+    ssaoPass.uniforms.tColor.value = sceneRT.texture;
+    ssaoPass.uniforms.tDepth.value = depthTex;
+    ssaoPass.uniforms.uResolution.value.set(initRtW, initRtH);
+
+    const blurPass = new ShaderPass(SoftBilateralDenoiseShader);
+    blurPass.uniforms.tDepth.value = depthTex;
+    blurPass.uniforms.uResolution.value.set(initRtW, initRtH);
+
+    const outputPass = new OutputPass();
+    const smaaPass = new SMAAPass();
+
+    composer.addPass(ssaoPass);
+    composer.addPass(blurPass);
+    composer.addPass(outputPass);
+    composer.addPass(smaaPass);
+
+    const renderPipeline = {
+      renderFrame: (): void => {
+        // Pass 1: Render scene into HDR color + depth target
+        renderer.setRenderTarget(sceneRT);
+        renderer.clear();
+        renderer.render(scene, camera);
+        renderer.setRenderTarget(null);
+
+        // Pass 2: Run SSAO + bilateral denoise + ACES Output + SMAA
+        ssaoPass.uniforms.tColor.value = sceneRT.texture;
+        ssaoPass.uniforms.uInvProjection.value.copy(camera.projectionMatrixInverse);
+        ssaoPass.uniforms.uProjection.value.copy(camera.projectionMatrix);
+        composer.render();
+      },
+      resize: (w: number, h: number): void => {
+        const curDpr = renderer.getPixelRatio();
+        const rtW = Math.max(1, Math.floor(w * curDpr));
+        const rtH = Math.max(1, Math.floor(h * curDpr));
+        renderer.setSize(w, h, false);
+        sceneRT.setSize(rtW, rtH);
+        composer.setPixelRatio(curDpr);
+        composer.setSize(w, h);
+        ssaoPass.uniforms.uResolution.value.set(rtW, rtH);
+        blurPass.uniforms.uResolution.value.set(rtW, rtH);
+      },
+      setAoIntensity: (v: number): void => {
+        ssaoPass.uniforms.uIntensity.value = v;
+      },
+    };
+    renderPipelineRef.current = renderPipeline;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -402,33 +650,36 @@ export function Venue3DViewer({
     });
     controlsRef.current = controls;
 
-    // Calibrated architectural key/fill/hemisphere rig
-    const ambient = new THREE.AmbientLight(0xffffff, 0.16);
-    const hemi = new THREE.HemisphereLight(0xfffdf8, 0xb8aea0, 0.62);
-    const key = new THREE.DirectionalLight(0xfff4e4, 1.38);
+    // Calibrated architectural key/fill/rim/hemisphere studio rig
+    const ambient = new THREE.AmbientLight(0xffffff, 0.14);
+    const hemi = new THREE.HemisphereLight(0xfffefb, 0xcbc2b5, 0.68);
+    const key = new THREE.DirectionalLight(0xfff6ea, 1.42);
     key.position.set(14, 22, 12);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.near = 0.5;
-    key.shadow.camera.far = 80;
+    key.shadow.camera.far = 85;
     key.shadow.camera.left = -20;
     key.shadow.camera.right = 20;
     key.shadow.camera.top = 20;
     key.shadow.camera.bottom = -20;
-    key.shadow.bias = -0.0004;
+    key.shadow.bias = -0.00035;
     key.shadow.normalBias = 0.025;
-    key.shadow.radius = 2.5;
+    key.shadow.radius = 4.5;
 
-    const fill = new THREE.DirectionalLight(0xc8dcf5, 0.36);
+    const fill = new THREE.DirectionalLight(0xd6e4f7, 0.42);
     fill.position.set(-14, 12, -12);
 
-    scene.add(ambient, hemi, key, key.target, fill);
-    lightsRef.current = { hemi, key, fill, ambient };
+    const rim = new THREE.DirectionalLight(0xfff4e6, 0.28);
+    rim.position.set(-10, 16, 16);
 
-    // Subtle grounded shadow receiver plane under the architectural maquette
+    scene.add(ambient, hemi, key, key.target, fill, rim);
+    lightsRef.current = { hemi, key, fill, rim, ambient };
+
+    // Seamless warm studio infinity sweep floor catching ultra-soft architectural contact shadows
     const shadowFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(120, 120),
-      new THREE.ShadowMaterial({ opacity: 0.20 })
+      new THREE.PlaneGeometry(180, 180),
+      new THREE.ShadowMaterial({ opacity: 0.17 })
     );
     shadowFloor.rotation.x = -Math.PI / 2;
     shadowFloor.position.y = -0.27;
@@ -439,7 +690,7 @@ export function Venue3DViewer({
     grid.position.y = -0.26;
     const gridMat = grid.material as THREE.Material;
     gridMat.transparent = true;
-    gridMat.opacity = 0.26;
+    gridMat.opacity = 0.22;
     grid.visible = showGrid;
     scene.add(grid);
     gridRef.current = grid;
@@ -480,14 +731,14 @@ export function Venue3DViewer({
                 mesh.receiveShadow = true;
                 const tuneMat = (m: THREE.Material): void => {
                   if (m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshPhysicalMaterial) {
-                    m.envMapIntensity = 0.55;
-                    // Clamp uncalibrated pure-white untextured surfaces so shadows and wall depth stay crisp
+                    m.envMapIntensity = 0.62;
+                    // Pure solid-color architectural aesthetic: clamp pure-white surfaces so SSAO & shadows stay creamy and readable
                     if (!m.map && m.color.r > 0.88 && m.color.g > 0.88 && m.color.b > 0.88) {
-                      m.color.setRGB(0.84, 0.82, 0.79);
+                      m.color.setRGB(0.86, 0.85, 0.83);
                     }
                     if (m.transparent && m.opacity < 0.95) {
                       m.depthWrite = false;
-                      m.roughness = Math.min(m.roughness, 0.12);
+                      m.roughness = Math.min(m.roughness, 0.08);
                     }
                     m.needsUpdate = true;
                   }
@@ -597,7 +848,7 @@ export function Venue3DViewer({
       const h = Math.max(Math.floor(entry.contentRect.height), 100);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderPipeline.resize(w, h);
     });
     ro.observe(container);
 
@@ -652,7 +903,7 @@ export function Venue3DViewer({
       }
 
       controls.update();
-      renderer.render(scene, camera);
+      renderPipeline.renderFrame();
     };
     rafId = requestAnimationFrame(tick);
 
@@ -661,7 +912,12 @@ export function Venue3DViewer({
       cancelAnimationFrame(rafId);
       ro.disconnect();
       controls.dispose();
+      composer.dispose();
+      composerRT.dispose();
+      sceneRT.dispose();
+      depthTex.dispose();
       envRT.dispose();
+      renderPipelineRef.current = null;
       if (clayMaterialRef.current) {
         clayMaterialRef.current.dispose();
         clayMaterialRef.current = null;
@@ -844,16 +1100,20 @@ export function Venue3DViewer({
           camera.lookAt(...camPreset.target);
         }
 
-        // Render clean 1920x1080 16:9 cinema plate
+        // Render clean 1920x1080 16:9 cinema plate with full SSAO + soft studio lighting + SMAA
         renderer.setPixelRatio(1);
-        renderer.setSize(1920, 1080, false);
         camera.aspect = 16 / 9;
         camera.updateProjectionMatrix();
-        renderer.render(scene, camera);
+        if (renderPipelineRef.current) {
+          renderPipelineRef.current.resize(1920, 1080);
+          renderPipelineRef.current.renderFrame();
+        } else {
+          renderer.setSize(1920, 1080, false);
+          renderer.render(scene, camera);
+        }
         return renderer.domElement.toDataURL('image/png');
       } finally {
         renderer.setPixelRatio(prevPixelRatio);
-        renderer.setSize(prevSize.x, prevSize.y, false);
         camera.position.copy(prevPos);
         camera.fov = prevFov;
         camera.aspect = prevAspect;
@@ -863,7 +1123,13 @@ export function Venue3DViewer({
         controls.update();
         if (gizmoGroupRef.current) gizmoGroupRef.current.visible = prevGizmoVis;
         if (gridRef.current) gridRef.current.visible = prevGridVis;
-        renderer.render(scene, camera);
+        if (renderPipelineRef.current) {
+          renderPipelineRef.current.resize(prevSize.x, prevSize.y);
+          renderPipelineRef.current.renderFrame();
+        } else {
+          renderer.setSize(prevSize.x, prevSize.y, false);
+          renderer.render(scene, camera);
+        }
       }
     },
     []

@@ -131,7 +131,7 @@ test(
 );
 
 test(
-  'runBlenderVenueStage supports ad_arch_kit PBR textures, beveled furniture, and spacious film-set export',
+  'runBlenderVenueStage supports ad_arch_kit sculpted solid-color furniture and spacious film-set export',
   { skip: !LOCAL_BLENDER },
   async () => {
     const aiStyleScript = `
@@ -143,24 +143,33 @@ reset_scene("cutaway")
 
 oak = mat_wood_oak()
 plaster = mat_plaster()
-sofa_fab = mat_fabric((0.40, 0.52, 0.62, 1.0))
-curtain_fab = mat_fabric((0.84, 0.81, 0.76, 1.0))
+sofa_fab = mat_fabric((0.52, 0.64, 0.73, 1.0))
+curtain_fab = mat_fabric((0.86, 0.85, 0.82, 1.0))
 
-# Spacious 16m x 12m film-set floor
-add_slab("Floor", (0.0, 0.0, -0.05), (16.0, 12.0, 0.10), oak, bevel=0.01, uv_tile=1.6)
+# Spacious 16m x 12m solid-color sculpted film-set
+add_plank_floor("Floor", (0.0, 0.0, -0.05), (16.0, 12.0, 0.10), oak)
 add_wall_with_baseboard("Wall_Back", (-8.0, 6.0), (8.0, 6.0), height=2.9, wall_mat=plaster, baseboard_mat=oak)
 add_wall_with_baseboard("Wall_Left", (-8.0, -6.0), (-8.0, 6.0), height=2.9, wall_mat=plaster, baseboard_mat=oak)
-add_window_frame("Win_Back", (0.0, 5.95, 1.65), (3.4, 0.20, 1.80), curtain_mat=curtain_fab)
-add_rug("Rug", (-1.5, 1.2, 0.0), 4.6, 3.4)
-add_sofa("MainSofa", (-1.5, 2.4, 0.0), length=2.8, depth=1.02, fabric_mat=sofa_fab)
-add_coffee_table("CoffeeTable", (-1.5, 0.8, 0.0), width=1.5, depth=0.85)
-add_bookshelf("Bookshelf", (-7.6, 2.0, 0.0), w=2.2, h=2.2, rot_z=90.0)
-add_floor_lamp("FloorLamp", (1.2, 2.6, 0.0))
+add_window_frame("Win_Back", (-2.0, 5.95, 1.65), (3.2, 0.20, 1.80), curtain_mat=curtain_fab)
+add_door_frame("Door_Side", (-7.95, -2.5, 0.0), rot_z_deg=90.0, open_angle_deg=35.0)
+add_rug("Rug", (-2.5, 1.5, 0.0), 4.6, 3.4)
+add_sofa("MainSofa", (-2.5, 2.8, 0.0), length=2.8, depth=1.02, fabric_mat=sofa_fab)
+add_armchair("LoungeChair", (-4.8, 1.4, 0.0), rot_z=80.0)
+add_coffee_table("CoffeeTable", (-2.5, 1.2, 0.0), width=1.45, depth=0.82)
+add_tv_console("TVConsole", (-2.5, -0.6, 0.0), width=2.2)
+add_dining_set("Dining", (3.2, 0.5, 0.0), seats=4)
+add_kitchen_run("Kitchen", (4.5, 5.4, 0.0), length=3.6)
+add_bed("MasterBed", (-4.5, -3.6, 0.0))
+add_wardrobe("Wardrobe", (-1.0, -5.2, 0.0), width=2.2)
+add_desk_setup("StudyDesk", (4.8, -3.8, 0.0), width=1.6)
+add_bookshelf("Bookshelf", (-7.6, 2.0, 0.0), w=2.0, h=2.1, rot_z=90.0)
+add_floor_lamp("FloorLamp", (-0.4, 2.9, 0.0))
+add_pendant_lamp("DiningPendant", (3.2, 0.5, 2.15))
 add_plant("Plant", (-6.2, 4.5, 0.0), height=1.7)
-add_wall_art("Art", (-1.5, 5.86, 1.75), w=1.6, h=1.0)
+add_wall_art("Art", (-2.5, 5.86, 1.75), w=1.5, h=0.95)
 
-add_cinema_camera("CAM_01_OVERVIEW", "宽敞鸟瞰 (35mm)", "overview", (0.0, -17.5, 13.5), (0.0, 0.5, 1.0), 35)
-add_cinema_camera("CAM_02_WIDE", "客厅主景 (24mm)", "wide", (4.5, -3.5, 1.58), (-2.0, 2.0, 1.0), 24)
+add_cinema_camera("CAM_01_OVERVIEW", "宽敞鸟瞰 (35mm)", "overview", (0.0, -18.5, 14.5), (0.0, 0.5, 1.0), 35)
+add_cinema_camera("CAM_02_WIDE", "客厅主景 (24mm)", "wide", (2.5, -2.5, 1.58), (-2.5, 2.0, 1.0), 24)
 finalize_venue((16.0, 12.0, 2.9))
 `;
     const validated = extractBlenderPythonScript(aiStyleScript);
@@ -171,8 +180,8 @@ finalize_venue((16.0, 12.0, 2.9))
     });
 
     assert.equal(result.glbBuffer.subarray(0, 4).toString('ascii'), 'glTF');
-    // Packed numpy PBR textures make the GLB substantially richer than flat untextured cubes
-    assert.ok(result.glbBuffer.length > 50_000, `expected textured PBR GLB > 50KB, got ${result.glbBuffer.length}`);
+    // High-detail sculpted subsurf/beveled solid-color meshes produce a rich geometry GLB
+    assert.ok(result.glbBuffer.length > 100_000, `expected sculpted GLB > 100KB, got ${result.glbBuffer.length}`);
     assert.ok(result.previewPngBuffer && result.previewPngBuffer.length > 4096);
     assert.equal(result.cameras.length, 2);
     assert.deepEqual(result.dimensionsMeters, [16, 12, 2.9]);

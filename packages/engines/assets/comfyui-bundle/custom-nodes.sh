@@ -50,28 +50,37 @@ for item in "${REPOS[@]}"; do
   # 已存在的托管包执行 git pull 更新；节点缺失/入口损坏时按未安装重装
   if [ -d "$dir/.git" ]; then
     echo "[update] $name"
-    ( cd "$dir" && timeout 120 git "${GIT_OPTS[@]}" pull --ff-only ) || echo "[warn] 更新失败，保留现有版本：$name"
+    ( cd "$dir" && timeout -k 10 120 git "${GIT_OPTS[@]}" pull --ff-only ) || echo "[warn] 更新失败，保留现有版本：$name"
   elif [ -f "$dir/__init__.py" ]; then
     echo "[skip] $name 无 git 仓库，保留现有版本"
   else
     echo "[clone] $name"
+    # 清理可能残留的卡死 git clone 进程（防止旧进程在 SIGTERM 清理中反复删除目标目录）
+    pkill -9 -f "git .*clone.*$dir" 2>/dev/null || true
     ok=0
-    # 依次尝试：直连（学术加速生效时可用）→ gh-proxy 镜像；均带超时，避免卡死
+    # 依次尝试：直连（学术加速生效时可用）→ gh-proxy 镜像；使用 -k 10 确保超时后强制 SIGKILL
     for candidate in "$url" "https://gh-proxy.com/$url" "https://gh-proxy.com/$url"; do
       rm -rf "$dir"
-      if timeout 150 git "${GIT_OPTS[@]}" clone --depth 1 "$candidate" "$dir"; then ok=1; break; fi
+      if timeout -k 10 150 git "${GIT_OPTS[@]}" clone --depth 1 "$candidate" "$dir"; then ok=1; break; fi
+      pkill -9 -f "git .*clone.*$dir" 2>/dev/null || true
       echo "[retry] clone 失败：$candidate"
       sleep 3
     done
     if [ "$ok" != "1" ]; then
-      # 最后回退：codeload tarball（gh-proxy），解决 git 协议被干扰/半截仓库问题
+      # 最后回退：codeload tarball（直连 + gh-proxy），解决 git 协议被干扰/半截仓库问题
       echo "[fallback] tarball $name"
       rm -rf "$dir" /tmp/af_node.tar.gz
-      if curl -sL --retry 3 --retry-all-errors -C - -o /tmp/af_node.tar.gz "https://gh-proxy.com/$url/archive/refs/heads/main.tar.gz" \
-         && tar -tzf /tmp/af_node.tar.gz >/dev/null 2>&1; then
-        mkdir -p "$dir"
-        tar -xzf /tmp/af_node.tar.gz -C "$dir" --strip-components=1 && ok=1
-      fi
+      for tar_url in "$url/archive/refs/heads/main.tar.gz" "https://gh-proxy.com/$url/archive/refs/heads/main.tar.gz" "$url/archive/refs/heads/master.tar.gz"; do
+        rm -f /tmp/af_node.tar.gz
+        if curl -fsSL --max-time 180 --retry 2 -o /tmp/af_node.tar.gz "$tar_url" \
+           && tar -tzf /tmp/af_node.tar.gz >/dev/null 2>&1; then
+          mkdir -p "$dir"
+          if tar -xzf /tmp/af_node.tar.gz -C "$dir" --strip-components=1; then
+            ok=1
+            break
+          fi
+        fi
+      done
       rm -f /tmp/af_node.tar.gz
     fi
     [ "$ok" = "1" ] || { echo "[warn] clone 失败：$name"; rm -rf "$dir"; continue; }

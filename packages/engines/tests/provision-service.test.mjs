@@ -252,4 +252,83 @@ describe('ProvisionService 4-dimensional inspection & idempotent sync', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('falls back to local tarball download + Agent /api/files/upload when a custom node is missing after custom-nodes.sh', async () => {
+    const bundleDir = resolveComfyBundleDir();
+    const missingPack = CUSTOM_NODES.find((p) => p.name === 'ComfyUI-H3-Hourglass');
+    assert.ok(missingPack, 'expected ComfyUI-H3-Hourglass in CUSTOM_NODES');
+
+    let uploadedPath = '';
+    let uploadedSha = '';
+    let deployedViaFallback = false;
+    const fakeGzip = Buffer.concat([Buffer.from([0x1f, 0x8b, 0x08, 0x00]), Buffer.alloc(64, 0x41)]);
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes('github.com/alisson-anjos/ComfyUI-H3-Hourglass/archive/refs/heads/main.tar.gz')) {
+        return new Response(new Uint8Array(fakeGzip), { status: 200 });
+      }
+      if (s.includes('/api/files/upload')) {
+        const u = new URL(s);
+        uploadedPath = u.searchParams.get('path') ?? '';
+        const h = new Headers(init?.headers);
+        uploadedSha = h.get('x-file-sha256') ?? '';
+        return new Response(JSON.stringify({ path: uploadedPath, bytes: fakeGzip.length }), { status: 201 });
+      }
+      if (s.endsWith('/api/exec')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        if (String(body.command ?? '').includes('tar -xzf') && String(body.command ?? '').includes('ComfyUI-H3-Hourglass')) {
+          deployedViaFallback = true;
+        }
+        return new Response('[ok]\n__AF_EXEC_DONE__{"code":0,"durationMs":120}\n', { status: 200 });
+      }
+      if (s.endsWith('/api/service/restart')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (s.endsWith('/api/nodes')) {
+        const items = CUSTOM_NODES.filter((p) => deployedViaFallback || p.name !== missingPack.name).map((p) => ({
+          name: p.name,
+        }));
+        return new Response(JSON.stringify({ items }), { status: 200 });
+      }
+      if (s.endsWith('/object_info')) {
+        const all = {};
+        for (const p of CUSTOM_NODES) for (const n of p.nodes) all[n] = {};
+        for (const c of CORE_NODE_TYPES) all[c] = {};
+        return new Response(JSON.stringify(all), { status: 200 });
+      }
+      if (s.endsWith('/api/workflows')) {
+        return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      }
+      if (s.endsWith('/api/models')) {
+        return new Response(JSON.stringify({ realDir: '/root/autodl-fs/models', storage: { autodlFsAvailable: true } }), { status: 200 });
+      }
+      if (s.includes('/api/files/stat')) {
+        return new Response(JSON.stringify({ exists: true, type: 'file', size: 1024 }), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    try {
+      const agentClient = new AgentClient({ agentUrl: 'https://agent.local:6008' });
+      const comfyClient = new ComfyClient({ comfyUrl: 'https://comfy.local:6006' });
+      const res = await syncWorkstationResources({
+        workstationId: 'ws-1',
+        agentClient,
+        comfyClient,
+        scopes: ['nodes'],
+        restartOnNodes: true,
+        bundleDir,
+      });
+
+      assert.equal(res.ok, true);
+      assert.equal(uploadedPath, 'custom_nodes/.ComfyUI-H3-Hourglass.tar.gz');
+      assert.equal(uploadedSha.length, 64);
+      assert.equal(deployedViaFallback, true);
+      assert.equal(res.inspection?.summary.customNodes.present, CUSTOM_NODES.length);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

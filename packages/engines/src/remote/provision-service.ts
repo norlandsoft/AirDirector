@@ -268,6 +268,101 @@ export function buildInstallTelaCommand(agentDir: string): string {
   ].join('\n');
 }
 
+/**
+ * Downloads a GitHub repository archive tarball locally (trying `main`, then `master`)
+ * so the desktop host can push missing custom nodes to remote servers via Agent when
+ * remote GitHub cloning fails or stalls.
+ */
+export async function downloadGitHubRepoTarball(
+  repoUrl: string,
+  timeoutMs = 120_000
+): Promise<Buffer> {
+  const cleanRepo = repoUrl.trim().replace(/\/+$/, '').replace(/\.git$/i, '');
+  const candidates = [
+    `${cleanRepo}/archive/refs/heads/main.tar.gz`,
+    `${cleanRepo}/archive/refs/heads/master.tar.gz`,
+  ];
+  let lastErr = 'unknown error';
+  for (const url of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        lastErr = `HTTP ${res.status} (${url})`;
+        continue;
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      // Validate gzip magic bytes (0x1f 0x8b)
+      if (buf.length < 32 || buf[0] !== 0x1f || buf[1] !== 0x8b) {
+        lastErr = `invalid gzip payload (${buf.length} bytes from ${url})`;
+        continue;
+      }
+      return buf;
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error(`本机下载自定义节点归档失败 (${cleanRepo}): ${lastErr}`);
+}
+
+/**
+ * Uploads a locally downloaded tarball via Agent `/api/files/upload` and extracts it into
+ * `custom_nodes/<pack.name>`, killing any stale git clone process targeting the same directory.
+ */
+export async function deployCustomNodeViaAgent(
+  pack: CustomNodePackSpec,
+  agentClient: AgentClient,
+  options?: {
+    tarballBuffer?: Buffer;
+    onLine?: (line: string) => void;
+  }
+): Promise<void> {
+  if (!/^[A-Za-z0-9._-]+$/.test(pack.name)) {
+    throw new Error(`Invalid custom node pack name: ${pack.name}`);
+  }
+  options?.onLine?.(`[local-fallback] 本机下载 ${pack.name} (${pack.repo})...`);
+  const tarball = options?.tarballBuffer ?? (await downloadGitHubRepoTarball(pack.repo));
+  const sha256 = crypto.createHash('sha256').update(tarball).digest('hex');
+  const remoteTarRel = `custom_nodes/.${pack.name}.tar.gz`;
+
+  options?.onLine?.(
+    `[local-fallback] 通过 Agent 上传 ${pack.name} (${(tarball.byteLength / 1024 / 1024).toFixed(2)} MB)...`
+  );
+  await agentClient.uploadFile(remoteTarRel, tarball, { overwrite: true, sha256 });
+
+  const targetDir = `custom_nodes/${pack.name}`;
+  const extractCmd = [
+    'set -euo pipefail',
+    `DIR="$(pwd)/${targetDir}"`,
+    `TAR="$(pwd)/${remoteTarRel}"`,
+    `pkill -9 -f "git .*clone.*$DIR" 2>/dev/null || true`,
+    'rm -rf "$DIR"',
+    'mkdir -p "$DIR"',
+    'tar -xzf "$TAR" -C "$DIR" --strip-components=1',
+    'rm -f "$TAR"',
+    'PY="python3"',
+    'if [ -f /root/miniconda3/etc/profile.d/conda.sh ]; then . /root/miniconda3/etc/profile.d/conda.sh; conda activate comfyui >/dev/null 2>&1 || conda activate base >/dev/null 2>&1 || true; fi',
+    'command -v python3 >/dev/null 2>&1 && PY=python3',
+    'if [ -f "$DIR/requirements.txt" ]; then "$PY" -m pip install -q -i https://pypi.tuna.tsinghua.edu.cn/simple -r "$DIR/requirements.txt" 2>/dev/null || "$PY" -m pip install -q -r "$DIR/requirements.txt" || true; fi',
+    `echo "[local-fallback] deployed: ${pack.name}"`,
+  ].join('\n');
+
+  const execRes = await agentClient.execStream(extractCmd, {
+    timeoutSec: 300,
+    onLine: options?.onLine,
+  });
+  if (execRes.code !== 0) {
+    throw new Error(`通过 Agent 解压部署 ${pack.name} 失败（退出码 ${execRes.code}）`);
+  }
+}
+
 function encodeUrlPath(filePath: string): string {
   return filePath
     .split('/')
@@ -645,6 +740,34 @@ export async function syncWorkstationResources(
       if (execRes.code !== 0) {
         throw new Error(`custom-nodes.sh 执行失败（退出码 ${execRes.code}）`);
       }
+
+      // Verify all required custom node packs exist after remote script; for any still-missing
+      // pack (e.g. remote GitHub block or stalled clone), fall back to local download + Agent upload.
+      const postNodesRes = await options.agentClient.listNodes().catch(() => null);
+      if (postNodesRes) {
+        const installedSet = new Set(postNodesRes.items.map((item) => item.name));
+        const missingPacks = CUSTOM_NODES.filter((pack) => !installedSet.has(pack.name));
+        for (const pack of missingPacks) {
+          pushLog(
+            'nodes',
+            `远端未检出 ${pack.name}，自动切换为本机下载并通过 Agent 部署...`,
+            { scope: 'nodes' }
+          );
+          await deployCustomNodeViaAgent(pack, options.agentClient, {
+            onLine: (line) => {
+              logLines.push(line);
+              options.onProgress?.({
+                workstationId: options.workstationId,
+                stage: 'nodes',
+                scope: 'nodes',
+                message: line.slice(0, 120),
+                logLine: line,
+              });
+            },
+          });
+        }
+      }
+
       nodesUpdated = true;
       pushLog('nodes', `自定义节点安装/更新完成（耗时 ${Math.round(execRes.durationMs / 1000)}s）`, {
         scope: 'nodes',

@@ -879,6 +879,44 @@ export class AgentClient {
   }
 
   /**
+   * Uploads raw bytes to a ComfyUI-relative path via `POST /api/files/upload`
+   * with optional SHA-256 verification (`X-File-Sha256`).
+   */
+  async uploadFile(
+    relPath: string,
+    data: Buffer,
+    options?: { overwrite?: boolean; sha256?: string; timeoutMs?: number }
+  ): Promise<{ path: string; bytes: number }> {
+    const overwrite = options?.overwrite ? '1' : '0';
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+    };
+    if (options?.sha256) {
+      headers['X-File-Sha256'] = options.sha256;
+    }
+    const res = await this.request(
+      `/api/files/upload?path=${encodeURIComponent(relPath)}&overwrite=${overwrite}`,
+      {
+        method: 'POST',
+        headers,
+        body: new Uint8Array(data),
+      },
+      options?.timeoutMs ?? 180_000
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(
+        `Agent /api/files/upload failed for ${relPath} (HTTP ${res.status})${text ? `: ${text.slice(0, 200)}` : ''}`
+      );
+    }
+    const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return {
+      path: typeof raw.path === 'string' ? raw.path : relPath,
+      bytes: typeof raw.bytes === 'number' ? raw.bytes : data.byteLength,
+    };
+  }
+
+  /**
    * Executes a shell command on the remote host via `POST /api/exec` (chunked text stream)
    * and parses the trailing `__AF_EXEC_DONE__` JSON footer for exit code and duration.
    */

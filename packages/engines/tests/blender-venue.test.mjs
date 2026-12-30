@@ -54,8 +54,22 @@ test('buildVenue3DAgentPrompt includes camera count, reference hint, and safety 
   assert.match(prompt, /转角咖啡馆/);
   assert.match(prompt, /布置 6 台机位/);
   assert.match(prompt, /ad_arch_kit/);
-  assert.match(prompt, /参考图对齐/);
+  assert.match(prompt, /严禁扩大范围/);
   assert.match(prompt, /finalize_venue/);
+
+  // When reference images are attached with empty prompt, never leak preset's multi-room sample description
+  const refOnlyPrompt = buildVenue3DAgentPrompt({
+    preset: 'apartment',
+    styleMode: 'cutaway',
+    title: '客厅参考',
+    prompt: '',
+    cameraCount: 6,
+    hasReferenceImages: true,
+    isZh: true,
+  });
+  assert.doesNotMatch(refOnlyPrompt, /三室一厅/);
+  assert.doesNotMatch(refOnlyPrompt, /抽油烟机/);
+  assert.match(refOnlyPrompt, /仅根据附带的参考图/);
 });
 
 test('is3DModelAsset & parseVenue3DMetadata identify and parse 3D venues cleanly', () => {

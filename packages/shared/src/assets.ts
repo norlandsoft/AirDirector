@@ -727,53 +727,59 @@ export function buildVenue3DAgentPrompt(options: {
   isZh?: boolean;
 }): string {
   const presetInfo = VENUE_3D_PRESETS.find((p) => p.id === options.preset) ?? VENUE_3D_PRESETS[5];
+  const hasRef = Boolean(options.hasReferenceImages);
   const styleDesc =
     options.styleMode === 'cutaway'
-      ? '剖面鸟瞰写实建筑模型（无顶板，外墙与隔断墙高度约 2.75–2.95m、带木踢脚线与真实窗框窗帘，俯视即可纵览全局，同时室内 1.55m 平拍视角宽敞真实）'
+      ? '剖面鸟瞰写实建筑模型（无顶板，外墙高度约 2.75–2.95m、带木踢脚线与真实窗框窗帘，俯视即可纵览空间，同时室内 1.55m 平拍视角自然真实）'
       : options.styleMode === 'enclosed'
-        ? '封闭室内实景影视棚（完整墙体 + 顶板与吊顶造型，层高 3.5–3.8m，空间开阔便于室内广角与摇臂布机位）'
-        : '户外开放街区/建筑实景（含道路、建筑立面、门头橱窗、景观绿植与宽阔拍摄通道）';
+        ? '封闭室内实景模型（含完整墙体与顶板，层高约 3.2–3.5m）'
+        : '户外开放街区/建筑实景（含道路、建筑立面、门头橱窗与景观）';
   const camCount = Math.max(3, Math.min(12, Math.floor(options.cameraCount || 6)));
-  const userDesc = options.prompt.trim() || presetInfo.samplePromptZh;
+  const trimmedPrompt = options.prompt.trim();
+  const userDesc = hasRef
+    ? trimmedPrompt || '严格且仅依据附带的参考图进行三维空间还原，不要参考或脑补任何参考图以外的房间或区域。'
+    : trimmedPrompt || presetInfo.samplePromptZh;
+
+  const headerLine = hasRef
+    ? options.isZh !== false
+      ? `你是一位精通影视美术置景与建筑写实建模的 Blender Python (bpy) 资深技术美术师。请严格**仅根据附带的参考图**，为场地「${options.title?.trim() || '参考场地'}」编写一段高仿真单色 3D 场地建模脚本。`
+      : `You are a senior architectural & film-set Blender Python (bpy) technical artist. Strictly based ONLY on the attached reference image(s), write a lifelike solid-color 3D venue script for "${options.title?.trim() || 'Reference Venue'}".`
+    : options.isZh !== false
+      ? `你是一位精通影视美术置景与建筑写实建模的 Blender Python (bpy) 资深技术美术师。请为场地「${options.title?.trim() || presetInfo.defaultTitleZh}」（类型：${presetInfo.zh}）编写一段高仿真单色 3D 场地建模脚本。`
+      : `You are a senior architectural & film-set Blender Python (bpy) technical artist. Write a lifelike solid-color 3D venue script for "${options.title?.trim() || presetInfo.defaultTitleEn}" (${presetInfo.en}).`;
+
+  const scopeRule = hasRef
+    ? [
+        '1. 【最高铁律：严格仅还原参考图中的空间，严禁扩大范围、严禁增加任何多余房间与设施】：',
+        '   - 只构建参考图中真实可见的这一个空间区域与墙体边界！例如：参考图只展示了客厅，就只建这一个客厅，**绝对禁止**脑补或额外添加厨房、餐厅、卧室、卫生间、书房、阳台、玄关、走廊等参考图中不存在的多余空间与隔断！',
+        '   - **绝对禁止**为了凑满面积而向外扩展地板尺寸，也禁止添置参考图中不存在的大件家具或电器（参考图里没有厨房就绝对不要调用 `add_kitchen_run`，没有床就绝对不要调用 `add_bed`，没有衣柜就绝对不要调用 `add_wardrobe`）。',
+        '   - 严格按参考图的房间边界、墙面朝向、门窗位置、家具摆位、数量与低饱和配色 1:1 忠实三维化；仅在面向摄像机的一侧保持敞开（不封遮挡墙），确保机位视线通透。',
+      ].join('\n')
+    : '1. 【严格按需求范围建模，不增建多余房间】：仅构建用户明确描述的空间与功能区，禁止擅自脑补并添加用户未提及的多余房间（例如用户只要客厅就只建客厅，不要额外拼出厨房或卧室）；在所要求的该空间内部保持合理舒适的通道尺度，给 24mm–85mm 机位留出自然拍摄退距。';
 
   return [
-    options.isZh !== false
-      ? `你是一位精通影视美术置景与建筑写实建模的 Blender Python (bpy) 资深技术美术师。请为场地「${options.title?.trim() || presetInfo.defaultTitleZh}」（类型：${presetInfo.zh}）编写一段高写实度、大尺度影视棚级 3D 场地建模脚本。`
-      : `You are a senior architectural & film-set Blender Python (bpy) technical artist. Write a photorealistic, spacious film-set 3D venue script for "${options.title?.trim() || presetInfo.defaultTitleEn}" (${presetInfo.en}).`,
+    headerLine,
     '',
     `【空间形态】${styleDesc}`,
     `【用户场地需求】${userDesc}`,
-    options.hasReferenceImages
-      ? '【参考图对齐】用户已附加参考图片，请仔细分析参考图中的空间布局、房间关系、家具造型、配色材质与光影质感，忠实还原并按影视拍摄尺度适度放大空间。'
-      : '',
     '',
-    '【影视仿真造型、纯色单色材质与大空间机位铁律】',
-    '1. 【室内空间放大 1.5 倍，给摄像机留出充足空间】：严禁做成逼仄狭窄的小格子！多房间室内总尺度至少 15m × 12m（单空间/咖啡馆/客厅至少 13m × 10m，别墅/街道至少 18m × 14m）；主通道与家具周围必须留出 ≥ 2.2m–2.8m 的开阔机位退距，确保 24mm/35mm/50mm/85mm 摄像机在室内任意角度架设都不穿墙、不贴脸、有前中后景纵深。',
+    '【空间边界、纯单色材质与仿真造型铁律】',
+    scopeRule,
     '2. 【纯单色高级材质（不要纹理贴图），靠仿真造型与粗糙度/金属度实现写实感】：严格使用纯净的建筑级单色 PBR 材质（禁止生成任何杂乱的噪点/木纹/砖纹/花纹图片贴图！仅通过干净克制的低饱和单色配色 + 真实 Roughness/Metallic 质感区分哑光墙面、温润木器、绒布沙发、亮面陶瓷、拉丝金属与半透明玻璃；墙面明度不超过 0.87 以保留柔和的阴影和体块层次）。',
-    '3. 【仿真家具与建筑造型：必须调用内置 `ad_arch_kit` 曲面仿真组件，禁止用僵硬直棱方块糊弄】：运行环境已内置 `ad_arch_kit.py`，脚本开头必须写：',
+    '3. 【仿真家具与建筑造型：按需调用内置 `ad_arch_kit` 曲面仿真组件（仅调用当前空间真实需要的组件，禁止画蛇添足）】：运行环境已内置 `ad_arch_kit.py`，脚本开头必须写：',
     '   `import bpy, math`',
     '   `from ad_arch_kit import *`',
     '   `reset_scene("' + options.styleMode + '")`',
-    '   内置仿真建模与单色材质 API（请优先复用，组合搭建高仿真空间）：',
+    '   可选内置仿真组件清单（仅挑选参考图/需求中实际存在的家具调用，绝不把所有函数都用一遍）：',
     '   - 纯单色材质：`mat_solid(rgba, roughness=0.72, metallic=0.0)`, `mat_plaster(rgba=(0.86,0.85,0.83,1.0))`, `mat_wood_oak(tint=(0.82,0.71,0.57))`, `mat_wood_walnut()`, `mat_fabric(rgba)`, `mat_leather(rgba)`, `mat_marble()`, `mat_tile()`, `mat_ceramic()`, `mat_concrete()`, `mat_metal(rgba, roughness)`, `mat_brass()`, `mat_chrome()`, `mat_glass()`, `mat_emissive(rgba, strength)`',
-    '   - 建筑与曲面仿真家具组件（全部带 Subdivision 平滑曲面 / 外撇细圆锥腿 / 门缝拉手 / 波浪褶皱窗帘 / 仿真阔叶植物）：',
-    '     * `add_plank_floor(name, loc, size, base_mat, accent_mat, accent_count=10)`（纯色原木地板 + 少量同色系深浅拼板）',
-    '     * `add_wall_with_baseboard(name, p1, p2, height=2.85, thickness=0.22, wall_mat, baseboard_mat)`（带木踢脚线墙体）',
-    '     * `add_window_frame(prefix, loc, size, frame_mat, glass_mat, curtain_mat)`（推拉窗框+窗台+波浪褶皱窗帘）',
-    '     * `add_door_frame(prefix, loc, width=0.92, height=2.15, depth=0.22, rot_z_deg=0, open_angle_deg=32, wood_mat)`（半开带把手木门框）',
-    '     * `add_sofa(prefix, loc, length=2.6, depth=1.0, rot_z=0, fabric_mat, wood_mat, pillow_mats)`（Subsurf 饱满软包沙发+圆润抱枕+外撇木腿）',
-    '     * `add_armchair(prefix, loc, rot_z=0, fabric_mat, wood_mat, pillow_mat)`（饱满软包单人沙发）',
-    '     * `add_chair(prefix, loc, rot_z=0, seat_mat, wood_mat)`（微曲靠背+外撇细腿北欧餐椅/书椅）',
-    '     * `add_coffee_table(prefix, loc, width=1.4, depth=0.8, height=0.42, rot_z=0, top_mat, leg_mat)`',
-    '     * `add_dining_set(prefix, loc, seats=4, rot_z=0, wood_mat, chair_mat)`（餐桌+多把餐椅+花瓶）',
-    '     * `add_bed(prefix, loc, width=1.85, length=2.15, rot_z=0, wood_mat, sheet_mat, duvet_mat)`（软包床头+圆润床垫被褥+双枕+双床头柜台灯）',
-    '     * `add_wardrobe(prefix, loc, width=2.1, depth=0.62, height=2.25, rot_z=0, wood_mat)`（多扇独立门缝+细长黄铜拉手衣柜）',
-    '     * `add_kitchen_run(prefix, loc, length=3.2, rot_z=0, cab_mat, top_mat)`（独立门缝橱柜+灶台+弯管天鹅颈龙头水槽+锥形烟机+吊柜）',
-    '     * `add_desk_setup(prefix, loc, width=1.55, rot_z=0, wood_mat, chair_mat)`（书桌+显示器+键盘+台灯+书椅）',
-    '     * `add_tv_console(prefix, loc, width=2.1, rot_z=0, wood_mat)`（电视柜+超薄液晶电视）',
-    '     * `add_rug(name, loc, w, d, fabric_mat, rot_z=0)`、`add_plant(prefix, loc, height=1.6)`（真实弯曲阔叶绿植）、`add_floor_lamp(prefix, loc)`、`add_pendant_lamp(prefix, loc)`、`add_bookshelf(prefix, loc)`、`add_wall_art(prefix, loc)`',
-    '   - 自行扩展特殊道具时，请使用 `add_cushion(...)`（软包曲面）、`add_tapered_leg(...)`（外撇细腿）、`add_tube_path(...)`（弯管）、`add_cone(...)`、`add_cyl(...)`、`add_slab(..., bevel=0.01)` 保持统一高仿真工艺，避免无倒角死板方盒。',
-    `4. 【机位布置规范】：使用 \`add_cinema_camera(cam_id, name, role, loc, target, lens_mm, note)\` 布置 ${camCount} 台机位（第 1 台必须为 \`CAM_01_OVERVIEW\`，放在高处 3/4 远处如 \`(0, -18, 14)\` 完整收纳整座场地；其余机位布置在宽敞通道或房间对角，高度 \`1.48–1.65m\`，离墙至少 \`0.9m\`，确保视线完全无遮挡）。\`role\` 仅限 \`overview / wide / medium / closeup / ots / reverse / custom\`。`,
+    '   - 建筑与曲面仿真组件（全部带 Subdivision 平滑曲面 / 外撇细圆锥腿 / 波浪褶皱窗帘 / 仿真阔叶植物）：',
+    '     * `add_plank_floor(name, loc, size, base_mat, accent_mat, accent_count=10)`（`size` 传 `(宽, 深, 0.10)`）',
+    '     * `add_wall_with_baseboard(name, p1, p2, height=2.85, thickness=0.22, wall_mat, baseboard_mat)`',
+    '     * `add_window_frame(prefix, loc, size, frame_mat, glass_mat, curtain_mat)`',
+    '     * `add_door_frame(prefix, loc, width=0.92, height=2.15, depth=0.22, rot_z_deg=0, open_angle_deg=32, wood_mat)`',
+    '     * `add_sofa(...)`、`add_armchair(...)`、`add_chair(...)`、`add_coffee_table(...)`、`add_tv_console(...)`、`add_dining_set(...)`、`add_bed(...)`、`add_wardrobe(...)`、`add_kitchen_run(...)`、`add_desk_setup(...)`、`add_rug(...)`、`add_plant(...)`、`add_floor_lamp(...)`、`add_pendant_lamp(...)`、`add_bookshelf(...)`、`add_wall_art(...)`',
+    '   - 自行扩展参考图中的特定家具/造型时，请使用 `add_cushion(...)`、`add_tapered_leg(...)`、`add_tube_path(...)`、`add_cone(...)`、`add_cyl(...)`、`add_slab(..., bevel=0.01)` 保持统一高仿真工艺，避免无倒角死板方盒。',
+    `4. 【机位布置规范】：使用 \`add_cinema_camera(cam_id, name, role, loc, target, lens_mm, note)\` 在当前场地范围内布置 ${camCount} 台机位（第 1 台必须为 \`CAM_01_OVERVIEW\`，放在高处 3/4 位置完整收纳整个场地；其余机位布置在场地内不同拍摄角度，高度 \`1.45–1.60m\`，确保视线完全无墙体遮挡）。\`role\` 仅限 \`overview / wide / medium / closeup / ots / reverse / custom\`。`,
     '5. 【标准收尾导出】：脚本末尾只需调用 `finalize_venue(dimensions_meters=(宽, 深, 高))`，它会自动保存 `venue.blend`、导出无过曝灯光的 `venue.glb`、渲染 `preview.png` 并写入 glTF Y-up 坐标的 `venue_meta.json`。切勿再手动调用 `export_scene.gltf(..., export_lights=True)`！',
     '',
     '【执行安全与输出格式（仅输出一个 ```python ... ``` 代码块，不要任何解释文字）】',

@@ -298,13 +298,16 @@ export function AssetGenerationSidebar({
     }
 
     const presetInfo = VENUE_3D_PRESETS.find((p) => p.id === venuePreset) ?? VENUE_3D_PRESETS[5];
+    const hasRefImages = references.length > 0;
     const effectiveTitle =
       venueTitle.trim() ||
       (venuePrompt.trim()
-        ? `${isZh ? presetInfo.zh : presetInfo.en} · ${venuePrompt.trim().slice(0, 16)}`
-        : isZh
-          ? presetInfo.defaultTitleZh
-          : presetInfo.defaultTitleEn);
+        ? `${venuePrompt.trim().slice(0, 20)}`
+        : hasRefImages && references[0]?.title
+          ? `${references[0].title} · 3D`
+          : isZh
+            ? presetInfo.defaultTitleZh
+            : presetInfo.defaultTitleEn);
 
     const jobId = `venue3d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     setActiveJobId(jobId);
@@ -365,7 +368,14 @@ export function AssetGenerationSidebar({
 
       const aiPythonCode = aiRes.stdout;
       const effectivePromptText =
-        venuePrompt.trim() || (isZh ? presetInfo.samplePromptZh : presetInfo.samplePromptEn);
+        venuePrompt.trim() ||
+        (hasRefImages
+          ? isZh
+            ? '严格仅按参考图还原当前空间，不扩大范围、不添加多余房间'
+            : 'Strictly reconstruct only the space shown in the reference image'
+          : isZh
+            ? presetInfo.samplePromptZh
+            : presetInfo.samplePromptEn);
 
       const submitToBlender = async (code: string, attemptJobId: string) =>
         bridge.generateVenue3d({

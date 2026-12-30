@@ -64,6 +64,11 @@ export const CUSTOM_NODES: readonly CustomNodePackSpec[] = [
     repo: 'https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3',
     nodes: ['H3SigmaRefiner'],
   },
+  {
+    name: 'ComfyUI-H3-Hourglass',
+    repo: 'https://github.com/alisson-anjos/ComfyUI-H3-Hourglass',
+    nodes: ['MiniMaxH3TokenHourglass'],
+  },
 ] as const;
 
 /**

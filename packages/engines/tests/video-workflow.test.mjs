@@ -106,6 +106,56 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
     assert.equal(longClip.workflow['267'].inputs.value, 1.5);
   });
 
+  it('builds V78-1 (Plan A: Stage 2 Hourglass) and V78-2 (Plan B: Hourglass + Pika Flex 8step HD)', () => {
+    const v78_1 = buildShotVideoWorkflow({
+      mode: 'ingredients',
+      workflowVariant: 'V78-1',
+      prompt: '图1 角色特写镜头',
+      durationSec: 12,
+      seed: 101,
+      uploadedRefNames: ['actor.png'],
+    });
+    assert.equal(v78_1.workflowId, 'V78-1');
+    assert.equal(v78_1.workflow['229'].inputs.lora_name, 'minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors');
+    assert.equal(v78_1.workflow['168'].inputs['selection.tau'], 1.2);
+    assert.equal(v78_1.workflow['168'].inputs.start_percent, 0.35);
+    assert.equal(v78_1.workflow['258'].inputs.align, 64);
+    assert.equal(v78_1.workflow['267'].inputs.value, 1.5);
+    assert.equal(v78_1.workflow['350'].class_type, 'MiniMaxH3TokenHourglass');
+    assert.equal(v78_1.workflow['350'].inputs.first_blocks, 6);
+    assert.equal(v78_1.workflow['350'].inputs.last_blocks, 14);
+    assert.equal(v78_1.workflow['350'].inputs.adaptive_percent, 16);
+    assert.equal(v78_1.workflow['350'].inputs.hierarchical, true);
+    // Ordering: LoRA(229) -> ChunkFF(901) -> Stage 1 Guider(126) AND Hourglass(350) -> Stage 2 Guider(259)
+    assert.deepEqual(v78_1.workflow['126'].inputs.model, ['901', 0]);
+    assert.deepEqual(v78_1.workflow['350'].inputs.model, ['901', 0]);
+    assert.deepEqual(v78_1.workflow['259'].inputs.model, ['350', 0]);
+
+    const v78_2 = buildShotVideoWorkflow({
+      mode: 'ingredients',
+      workflowVariant: 'V78-2',
+      facePercent: 0,
+      prompt: '图1 无人脸空景横移',
+      durationSec: 6,
+      seed: 202,
+      uploadedRefNames: ['scene.png'],
+    });
+    assert.equal(v78_2.workflowId, 'V78-2');
+    assert.equal(v78_2.workflow['229'].inputs.lora_name, 'pika_h3_flex_turbo_8step_hd_ref2va.safetensors');
+    assert.equal(v78_2.workflow['207'].inputs.shift_video, 12);
+    assert.equal(v78_2.workflow['207'].inputs.shift_audio, 3);
+    assert.equal(v78_2.workflow['168'].inputs['selection.tau'], 1.3);
+    assert.equal(v78_2.workflow['168'].inputs.start_percent, 0.2);
+    assert.equal(v78_2.workflow['258'].inputs.align, 64);
+    assert.equal(v78_2.workflow['350'].class_type, 'MiniMaxH3TokenHourglass');
+    assert.equal(v78_2.workflow['350'].inputs.first_blocks, 4);
+    assert.equal(v78_2.workflow['350'].inputs.last_blocks, 16);
+    assert.equal(v78_2.workflow['350'].inputs.face_percent, 0);
+    assert.deepEqual(v78_2.workflow['126'].inputs.model, ['901', 0]);
+    assert.deepEqual(v78_2.workflow['350'].inputs.model, ['901', 0]);
+    assert.deepEqual(v78_2.workflow['259'].inputs.model, ['350', 0]);
+  });
+
   it('builds V80 start/end-frame workflow for both, start-only (i2v), end-only (last), and t2v branches', () => {
     const both = buildShotVideoWorkflow({
       mode: 'frames',

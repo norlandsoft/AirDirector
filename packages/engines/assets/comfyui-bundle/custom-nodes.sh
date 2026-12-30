@@ -17,6 +17,8 @@ REPOS=(
   "ComfyUI-Qwen-TTS|https://github.com/flybirdxx/ComfyUI-Qwen-TTS"
   # V78/V80 尾步 sigma 精化（H3SigmaRefiner）
   "ComfyUI-YCNodes-MiniMax-H3|https://github.com/yichengup/ComfyUI-YCNodes-MiniMax-H3"
+  # V78-1/V78-2 Stage 2 Token Hourglass 2K 加速（MiniMaxH3TokenHourglass）
+  "ComfyUI-H3-Hourglass|https://github.com/alisson-anjos/ComfyUI-H3-Hourglass"
   # A01 图片 4K 放大：Kandinsky ImageSR 2.0（单文件权重，不依赖 diffusers）+ ItsGemTools（高质量存图）
   # 必须与 provision-service.ts CUSTOM_NODES 保持一致，否则「一键部署」会漏装
   "ComfyUI-Kandinsky-ImageSR2|https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2"

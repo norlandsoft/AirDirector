@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ShootMode } from '@airdirector/shared';
+import type { ComfyVideoWorkflowId, ShootMode, V78Variant } from '@airdirector/shared';
 import { resolveComfyBundleDir } from './provision-service.js';
 
 export interface ComfyWorkflowNode {
@@ -41,7 +41,7 @@ interface VideoManifestChunkFFSpec {
 }
 
 interface VideoWorkflowManifest {
-  id: 'V78' | 'V80';
+  id: ComfyVideoWorkflowId;
   workflow: string;
   refs?: VideoManifestRefSpec[];
   params?: VideoManifestParamSpec[];
@@ -128,6 +128,10 @@ function applyChunkFeedForward(
 
 export interface BuildShotVideoWorkflowOptions {
   mode: ShootMode;
+  /** Optional V78 Ref2VA workflow variant (`V78` baseline, `V78-1` Hourglass, `V78-2` Hourglass + Pika Flex). */
+  workflowVariant?: V78Variant;
+  /** Optional override for Token Hourglass `face_percent` (0..100) on V78-1 / V78-2. */
+  facePercent?: number;
   prompt: string;
   durationSec: number;
   seed: number;
@@ -144,7 +148,7 @@ export interface BuildShotVideoWorkflowOptions {
 }
 
 export interface BuiltShotVideoWorkflow {
-  workflowId: 'V78' | 'V80';
+  workflowId: ComfyVideoWorkflowId;
   workflowName: string;
   workflow: ComfyWorkflowGraph;
   normalizedPrompt: string;
@@ -154,13 +158,15 @@ export interface BuiltShotVideoWorkflow {
 
 /**
  * Builds an API-format ComfyUI video workflow from the authoritative `comfyui-bundle`:
- * - `ingredients` mode -> `V78` (`V78-参考生视频.api.json`)
+ * - `ingredients` mode -> `V78` / `V78-1` / `V78-2`
  * - `frames` mode -> `V80` (`V80-首尾帧生视频1080p.api.json`)
  */
 export function buildShotVideoWorkflow(
   options: BuildShotVideoWorkflowOptions
 ): BuiltShotVideoWorkflow {
-  const workflowId: 'V78' | 'V80' = options.mode === 'frames' ? 'V80' : 'V78';
+  const workflowId: ComfyVideoWorkflowId =
+    options.mode === 'frames' ? 'V80' : (options.workflowVariant ?? 'V78');
+  const isRef2v = workflowId !== 'V80';
   const bundleDir = options.bundleDir ?? resolveComfyBundleDir();
   const manifestPath = path.join(bundleDir, 'manifests', `${workflowId}.json`);
   if (!fs.existsSync(manifestPath)) {
@@ -182,7 +188,7 @@ export function buildShotVideoWorkflow(
   const roleValues: Record<string, string> = {};
   let branch: string | undefined;
 
-  if (workflowId === 'V78') {
+  if (isRef2v) {
     const refs = (options.uploadedRefNames ?? []).filter(Boolean).slice(0, 9);
     if (refs.length === 0) {
       throw new Error('参考图模式至少需要绑定 1 张参考图片，请先在分镜中添加参考图。');
@@ -223,9 +229,12 @@ export function buildShotVideoWorkflow(
     prompt: normalizedPrompt,
     seed: options.seed,
     durationSec,
-    ...(workflowId === 'V78' && durationSec > 10 ? { upscaling: 1.5 } : {}),
-    ...(workflowId === 'V78' && (options.uploadedRefNames?.length ?? 0) > 6
+    ...(isRef2v && durationSec > 10 ? { upscaling: 1.5 } : {}),
+    ...(isRef2v && (options.uploadedRefNames?.length ?? 0) > 6
       ? { refImageSize: 'match' }
+      : {}),
+    ...(isRef2v && typeof options.facePercent === 'number' && Number.isFinite(options.facePercent)
+      ? { facePercent: Math.max(0, Math.min(100, options.facePercent)) }
       : {}),
   };
 
@@ -287,7 +296,10 @@ export function buildShotVideoWorkflow(
 
   // Override output filename prefix on VHS_VideoCombine / SaveVideo
   const prefix =
-    options.filenamePrefix ?? (workflowId === 'V78' ? 'ad_v78_shot' : 'ad_v80_shot');
+    options.filenamePrefix ??
+    (workflowId === 'V80'
+      ? 'ad_v80_shot'
+      : `ad_${workflowId.toLowerCase().replace('-', '_')}_shot`);
   for (const node of Object.values(workflow)) {
     if (node.class_type === 'VHS_VideoCombine' || node.class_type === 'SaveVideo') {
       node.inputs.filename_prefix = prefix;

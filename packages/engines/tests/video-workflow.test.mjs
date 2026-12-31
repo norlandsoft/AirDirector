@@ -176,7 +176,7 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
     assert.deepEqual(t2v.workflow['126'].inputs.conditioning, ['300', 0]);
   });
 
-  it('builds V81 FL2VA Hourglass workflow with 3+5 split, 1920x1088 Stage 2, adaptive hand/motion Hourglass, and ChunkFF -> Hourglass ordering', () => {
+  it('builds V81 FL2VA Hourglass workflow with 4+4 split, 1920x1088 Stage 2, Hourglass 4/16, and ChunkFF -> Hourglass ordering', () => {
     const shortV81 = buildShotVideoWorkflow({
       mode: 'frames',
       framesWorkflowId: 'V81',
@@ -190,23 +190,21 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
     assert.equal(shortV81.workflow['229'].inputs.lora_name, 'pika_h3_flex_turbo_8step_hd_fl2va.safetensors');
     assert.equal(shortV81.workflow['207'].inputs.shift_video, 6);
     assert.equal(shortV81.workflow['207'].inputs.shift_audio, 3);
-    assert.equal(shortV81.workflow['168'].inputs['selection.tau'], 1.2);
-    assert.equal(shortV81.workflow['168'].inputs.start_percent, 0.35);
-    assert.equal(shortV81.workflow['264'].inputs.step, 3);
+    assert.equal(shortV81.workflow['168'].inputs['selection.tau'], 1.3);
+    assert.equal(shortV81.workflow['168'].inputs.start_percent, 0.2);
+    assert.equal(shortV81.workflow['264'].inputs.step, 4);
     assert.equal(shortV81.workflow['258'].inputs['mode.width'], 1920);
     assert.equal(shortV81.workflow['258'].inputs['mode.height'], 1088);
     assert.equal(shortV81.workflow['258'].inputs.align, 64);
     assert.equal(shortV81.workflow['300b'].inputs.width, 1920);
     assert.equal(shortV81.workflow['300b'].inputs.height, 1088);
     assert.equal(shortV81.workflow['350'].class_type, 'MiniMaxH3TokenHourglass');
-    assert.equal(shortV81.workflow['350'].inputs.first_blocks, 6);
-    assert.equal(shortV81.workflow['350'].inputs.last_blocks, 14);
-    assert.equal(shortV81.workflow['350'].inputs.end_sigma, 0.35);
-    assert.equal(shortV81.workflow['350'].inputs.face_percent, 9);
-    assert.equal(shortV81.workflow['350'].inputs.adaptive_percent, 20);
-    assert.equal(shortV81.workflow['350'].inputs.hierarchical, true);
-    assert.equal(shortV81.workflow['350'].inputs.temporal_protection, 0.2);
-    assert.equal(shortV81.workflow['350'].inputs.temporal_consistency, 0.3);
+    assert.equal(shortV81.workflow['350'].inputs.first_blocks, 4);
+    assert.equal(shortV81.workflow['350'].inputs.last_blocks, 16);
+    assert.equal(shortV81.workflow['350'].inputs.end_sigma, 0);
+    assert.equal(shortV81.workflow['350'].inputs.face_percent, 20);
+    assert.equal(shortV81.workflow['350'].inputs.adaptive_percent, 0);
+    assert.equal(shortV81.workflow['350'].inputs.hierarchical, false);
     assert.equal(shortV81.workflow['901']?.class_type, 'MiniMaxChunkFeedForward');
     assert.deepEqual(shortV81.workflow['126'].inputs.model, ['901', 0]);
     assert.deepEqual(shortV81.workflow['350'].inputs.model, ['901', 0]);

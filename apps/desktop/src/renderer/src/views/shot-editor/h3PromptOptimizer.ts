@@ -315,7 +315,7 @@ function buildKinematicPacingGuidance(durationSec: number): string {
     `     • Opening (0.00-1.00s): Keep SPOKEN DIALOGUE silent, but for multi-beat physical actions (e.g., stand → turn → sit → gesture → speak), initiate the subtle weight shift / torso turn by 0.30-1.00s so motion does not lag behind.`,
     `     • Body Relocation / Posture Change (finish by ~${actionDeadline}s): Complete major movement (stepping, turning 25–35° obliquely, sitting down and settling) within the first ~35–45% of the take.`,
     `     • Core Gesture & Dialogue Window (~${actionDeadline}s–${middleEnd}s): Deliver key hand gestures and short spoken lines cleanly in the middle window with unhurried clarity.`,
-    `     • Closing Settle Hold (final ${closingHold.toFixed(1)}s, ~${middleEnd}s–${safeSec}.00s): Guarantee a calm, complete visual settle (hands resting cleanly apart, closed-lip smile/breath, camera easing to a stop) so the shot never cuts off abruptly.`,
+    `     • Closing Settle Hold (final ${closingHold.toFixed(1)}s, ~${middleEnd}s–${safeSec}.00s): Guarantee a calm, complete visual settle (relaxed natural posture, calm smile/breath, camera easing to a stop) so the shot never cuts off abruptly.`,
   ].join('\n');
 }
 

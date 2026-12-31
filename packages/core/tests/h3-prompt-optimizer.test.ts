@@ -269,7 +269,8 @@ describe('H3 prompt optimizer & reference pre-flight diagnostics', () => {
 
     expect(instruction).toContain('INSPECT EVERY ATTACHED IMAGE BEFORE WRITING');
     expect(instruction).toContain('MULTI-VIEW TURNAROUND SHEET');
-    expect(instruction).toContain('slender, naturally proportioned hands are completely empty');
+    expect(instruction).toContain('natural five-fingered hands');
+    expect(instruction).toContain('Do NOT emphasize hand quality');
     expect(instruction).toContain('smooth, gradual highlight-to-shadow tonal roll-off');
     expect(instruction).toContain('naturally separated fine individual strands');
     expect(instruction).toContain('Output `N/A`');

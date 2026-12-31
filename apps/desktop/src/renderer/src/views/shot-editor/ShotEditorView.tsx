@@ -1268,15 +1268,15 @@ export function ShotEditorView(): React.JSX.Element {
                 onChange={(e) => setExtraDirection(e.target.value)}
                 placeholder={
                   isZh
-                    ? '例如：更靠左侧蓝抱枕坐下、保持客厅原有暖光、双手空持不拿物件、前 3 秒完成落座…'
-                    : 'e.g., Sit clearly on screen-left near the blue pillow, preserve warm room light, empty hands, finish sitting by 3s...'
+                    ? '例如：更靠左侧蓝抱枕坐下、保持客厅原有暖光、前 3 秒完成落座…'
+                    : 'e.g., Sit clearly on screen-left near the blue pillow, preserve warm room light, finish sitting by 3s...'
                 }
                 className="w-full resize-none rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-2 text-[11px] leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
               />
               <p className="text-[10px] leading-relaxed text-slate-500">
                 {isZh
-                  ? '点击「AI 优化提示词」时会自动附带已绑定的参考图文件供智能体看图对齐光影、站位与防穿帮约束。'
-                  : 'Attached reference images are automatically inspected during AI prompt optimization to align lighting, blocking, and hand-artifact guardrails.'}
+                  ? '点击「AI 优化提示词」时会自动附带已绑定的参考图文件供智能体看图对齐光影、站位与镜头运动。'
+                  : 'Attached reference images are automatically inspected during AI prompt optimization to align lighting, blocking, and camera motion.'}
               </p>
             </div>
           </div>

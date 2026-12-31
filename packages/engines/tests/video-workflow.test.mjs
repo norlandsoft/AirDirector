@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   buildShotVideoWorkflow,
+  buildVideoUpscaleWorkflow,
+  computeWorkflowShape,
   normalizeH3ReferenceTags,
   pickComfyVideoOutputs,
 } from '../dist/index.js';
@@ -174,7 +176,7 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
     assert.deepEqual(t2v.workflow['126'].inputs.conditioning, ['300', 0]);
   });
 
-  it('builds V81 FL2VA Hourglass workflow with 1920x1088 (<=10s), 1536x896 (>10s), Pika FL2VA LoRA, and ChunkFF -> Hourglass ordering', () => {
+  it('builds V81 FL2VA Hourglass workflow with 3+5 split, 1920x1088 Stage 2, adaptive hand/motion Hourglass, and ChunkFF -> Hourglass ordering', () => {
     const shortV81 = buildShotVideoWorkflow({
       mode: 'frames',
       framesWorkflowId: 'V81',
@@ -188,17 +190,23 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
     assert.equal(shortV81.workflow['229'].inputs.lora_name, 'pika_h3_flex_turbo_8step_hd_fl2va.safetensors');
     assert.equal(shortV81.workflow['207'].inputs.shift_video, 6);
     assert.equal(shortV81.workflow['207'].inputs.shift_audio, 3);
-    assert.equal(shortV81.workflow['168'].inputs['selection.tau'], 1.3);
-    assert.equal(shortV81.workflow['168'].inputs.start_percent, 0.2);
+    assert.equal(shortV81.workflow['168'].inputs['selection.tau'], 1.2);
+    assert.equal(shortV81.workflow['168'].inputs.start_percent, 0.35);
+    assert.equal(shortV81.workflow['264'].inputs.step, 3);
     assert.equal(shortV81.workflow['258'].inputs['mode.width'], 1920);
     assert.equal(shortV81.workflow['258'].inputs['mode.height'], 1088);
     assert.equal(shortV81.workflow['258'].inputs.align, 64);
     assert.equal(shortV81.workflow['300b'].inputs.width, 1920);
     assert.equal(shortV81.workflow['300b'].inputs.height, 1088);
     assert.equal(shortV81.workflow['350'].class_type, 'MiniMaxH3TokenHourglass');
-    assert.equal(shortV81.workflow['350'].inputs.first_blocks, 4);
-    assert.equal(shortV81.workflow['350'].inputs.last_blocks, 16);
-    assert.equal(shortV81.workflow['350'].inputs.face_percent, 20);
+    assert.equal(shortV81.workflow['350'].inputs.first_blocks, 6);
+    assert.equal(shortV81.workflow['350'].inputs.last_blocks, 14);
+    assert.equal(shortV81.workflow['350'].inputs.end_sigma, 0.35);
+    assert.equal(shortV81.workflow['350'].inputs.face_percent, 9);
+    assert.equal(shortV81.workflow['350'].inputs.adaptive_percent, 20);
+    assert.equal(shortV81.workflow['350'].inputs.hierarchical, true);
+    assert.equal(shortV81.workflow['350'].inputs.temporal_protection, 0.2);
+    assert.equal(shortV81.workflow['350'].inputs.temporal_consistency, 0.3);
     assert.equal(shortV81.workflow['901']?.class_type, 'MiniMaxChunkFeedForward');
     assert.deepEqual(shortV81.workflow['126'].inputs.model, ['901', 0]);
     assert.deepEqual(shortV81.workflow['350'].inputs.model, ['901', 0]);
@@ -215,10 +223,10 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
       uploadedEndFrame: 'end.png',
     });
     assert.equal(longV81.durationSec, 15);
-    assert.equal(longV81.workflow['258'].inputs['mode.width'], 1536);
-    assert.equal(longV81.workflow['258'].inputs['mode.height'], 896);
-    assert.equal(longV81.workflow['300b'].inputs.width, 1536);
-    assert.equal(longV81.workflow['300b'].inputs.height, 896);
+    assert.equal(longV81.workflow['258'].inputs['mode.width'], 1920);
+    assert.equal(longV81.workflow['258'].inputs['mode.height'], 1088);
+    assert.equal(longV81.workflow['300b'].inputs.width, 1920);
+    assert.equal(longV81.workflow['300b'].inputs.height, 1088);
     assert.equal(longV81.workflow['350'].inputs.face_percent, 15);
 
     const i2vV81 = buildShotVideoWorkflow({
@@ -252,5 +260,86 @@ describe('Video workflow builder (V78 / V80) & video output picker', () => {
     assert.equal(picked[0].filename, 'ad_v78_00001.mp4');
     assert.equal(picked[0].subfolder, 'video');
     assert.equal(picked[0].media, 'video');
+  });
+
+  it('builds A11 RelayVSR and A12 VOVR video upscale workflows with valid links and distinct GPU fingerprints', () => {
+    const a11 = buildVideoUpscaleWorkflow({
+      workflowId: 'A11',
+      uploadedVideoName: 'shot_01.mp4',
+      seed: 11,
+      detail: 1.2,
+      filenamePrefix: 'ad_a11_test',
+    });
+    assert.equal(a11.workflowId, 'A11');
+    assert.equal(a11.workflowName, 'A11-视频4K放大RelayVSR');
+    assert.equal(a11.scale, 2);
+    assert.equal(a11.workflow['1'].inputs.video, 'shot_01.mp4');
+    assert.equal(a11.workflow['5'].inputs.seed, 11);
+    assert.equal(a11.workflow['6'].inputs.detail, 1.2);
+    assert.equal(a11.workflow['7'].inputs.filename_prefix, 'ad_a11_test');
+
+    const a12Default = buildVideoUpscaleWorkflow({
+      workflowId: 'A12',
+      uploadedVideoName: 'shot_01.mp4',
+      seed: 42,
+    });
+    assert.equal(a12Default.workflowId, 'A12');
+    assert.equal(a12Default.workflowName, 'A12-视频4K放大VOVR');
+    assert.equal(a12Default.scale, 2);
+    assert.equal(a12Default.decoder, 'fcvae');
+    assert.equal(a12Default.workflow['1'].inputs.video, 'shot_01.mp4');
+    assert.equal(a12Default.workflow['3'].inputs.scale, 2);
+    assert.equal(a12Default.workflow['7'].inputs.tile_size, 512);
+    assert.equal(a12Default.workflow['7'].inputs.tile_overlap, 128);
+    assert.equal(a12Default.workflow['7'].inputs.batch_size, 4);
+    assert.equal(a12Default.workflow['9'].inputs.seed, 42);
+    assert.equal(a12Default.workflow['10'].inputs.model_name, 'VOVR/fcvae_ema.safetensors');
+    assert.equal(a12Default.workflow['11'].inputs.tile_cache, true);
+    assert.equal(a12Default.workflow['12'].inputs.filename_prefix, 'ad_a12_vovr');
+
+    const a12Fast = buildVideoUpscaleWorkflow({
+      workflowId: 'A12',
+      uploadedVideoName: 'shot_02.mp4',
+      scale: 4,
+      decoder: 'lrdec',
+      tileSize: 256,
+      tileOverlap: 64,
+      batchSize: 1,
+      tileCache: true,
+      filenamePrefix: 'ad_a12_fast',
+    });
+    assert.equal(a12Fast.scale, 4);
+    assert.equal(a12Fast.decoder, 'lrdec');
+    assert.equal(a12Fast.workflow['3'].inputs.scale, 4);
+    assert.equal(a12Fast.workflow['7'].inputs.tile_size, 256);
+    assert.equal(a12Fast.workflow['7'].inputs.tile_overlap, 64);
+    assert.equal(a12Fast.workflow['7'].inputs.batch_size, 1);
+    assert.equal(a12Fast.workflow['10'].inputs.model_name, 'VOVR/lrdec_4k_ema.safetensors');
+    assert.equal(a12Fast.workflow['12'].inputs.filename_prefix, 'ad_a12_fast');
+
+    // Verify no dangling links in either workflow
+    for (const wf of [a11.workflow, a12Default.workflow, a12Fast.workflow]) {
+      for (const node of Object.values(wf)) {
+        for (const val of Object.values(node.inputs)) {
+          if (Array.isArray(val) && typeof val[0] === 'string') {
+            assert.ok(wf[val[0]], `dangling link to missing node ${val[0]}`);
+          }
+        }
+      }
+    }
+
+    // Verify distinct GPU scheduler workflowShape fingerprints (A11 vs A12 FC-VAE vs A12 LRDec)
+    const shapeA11 = computeWorkflowShape(a11.workflow);
+    const shapeA12Fc = computeWorkflowShape(a12Default.workflow);
+    const shapeA12Lr = computeWorkflowShape(a12Fast.workflow);
+    assert.ok(shapeA11.includes('relayvsr_x2_lightx2v_int8_convrot.safetensors'));
+    assert.ok(shapeA12Fc.includes('VOVRModelLoader:model_name=VOVR/vovr_dit_g02_2k_ema.safetensors'));
+    assert.ok(shapeA12Fc.includes('VOVRDecoderLoader:model_name=VOVR/fcvae_ema.safetensors'));
+    assert.ok(shapeA12Lr.includes('VOVRDecoderLoader:model_name=VOVR/lrdec_4k_ema.safetensors'));
+    assert.notEqual(shapeA11, shapeA12Fc);
+    assert.notEqual(shapeA12Fc, shapeA12Lr);
+
+    // Reject empty video filename
+    assert.throws(() => buildVideoUpscaleWorkflow({ workflowId: 'A12', uploadedVideoName: '  ' }));
   });
 });

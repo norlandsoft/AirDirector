@@ -41,3 +41,9 @@ qwen-tts/Qwen3-TTS-Tokenizer-12Hz/preprocessor_config.json|Qwen/Qwen3-TTS-Tokeni
 # 权重为单文件 safetensors；VAE 使用官方 Kandinsky bundle 内的 FLUX.1-schnell VAE。
 diffusion_models/kandinsky_imagesr2_bf16.safetensors|NidAll/Kandinsky-ImageSR-2.0-ComfyUI|kandinsky-imagesr-2.0-bf16.safetensors|7.95GB
 vae/ae.safetensors|kandinskylab/Kandinsky-ImageSR-2.0|vae/diffusion_pytorch_model.safetensors|167.7MB
+# ===== A12 视频 4K 放大（VOVR-Fast：DiT + TAE-Bi + LRDec/FC-VAE + DINOv2，ModelScope 托管）=====
+diffusion_models/VOVR/vovr_dit_g02_2k_ema.safetensors|slmonker/VOVR-ComfyUI|diffusion_models/VOVR/vovr_dit_g02_2k_ema.safetensors|5.42GB
+vae/VOVR/tae_bi_ema.safetensors|slmonker/VOVR-ComfyUI|vae/VOVR/tae_bi_ema.safetensors|79MB
+vae/VOVR/lrdec_4k_ema.safetensors|slmonker/VOVR-ComfyUI|vae/VOVR/lrdec_4k_ema.safetensors|105MB
+vae/VOVR/fcvae_ema.safetensors|slmonker/VOVR-ComfyUI|vae/VOVR/fcvae_ema.safetensors|483MB
+clip_vision/VOVR/dinov2_vitb14.safetensors|slmonker/VOVR-ComfyUI|clip_vision/VOVR/dinov2_vitb14.safetensors|331MB

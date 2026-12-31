@@ -1,0 +1,181 @@
+{
+ "1": {
+  "class_type": "VHS_LoadVideo",
+  "inputs": {
+   "video": "V78-ref-video.mp4",
+   "force_rate": 0,
+   "custom_width": 0,
+   "custom_height": 0,
+   "frame_load_cap": 0,
+   "skip_first_frames": 0,
+   "select_every_nth": 1
+  },
+  "_meta": {
+   "title": "输入视频"
+  }
+ },
+ "2": {
+  "class_type": "VHS_VideoInfo",
+  "inputs": {
+   "video_info": [
+    "1",
+    3
+   ]
+  },
+  "_meta": {
+   "title": "读取源帧率"
+  }
+ },
+ "3": {
+  "class_type": "VOVRResize",
+  "inputs": {
+   "images": [
+    "1",
+    0
+   ],
+   "scale": 2
+  },
+  "_meta": {
+   "title": "VOVR 放大倍率（1x/2x/4x）"
+  }
+ },
+ "4": {
+  "class_type": "VOVREncoderLoader",
+  "inputs": {
+   "model_name": "VOVR/tae_bi_ema.safetensors"
+  },
+  "_meta": {
+   "title": "VOVR 加载编码器"
+  }
+ },
+ "5": {
+  "class_type": "VOVREncode",
+  "inputs": {
+   "encoder": [
+    "4",
+    0
+   ],
+   "images": [
+    "3",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "VOVR VAE 编码"
+  }
+ },
+ "6": {
+  "class_type": "VOVRVisionLoader",
+  "inputs": {
+   "model_name": "VOVR/dinov2_vitb14.safetensors"
+  },
+  "_meta": {
+   "title": "VOVR 加载 DINOv2"
+  }
+ },
+ "7": {
+  "class_type": "VOVRConditioning",
+  "inputs": {
+   "vision": [
+    "6",
+    0
+   ],
+   "images": [
+    "3",
+    0
+   ],
+   "tile_size": 512,
+   "tile_overlap": 128,
+   "batch_size": 4
+  },
+  "_meta": {
+   "title": "VOVR DINOv2 分块条件"
+  }
+ },
+ "8": {
+  "class_type": "VOVRModelLoader",
+  "inputs": {
+   "model_name": "VOVR/vovr_dit_g02_2k_ema.safetensors"
+  },
+  "_meta": {
+   "title": "VOVR 加载 DiT 主模型"
+  }
+ },
+ "9": {
+  "class_type": "VOVRSampler",
+  "inputs": {
+   "model": [
+    "8",
+    0
+   ],
+   "latent": [
+    "5",
+    0
+   ],
+   "conditioning": [
+    "7",
+    0
+   ],
+   "seed": 0
+  },
+  "_meta": {
+   "title": "VOVR 单步采样"
+  }
+ },
+ "10": {
+  "class_type": "VOVRDecoderLoader",
+  "inputs": {
+   "model_name": "VOVR/fcvae_ema.safetensors"
+  },
+  "_meta": {
+   "title": "VOVR 加载解码器（FC-VAE / LRDec）"
+  }
+ },
+ "11": {
+  "class_type": "VOVRDecode",
+  "inputs": {
+   "decoder": [
+    "10",
+    0
+   ],
+   "latent": [
+    "9",
+    0
+   ],
+   "reference": [
+    "3",
+    0
+   ],
+   "tile_cache": true
+  },
+  "_meta": {
+   "title": "VOVR VAE 解码"
+  }
+ },
+ "12": {
+  "class_type": "VHS_VideoCombine",
+  "inputs": {
+   "images": [
+    "11",
+    0
+   ],
+   "audio": [
+    "1",
+    2
+   ],
+   "frame_rate": [
+    "2",
+    5
+   ],
+   "loop_count": 0,
+   "filename_prefix": "A12-视频4K放大VOVR",
+   "format": "video/h264-mp4",
+   "crf": 12,
+   "pingpong": false,
+   "save_output": true
+  },
+  "_meta": {
+   "title": "输出高清视频"
+  }
+ }
+}

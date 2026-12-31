@@ -2,6 +2,10 @@ const MODEL_LOADER_CLASS_TYPES = new Set([
   'UNETLoader',
   'CLIPLoader',
   'VAELoader',
+  'VOVRModelLoader',
+  'VOVRVisionLoader',
+  'VOVREncoderLoader',
+  'VOVRDecoderLoader',
 ]);
 
 /**

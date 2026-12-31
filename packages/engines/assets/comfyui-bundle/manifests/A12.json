@@ -1,0 +1,56 @@
+{
+ "id": "A12",
+ "workflow": "A12-视频4K放大VOVR",
+ "version": 1,
+ "outputs": {
+  "count": 1,
+  "media": "video"
+ },
+ "extension": "mp4",
+ "domain": "aux",
+ "refs": [
+  {
+   "node": "1",
+   "role": "video1",
+   "input": "video",
+   "required": true
+  }
+ ],
+ "params": [
+  {
+   "node": "3",
+   "input": "scale",
+   "role": "scale"
+  },
+  {
+   "node": "7",
+   "input": "tile_size",
+   "role": "tileSize"
+  },
+  {
+   "node": "7",
+   "input": "tile_overlap",
+   "role": "tileOverlap"
+  },
+  {
+   "node": "7",
+   "input": "batch_size",
+   "role": "batchSize"
+  },
+  {
+   "node": "9",
+   "input": "seed",
+   "role": "seed"
+  },
+  {
+   "node": "10",
+   "input": "model_name",
+   "role": "decoderModel"
+  },
+  {
+   "node": "11",
+   "input": "tile_cache",
+   "role": "tileCache"
+  }
+ ]
+}

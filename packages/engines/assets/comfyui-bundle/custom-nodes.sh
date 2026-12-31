@@ -23,6 +23,8 @@ REPOS=(
   # 必须与 provision-service.ts CUSTOM_NODES 保持一致，否则「一键部署」会漏装
   "ComfyUI-Kandinsky-ImageSR2|https://github.com/NidAll/ComfyUI-Kandinsky-ImageSR2"
   "ItsGemTools|https://github.com/gemBeBetter/ComfyUI-ItsGemTools"
+  # A12 视频 4K 放大：PolyU-VCLab / OPPO VOVR-Fast（ComfyUI V3 节点，单步修复与 1x/2x/4x 超分）
+  "ComfyUI-VOVR|https://github.com/slmonker/ComfyUI-VOVR"
 )
 
 PY="python3"

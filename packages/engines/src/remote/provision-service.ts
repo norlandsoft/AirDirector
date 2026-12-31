@@ -69,6 +69,21 @@ export const CUSTOM_NODES: readonly CustomNodePackSpec[] = [
     repo: 'https://github.com/alisson-anjos/ComfyUI-H3-Hourglass',
     nodes: ['MiniMaxH3TokenHourglass'],
   },
+  {
+    name: 'ComfyUI-VOVR',
+    repo: 'https://github.com/slmonker/ComfyUI-VOVR',
+    nodes: [
+      'VOVRModelLoader',
+      'VOVRVisionLoader',
+      'VOVREncoderLoader',
+      'VOVRDecoderLoader',
+      'VOVRResize',
+      'VOVREncode',
+      'VOVRConditioning',
+      'VOVRSampler',
+      'VOVRDecode',
+    ],
+  },
 ] as const;
 
 /**

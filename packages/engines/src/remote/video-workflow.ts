@@ -233,9 +233,7 @@ export function buildShotVideoWorkflow(
       ? { refImageSize: 'match' }
       : {}),
     ...(workflowId === 'V81'
-      ? durationSec > 10
-        ? { stage2Width: 1536, stage2Height: 896, guideWidth: 1536, guideHeight: 896 }
-        : { stage2Width: 1920, stage2Height: 1088, guideWidth: 1920, guideHeight: 1088 }
+      ? { stage2Width: 1920, stage2Height: 1088, guideWidth: 1920, guideHeight: 1088 }
       : {}),
     ...((workflowId === 'V78' || workflowId === 'V81') &&
     typeof options.facePercent === 'number' &&
@@ -317,5 +315,144 @@ export function buildShotVideoWorkflow(
     normalizedPrompt,
     durationSec,
     branch,
+  };
+}
+
+export type VideoUpscaleWorkflowId = 'A11' | 'A12';
+export type VovrDecoderMode = 'fcvae' | 'lrdec';
+
+const VOVR_DECODER_MODELS: Record<VovrDecoderMode, string> = {
+  fcvae: 'VOVR/fcvae_ema.safetensors',
+  lrdec: 'VOVR/lrdec_4k_ema.safetensors',
+};
+
+export interface BuildVideoUpscaleWorkflowOptions {
+  /** Uploaded ComfyUI input video filename. */
+  uploadedVideoName: string;
+  /** Video upscale workflow selector (`A11` RelayVSR x2 vs `A12` VOVR-Fast 1x/2x/4x). Default `'A11'`. */
+  workflowId?: VideoUpscaleWorkflowId;
+  /** VOVR (A12) scale factor: `1` (restore only), `2` (1080p->4K), or `4`. Default `2`. */
+  scale?: 1 | 2 | 4;
+  /** VOVR (A12) decoder selection: `'fcvae'` (detailed master) or `'lrdec'` (fast preview). Default `'fcvae'`. */
+  decoder?: VovrDecoderMode;
+  /** VOVR (A12) DINOv2 spatial tile size in output pixels (128..1024, step 16). Default `512`. */
+  tileSize?: number;
+  /** VOVR (A12) DINOv2 tile overlap in output pixels (0..1008, step 16). Default `128`. */
+  tileOverlap?: number;
+  /** VOVR (A12) DINOv2 batch size (1..16; lower to 1 on tight VRAM). Default `4`. */
+  batchSize?: number;
+  /** VOVR (A12) LRDec tiled reference cache toggle. Default `true`. */
+  tileCache?: boolean;
+  /** RelayVSR (A11) VSRDecode detail strength. Default `1`. */
+  detail?: number;
+  /** Optional sampler seed (applies to A11 KSampler & A12 VOVRSampler). Default `0`. */
+  seed?: number;
+  /** Optional output filename prefix override. */
+  filenamePrefix?: string;
+  bundleDir?: string;
+}
+
+export interface BuiltVideoUpscaleWorkflow {
+  workflowId: VideoUpscaleWorkflowId;
+  workflowName: string;
+  workflow: ComfyWorkflowGraph;
+  scale: 1 | 2 | 4;
+  decoder?: VovrDecoderMode;
+}
+
+/**
+ * Builds an API-format ComfyUI video upscaling workflow from `comfyui-bundle`:
+ * - `A11` (`A11-视频4K放大RelayVSR.api.json`): fixed 2× RelayVSR LightX2V INT8 + Flash VAE
+ * - `A12` (`A12-视频4K放大VOVR.api.json`): VOVR-Fast 1×/2×/4× with DINOv2 tiling & FC-VAE / LRDec decoder
+ */
+export function buildVideoUpscaleWorkflow(
+  options: BuildVideoUpscaleWorkflowOptions
+): BuiltVideoUpscaleWorkflow {
+  const inputVideo = options.uploadedVideoName?.trim();
+  if (!inputVideo) {
+    throw new Error('视频放大工作流需要提供已上传的输入视频文件名。');
+  }
+  const workflowId: VideoUpscaleWorkflowId = options.workflowId ?? 'A11';
+  const bundleDir = options.bundleDir ?? resolveComfyBundleDir();
+  const manifestPath = path.join(bundleDir, 'manifests', `${workflowId}.json`);
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`Missing workflow manifest: ${workflowId}.json`);
+  }
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+    id: VideoUpscaleWorkflowId;
+    workflow: string;
+    refs?: VideoManifestRefSpec[];
+    params?: VideoManifestParamSpec[];
+  };
+  const apiPath = path.join(bundleDir, 'workflows', 'api', `${manifest.workflow}.api.json`);
+  if (!fs.existsSync(apiPath)) {
+    throw new Error(`Missing API workflow template: ${manifest.workflow}.api.json`);
+  }
+
+  const workflow = JSON.parse(fs.readFileSync(apiPath, 'utf8')) as ComfyWorkflowGraph;
+
+  // Bind input video node from manifest refs
+  for (const spec of manifest.refs ?? []) {
+    if (spec.role === 'video1' && workflow[spec.node]) {
+      workflow[spec.node].inputs[spec.input ?? 'video'] = inputVideo;
+    }
+  }
+
+  const seed = Math.max(0, Math.floor(options.seed ?? 0));
+  let resolvedScale: 1 | 2 | 4 = 2;
+  let resolvedDecoder: VovrDecoderMode | undefined;
+
+  if (workflowId === 'A12') {
+    resolvedScale = options.scale === 1 || options.scale === 4 ? options.scale : 2;
+    resolvedDecoder = options.decoder === 'lrdec' ? 'lrdec' : 'fcvae';
+    const tileSize = Math.min(1024, Math.max(128, Math.round((options.tileSize ?? 512) / 16) * 16));
+    const tileOverlap = Math.min(
+      Math.min(1008, tileSize - 16),
+      Math.max(0, Math.round((options.tileOverlap ?? 128) / 16) * 16)
+    );
+    const batchSize = Math.min(16, Math.max(1, Math.round(options.batchSize ?? 4)));
+    const tileCache = options.tileCache ?? true;
+
+    const paramValues: Record<string, unknown> = {
+      scale: resolvedScale,
+      tileSize,
+      tileOverlap,
+      batchSize,
+      seed,
+      decoderModel: VOVR_DECODER_MODELS[resolvedDecoder],
+      tileCache,
+    };
+
+    for (const spec of manifest.params ?? []) {
+      const val = paramValues[spec.role];
+      if (val === undefined) continue;
+      if (spec.node && workflow[spec.node]) {
+        workflow[spec.node].inputs[spec.input] = val;
+      }
+    }
+  } else {
+    // A11 RelayVSR is fixed 2x
+    if (workflow['5']) {
+      workflow['5'].inputs.seed = seed;
+    }
+    if (workflow['6'] && typeof options.detail === 'number' && Number.isFinite(options.detail)) {
+      workflow['6'].inputs.detail = Math.max(0, Math.min(2, options.detail));
+    }
+  }
+
+  const prefix =
+    options.filenamePrefix ?? (workflowId === 'A12' ? 'ad_a12_vovr' : 'ad_a11_relayvsr');
+  for (const node of Object.values(workflow)) {
+    if (node.class_type === 'VHS_VideoCombine' || node.class_type === 'SaveVideo') {
+      node.inputs.filename_prefix = prefix;
+    }
+  }
+
+  return {
+    workflowId,
+    workflowName: manifest.workflow,
+    workflow,
+    scale: resolvedScale,
+    ...(resolvedDecoder ? { decoder: resolvedDecoder } : {}),
   };
 }

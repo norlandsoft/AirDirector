@@ -21,7 +21,9 @@ import {
   AgentCliRunRequestSchema,
   AgentCliSettingsPatchSchema,
   AssetQueryInputSchema,
+  BatchShootInputSchema,
   BudgetLimitsInputSchema,
+  BuildRefmodInputSchema,
   ChapterStorylineDocSchema,
   CommitSplitUnitsInputSchema,
   CreateProjectInputSchema,
@@ -69,6 +71,8 @@ import {
   type AgentCliProvider,
   type AppVersionInfo,
   type AssetGenerationProgress,
+  type BatchShootProgress,
+  type BuildRefmodResult,
   type DeliverExportProgress,
   type DeliverPreflightSummary,
   type ExportProfileId,
@@ -122,6 +126,7 @@ import {
   formatComfyCrashDiagnostic,
   getBundledAgentVersionInfo,
   inspectWorkstationResources,
+  isDefaultFailoverError,
   isStylePromptOnlyAsset,
   normalizeH3ReferenceTags,
   packAgentBundle,
@@ -3501,9 +3506,7 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  ipcMain.handle(
-    IPC_CHANNELS.SHOOT_GENERATE_SHOT,
-    async (_event, rawInput: unknown): Promise<ShootShotResult> => {
+  const runShotVideoGeneration = async (rawInput: unknown): Promise<ShootShotResult> => {
       if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
         throw new Error('请先打开一个项目后再开始拍摄。');
       }
@@ -3534,12 +3537,24 @@ function registerIpcHandlers(): void {
       const durationSec = Math.min(15, Math.max(3, Math.round(brief.durationSec ?? 5)));
 
       const workstations = getSettingsDb().listWorkstations().filter((w) => w.enabled);
-      const targetWs =
-        (input.workstationId
-          ? workstations.find((w) => w.id === input.workstationId)
-          : undefined) ??
-        workstations.find((w) => w.isDefault) ??
-        workstations[0];
+      let targetWs = input.workstationId
+        ? workstations.find((w) => w.id === input.workstationId)
+        : undefined;
+      if (!targetWs && workstations.length > 0) {
+        const engineCandidates =
+          engine === 'tela'
+            ? workstations.filter((w) => Boolean(w.agentUrl || w.telaUrl))
+            : workstations;
+        const pool = engineCandidates.length > 0 ? engineCandidates : workstations;
+        const bestId = gpuJobScheduler.pickBestNode(
+          pool.map((w) => w.id),
+          engine === 'tela' ? 'tela:' : 'comfyui:'
+        );
+        targetWs =
+          (bestId ? pool.find((w) => w.id === bestId) : undefined) ??
+          pool.find((w) => w.isDefault) ??
+          pool[0];
+      }
 
       if (!targetWs) {
         throw new Error('未找到可用的远程算力节点，请先在「设置 → 算力工作站」中添加并启用节点。');
@@ -4548,6 +4563,10 @@ function registerIpcHandlers(): void {
               estimatedCostCny,
             };
 
+            globalTaskRegistry.update(jobId, {
+              engine: `${engine}:${workflowId}:${engine === 'tela' ? telaQuality : '1080p'}`,
+              costCny,
+            });
             emitShootProgress({
               jobId,
               shotId: shot.id,
@@ -4597,8 +4616,381 @@ function registerIpcHandlers(): void {
         throw new Error('拍摄任务未返回有效视频产物。');
       }
       return result;
+  };
+
+  ipcMain.handle(
+    IPC_CHANNELS.SHOOT_GENERATE_SHOT,
+    async (_event, rawInput: unknown): Promise<ShootShotResult> =>
+      runShotVideoGeneration(rawInput)
+  );
+
+  let activeBatchProgress: BatchShootProgress | null = null;
+  let activeBatchAbort: AbortController | null = null;
+
+  quitAbortHooks.push(() => {
+    activeBatchAbort?.abort();
+    activeBatchAbort = null;
+  });
+
+  const emitBatchProgress = (snapshot: BatchShootProgress): void => {
+    activeBatchProgress = snapshot;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.SHOOT_BATCH_PROGRESS, snapshot);
+    }
+    const pct =
+      snapshot.totalShots > 0
+        ? Math.round(((snapshot.completedShots + snapshot.failedShots) / snapshot.totalShots) * 100)
+        : 0;
+    globalTaskRegistry.update(snapshot.batchId, {
+      status:
+        snapshot.status === 'completed'
+          ? 'completed'
+          : snapshot.status === 'cancelled'
+            ? 'cancelled'
+            : snapshot.status === 'failed'
+              ? 'failed'
+              : 'running',
+      percent: pct,
+      step: snapshot.completedShots + snapshot.failedShots,
+      maxSteps: snapshot.totalShots,
+      message: snapshot.message,
+      ...(snapshot.status === 'completed' ? { resultSummary: snapshot.message } : {}),
+    });
+  };
+
+  ipcMain.handle(IPC_CHANNELS.SHOOT_BATCH_STATUS, () => activeBatchProgress);
+
+  ipcMain.handle(IPC_CHANNELS.SHOOT_BATCH_CANCEL, (_event, batchId: string) => {
+    if (!activeBatchAbort || activeBatchProgress?.batchId !== batchId) return false;
+    activeBatchAbort.abort();
+    // Abort any currently running individual shoot jobs belonging to this batch
+    for (const [jid, ctrl] of activeShootJobs.entries()) {
+      if (jid.startsWith(`${batchId}_`)) {
+        ctrl.abort();
+      }
+    }
+    return true;
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SHOOT_BATCH_START,
+    async (_event, rawInput: unknown): Promise<BatchShootProgress> => {
+      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+        throw new Error('请先打开一个项目后再启动集群批拍。');
+      }
+      if (activeBatchProgress?.status === 'running') {
+        throw new Error('当前已有一个集群批拍任务正在运行，请等待完成或先停止后再启动。');
+      }
+
+      const input = BatchShootInputSchema.parse(rawInput);
+      const allEnabled = getSettingsDb().listWorkstations().filter((w) => w.enabled);
+      const requestedPool =
+        input.workstationIds && input.workstationIds.length > 0
+          ? allEnabled.filter((w) => input.workstationIds!.includes(w.id))
+          : allEnabled;
+      const engineFiltered =
+        input.engine === 'tela'
+          ? requestedPool.filter((w) => Boolean(w.agentUrl || w.telaUrl))
+          : requestedPool;
+      const clusterNodes = engineFiltered.length > 0 ? engineFiltered : requestedPool;
+
+      if (clusterNodes.length === 0) {
+        throw new Error('未找到可用的 5090 算力节点，请先在「设置 → 算力工作站」启用至少一台节点。');
+      }
+
+      const batchId = `batch_${crypto.randomUUID().slice(0, 10)}`;
+      const batchAbort = new AbortController();
+      activeBatchAbort = batchAbort;
+
+      const shotStatuses: BatchShootProgress['shotStatuses'] = {};
+      for (const shotId of input.shotIds) {
+        shotStatuses[shotId] = { shotId, status: 'queued' };
+      }
+
+      const initial: BatchShootProgress = {
+        batchId,
+        projectId: activeProjectId,
+        chapterId: input.chapterId,
+        engine: input.engine,
+        telaQuality: input.telaQuality,
+        status: 'running',
+        totalShots: input.shotIds.length,
+        completedShots: 0,
+        failedShots: 0,
+        activeShots: 0,
+        nodeCount: clusterNodes.length,
+        nodeNames: clusterNodes.map((n) => n.name),
+        message: `集群批拍已启动：${clusterNodes.length} 台 5090 节点并发处理 ${input.shotIds.length} 个镜头...`,
+        startedAt: new Date().toISOString(),
+        shotStatuses,
+      };
+
+      globalTaskRegistry.register(
+        {
+          taskId: batchId,
+          kind: 'shoot_video',
+          projectId: activeProjectId,
+          priority: 'interactive',
+          label: `集群批拍 · ${input.engine === 'tela' ? (input.telaQuality === 'draft' ? 'Tela Draft' : 'Tela 1080p') : 'ComfyUI'} (${input.shotIds.length}镜 · ${clusterNodes.length}节点)`,
+          percent: 0,
+          step: 0,
+          maxSteps: input.shotIds.length,
+          status: 'running',
+          message: initial.message,
+        },
+        () => {
+          batchAbort.abort();
+          for (const [jid, ctrl] of activeShootJobs.entries()) {
+            if (jid.startsWith(`${batchId}_`)) ctrl.abort();
+          }
+        }
+      );
+
+      emitBatchProgress(initial);
+
+      // Run detached N-node parallel worker pool in Main process (survives modal close / route switch)
+      void (async () => {
+        const pendingQueue: Array<{ shotId: string; failedNodes: Set<string> }> =
+          input.shotIds.map((shotId) => ({ shotId, failedNodes: new Set<string>() }));
+        let completed = 0;
+        let failed = 0;
+        let active = 0;
+
+        const pushState = (msg: string, finalStatus?: BatchShootProgress['status']): void => {
+          emitBatchProgress({
+            ...initial,
+            status: finalStatus ?? 'running',
+            completedShots: completed,
+            failedShots: failed,
+            activeShots: active,
+            message: msg,
+            ...(finalStatus ? { finishedAt: new Date().toISOString() } : {}),
+            shotStatuses: { ...shotStatuses },
+          });
+        };
+
+        const runWorkerForNode = async (node: (typeof clusterNodes)[number]): Promise<void> => {
+          while (!batchAbort.signal.aborted) {
+            const idx = pendingQueue.findIndex((item) => !item.failedNodes.has(node.id));
+            if (idx < 0) break;
+            const item = pendingQueue.splice(idx, 1)[0]!;
+            const shotId = item.shotId;
+
+            active += 1;
+            shotStatuses[shotId] = {
+              shotId,
+              status: 'running',
+              workstationId: node.id,
+              workstationName: node.name,
+            };
+            pushState(
+              `[${node.name}] 正在拍摄镜头 (${completed + failed}/${input.shotIds.length} 完成，${active} 镜并发中)...`
+            );
+
+            try {
+              if (activeProjectDb) {
+                const shotRec = activeProjectDb.listAllShots().find((s) => s.id === shotId);
+                if (shotRec) {
+                  await activeProjectDb.updateShotBrief(shotId, {
+                    ...(shotRec.brief ?? {}),
+                    engine: input.engine,
+                    telaQuality: input.telaQuality,
+                  });
+                }
+              }
+
+              await runShotVideoGeneration({
+                jobId: `${batchId}_${shotId.slice(-8)}_${crypto.randomUUID().slice(0, 4)}`,
+                shotId,
+                workstationId: node.id,
+                engine: input.engine,
+                telaQuality: input.telaQuality,
+                confirmBudgetOverride: input.confirmBudgetOverride,
+              });
+
+              completed += 1;
+              shotStatuses[shotId] = {
+                shotId,
+                status: 'completed',
+                workstationId: node.id,
+                workstationName: node.name,
+              };
+            } catch (err) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              const canFailover =
+                !batchAbort.signal.aborted &&
+                clusterNodes.length > 1 &&
+                item.failedNodes.size + 1 < clusterNodes.length &&
+                isDefaultFailoverError(err);
+
+              if (canFailover) {
+                item.failedNodes.add(node.id);
+                gpuJobScheduler.markNodeDegraded(node.id, 60_000);
+                pendingQueue.push(item);
+                shotStatuses[shotId] = {
+                  shotId,
+                  status: 'queued',
+                  workstationId: node.id,
+                  workstationName: node.name,
+                  error: `节点 ${node.name} 异常，已自动漂移至其他健康节点重试`,
+                };
+              } else {
+                failed += 1;
+                shotStatuses[shotId] = {
+                  shotId,
+                  status: batchAbort.signal.aborted ? 'cancelled' : 'failed',
+                  workstationId: node.id,
+                  workstationName: node.name,
+                  error: errMsg,
+                };
+              }
+            } finally {
+              active -= 1;
+              pushState(
+                `进度 ${completed}/${input.shotIds.length} 成功${failed > 0 ? ` · ${failed} 失败` : ''}（${active} 镜运行中）`
+              );
+            }
+          }
+        };
+
+        await Promise.all(clusterNodes.map((node) => runWorkerForNode(node)));
+
+        // Mark any remaining queued items as cancelled/failed
+        for (const leftover of pendingQueue) {
+          if (batchAbort.signal.aborted) {
+            shotStatuses[leftover.shotId] = { shotId: leftover.shotId, status: 'cancelled' };
+          } else {
+            failed += 1;
+            shotStatuses[leftover.shotId] = {
+              shotId: leftover.shotId,
+              status: 'failed',
+              error: '所有可用算力节点均执行失败',
+            };
+          }
+        }
+
+        const finalStatus: BatchShootProgress['status'] = batchAbort.signal.aborted
+          ? 'cancelled'
+          : failed > 0 && completed === 0
+            ? 'failed'
+            : 'completed';
+        const finalMsg =
+          finalStatus === 'cancelled'
+            ? `集群批拍已停止（已完成 ${completed}/${input.shotIds.length}）`
+            : `集群批拍完成：${completed}/${input.shotIds.length} 成功${failed > 0 ? `，${failed} 失败` : ''}（${clusterNodes.length} 台节点协同）`;
+        pushState(finalMsg, finalStatus);
+        activeBatchAbort = null;
+      })();
+
+      return initial;
     }
   );
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_BUILD_REFMOD,
+    async (_event, rawInput: unknown): Promise<BuildRefmodResult> => {
+      const input = BuildRefmodInputSchema.parse(rawInput);
+      const allEnabled = getSettingsDb()
+        .listWorkstations()
+        .filter((w) => w.enabled && Boolean(w.agentUrl));
+      const targets =
+        input.workstationIds && input.workstationIds.length > 0
+          ? allEnabled.filter((w) => input.workstationIds!.includes(w.id))
+          : allEnabled;
+      if (targets.length === 0) {
+        throw new Error('没有启用且配置了 Agent (:6008) 的 Tela 节点。');
+      }
+
+      let absPath: string;
+      let sha256: string;
+      let rawName: string;
+      if (input.scope === 'project') {
+        if (!activeProjectDb || !activeProjectRoot) {
+          throw new Error('请先打开项目。');
+        }
+        const asset = activeProjectDb.getProjectAsset(input.assetId);
+        if (!asset) throw new Error('未找到项目资产。');
+        absPath = RelativePathGuard.resolveInsideProject(activeProjectRoot, asset.relPath);
+        sha256 = asset.sha256;
+        rawName = asset.title || path.basename(asset.relPath);
+      } else {
+        const asset = getLibraryDb().getAsset(input.assetId);
+        if (!asset) throw new Error('未找到全局资产。');
+        absPath = RelativePathGuard.resolveInsideProject(
+          getWorkspaceLayout().libraryDir,
+          asset.relPath
+        );
+        sha256 = asset.sha256;
+        rawName = asset.title || path.basename(asset.relPath);
+      }
+
+      if (!fs.existsSync(absPath)) {
+        throw new Error(`资产文件不存在：${absPath}`);
+      }
+      const data = fs.readFileSync(absPath);
+      const safeName = `${rawName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'asset'}_${sha256.slice(0, 8)}`;
+
+      const results = await Promise.all(
+        targets.map(async (ws) => {
+          try {
+            const agent = new AgentClient({
+              agentUrl: ws.agentUrl,
+              authToken: decryptWorkstationToken(ws.authToken) || undefined,
+              timeoutMs: 180_000,
+            });
+            const ext = path.extname(absPath) || '.png';
+            const uploadedPath = await agent.ensureTelaRefUploaded(sha256, ext, data);
+            if (!uploadedPath) {
+              return {
+                workstationId: ws.id,
+                workstationName: ws.name,
+                ok: false,
+                message: '参考图上传失败',
+              };
+            }
+            const built = await agent.buildTelaRefmod(safeName, [uploadedPath]);
+            return {
+              workstationId: ws.id,
+              workstationName: ws.name,
+              ok: built.ok,
+              path: built.path,
+              message: built.ok ? `已预编码 ${built.name} (${(built.bytes / 1024 / 1024).toFixed(1)} MB)` : '构建失败',
+            };
+          } catch (err) {
+            return {
+              workstationId: ws.id,
+              workstationName: ws.name,
+              ok: false,
+              message: err instanceof Error ? err.message : String(err),
+            };
+          }
+        })
+      );
+
+      return { name: safeName, sha256, results };
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.TASKS_RETRY, async (_event, taskId: unknown) => {
+    if (typeof taskId !== 'string' || !taskId.trim()) {
+      return { ok: false, message: '无效任务 ID' };
+    }
+    const task = globalTaskRegistry.list().find((t) => t.taskId === taskId.trim());
+    if (!task) {
+      return { ok: false, message: '未找到历史任务记录' };
+    }
+    if (task.kind === 'shoot_video' && task.shotId) {
+      void runShotVideoGeneration({
+        shotId: task.shotId,
+        workstationId: task.workstationId,
+      }).catch(() => {});
+      return { ok: true, message: `已重新提交拍摄任务：${task.label}` };
+    }
+    return {
+      ok: false,
+      message: '当前任务类型暂不支持一键重试，请返回原视图重新触发。',
+    };
+  });
 
   ipcMain.handle(IPC_CHANNELS.ASSETS_CANCEL_GENERATION, (_event, jobId: string) => {
     const controller = activeAssetGenJobs.get(jobId);

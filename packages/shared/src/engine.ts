@@ -57,6 +57,8 @@ export interface TaskProgress {
   message?: string;
   error?: string;
   resultSummary?: string;
+  engine?: string;
+  costCny?: number;
   createdAt: string;
   startedAt?: string;
   updatedAt: string;

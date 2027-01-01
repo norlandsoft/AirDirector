@@ -533,6 +533,65 @@ export interface ShootShotResult {
   estimatedCostCny?: number;
 }
 
+export const BatchShootInputSchema = z.object({
+  chapterId: z.string().trim().min(1).max(128).optional(),
+  shotIds: z.array(z.string().trim().min(1).max(128)).min(1).max(300),
+  engine: z.enum(['comfyui', 'tela']).default('tela'),
+  telaQuality: TelaQualityPresetSchema.default('draft'),
+  /** Optional subset of workstation IDs; empty/omitted uses ALL enabled 5090 nodes in parallel! */
+  workstationIds: z.array(z.string().trim().min(1).max(128)).optional(),
+  confirmBudgetOverride: z.boolean().optional(),
+});
+
+export type BatchShootInput = z.input<typeof BatchShootInputSchema>;
+
+export interface BatchShootShotState {
+  shotId: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  workstationId?: string;
+  workstationName?: string;
+  error?: string;
+}
+
+export interface BatchShootProgress {
+  batchId: string;
+  projectId: string;
+  chapterId?: string;
+  engine: 'comfyui' | 'tela';
+  telaQuality: TelaQualityPreset;
+  status: 'running' | 'completed' | 'cancelled' | 'failed';
+  totalShots: number;
+  completedShots: number;
+  failedShots: number;
+  activeShots: number;
+  nodeCount: number;
+  nodeNames: string[];
+  message: string;
+  startedAt: string;
+  finishedAt?: string;
+  shotStatuses: Record<string, BatchShootShotState>;
+}
+
+export const BuildRefmodInputSchema = z.object({
+  assetId: z.string().trim().min(1).max(128),
+  scope: z.enum(['project', 'global']).default('project'),
+  workstationIds: z.array(z.string().trim().min(1).max(128)).optional(),
+});
+
+export type BuildRefmodInput = z.input<typeof BuildRefmodInputSchema>;
+
+export interface BuildRefmodResult {
+  name: string;
+  sha256: string;
+  results: Array<{
+    workstationId: string;
+    workstationName: string;
+    ok: boolean;
+    path?: string;
+    message?: string;
+  }>;
+}
+
 export interface LinkRecord {
   id: string;
   shotId: string | null;

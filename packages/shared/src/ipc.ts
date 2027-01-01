@@ -61,6 +61,10 @@ import type {
   SmartArchivePlanResult,
 } from './deliver.js';
 import type {
+  BatchShootInput,
+  BatchShootProgress,
+  BuildRefmodInput,
+  BuildRefmodResult,
   ChapterRecord,
   ChapterStorylineDoc,
   ProjectScriptDoc,
@@ -156,6 +160,12 @@ export const IPC_CHANNELS = {
   SHOOT_GENERATE_SHOT: 'shoot:generateShot',
   SHOOT_CANCEL_GENERATION: 'shoot:cancelGeneration',
   SHOOT_GENERATION_PROGRESS: 'shoot:generationProgress',
+  SHOOT_BATCH_START: 'shoot:batchStart',
+  SHOOT_BATCH_CANCEL: 'shoot:batchCancel',
+  SHOOT_BATCH_STATUS: 'shoot:batchStatus',
+  SHOOT_BATCH_PROGRESS: 'shoot:batchProgress',
+  WORKSTATION_BUILD_REFMOD: 'workstation:buildRefmod',
+  TASKS_RETRY: 'tasks:retry',
   EDIT_TIMELINE_GET: 'edit:getTimeline',
   EDIT_TIMELINE_SAVE: 'edit:saveTimeline',
   DELIVER_PREFLIGHT: 'deliver:preflight',
@@ -382,6 +392,12 @@ export interface AirDirectorBridgeApi {
   generateShotVideo(input: ShootShotInput): Promise<ShootShotResult>;
   cancelShotGeneration(jobId: string): Promise<boolean>;
   onShootGenerationProgress(cb: (progress: ShootGenerationProgress) => void): () => void;
+  startBatchShoot(input: BatchShootInput): Promise<BatchShootProgress>;
+  cancelBatchShoot(batchId: string): Promise<boolean>;
+  getBatchShootStatus(): Promise<BatchShootProgress | null>;
+  onBatchShootProgress(cb: (progress: BatchShootProgress) => void): () => void;
+  buildAssetRefmod(input: BuildRefmodInput): Promise<BuildRefmodResult>;
+  retryTask(taskId: string): Promise<{ ok: boolean; message: string }>;
   getEditTimeline(): Promise<EditTimelineDoc | null>;
   saveEditTimeline(doc: EditTimelineDocInput): Promise<EditTimelineDoc>;
   getDeliverPreflight(profileId?: string): Promise<DeliverPreflightSummary>;

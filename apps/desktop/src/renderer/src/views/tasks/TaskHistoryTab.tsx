@@ -9,6 +9,7 @@ import {
   Copy,
   History,
   Layers,
+  RotateCw,
   Search,
   Server,
   Trash2,
@@ -400,9 +401,29 @@ export function TaskHistoryTab({
                       <span>{formatDuration(durationMs, isZh)}</span>
                     </span>
 
+                    {typeof task.costCny === 'number' && task.costCny > 0 && (
+                      <span className="mono rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                        ¥{task.costCny.toFixed(2)}
+                      </span>
+                    )}
+
                     <span className="mono hidden text-[10px] text-slate-500 sm:inline">
                       {formatDateTime(task.finishedAt ?? task.createdAt)}
                     </span>
+
+                    {(task.status === 'failed' || task.status === 'cancelled') &&
+                      task.kind === 'shoot_video' &&
+                      task.shotId && (
+                        <button
+                          type="button"
+                          onClick={() => void window.airDirector?.retryTask(task.taskId)}
+                          title={isZh ? '一键重试该拍摄任务' : 'Retry shoot task'}
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-1 text-[11px] text-amber-200 transition hover:bg-amber-500/25"
+                        >
+                          <RotateCw className="h-3 w-3" />
+                          <span>{isZh ? '重试' : 'Retry'}</span>
+                        </button>
+                      )}
 
                     {canJump && (
                       <button

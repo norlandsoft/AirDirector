@@ -3,6 +3,7 @@ import {
   IPC_CHANNELS,
   type AirDirectorBridgeApi,
   type AssetGenerationProgress,
+  type BatchShootProgress,
   type DeliverExportProgress,
   type EngineHealthStatus,
   type ShootGenerationProgress,
@@ -71,6 +72,17 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.on(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.SHOOT_GENERATION_PROGRESS, listener);
   },
+  startBatchShoot: (input) => ipcRenderer.invoke(IPC_CHANNELS.SHOOT_BATCH_START, input),
+  cancelBatchShoot: (batchId) => ipcRenderer.invoke(IPC_CHANNELS.SHOOT_BATCH_CANCEL, batchId),
+  getBatchShootStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SHOOT_BATCH_STATUS),
+  onBatchShootProgress: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, progress: BatchShootProgress) =>
+      cb(progress);
+    ipcRenderer.on(IPC_CHANNELS.SHOOT_BATCH_PROGRESS, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.SHOOT_BATCH_PROGRESS, listener);
+  },
+  buildAssetRefmod: (input) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_BUILD_REFMOD, input),
+  retryTask: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_RETRY, taskId),
   getEditTimeline: () => ipcRenderer.invoke(IPC_CHANNELS.EDIT_TIMELINE_GET),
   saveEditTimeline: (doc) => ipcRenderer.invoke(IPC_CHANNELS.EDIT_TIMELINE_SAVE, doc),
   getDeliverPreflight: (profileId) =>

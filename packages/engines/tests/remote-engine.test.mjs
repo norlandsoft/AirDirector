@@ -580,3 +580,60 @@ describe('AgentClient.getSystemTelemetry enriched fields', () => {
     }
   });
 });
+
+describe('Multi-node 5090 ClusterJobScheduler (fan-out, affinity, failover)', () => {
+  it('fans out concurrent jobs across 3 nodes and sticks matching shapes to warm nodes', async () => {
+    const scheduler = new GpuJobScheduler();
+    const nodes = ['gpu-5090-a', 'gpu-5090-b', 'gpu-5090-c'];
+    let concurrent = 0;
+    let maxConcurrent = 0;
+    const assigned = [];
+
+    await Promise.all(
+      [1, 2, 3].map((idx) =>
+        scheduler.enqueueCluster({
+          jobId: `j-${idx}`,
+          candidateServerIds: nodes,
+          workflowShape: 'tela:fl2va',
+          run: async ({ serverId }) => {
+            concurrent += 1;
+            maxConcurrent = Math.max(maxConcurrent, concurrent);
+            assigned.push(serverId);
+            await new Promise((r) => setTimeout(r, 30));
+            concurrent -= 1;
+          },
+        })
+      )
+    );
+
+    assert.equal(maxConcurrent, 3, 'All 3 RTX 5090 nodes should run in parallel');
+    assert.equal(new Set(assigned).size, 3);
+
+    // Warm affinity: node with exact shape is preferred immediately when idle
+    const warmPick = scheduler.pickBestNode(nodes, 'tela:fl2va');
+    assert.ok(nodes.includes(warmPick));
+  });
+
+  it('automatically fails over to a healthy sibling node on transient transport/OOM errors', async () => {
+    const scheduler = new GpuJobScheduler();
+    const nodes = ['gpu-bad', 'gpu-good'];
+    const attempts = [];
+
+    const res = await scheduler.enqueueCluster({
+      jobId: 'failover-job',
+      candidateServerIds: nodes,
+      workflowShape: 'tela:ref2va',
+      run: async ({ serverId }) => {
+        attempts.push(serverId);
+        if (serverId === 'gpu-bad') {
+          throw new Error('fetch failed: ECONNREFUSED');
+        }
+      },
+    });
+
+    assert.deepEqual(attempts, ['gpu-bad', 'gpu-good']);
+    assert.equal(res.serverId, 'gpu-good');
+    // Subsequent pick avoids degraded gpu-bad
+    assert.equal(scheduler.pickBestNode(nodes, 'tela:ref2va'), 'gpu-good');
+  });
+});

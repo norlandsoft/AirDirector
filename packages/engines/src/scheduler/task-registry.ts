@@ -10,8 +10,12 @@ export interface RegisterTaskInput {
   priority?: TaskPriority;
   label: string;
   percent?: number;
+  step?: number;
+  maxSteps?: number;
   status?: TaskStatus;
   message?: string;
+  engine?: string;
+  costCny?: number;
 }
 
 export interface UpdateTaskPatch {
@@ -23,6 +27,8 @@ export interface UpdateTaskPatch {
   message?: string;
   error?: string;
   resultSummary?: string;
+  engine?: string;
+  costCny?: number;
 }
 
 export type TaskCancelHandler = () => void | boolean | Promise<void | boolean>;
@@ -109,8 +115,12 @@ export class GlobalTaskRegistry {
       priority: input.priority ?? 'interactive',
       label: input.label,
       percent: Math.max(0, Math.min(100, Math.round(input.percent ?? 0))),
+      ...(input.step !== undefined ? { step: input.step } : {}),
+      ...(input.maxSteps !== undefined ? { maxSteps: input.maxSteps } : {}),
       status,
       message: input.message,
+      ...(input.engine !== undefined ? { engine: input.engine } : {}),
+      ...(input.costCny !== undefined ? { costCny: input.costCny } : {}),
       createdAt: now,
       ...(status === 'running' || isTerminal ? { startedAt: now } : {}),
       updatedAt: now,
@@ -151,6 +161,8 @@ export class GlobalTaskRegistry {
       ...(patch.message !== undefined ? { message: patch.message } : {}),
       ...(patch.error !== undefined ? { error: patch.error } : {}),
       ...(patch.resultSummary !== undefined ? { resultSummary: patch.resultSummary } : {}),
+      ...(patch.engine !== undefined ? { engine: patch.engine } : {}),
+      ...(patch.costCny !== undefined ? { costCny: patch.costCny } : {}),
       ...(startedAt ? { startedAt } : {}),
       updatedAt: now,
       ...(finishedAt ? { finishedAt } : {}),

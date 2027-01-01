@@ -295,6 +295,42 @@ function WorkstationResourceCard({
               <button
                 type="button"
                 disabled={busyAction !== null}
+                onClick={() => void runAction(ws.telaOnline ? 'tela_restart' : 'tela_start')}
+                className="flex items-center gap-1 rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1 text-[11px] text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-50"
+              >
+                {busyAction === 'tela_restart' || busyAction === 'tela_start' ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <RotateCw className="h-3 w-3 text-cyan-400" />
+                )}
+                <span>
+                  {ws.telaOnline
+                    ? isZh
+                      ? '重启 Tela'
+                      : 'Restart Tela'
+                    : isZh
+                      ? '启动 Tela'
+                      : 'Start Tela'}
+                </span>
+              </button>
+              {ws.telaOnline && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void runAction('tela_free_vram')}
+                  className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+                >
+                  {busyAction === 'tela_free_vram' ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <MemoryStick className="h-3 w-3 text-cyan-400" />
+                  )}
+                  <span>{isZh ? '释放 Tela 显存' : 'Free Tela VRAM'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busyAction !== null}
                 onClick={() => void runAction('restart')}
                 className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
               >
@@ -303,7 +339,7 @@ function WorkstationResourceCard({
                 ) : (
                   <RotateCw className="h-3 w-3 text-amber-400" />
                 )}
-                <span>{isZh ? '重启 ComfyUI' : 'Restart'}</span>
+                <span>{isZh ? '重启 ComfyUI' : 'Restart ComfyUI'}</span>
               </button>
               <button
                 type="button"

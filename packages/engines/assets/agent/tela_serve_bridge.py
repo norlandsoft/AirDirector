@@ -46,7 +46,7 @@ try:
 except Exception:  # noqa: BLE001
     PILImage = None
 
-BRIDGE_VERSION = "1.7.0"
+BRIDGE_VERSION = "1.7.1"
 MAX_BODY_BYTES = 64 * 1024 * 1024
 STREAM_CHUNK = 64 * 1024
 K_REF_MAX_SHORT_EDGE = 2048
@@ -584,10 +584,11 @@ def encode_mp4_stream(
     tmp_dir: str,
     target_w: int = 0,
     target_h: int = 0,
-    preset: str = "fast",
+    preset: str = "veryfast",
+    raw_rgb_bytes: bytes | None = None,
 ) -> tuple[int, int]:
-    """Streams RGB24 frames directly from a ctypes pointer into ffmpeg stdin.
-    Eliminates multi-GB Python bytes copy and raw .rgb24 temp disk IO."""
+    """Streams RGB24 frames directly from a ctypes pointer (or detached bytes snapshot) into ffmpeg stdin.
+    Eliminates multi-GB raw .rgb24 temp disk IO."""
     raw_audio = None
     if audio_bytes and audio_rate > 0:
         raw_audio = os.path.join(tmp_dir, "audio.f32le")
@@ -610,8 +611,8 @@ def encode_mp4_stream(
     )
 
     frame_nbytes = width * height * 3
-    base_addr = ctypes.cast(frames_ptr, ctypes.c_void_p).value
-    if not base_addr:
+    base_addr = None if raw_rgb_bytes is not None else ctypes.cast(frames_ptr, ctypes.c_void_p).value
+    if raw_rgb_bytes is None and not base_addr:
         raise RuntimeError("libtela returned null frames pointer")
 
     with open(err_log, "wb") as err_fp:
@@ -624,9 +625,15 @@ def encode_mp4_stream(
         broken_pipe = False
         try:
             assert proc.stdin is not None
-            for i in range(frame_count):
-                chunk = ctypes.string_at(base_addr + i * frame_nbytes, frame_nbytes)
-                proc.stdin.write(chunk)
+            if raw_rgb_bytes is not None:
+                mv = memoryview(raw_rgb_bytes)
+                for i in range(frame_count):
+                    start = i * frame_nbytes
+                    proc.stdin.write(mv[start:start + frame_nbytes])
+            else:
+                for i in range(frame_count):
+                    chunk = ctypes.string_at(base_addr + i * frame_nbytes, frame_nbytes)
+                    proc.stdin.write(chunk)
         except BrokenPipeError:
             broken_pipe = True
         finally:
@@ -670,15 +677,19 @@ def encode_png_frame(
     tmp_dir: str,
     target_w: int = 0,
     target_h: int = 0,
+    raw_rgb_bytes: bytes | None = None,
 ) -> tuple[int, int]:
-    """Encodes frame 0 from a libtela RGB24 ctypes pointer directly into a lossless PNG.
+    """Encodes frame 0 from a libtela RGB24 ctypes pointer (or detached bytes snapshot) directly into a lossless PNG.
     Supports lossless centered crop for minor 32-px alignment padding (e.g. 1920x1088 -> 1920x1080,
     3840x2176 -> 3840x2160) and Lanczos cover-scale + center crop for arbitrary target sizes."""
-    base_addr = ctypes.cast(frames_ptr, ctypes.c_void_p).value
-    if not base_addr:
-        raise RuntimeError("libtela returned null frames pointer for image")
     frame_nbytes = width * height * 3
-    rgb = ctypes.string_at(base_addr, frame_nbytes)
+    if raw_rgb_bytes is not None:
+        rgb = raw_rgb_bytes[:frame_nbytes]
+    else:
+        base_addr = ctypes.cast(frames_ptr, ctypes.c_void_p).value
+        if not base_addr:
+            raise RuntimeError("libtela returned null frames pointer for image")
+        rgb = ctypes.string_at(base_addr, frame_nbytes)
     tmp_png = out_path + ".tmp.png"
 
     final_w = target_w if (target_w > 0 and target_h > 0) else width
@@ -1571,18 +1582,35 @@ class TelaBridgeServer:
                         audio_bytes = ctypes.string_at(out.audio, audio_nbytes)
 
                     self._update_job(job_id, stage="muxing", progress=97)
+                    raw_total_bytes = out_fc * out_w * out_h * 3
+                    detached_rgb: bytes | None = None
+                    # Decouple CPU PNG/MP4 encoding from GPU render_lock whenever buffer <= 256MB
+                    # (all H3-Image renders and Draft/short videos) so GPU starts the next shot immediately!
+                    detach_limit_bytes = int(os.environ.get("TELA_DETACH_MUX_MAX_MB", "256")) * 1024 * 1024
+                    if kind == "image" or raw_total_bytes <= detach_limit_bytes:
+                        base_addr = ctypes.cast(out.frames, ctypes.c_void_p).value
+                        if not base_addr:
+                            raise RuntimeError("libtela returned null frames pointer")
+                        detached_rgb = ctypes.string_at(base_addr, raw_total_bytes)
+
+                    base_metrics = {
+                        "frames": out_fc,
+                        "raw_width": out_w,
+                        "raw_height": out_h,
+                        "fps": fps,
+                        "audio_samples": int(out.audio_samples),
+                        "is_cache_hit": bool(out.is_cache_hit),
+                        "is_spark": observed_spark[0],
+                        "encode_ms": round(float(out.encode_ms), 1),
+                        "pack_ms": round(float(out.pack_ms), 1),
+                        "sample_ms": round(float(out.sample_ms), 1),
+                        "decode_ms": round(float(out.decode_ms), 1),
+                        "restore_ms": round(float(out.restore_ms), 1),
+                        "peak_bytes": int(out.peak_bytes),
+                    }
+
                     mux_started = time.monotonic()
-                    if kind == "image":
-                        final_w, final_h = encode_png_frame(
-                            frames_ptr=out.frames,
-                            width=out_w,
-                            height=out_h,
-                            out_path=out_path,
-                            tmp_dir=tmp_dir,
-                            target_w=target_w,
-                            target_h=target_h,
-                        )
-                    else:
+                    if detached_rgb is None:
                         crf = int(payload.get("crf")) if payload.get("crf") is not None else 12
                         final_w, final_h = encode_mp4_stream(
                             frames_ptr=out.frames,
@@ -1599,32 +1627,54 @@ class TelaBridgeServer:
                             target_h=target_h,
                             preset=self.args.video_preset,
                         )
-                    mux_ms = round((time.monotonic() - mux_started) * 1000.0, 1)
-
-                    metrics = {
-                        "frames": out_fc,
-                        "raw_width": out_w,
-                        "raw_height": out_h,
-                        "output_width": final_w,
-                        "output_height": final_h,
-                        "fps": fps,
-                        "audio_samples": int(out.audio_samples),
-                        "is_cache_hit": bool(out.is_cache_hit),
-                        "is_spark": observed_spark[0],
-                        "encode_ms": round(float(out.encode_ms), 1),
-                        "pack_ms": round(float(out.pack_ms), 1),
-                        "sample_ms": round(float(out.sample_ms), 1),
-                        "decode_ms": round(float(out.decode_ms), 1),
-                        "restore_ms": round(float(out.restore_ms), 1),
-                        "mux_ms": mux_ms,
-                        "peak_bytes": int(out.peak_bytes),
-                    }
-
+                        mux_ms = round((time.monotonic() - mux_started) * 1000.0, 1)
                     self.renders += 1
                     self.last_active_ts = time.monotonic()
-                    jlog("info", "video_render_done", job_id=job_id, **metrics)
                 finally:
                     self.active_job_id = None
+
+            # Detached CPU muxing runs OUTSIDE render_lock so GPU can immediately render the next queued shot
+            if detached_rgb is not None:
+                mux_started = time.monotonic()
+                if kind == "image":
+                    final_w, final_h = encode_png_frame(
+                        frames_ptr=None,
+                        width=out_w,
+                        height=out_h,
+                        out_path=out_path,
+                        tmp_dir=tmp_dir,
+                        target_w=target_w,
+                        target_h=target_h,
+                        raw_rgb_bytes=detached_rgb,
+                    )
+                else:
+                    crf = int(payload.get("crf")) if payload.get("crf") is not None else 12
+                    final_w, final_h = encode_mp4_stream(
+                        frames_ptr=None,
+                        frame_count=out_fc,
+                        width=out_w,
+                        height=out_h,
+                        fps=fps,
+                        audio_bytes=audio_bytes,
+                        audio_rate=audio_rate,
+                        crf=crf,
+                        out_path=out_path,
+                        tmp_dir=tmp_dir,
+                        target_w=target_w,
+                        target_h=target_h,
+                        preset=self.args.video_preset,
+                        raw_rgb_bytes=detached_rgb,
+                    )
+                mux_ms = round((time.monotonic() - mux_started) * 1000.0, 1)
+
+            metrics = {
+                **base_metrics,
+                "output_width": final_w,
+                "output_height": final_h,
+                "mux_ms": mux_ms,
+                "mux_detached": detached_rgb is not None,
+            }
+            jlog("info", "video_render_done", job_id=job_id, **metrics)
 
             now = int(time.time())
             elapsed = round(time.monotonic() - started, 3)
@@ -1937,8 +1987,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--spark", default="on")
     p.add_argument("--vram-budget", default="auto")
     p.add_argument("--gpu-limit", type=int, default=100)
-    p.add_argument("--video-preset", default="fast")
-    p.add_argument("--idle-unload-seconds", type=int, default=300)
+    p.add_argument("--video-preset", default=os.environ.get("TELA_VIDEO_PRESET", "veryfast"))
+    p.add_argument("--idle-unload-seconds", type=int, default=int(os.environ.get("TELA_IDLE_UNLOAD_SECONDS", "1800")))
     p.add_argument("--job-ttl-s", type=int, default=3600)
     p.add_argument("--max-work-mb", type=int, default=8192)
     p.add_argument("--allow-local-paths", action="store_true")

@@ -35,6 +35,15 @@ export function ExecutionStatsTab({
     [tasks, timeframe, workstations]
   );
 
+  const totalCostCny = useMemo(
+    () =>
+      tasks.reduce(
+        (sum, t) => sum + (typeof t.costCny === 'number' && Number.isFinite(t.costCny) ? t.costCny : 0),
+        0
+      ),
+    [tasks]
+  );
+
   // Donut chart segments
   const donutRadius = 46;
   const donutCirc = 2 * Math.PI * donutRadius;
@@ -170,14 +179,16 @@ export function ExecutionStatsTab({
           style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>{isZh ? '累计计算时长' : 'Total Runtime'}</span>
+            <span>{isZh ? '累计时长 / 算力成本' : 'Runtime & Cost'}</span>
             <TrendingUp className="h-3.5 w-3.5 text-violet-400" />
           </div>
           <div className="mono mt-2 text-2xl font-bold text-slate-100">
             {formatDuration(stats.totalDurationMs, isZh)}
           </div>
-          <div className="mt-1 text-[10px] text-slate-500">
-            {isZh ? `统计区间内已完成任务总计` : 'Cumulative finished duration'}
+          <div className="mono mt-1 text-[10px] text-amber-300/90">
+            {isZh
+              ? `累计估算花费 ¥${totalCostCny.toFixed(2)}`
+              : `Est. spend ¥${totalCostCny.toFixed(2)}`}
           </div>
         </div>
       </div>

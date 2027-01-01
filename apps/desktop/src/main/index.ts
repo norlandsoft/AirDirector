@@ -3805,31 +3805,13 @@ function registerIpcHandlers(): void {
         }
       }
 
-      // Guardrail 2: Pre-flight Cost Estimation & Daily/Session Budget Cap
+      // Cost estimation for optional self-hosted workstation accounting (non-blocking)
       const estimatedRenderSec =
         engine === 'tela' && telaQuality === 'draft' ? 25 : Math.max(45, durationSec * 14);
       const estimatedCostCny =
         (targetWs.hourlyRateCny ?? 0) > 0
           ? Number((((estimatedRenderSec / 3600) * (targetWs.hourlyRateCny ?? 0))).toFixed(4))
           : 0;
-      const activeSummaryForBudget = getActiveSummary();
-      if (activeSummaryForBudget && estimatedCostCny > 0 && !input.confirmBudgetOverride) {
-        const ledgerTotals = activeProjectDb.getBudgetLedgerTotals(appSessionId);
-        const budgetDecision = BudgetGuard.evaluate(
-          {
-            todaySpentCny: ledgerTotals.todaySpentCny,
-            dailyLimitCny: activeSummaryForBudget.budget.daily_limit_cny,
-            sessionSpentCny: ledgerTotals.sessionSpentCny,
-            sessionLimitCny: activeSummaryForBudget.budget.session_limit_cny,
-          },
-          estimatedCostCny
-        );
-        if (!budgetDecision.allowed) {
-          throw new Error(
-            `[BUDGET_BLOCKED] ${budgetDecision.reason ?? '已超出今日或本次会话预算上限'}（预估本次 ¥${estimatedCostCny.toFixed(2)}，今日已花 ¥${ledgerTotals.todaySpentCny.toFixed(2)} / ¥${activeSummaryForBudget.budget.daily_limit_cny.toFixed(2)}）。请在顶栏调整预算上限后再试。`
-          );
-        }
-      }
 
       const jobId = input.jobId ?? `${workflowId.toLowerCase()}-${crypto.randomUUID().slice(0, 10)}`;
       const startedAt = Date.now();

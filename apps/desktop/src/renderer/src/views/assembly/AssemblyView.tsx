@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_CLIP_COLOR_GRADE,
+  type AsrSegmentRecord,
   type AudioTrackKind,
   type ShotRecord,
   type SubtitleStyle,
@@ -27,7 +28,7 @@ import {
 import { PanelSplitter } from '../../components/PanelSplitter';
 import { useAppStore } from '../../stores/useAppStore';
 import { CompactMasterVuStrip, InspectorMixerPanel } from './InspectorMixerPanel';
-import { MediaToolboxPanel, type AudioBinItem } from './MediaToolboxPanel';
+import { MediaToolboxPanel, type AudioBinItem, type LocalMediaBinItem } from './MediaToolboxPanel';
 import { ProgramMonitor } from './ProgramMonitor';
 import { TimelinePanel } from './TimelinePanel';
 import {
@@ -1475,6 +1476,23 @@ export function AssemblyView(): React.JSX.Element {
     [renderedClips, handleUpdateClip, isZh, setGlobalToast]
   );
 
+  const persistOverlays = useCallback(
+    (next: TimelineOverlayClip[]) => {
+      void window.airDirector?.saveEditTimeline({
+        schemaVersion: '1.0',
+        fps,
+        aspectRatio: timelineAspectRatio,
+        videoClips,
+        overlayClips: next,
+        audioClips,
+        subtitles,
+        subtitleStyle,
+        tracks: tracksState,
+      });
+    },
+    [fps, timelineAspectRatio, videoClips, audioClips, subtitles, subtitleStyle, tracksState]
+  );
+
   const handleAddV2TitleOverlay = useCallback(() => {
     const startMs = Math.max(0, Math.round(playheadSec * 1000));
     const nextOverlay: TimelineOverlayClip = {
@@ -1496,36 +1514,215 @@ export function AssemblyView(): React.JSX.Element {
     };
     setOverlayClips((prev) => {
       const next = [...prev, nextOverlay];
-      void window.airDirector?.saveEditTimeline({
-        schemaVersion: '1.0',
-        fps,
-        aspectRatio: timelineAspectRatio,
-        videoClips,
-        overlayClips: next,
-        audioClips,
-        subtitles,
-        subtitleStyle,
-        tracks: tracksState,
-      });
+      persistOverlays(next);
       return next;
     });
     setGlobalToast({
       tone: 'ok',
       text: isZh ? '已在当前播放头插入 3 秒 V2 花字标题' : 'Added 3s V2 title overlay at playhead',
     });
-  }, [
-    playheadSec,
-    isZh,
-    activeProject?.title,
-    fps,
-    timelineAspectRatio,
-    videoClips,
-    audioClips,
-    subtitles,
-    subtitleStyle,
-    tracksState,
-    setGlobalToast,
-  ]);
+  }, [playheadSec, isZh, activeProject?.title, persistOverlays, setGlobalToast]);
+
+  const handleAddPresetOverlay = useCallback(
+    (preset: 'cta' | 'chapter') => {
+      const startMs = Math.max(0, Math.round(playheadSec * 1000));
+      const newOverlay: TimelineOverlayClip =
+        preset === 'cta'
+          ? {
+              id: `ov_cta_${Date.now()}`,
+              kind: 'title',
+              title: isZh ? '广告 CTA 行动号召' : 'Ad CTA Banner',
+              titleText: isZh ? '立即体验 · 限时开启' : 'Shop Now · Limited Offer',
+              relPath: null,
+              source: 'project',
+              startMs,
+              durationMs: 4000,
+              x: 0.5,
+              y: 0.84,
+              scale: 0.9,
+              opacity: 0.96,
+              fontSize: 40,
+              textColor: '#fde047',
+              bgOpacity: 0.72,
+            }
+          : {
+              id: `ov_chap_${Date.now()}`,
+              kind: 'title',
+              title: isZh ? '教程章节卡' : 'Tutorial Chapter Card',
+              titleText: isZh ? '01 · 核心步骤演示' : '01 · Step-by-Step Walkthrough',
+              relPath: null,
+              source: 'project',
+              startMs,
+              durationMs: 3500,
+              x: 0.5,
+              y: 0.16,
+              scale: 0.95,
+              opacity: 0.95,
+              fontSize: 42,
+              textColor: '#bae6fd',
+              bgOpacity: 0.65,
+            };
+      setOverlayClips((prev) => {
+        const next = [...prev, newOverlay];
+        persistOverlays(next);
+        return next;
+      });
+      setRightTab('video');
+      setGlobalToast({
+        tone: 'ok',
+        text: isZh ? `已添加 V2 ${newOverlay.title}` : `Added V2 ${newOverlay.title}`,
+      });
+    },
+    [playheadSec, isZh, persistOverlays, setGlobalToast]
+  );
+
+  const handleUpdateOverlayClip = useCallback(
+    (overlayId: string, patch: Partial<TimelineOverlayClip>) => {
+      setOverlayClips((prev) => {
+        const next = prev.map((ov) => (ov.id === overlayId ? { ...ov, ...patch } : ov));
+        persistOverlays(next);
+        return next;
+      });
+    },
+    [persistOverlays]
+  );
+
+  const handleDeleteOverlayClip = useCallback(
+    (overlayId: string) => {
+      setOverlayClips((prev) => {
+        const next = prev.filter((ov) => ov.id !== overlayId);
+        persistOverlays(next);
+        return next;
+      });
+    },
+    [persistOverlays]
+  );
+
+  const handleAddLocalMediaToV1 = useCallback(
+    (item: LocalMediaBinItem) => {
+      const newClip: TimelineVideoClip = {
+        id: `broll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        shotId: null,
+        chapterId: chapters[0]?.id ?? null,
+        title: item.title,
+        mediaRelPath: item.relPath,
+        sourceDurationMs: 6000,
+        trimInMs: 0,
+        trimOutMs: 6000,
+        speed: 1,
+        volume: 1,
+        opacity: 1,
+        zoom: 1,
+        transitionIn: { type: 'none', durationMs: 0 },
+        transitionOut: { type: 'none', durationMs: 0 },
+      };
+      setVideoClips((prev) => {
+        const next = [...prev, newClip];
+        void window.airDirector?.saveEditTimeline({
+          schemaVersion: '1.0',
+          fps,
+          aspectRatio: timelineAspectRatio,
+          videoClips: next,
+          overlayClips,
+          audioClips,
+          subtitles,
+          subtitleStyle,
+          tracks: tracksState,
+        });
+        return next;
+      });
+      setSelectedClipId(newClip.id);
+      setGlobalToast({
+        tone: 'ok',
+        text: isZh ? `已将本地素材「${item.title}」追加至 V1` : `Appended "${item.title}" to V1`,
+      });
+    },
+    [chapters, fps, timelineAspectRatio, overlayClips, audioClips, subtitles, subtitleStyle, tracksState, isZh, setGlobalToast]
+  );
+
+  const handleAddLocalMediaToV2 = useCallback(
+    (item: LocalMediaBinItem) => {
+      const startMs = Math.max(0, Math.round(playheadSec * 1000));
+      const newOverlay: TimelineOverlayClip = {
+        id: `ov_media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'media',
+        title: item.title,
+        titleText: '',
+        relPath: item.relPath,
+        source: 'project',
+        startMs,
+        durationMs: 6000,
+        x: 0.78,
+        y: 0.22,
+        scale: 0.34,
+        opacity: 1,
+        fontSize: 36,
+        textColor: '#ffffff',
+        bgOpacity: 0,
+      };
+      setOverlayClips((prev) => {
+        const next = [...prev, newOverlay];
+        persistOverlays(next);
+        return next;
+      });
+      setRightTab('video');
+      setGlobalToast({
+        tone: 'ok',
+        text: isZh ? `已将「${item.title}」叠加至 V2 画中画` : `Added "${item.title}" to V2 PiP`,
+      });
+    },
+    [playheadSec, persistOverlays, isZh, setGlobalToast]
+  );
+
+  const handleApplyAsrSegmentsToSubtitles = useCallback(
+    (segments: AsrSegmentRecord[]) => {
+      const cues: TimelineSubtitleCue[] = segments.map((s) => ({
+        id: `sub_${s.id}`,
+        shotId: null,
+        startMs: s.startMs,
+        endMs: Math.max(s.startMs + 200, s.endMs),
+        text: s.speaker ? `${s.speaker}: ${s.text}` : s.text,
+      }));
+      setSubtitles(cues);
+      void window.airDirector?.saveEditTimeline({
+        schemaVersion: '1.0',
+        fps,
+        aspectRatio: timelineAspectRatio,
+        videoClips,
+        overlayClips,
+        audioClips,
+        subtitles: cues,
+        subtitleStyle,
+        tracks: tracksState,
+      });
+    },
+    [fps, timelineAspectRatio, videoClips, overlayClips, audioClips, subtitleStyle, tracksState]
+  );
+
+  const handleReplaceAudioClipWithTts = useCallback(
+    async (clip: TimelineAudioClip, newText: string) => {
+      const res = await window.airDirector.generateVoiceClone({
+        refAudioRelPath: clip.relPath,
+        refAudioSource: clip.source,
+        targetText: newText,
+        language: isZh ? 'Chinese' : 'English',
+        title: `${clip.title}_rev`,
+      });
+      handleUpdateAudioClip(clip.id, {
+        relPath: res.relPath,
+        source: 'project',
+        title: res.title,
+        sourceDurationMs: res.durationMs,
+        trimInMs: 0,
+        trimOutMs: res.durationMs,
+      });
+      setGlobalToast({
+        tone: 'ok',
+        text: isZh ? `已原地替换本段旁白 (${(res.durationMs / 1000).toFixed(1)}s)` : `Replaced VO clip (${(res.durationMs / 1000).toFixed(1)}s)`,
+      });
+    },
+    [handleUpdateAudioClip, isZh, setGlobalToast]
+  );
 
   return (
     <div
@@ -1680,6 +1877,8 @@ export function AssemblyView(): React.JSX.Element {
                   }
                 }}
                 onAppendShotToTimeline={handleAppendShotToTimeline}
+                onAddLocalMediaToV1={handleAddLocalMediaToV1}
+                onAddLocalMediaToV2={handleAddLocalMediaToV2}
                 onAddAudioAssetToTimeline={handleAddAudioAssetToTimeline}
                 onAddSubtitleAtPlayhead={handleAddSubtitleAtPlayhead}
                 onSelectSubtitle={(cueId, jumpToSec) => {
@@ -1692,6 +1891,8 @@ export function AssemblyView(): React.JSX.Element {
                 onDeleteSubtitle={handleDeleteSubtitle}
                 onSyncSubtitlesFromDialogue={handleSyncSubtitlesFromDialogue}
                 onImportSrtText={handleImportSrtText}
+                onApplyAsrSegmentsToSubtitles={handleApplyAsrSegmentsToSubtitles}
+                onSeekToSec={(sec) => setPlayheadSec(sec)}
                 onExportSrt={handleExportSrt}
                 onApplyTransitionToSeam={handleApplyTransitionToSeam}
                 onShootShot={(shot) => {
@@ -1797,6 +1998,11 @@ export function AssemblyView(): React.JSX.Element {
                 onUpdateSubtitle={handleUpdateSubtitle}
                 onDeleteSubtitle={handleDeleteSubtitle}
                 onUpdateSubtitleStyle={handleUpdateSubtitleStyle}
+                overlayClips={overlayClips}
+                onUpdateOverlayClip={handleUpdateOverlayClip}
+                onDeleteOverlayClip={handleDeleteOverlayClip}
+                onAddPresetOverlay={handleAddPresetOverlay}
+                onReplaceAudioClipWithTts={handleReplaceAudioClipWithTts}
                 lutOptions={lutOptions}
                 canAutoColorMatch={
                   Boolean(inspectedVideoClip) && (inspectedVideoClip?.index ?? 0) > 0

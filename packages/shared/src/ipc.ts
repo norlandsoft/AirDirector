@@ -54,11 +54,24 @@ import type {
   VoiceCloneGenerateResult,
 } from './timeline.js';
 import type {
+  AsrImportSrtInput,
+  AsrSegmentRecord,
+  AsrTranscribeInput,
+  AsrTranscribeResult,
+  BrollGapItem,
   BudgetLimitsInput,
+  DeliverBatchAspectExportInput,
+  DeliverBatchAspectExportResult,
   DeliverExportInput,
   DeliverExportProgress,
   DeliverExportResult,
   DeliverPreflightSummary,
+  DeliverPromoteMasterInput,
+  DeliverPromoteMasterResult,
+  DeliverUpscaleTakesInput,
+  DeliverUpscaleTakesResult,
+  MediaBuildProxiesInput,
+  MediaBuildProxiesResult,
   SmartArchiveExecuteResult,
   SmartArchiveOptions,
   SmartArchivePlanResult,
@@ -176,9 +189,17 @@ export const IPC_CHANNELS = {
   AUDIO_EXTRACT_WAVEFORM: 'audio:extractWaveform',
   DELIVER_PREFLIGHT: 'deliver:preflight',
   DELIVER_EXPORT: 'deliver:export',
+  DELIVER_BATCH_ASPECT_EXPORT: 'deliver:batchAspectExport',
+  DELIVER_UPSCALE_TAKES_4K: 'deliver:upscaleTakes4k',
+  DELIVER_PROMOTE_TO_LIBRARY: 'deliver:promoteToLibrary',
   DELIVER_CANCEL_EXPORT: 'deliver:cancelExport',
   DELIVER_EXPORT_PROGRESS: 'deliver:exportProgress',
   DELIVER_REVEAL_EXPORT: 'deliver:revealExport',
+  MEDIA_BUILD_PROXIES: 'media:buildProxies',
+  ASR_PROBE: 'asr:probe',
+  ASR_TRANSCRIBE_AUDIO: 'asr:transcribeAudio',
+  ASR_IMPORT_SRT: 'asr:importSrt',
+  ASR_LIST_SEGMENTS: 'asr:listSegments',
   ARCHIVE_PLAN: 'archive:plan',
   ARCHIVE_EXECUTE: 'archive:execute',
   BUDGET_UPDATE_LIMITS: 'budget:updateLimits',
@@ -418,9 +439,19 @@ export interface AirDirectorBridgeApi {
   }): Promise<number[]>;
   getDeliverPreflight(profileId?: string): Promise<DeliverPreflightSummary>;
   startDeliverExport(input: DeliverExportInput): Promise<DeliverExportResult>;
+  startBatchAspectExport(
+    input: DeliverBatchAspectExportInput
+  ): Promise<DeliverBatchAspectExportResult>;
+  upscaleApprovedTakes4k(input?: DeliverUpscaleTakesInput): Promise<DeliverUpscaleTakesResult>;
+  promoteMasterToLibrary(input: DeliverPromoteMasterInput): Promise<DeliverPromoteMasterResult>;
   cancelDeliverExport(jobId: string): Promise<boolean>;
   onDeliverExportProgress(cb: (progress: DeliverExportProgress) => void): () => void;
   revealDeliverExport(relPath: string): Promise<boolean>;
+  buildMediaProxies(input?: MediaBuildProxiesInput): Promise<MediaBuildProxiesResult>;
+  probeLocalAsr(): Promise<{ available: boolean; executable?: string; kind?: string }>;
+  transcribeAudioAsr(input: AsrTranscribeInput): Promise<AsrTranscribeResult>;
+  importSrtAsr(input: AsrImportSrtInput): Promise<AsrTranscribeResult>;
+  listAsrSegments(): Promise<{ segments: AsrSegmentRecord[]; brollGaps: BrollGapItem[] }>;
   planSmartArchive(options: SmartArchiveOptions): Promise<SmartArchivePlanResult>;
   executeSmartArchive(options: SmartArchiveOptions): Promise<SmartArchiveExecuteResult>;
   updateBudgetLimits(input: BudgetLimitsInput): Promise<BudgetSummary>;

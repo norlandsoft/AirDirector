@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
+  ArrowUpFromLine,
   CheckCircle2,
   Cpu,
   Film,
   FolderOpen,
   HardDrive,
+  Layers,
   Loader2,
   RefreshCw,
   Send,
@@ -13,17 +15,21 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Wand2,
   AlertTriangle,
 } from 'lucide-react';
 import {
   EXPORT_PROFILES,
+  type DeliverBatchAspectExportResult,
   type DeliverExportProgress,
   type DeliverExportResult,
   type DeliverPreflightSummary,
+  type DeliverUpscaleTakesResult,
   type ExportProfileId,
   type SmartArchiveExecuteResult,
   type SmartArchiveOptions,
   type SmartArchivePlanResult,
+  type TimelineAspectRatio,
 } from '@airdirector/shared';
 import {
   HeroActionButton,
@@ -79,6 +85,23 @@ export function DeliverView(): React.JSX.Element {
   const [burnSubtitles, setBurnSubtitles] = useState(true);
   const [normalizeLoudness, setNormalizeLoudness] = useState(true);
   const [forceReencodeAll, setForceReencodeAll] = useState(false);
+  const [interpolateFps, setInterpolateFps] = useState(
+    defaultProfileId === '4k60_nature_master'
+  );
+
+  // Ad / multi-channel batch aspect export
+  const [batchAspects, setBatchAspects] = useState<TimelineAspectRatio[]>(['16:9', '9:16', '1:1']);
+  const [lastBatchResult, setLastBatchResult] = useState<DeliverBatchAspectExportResult | null>(null);
+
+  // Nature / Cinema 5090 batch 4K upscale
+  const [upscaleEngine, setUpscaleEngine] = useState<'a12_vovr' | 'a11_relayvsr' | 'tela'>('a12_vovr');
+  const [upscaling4k, setUpscaling4k] = useState(false);
+  const [lastUpscaleResult, setLastUpscaleResult] = useState<DeliverUpscaleTakesResult | null>(null);
+  const [upscaleError, setUpscaleError] = useState<string | null>(null);
+
+  // One-click promote exported master to Global Library
+  const [promotingRelPath, setPromotingRelPath] = useState<string | null>(null);
+  const [promotedRelPaths, setPromotedRelPaths] = useState<Record<string, string>>({});
 
   const [preflight, setPreflight] = useState<DeliverPreflightSummary | null>(null);
   const [loadingPreflight, setLoadingPreflight] = useState(false);
@@ -104,6 +127,7 @@ export function DeliverView(): React.JSX.Element {
   useEffect(() => {
     setSelectedProfile(defaultProfileId);
     setLetterbox239(activeProject?.preset === 'film');
+    setInterpolateFps(defaultProfileId === '4k60_nature_master');
   }, [activeProject?.projectId, activeProject?.preset, defaultProfileId]);
 
   const loadPreflight = useCallback(
@@ -180,8 +204,10 @@ export function DeliverView(): React.JSX.Element {
         burnSubtitles,
         normalizeLoudness,
         forceReencodeAll,
+        interpolateFps: selectedProfileMeta.fps >= 50 ? interpolateFps : false,
       });
       setLastExportResult(res);
+      setLastBatchResult(null);
       await loadPreflight(selectedProfile);
       await loadArchivePlan(archiveOptions);
       await refreshActiveProject();
@@ -196,6 +222,7 @@ export function DeliverView(): React.JSX.Element {
     burnSubtitles,
     exporting,
     forceReencodeAll,
+    interpolateFps,
     isZh,
     letterbox239,
     loadArchivePlan,
@@ -205,7 +232,114 @@ export function DeliverView(): React.JSX.Element {
     preflight?.chapters.length,
     refreshActiveProject,
     selectedProfile,
+    selectedProfileMeta.fps,
   ]);
+
+  const handleBatchAspectExport = useCallback(async () => {
+    if (!activeProject || exporting || batchAspects.length === 0) return;
+    setExporting(true);
+    setExportError(null);
+    setLastExportResult(null);
+    setLastBatchResult(null);
+    setExportProgress({
+      jobId: '',
+      phase: 'preparing',
+      percent: 1,
+      message: isZh
+        ? `准备多画幅批量导出 (${batchAspects.join(' / ')})...`
+        : `Preparing batch aspect export (${batchAspects.join(' / ')})...`,
+      reusedChapters: 0,
+      reencodedChapters: 0,
+      totalChapters: preflight?.chapters.length ?? 0,
+    });
+    try {
+      const res = await window.airDirector.startBatchAspectExport({
+        profileId: selectedProfile,
+        aspectRatios: batchAspects,
+        ...(outputFileName.trim() ? { baseFileName: outputFileName.trim() } : {}),
+        letterbox239,
+        burnSubtitles,
+        normalizeLoudness,
+        forceReencodeAll,
+        interpolateFps: selectedProfileMeta.fps >= 50 ? interpolateFps : false,
+      });
+      setLastBatchResult(res);
+      await loadPreflight(selectedProfile);
+      await loadArchivePlan(archiveOptions);
+      await refreshActiveProject();
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+    }
+  }, [
+    activeProject,
+    archiveOptions,
+    batchAspects,
+    burnSubtitles,
+    exporting,
+    forceReencodeAll,
+    interpolateFps,
+    isZh,
+    letterbox239,
+    loadArchivePlan,
+    loadPreflight,
+    normalizeLoudness,
+    outputFileName,
+    preflight?.chapters.length,
+    refreshActiveProject,
+    selectedProfile,
+    selectedProfileMeta.fps,
+  ]);
+
+  const handleUpscaleTakes4k = useCallback(async () => {
+    if (!activeProject || upscaling4k) return;
+    setUpscaling4k(true);
+    setUpscaleError(null);
+    setLastUpscaleResult(null);
+    try {
+      const res = await window.airDirector.upscaleApprovedTakes4k({
+        engine: upscaleEngine,
+        skipAlready4k: true,
+      });
+      setLastUpscaleResult(res);
+      await loadPreflight(selectedProfile);
+      await refreshActiveProject();
+    } catch (err) {
+      setUpscaleError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUpscaling4k(false);
+    }
+  }, [activeProject, loadPreflight, refreshActiveProject, selectedProfile, upscaleEngine, upscaling4k]);
+
+  const handlePromoteMaster = useCallback(
+    async (relPath: string, fileName?: string) => {
+      if (promotingRelPath) return;
+      setPromotingRelPath(relPath);
+      try {
+        const res = await window.airDirector.promoteMasterToLibrary({
+          relPath,
+          title: fileName?.replace(/\.mp4$/i, ''),
+          category: 'broll_archive',
+        });
+        setPromotedRelPaths((prev) => ({
+          ...prev,
+          [relPath]: res.deduplicated
+            ? isZh
+              ? '已在公共素材库中（去重命中）'
+              : 'Already in Library (dedup)'
+            : isZh
+              ? `已入库：${res.libraryRelPath}`
+              : `Promoted: ${res.libraryRelPath}`,
+        }));
+      } catch (err) {
+        setExportError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setPromotingRelPath(null);
+      }
+    },
+    [isZh, promotingRelPath]
+  );
 
   const handleCancelExport = useCallback(async () => {
     if (!exportProgress?.jobId) return;
@@ -465,6 +599,162 @@ export function DeliverView(): React.JSX.Element {
                 />
                 <span>{isZh ? '忽略章节缓存，强制全片重编码' : 'Force re-encode all chapters'}</span>
               </label>
+
+              {selectedProfileMeta.fps >= 50 && (
+                <label className="flex items-center gap-2 text-xs text-emerald-300 cursor-pointer md:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={interpolateFps}
+                    onChange={(e) => setInterpolateFps(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  <span>
+                    {isZh
+                      ? `启用 24→${selectedProfileMeta.fps}fps 光流运动插帧（minterpolate，适合风光丝滑慢镜，耗时较长）`
+                      : `Enable 24→${selectedProfileMeta.fps}fps optical-flow interpolation (minterpolate)`}
+                  </span>
+                </label>
+              )}
+            </div>
+          </div>
+
+          {/* Dedicated Genre Finishing Strip: Nature 4K Upscale + Ad Multi-Aspect Batch Delivery */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {/* 5090 Batch 4K Upscale (Nature / Master Finishing) */}
+            <div className="rounded-lg border border-emerald-500/20 bg-[#12191e] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                  <Wand2 className="h-3.5 w-3.5" />
+                  <span>{isZh ? '5090 集群 4K 超分母版升级' : '5090 Cluster 4K Upscale'}</span>
+                </div>
+                {activeProject?.preset === 'nature' && (
+                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300">
+                    {isZh ? '风光 4K60 推荐' : 'Nature 4K60'}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                {isZh
+                  ? '将时间线中所有已锁定的 1080p 镜头送至 AutoDL 5090 批量超分至 4K 并自动设为锁定版本。'
+                  : 'Batch-upscale locked 1080p takes to 4K on your 5090 cluster and promote them as approved takes.'}
+              </p>
+              <div className="mt-2.5 flex items-center gap-2">
+                <select
+                  value={upscaleEngine}
+                  onChange={(e) =>
+                    setUpscaleEngine(e.target.value as 'a12_vovr' | 'a11_relayvsr' | 'tela')
+                  }
+                  className="rounded border border-white/10 bg-[#0d1118] px-2 py-1 text-[11px] text-slate-200 focus:outline-none"
+                >
+                  <option value="a12_vovr">A12 VOVR 2× (ComfyUI)</option>
+                  <option value="a11_relayvsr">A11 RelayVSR 2× (ComfyUI)</option>
+                  <option value="tela">Tela Native RelayVSR</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={upscaling4k || exporting || (preflight?.readyClips ?? 0) === 0}
+                  onClick={() => void handleUpscaleTakes4k()}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-45"
+                >
+                  {upscaling4k ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>{upscaling4k ? (isZh ? '超分中...' : 'Upscaling...') : (isZh ? '一键 4K 超分锁定镜头' : 'Upscale Locked Shots')}</span>
+                </button>
+              </div>
+              {upscaleError && (
+                <div className="mt-2 text-[10px] text-rose-300">{upscaleError}</div>
+              )}
+              {lastUpscaleResult && (
+                <div className="mono mt-2 text-[10px] text-emerald-300/90">
+                  {isZh
+                    ? `完成：升级 ${lastUpscaleResult.succeeded} · 已 4K 跳过 ${lastUpscaleResult.skipped} · 失败 ${lastUpscaleResult.failed} (${(lastUpscaleResult.elapsedMs / 1000).toFixed(1)}s)`
+                    : `Done: ${lastUpscaleResult.succeeded} upscaled · ${lastUpscaleResult.skipped} skipped · ${lastUpscaleResult.failed} failed`}
+                </div>
+              )}
+            </div>
+
+            {/* Ad / Social Multi-Aspect Batch Delivery */}
+            <div className="rounded-lg border border-indigo-500/20 bg-[#141624] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>{isZh ? '广告 / 社媒多画幅一键批量导出' : 'Multi-Aspect Batch Delivery'}</span>
+                </div>
+                {activeProject?.preset === 'ad' && (
+                  <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] text-indigo-300">
+                    {isZh ? '广告多渠道' : 'Ad Multi-Channel'}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                {isZh
+                  ? '基于剪辑台各镜头的 Pan X/Y 构图重框，一次性输出横屏、竖屏与方屏投放母版。'
+                  : 'Render 16:9, 9:16, and 1:1 masters in one click using per-clip Pan X/Y reframing.'}
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                {(['16:9', '9:16', '1:1'] as const).map((ar) => {
+                  const checked = batchAspects.includes(ar);
+                  return (
+                    <label
+                      key={ar}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-[11px] ${
+                        checked
+                          ? 'border-indigo-400/50 bg-indigo-500/20 text-indigo-100'
+                          : 'border-white/10 bg-black/20 text-slate-400'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setBatchAspects((prev) =>
+                            e.target.checked
+                              ? Array.from(new Set([...prev, ar]))
+                              : prev.filter((x) => x !== ar)
+                          )
+                        }
+                        className="accent-indigo-400"
+                      />
+                      <span className="mono">{ar}</span>
+                    </label>
+                  );
+                })}
+                <button
+                  type="button"
+                  disabled={
+                    exporting ||
+                    batchAspects.length === 0 ||
+                    !preflight?.ffmpegAvailable ||
+                    (preflight?.readyClips ?? 0) === 0
+                  }
+                  onClick={() => void handleBatchAspectExport()}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1.5 text-[11px] font-medium text-indigo-100 hover:bg-indigo-500/30 disabled:opacity-45"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>{isZh ? `批量导出 (${batchAspects.length})` : `Batch (${batchAspects.length})`}</span>
+                </button>
+              </div>
+              {lastBatchResult && (
+                <div className="mono mt-2 space-y-0.5 text-[10px] text-indigo-200/90">
+                  {lastBatchResult.items.map((it) => (
+                    <div key={it.aspectRatio} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        [{it.aspectRatio}] {it.result.outputRelPath}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void window.airDirector.revealDeliverExport(it.result.outputRelPath)}
+                        className="shrink-0 text-indigo-300 underline hover:text-white"
+                      >
+                        {isZh ? '定位' : 'Reveal'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -544,14 +834,34 @@ export function DeliverView(): React.JSX.Element {
                     : `Reused ${lastExportResult.reusedChapters}/${lastExportResult.totalChapters} ch · ${(lastExportResult.elapsedMs / 1000).toFixed(1)}s`}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => void window.airDirector.revealDeliverExport(lastExportResult.outputRelPath)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-medium text-emerald-100 hover:bg-emerald-500/30"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                <span>{isZh ? '在访达中显示' : 'Reveal in Finder'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={promotingRelPath === lastExportResult.outputRelPath}
+                  onClick={() =>
+                    void handlePromoteMaster(
+                      lastExportResult.outputRelPath,
+                      lastExportResult.outputRelPath.split('/').pop()
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md border border-blue-400/40 bg-blue-500/20 px-2.5 py-1.5 text-xs font-medium text-blue-100 hover:bg-blue-500/30 disabled:opacity-50"
+                >
+                  {promotingRelPath === lastExportResult.outputRelPath ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ArrowUpFromLine className="h-3.5 w-3.5" />
+                  )}
+                  <span>{isZh ? '沉淀至公共库' : 'Promote to Library'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void window.airDirector.revealDeliverExport(lastExportResult.outputRelPath)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-medium text-emerald-100 hover:bg-emerald-500/30"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>{isZh ? '在访达中显示' : 'Reveal in Finder'}</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -571,16 +881,32 @@ export function DeliverView(): React.JSX.Element {
                       <div className="mono truncate text-slate-200">{item.fileName}</div>
                       <div className="mono text-[10px] text-slate-500">
                         {formatBytes(item.sizeBytes)} · {new Date(item.mtimeMs).toLocaleString()}
+                        {promotedRelPaths[item.relPath] ? ` · ${promotedRelPaths[item.relPath]}` : ''}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void window.airDirector.revealDeliverExport(item.relPath)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10"
-                    >
-                      <FolderOpen className="h-3 w-3" />
-                      <span>{isZh ? '打开位置' : 'Reveal'}</span>
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={promotingRelPath === item.relPath}
+                        onClick={() => void handlePromoteMaster(item.relPath, item.fileName)}
+                        className="inline-flex items-center gap-1 rounded border border-blue-500/30 bg-blue-500/10 px-2 py-1 text-[11px] text-blue-200 hover:bg-blue-500/20 disabled:opacity-50"
+                      >
+                        {promotingRelPath === item.relPath ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <ArrowUpFromLine className="h-3 w-3" />
+                        )}
+                        <span>{isZh ? '入库' : 'Library'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void window.airDirector.revealDeliverExport(item.relPath)}
+                        className="inline-flex items-center gap-1 rounded border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10"
+                      >
+                        <FolderOpen className="h-3 w-3" />
+                        <span>{isZh ? '打开位置' : 'Reveal'}</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

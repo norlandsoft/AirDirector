@@ -244,10 +244,12 @@ export interface RenderTimelineExportOptions {
   timeline: EditTimelineDoc;
   profileId: ExportProfileId;
   outputFileName: string;
+  aspectRatioOverride?: TimelineAspectRatio;
   letterbox239?: boolean;
   burnSubtitles?: boolean;
   normalizeLoudness?: boolean;
   forceReencodeAll?: boolean;
+  interpolateFps?: boolean;
   chapterLookup: ReadonlyMap<
     string,
     { code: string; title: string; cacheHash: string | null; cacheRelPath: string | null }
@@ -268,7 +270,9 @@ export function resolveChapterRenderGroups(input: {
   projectRoot: string;
   timeline: EditTimelineDoc;
   profileId: ExportProfileId;
+  aspectRatio?: TimelineAspectRatio;
   letterbox239: boolean;
+  interpolateFps?: boolean;
   chapterLookup: ReadonlyMap<
     string,
     { code: string; title: string; cacheHash: string | null; cacheRelPath: string | null }
@@ -281,8 +285,18 @@ export function resolveChapterRenderGroups(input: {
   readyClips: number;
   estimatedDurationMs: number;
 } {
-  const { projectRoot, timeline, profileId, letterbox239, chapterLookup, shotMediaFallback, clipShaLookup } =
-    input;
+  const {
+    projectRoot,
+    timeline,
+    profileId,
+    letterbox239,
+    chapterLookup,
+    shotMediaFallback,
+    clipShaLookup,
+  } = input;
+  const resolvedAspectRatio: TimelineAspectRatio = input.aspectRatio ?? timeline.aspectRatio ?? '16:9';
+  const interpolateFps = Boolean(input.interpolateFps);
+  const aspectTag = resolvedAspectRatio.replace(':', 'x');
   const groups: ChapterRenderGroup[] = [];
   let missingMediaClips = 0;
   let readyClips = 0;
@@ -297,7 +311,7 @@ export function resolveChapterRenderGroups(input: {
     if (currentClips.length === 0) return;
     const safeCode = currentMeta.code.replace(/[^a-zA-Z0-9_-]/g, '_') || `ch${groupOrdinal}`;
     const cacheRelPath = RelativePathGuard.assertValidRelPath(
-      `03_edit/segment_cache/${profileId}/${safeCode}_${groupOrdinal}.mp4`
+      `03_edit/segment_cache/${profileId}_${aspectTag}/${safeCode}_${groupOrdinal}.mp4`
     );
     const v1State = timeline.tracks.v1;
     const contentHash = computeChapterContentHash({
@@ -313,7 +327,8 @@ export function resolveChapterRenderGroups(input: {
           v1Muted: v1State.muted,
           v1Volume: v1State.volume,
           letterbox239,
-          aspectRatio: timeline.aspectRatio ?? '16:9',
+          aspectRatio: resolvedAspectRatio,
+          interpolateFps,
           transforms: currentClips.map((c) => ({
             id: c.clip.id,
             speed: c.clip.speed,
@@ -464,7 +479,8 @@ function buildClipVideoFilter(
   fps: number,
   letterbox239: boolean,
   projectRoot: string,
-  libraryRoot: string
+  libraryRoot: string,
+  interpolateFps = false
 ): string {
   const filters: string[] = [];
   if (Math.abs(clip.speed - 1) >= 0.001) {
@@ -519,7 +535,15 @@ function buildClipVideoFilter(
     }
   }
 
-  filters.push(`fps=${fps}`, 'setsar=1', 'format=yuv420p');
+  if (interpolateFps && fps >= 50) {
+    filters.push(
+      `minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`,
+      'setsar=1',
+      'format=yuv420p'
+    );
+  } else {
+    filters.push(`fps=${fps}`, 'setsar=1', 'format=yuv420p');
+  }
   return filters.join(',');
 }
 
@@ -545,6 +569,9 @@ export async function renderTimelineExport(
   const letterbox239 = Boolean(opts.letterbox239);
   const burnSubtitles = opts.burnSubtitles ?? true;
   const normalizeLoudness = opts.normalizeLoudness ?? true;
+  const interpolateFps = Boolean(opts.interpolateFps);
+  const resolvedAspectRatio: TimelineAspectRatio =
+    opts.aspectRatioOverride ?? opts.timeline.aspectRatio ?? '16:9';
 
   const probe = await probeFfmpegAvailable(ffmpegExe);
   if (!probe.available) {
@@ -555,7 +582,7 @@ export async function renderTimelineExport(
   const { width: targetWidth, height: targetHeight } = resolveTargetDimensions(
     profile.width,
     profile.height,
-    opts.timeline.aspectRatio ?? '16:9'
+    resolvedAspectRatio
   );
 
   // Build sha lookup for all referenced clips
@@ -579,7 +606,9 @@ export async function renderTimelineExport(
     projectRoot: opts.projectRoot,
     timeline: opts.timeline,
     profileId: opts.profileId,
+    aspectRatio: resolvedAspectRatio,
     letterbox239,
+    interpolateFps,
     chapterLookup: opts.chapterLookup,
     shotMediaFallback: opts.shotMediaFallback,
     clipShaLookup,
@@ -689,7 +718,8 @@ export async function renderTimelineExport(
           profile.fps,
           letterbox239,
           opts.projectRoot,
-          opts.libraryRoot
+          opts.libraryRoot,
+          interpolateFps
         );
 
         const args: string[] = [

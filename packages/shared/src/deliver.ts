@@ -1,17 +1,159 @@
 import { z } from 'zod';
 import { ExportProfileIdSchema, type ExportProfileId } from './presets.js';
 import type { CacheStatus } from './project.js';
+import { TimelineAspectRatioSchema, type TimelineAspectRatio } from './timeline.js';
+import { GlobalAssetCategorySchema } from './assets.js';
 
 export const DeliverExportInputSchema = z.object({
   profileId: ExportProfileIdSchema,
   outputFileName: z.string().min(1).max(160).optional(),
+  aspectRatio: TimelineAspectRatioSchema.optional(),
   letterbox239: z.boolean().optional(),
   burnSubtitles: z.boolean().optional(),
   normalizeLoudness: z.boolean().optional(),
   forceReencodeAll: z.boolean().optional(),
+  interpolateFps: z.boolean().optional(),
 });
 
 export type DeliverExportInput = z.infer<typeof DeliverExportInputSchema>;
+
+export const DeliverBatchAspectExportInputSchema = z.object({
+  profileId: ExportProfileIdSchema,
+  aspectRatios: z.array(TimelineAspectRatioSchema).min(1).max(3),
+  baseFileName: z.string().min(1).max(140).optional(),
+  letterbox239: z.boolean().optional(),
+  burnSubtitles: z.boolean().optional(),
+  normalizeLoudness: z.boolean().optional(),
+  forceReencodeAll: z.boolean().optional(),
+  interpolateFps: z.boolean().optional(),
+});
+export type DeliverBatchAspectExportInput = z.infer<typeof DeliverBatchAspectExportInputSchema>;
+
+export interface DeliverBatchAspectExportResult {
+  items: Array<{
+    aspectRatio: TimelineAspectRatio;
+    result: DeliverExportResult;
+  }>;
+  elapsedMs: number;
+}
+
+export const DeliverUpscaleTakesInputSchema = z.object({
+  shotIds: z.array(z.string().min(1).max(128)).optional(),
+  engine: z.enum(['a12_vovr', 'a11_relayvsr', 'tela']).default('a12_vovr'),
+  workstationId: z.string().trim().min(1).max(128).optional(),
+  skipAlready4k: z.boolean().default(true),
+});
+export type DeliverUpscaleTakesInput = z.input<typeof DeliverUpscaleTakesInputSchema>;
+
+export interface DeliverUpscaleTakesItemResult {
+  shotId: string;
+  title: string;
+  status: 'succeeded' | 'skipped' | 'failed';
+  relPath?: string;
+  width?: number;
+  height?: number;
+  message?: string;
+}
+
+export interface DeliverUpscaleTakesResult {
+  total: number;
+  succeeded: number;
+  skipped: number;
+  failed: number;
+  engine: 'a12_vovr' | 'a11_relayvsr' | 'tela';
+  elapsedMs: number;
+  items: DeliverUpscaleTakesItemResult[];
+}
+
+export const DeliverPromoteMasterInputSchema = z.object({
+  relPath: z
+    .string()
+    .min(1)
+    .max(512)
+    .refine((v) => !v.startsWith('/') && !v.includes('..') && v.startsWith('04_out/'), {
+      message: 'relPath must be a safe POSIX relative path under 04_out/',
+    }),
+  title: z.string().trim().min(1).max(200).optional(),
+  category: GlobalAssetCategorySchema.default('broll_archive'),
+  tags: z.array(z.string().trim().min(1).max(48)).optional().default([]),
+});
+export type DeliverPromoteMasterInput = z.input<typeof DeliverPromoteMasterInputSchema>;
+
+export interface DeliverPromoteMasterResult {
+  sha256: string;
+  title: string;
+  category: string;
+  libraryRelPath: string;
+  deduplicated: boolean;
+}
+
+export interface AsrSegmentRecord {
+  id: string;
+  chapterId: string | null;
+  startMs: number;
+  endMs: number;
+  text: string;
+  speaker: string | null;
+}
+
+export interface BrollGapItem {
+  id: string;
+  startMs: number;
+  endMs: number;
+  durationMs: number;
+  excerpt: string;
+  suggestedPrompt: string;
+}
+
+export const AsrTranscribeInputSchema = z.object({
+  relPath: z
+    .string()
+    .min(1)
+    .max(512)
+    .refine((v) => !v.startsWith('/') && !v.includes('..'), {
+      message: 'relPath must be a safe POSIX relative path',
+    }),
+  source: z.enum(['project', 'library']).default('project'),
+  chapterId: z.string().min(1).max(128).nullable().optional(),
+  language: z.string().trim().min(1).max(24).default('zh'),
+  model: z.string().trim().min(1).max(64).default('base'),
+});
+export type AsrTranscribeInput = z.input<typeof AsrTranscribeInputSchema>;
+
+export const AsrImportSrtInputSchema = z.object({
+  srtText: z.string().min(1).max(2_000_000),
+  chapterId: z.string().min(1).max(128).nullable().optional(),
+});
+export type AsrImportSrtInput = z.input<typeof AsrImportSrtInputSchema>;
+
+export interface AsrTranscribeResult {
+  engine: string;
+  segments: AsrSegmentRecord[];
+  brollGaps: BrollGapItem[];
+  elapsedMs: number;
+}
+
+export const MediaBuildProxiesInputSchema = z.object({
+  takeIds: z.array(z.string().min(1).max(128)).optional(),
+  forceRebuild: z.boolean().default(false),
+});
+export type MediaBuildProxiesInput = z.input<typeof MediaBuildProxiesInputSchema>;
+
+export interface MediaBuildProxiesResult {
+  total: number;
+  built: number;
+  skipped: number;
+  failed: number;
+  usedVideoToolbox: boolean;
+  elapsedMs: number;
+  items: Array<{
+    takeId: string;
+    shotId: string;
+    proxyRelPath?: string;
+    status: 'built' | 'skipped' | 'failed';
+    message?: string;
+  }>;
+}
 
 export interface DeliverExportProgress {
   jobId: string;

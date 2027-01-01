@@ -3,6 +3,7 @@ import {
   ChapterStorylineDocSchema,
   SceneAnchorPackSchema,
   sanitizeStorylineSvg,
+  type AsrSegmentRecord,
   type AssetCategory,
   type AssetIntegrityState,
   type AssetProjectRef,
@@ -1993,6 +1994,98 @@ export class ProjectDB {
         this.db.exec('ROLLBACK');
         throw err;
       }
+    });
+  }
+
+  async updateTakeProxyRelPath(takeId: string, proxyRelPath: string | null): Promise<boolean> {
+    const safeProxy =
+      proxyRelPath === null ? null : RelativePathGuard.assertValidRelPath(proxyRelPath);
+    return this.writeQueue.enqueue(() => {
+      const res = this.db
+        .prepare(`UPDATE takes SET proxy_rel_path = ? WHERE id = ?`)
+        .run(safeProxy, takeId) as { changes?: number } | undefined;
+      return Number(res?.changes ?? 0) > 0;
+    });
+  }
+
+  listAsrSegments(chapterId?: string | null): AsrSegmentRecord[] {
+    const rows = (
+      chapterId
+        ? this.db
+            .prepare(
+              `SELECT id, chapter_id, start_ms, end_ms, text, speaker
+               FROM asr_segments
+               WHERE chapter_id = ?
+               ORDER BY start_ms ASC`
+            )
+            .all(chapterId)
+        : this.db
+            .prepare(
+              `SELECT id, chapter_id, start_ms, end_ms, text, speaker
+               FROM asr_segments
+               ORDER BY start_ms ASC`
+            )
+            .all()
+    ) as Array<{
+      id: string;
+      chapter_id: string | null;
+      start_ms: number;
+      end_ms: number;
+      text: string;
+      speaker: string | null;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      chapterId: r.chapter_id,
+      startMs: Number(r.start_ms),
+      endMs: Number(r.end_ms),
+      text: r.text,
+      speaker: r.speaker,
+    }));
+  }
+
+  async replaceAsrSegments(
+    segments: ReadonlyArray<{
+      id: string;
+      chapterId?: string | null;
+      startMs: number;
+      endMs: number;
+      text: string;
+      speaker?: string | null;
+    }>,
+    chapterId?: string | null
+  ): Promise<AsrSegmentRecord[]> {
+    return this.writeQueue.enqueue(() => {
+      this.db.exec('BEGIN');
+      try {
+        if (chapterId) {
+          this.db.prepare(`DELETE FROM asr_segments WHERE chapter_id = ?`).run(chapterId);
+        } else {
+          this.db.prepare(`DELETE FROM asr_segments`).run();
+        }
+        const stmt = this.db.prepare(
+          `INSERT INTO asr_segments (id, chapter_id, start_ms, end_ms, text, speaker)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        );
+        for (const seg of segments) {
+          const text = seg.text.trim();
+          if (!text || seg.endMs <= seg.startMs) continue;
+          stmt.run(
+            seg.id,
+            seg.chapterId ?? chapterId ?? null,
+            Math.max(0, Math.round(seg.startMs)),
+            Math.max(1, Math.round(seg.endMs)),
+            text,
+            seg.speaker ?? null
+          );
+        }
+        this.db.exec('COMMIT');
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      }
+      return this.listAsrSegments(chapterId);
     });
   }
 

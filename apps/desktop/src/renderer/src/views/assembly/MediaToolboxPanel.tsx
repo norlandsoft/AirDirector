@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Captions,
+  Cpu,
   Download,
   Film,
   FolderPlus,
+  Image as ImageIcon,
+  Layers,
   LayoutGrid,
   List,
+  Loader2,
+  Mic,
   Music,
   Play,
   Plus,
@@ -20,7 +26,9 @@ import {
   Wand2,
 } from 'lucide-react';
 import type {
+  AsrSegmentRecord,
   AudioTrackKind,
+  BrollGapItem,
   ShotRecord,
   TimelineSubtitleCue,
   VideoTransitionType,
@@ -44,6 +52,16 @@ export interface AudioBinItem {
   fileSizeBytes: number;
 }
 
+export interface LocalMediaBinItem {
+  id: string;
+  title: string;
+  relPath: string;
+  sha256: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  isVideo: boolean;
+}
+
 interface MediaToolboxPanelProps {
   isZh: boolean;
   fps: number;
@@ -63,18 +81,24 @@ interface MediaToolboxPanelProps {
   chapterCodeById: Map<string, string>;
   onSelectShot: (shotId: string, jumpToStartSec?: number) => void;
   onAppendShotToTimeline: (shot: ShotRecord) => void;
+  onAddLocalMediaToV1?: (item: LocalMediaBinItem) => void;
+  onAddLocalMediaToV2?: (item: LocalMediaBinItem) => void;
   onAddAudioAssetToTimeline: (item: AudioBinItem, track: AudioTrackKind, durationMs: number) => void;
   onAddSubtitleAtPlayhead: () => void;
   onSelectSubtitle: (cueId: string, jumpToSec?: number) => void;
   onDeleteSubtitle: (cueId: string) => void;
   onSyncSubtitlesFromDialogue: () => void;
   onImportSrtText: (srtText: string) => void;
+  onApplyAsrSegmentsToSubtitles?: (segments: AsrSegmentRecord[]) => void;
+  onSeekToSec?: (sec: number) => void;
   onExportSrt: () => void;
   onApplyTransitionToSeam: (type: VideoTransitionType, durationMs: number) => void;
   onShootShot: (shot: ShotRecord) => void;
 }
 
 const AUDIO_EXT_REGEX = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
+const LOCAL_MEDIA_EXT_REGEX = /\.(mp4|mov|webm|mkv|m4v|png|jpg|jpeg|webp)$/i;
+const VIDEO_EXT_REGEX = /\.(mp4|mov|webm|mkv|m4v)$/i;
 
 const VIDEO_TRANSITIONS: Array<{
   id: VideoTransitionType;
@@ -138,12 +162,16 @@ export function MediaToolboxPanel({
   chapterCodeById,
   onSelectShot,
   onAppendShotToTimeline,
+  onAddLocalMediaToV1,
+  onAddLocalMediaToV2,
   onAddAudioAssetToTimeline,
   onAddSubtitleAtPlayhead,
   onSelectSubtitle,
   onDeleteSubtitle,
   onSyncSubtitlesFromDialogue,
   onImportSrtText,
+  onApplyAsrSegmentsToSubtitles,
+  onSeekToSec,
   onExportSrt,
   onApplyTransitionToSeam,
   onShootShot,
@@ -153,6 +181,19 @@ export function MediaToolboxPanel({
   const [poolFilter, setPoolFilter] = useState<PoolFilter>('all');
   const srtInputRef = useRef<HTMLInputElement | null>(null);
   const shotItemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  // Local imported B-Roll / Screen Recording / Packshot media bin (Vlog / Tutorial / Ad / Podcast)
+  const [localMediaItems, setLocalMediaItems] = useState<LocalMediaBinItem[]>([]);
+  const [proxyBusy, setProxyBusy] = useState(false);
+  const [proxyStatusMsg, setProxyStatusMsg] = useState<string | null>(null);
+
+  // Podcast / Vlog Local Whisper ASR & B-Roll Gap state
+  const [asrSegments, setAsrSegments] = useState<AsrSegmentRecord[]>([]);
+  const [brollGaps, setBrollGaps] = useState<BrollGapItem[]>([]);
+  const [asrBinaryInfo, setAsrBinaryInfo] = useState<{ available: boolean; executable?: string } | null>(null);
+  const [asrBusy, setAsrBusy] = useState(false);
+  const [asrMessage, setAsrMessage] = useState<string | null>(null);
+  const [asrTargetRelPath, setAsrTargetRelPath] = useState('');
 
   // Audio Bin state
   const [audioSourceTab, setAudioSourceTab] = useState<'project' | 'library'>('project');
@@ -210,10 +251,131 @@ export function MediaToolboxPanel({
   }, [audioSourceTab]);
 
   useEffect(() => {
-    if (activeTab === 'audio') {
+    if (activeTab === 'audio' || activeTab === 'subtitles') {
       void loadAudioBin();
     }
   }, [activeTab, loadAudioBin]);
+
+  const loadLocalMediaBin = useCallback(async () => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    try {
+      const [vRes, iRes] = await Promise.all([
+        bridge.queryProjectAssets({ format: 'video' }),
+        bridge.queryProjectAssets({ format: 'image' }),
+      ]);
+      const combined = [...vRes.assets, ...iRes.assets].filter(
+        (a) => a.source !== 'global_link' && LOCAL_MEDIA_EXT_REGEX.test(a.relPath)
+      );
+      const seen = new Set<string>();
+      const deduped: LocalMediaBinItem[] = [];
+      for (const a of combined) {
+        if (seen.has(a.id)) continue;
+        seen.add(a.id);
+        deduped.push({
+          id: a.id,
+          title: a.title || a.fileName,
+          relPath: a.relPath,
+          sha256: a.sha256,
+          mimeType: a.mimeType,
+          fileSizeBytes: a.fileSizeBytes,
+          isVideo: VIDEO_EXT_REGEX.test(a.relPath) || a.mimeType.startsWith('video/'),
+        });
+      }
+      setLocalMediaItems(deduped);
+    } catch {
+      setLocalMediaItems([]);
+    }
+  }, []);
+
+  const loadAsrState = useCallback(async () => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    try {
+      const [probe, listed] = await Promise.all([
+        bridge.probeLocalAsr(),
+        bridge.listAsrSegments(),
+      ]);
+      setAsrBinaryInfo(probe);
+      setAsrSegments(listed.segments);
+      setBrollGaps(listed.brollGaps);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'media') {
+      void loadLocalMediaBin();
+    } else if (activeTab === 'subtitles') {
+      void loadAsrState();
+    }
+  }, [activeTab, loadLocalMediaBin, loadAsrState]);
+
+  const handleImportLocalMedia = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge) return;
+    const files = await bridge.selectFiles();
+    const mediaFiles = files.filter((f) => LOCAL_MEDIA_EXT_REGEX.test(f));
+    if (mediaFiles.length === 0) return;
+    await bridge.importProjectAssets({
+      filePaths: mediaFiles,
+      category: 'other',
+      tags: ['broll'],
+    });
+    await loadLocalMediaBin();
+  };
+
+  const handleBuildProxies = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || proxyBusy) return;
+    setProxyBusy(true);
+    setProxyStatusMsg(null);
+    try {
+      const res = await bridge.buildMediaProxies({});
+      setProxyStatusMsg(
+        isZh
+          ? `720p 代理完成：新建 ${res.built} / 复用 ${res.skipped} / 失败 ${res.failed}`
+          : `720p proxies: ${res.built} built, ${res.skipped} reused, ${res.failed} failed`
+      );
+    } catch (err) {
+      setProxyStatusMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProxyBusy(false);
+    }
+  };
+
+  const handleRunLocalAsr = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || asrBusy) return;
+    const targetRel = asrTargetRelPath || audioItems[0]?.relPath;
+    if (!targetRel) {
+      setAsrMessage(isZh ? '请先在音频箱导入人声/播客音频' : 'Import an audio file first');
+      return;
+    }
+    const matched = audioItems.find((a) => a.relPath === targetRel);
+    setAsrBusy(true);
+    setAsrMessage(null);
+    try {
+      const res = await bridge.transcribeAudioAsr({
+        relPath: targetRel,
+        source: matched?.source ?? 'project',
+        language: isZh ? 'zh' : 'en',
+      });
+      setAsrSegments(res.segments);
+      setBrollGaps(res.brollGaps);
+      onApplyAsrSegmentsToSubtitles?.(res.segments);
+      setAsrMessage(
+        isZh
+          ? `转写完成 (${res.engine})：${res.segments.length} 段字幕，检出 ${res.brollGaps.length} 处 B-Roll 空窗`
+          : `Transcribed (${res.engine}): ${res.segments.length} cues, ${res.brollGaps.length} B-Roll gaps`
+      );
+    } catch (err) {
+      setAsrMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAsrBusy(false);
+    }
+  };
 
   // Cleanup audition audio on unmount or tab change
   useEffect(() => {
@@ -546,6 +708,89 @@ export function MediaToolboxPanel({
                 })}
               </div>
             )}
+
+            {/* Local Imported B-Roll / Screen Recordings / Slides / Packshots */}
+            {localMediaItems.length > 0 && (
+              <div className="mt-3 border-t border-white/10 pt-2.5">
+                <div className="mb-1.5 flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <span className="flex items-center gap-1">
+                    <Layers className="h-3 w-3 text-cyan-400" />
+                    {isZh ? `本地 B-Roll / 录屏 / 图片 (${localMediaItems.length})` : `Local Media (${localMediaItems.length})`}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {localMediaItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-1.5 rounded-md border border-white/8 bg-[#11141b] px-2 py-1.5 text-[10px]"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                        {item.isVideo ? (
+                          <Film className="h-3 w-3 shrink-0 text-cyan-400" />
+                        ) : (
+                          <ImageIcon className="h-3 w-3 shrink-0 text-amber-300" />
+                        )}
+                        <span className="truncate text-slate-200">{item.title}</span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {item.isVideo && onAddLocalMediaToV1 && (
+                          <button
+                            type="button"
+                            onClick={() => onAddLocalMediaToV1(item)}
+                            title={isZh ? '追加至 V1 主视频轨' : 'Append to V1'}
+                            className="rounded bg-blue-500/20 px-1.5 py-0.5 mono text-[9px] text-blue-300 hover:bg-blue-500/35"
+                          >
+                            +V1
+                          </button>
+                        )}
+                        {onAddLocalMediaToV2 && (
+                          <button
+                            type="button"
+                            onClick={() => onAddLocalMediaToV2(item)}
+                            title={isZh ? '在播放头处叠加至 V2 画中画/录屏轨' : 'Add to V2 Overlay at Playhead'}
+                            className="rounded bg-cyan-500/20 px-1.5 py-0.5 mono text-[9px] text-cyan-200 hover:bg-cyan-500/35"
+                          >
+                            +V2
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div
+            className="shrink-0 space-y-1.5 border-t p-2"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleImportLocalMedia()}
+                className="flex items-center justify-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/12 py-1.5 text-[10px] font-medium text-cyan-200 transition hover:bg-cyan-500/20"
+              >
+                <FolderPlus className="h-3 w-3" />
+                <span className="truncate">{isZh ? '导入 B-Roll/录屏' : 'Import Media'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={proxyBusy}
+                onClick={() => void handleBuildProxies()}
+                className="flex items-center justify-center gap-1 rounded-md border border-white/10 bg-[#181d28] py-1.5 text-[10px] font-medium text-slate-300 transition hover:bg-[#222836] disabled:opacity-50"
+              >
+                {proxyBusy ? (
+                  <Loader2 className="h-3 w-3 animate-spin text-blue-400" />
+                ) : (
+                  <Cpu className="h-3 w-3 text-blue-400" />
+                )}
+                <span className="truncate">{isZh ? '720p 代理' : '720p Proxy'}</span>
+              </button>
+            </div>
+            {proxyStatusMsg && (
+              <div className="text-[9px] leading-snug text-slate-400">{proxyStatusMsg}</div>
+            )}
           </div>
         </>
       )}
@@ -821,7 +1066,18 @@ export function MediaToolboxPanel({
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
-                    void file.text().then((txt) => onImportSrtText(txt));
+                    void file.text().then(async (txt) => {
+                      onImportSrtText(txt);
+                      try {
+                        const res = await window.airDirector?.importSrtAsr({ srtText: txt });
+                        if (res) {
+                          setAsrSegments(res.segments);
+                          setBrollGaps(res.brollGaps);
+                        }
+                      } catch {
+                        // non-fatal
+                      }
+                    });
                     e.target.value = '';
                   }}
                 />
@@ -864,6 +1120,85 @@ export function MediaToolboxPanel({
                 <RefreshCw className="h-3 w-3 text-amber-300" />
                 <span>{isZh ? '同步台词' : 'Sync Script'}</span>
               </button>
+            </div>
+
+            {/* Podcast / Vlog Local Whisper ASR & B-Roll Gap Analyzer */}
+            <div className="space-y-1.5 rounded-md border border-amber-500/20 bg-[#10141c] p-2">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="flex items-center gap-1 font-medium text-amber-200">
+                  <Mic className="h-3 w-3" />
+                  {isZh ? '播客/口播 ASR 转写' : 'Local Whisper ASR'}
+                </span>
+                <span className="mono text-[9px] text-slate-500">
+                  {asrBinaryInfo?.available
+                    ? asrBinaryInfo.executable
+                    : isZh
+                      ? '可导入SRT'
+                      : 'SRT Ready'}
+                </span>
+              </div>
+              {audioItems.length > 0 && (
+                <select
+                  value={asrTargetRelPath || audioItems[0]?.relPath || ''}
+                  onChange={(e) => setAsrTargetRelPath(e.target.value)}
+                  className="w-full rounded border border-white/10 bg-[#0b0e14] px-1.5 py-1 text-[10px] text-slate-200"
+                >
+                  {audioItems.map((a) => (
+                    <option key={a.id} value={a.relPath}>
+                      {a.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                disabled={asrBusy}
+                onClick={() => void handleRunLocalAsr()}
+                className="flex w-full items-center justify-center gap-1 rounded border border-amber-400/35 bg-amber-500/15 py-1 text-[10px] font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-45"
+              >
+                {asrBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mic className="h-3 w-3" />}
+                <span>
+                  {asrBusy
+                    ? isZh
+                      ? 'Whisper 转写中...'
+                      : 'Transcribing...'
+                    : isZh
+                      ? '本地语音转字幕 + 检出 B-Roll 空窗'
+                      : 'Transcribe & Detect B-Roll Gaps'}
+                </span>
+              </button>
+              {asrMessage && <div className="text-[9px] leading-snug text-amber-200/85">{asrMessage}</div>}
+              {brollGaps.length > 0 && (
+                <div className="space-y-1 border-t border-white/10 pt-1.5">
+                  <div className="flex items-center gap-1 text-[9px] font-semibold text-rose-300">
+                    <AlertCircle className="h-2.5 w-2.5" />
+                    <span>
+                      {isZh
+                        ? `检出 ${brollGaps.length} 处 B-Roll 画面空窗 (${asrSegments.length} 段 ASR)`
+                        : `${brollGaps.length} B-Roll Gaps Detected`}
+                    </span>
+                  </div>
+                  <div className="max-h-24 space-y-1 overflow-y-auto">
+                    {brollGaps.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => onSeekToSec?.(g.startMs / 1000)}
+                        className="w-full rounded border border-rose-500/25 bg-rose-500/10 px-1.5 py-1 text-left text-[9px] text-rose-100 hover:bg-rose-500/20"
+                      >
+                        <div className="mono flex items-center justify-between text-[8px] text-rose-300">
+                          <span>
+                            {formatTimecode(g.startMs / 1000, fps).slice(3)} →{' '}
+                            {formatTimecode(g.endMs / 1000, fps).slice(3)}
+                          </span>
+                          <span>{(g.durationMs / 1000).toFixed(1)}s</span>
+                        </div>
+                        <div className="truncate text-slate-200">{g.excerpt}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

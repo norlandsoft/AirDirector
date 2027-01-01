@@ -14,10 +14,14 @@ import {
   buildProxyArgs,
   buildTakeAudioBalanceArgs,
   computeAutoColorMatchGrade,
+  detectBrollGaps,
   extractAudioWaveformPeaks,
+  parseSrtToAsrSegments,
+  parseWhisperJsonToAsrSegments,
   pickComfyAudioOutputs,
   probeFfmpegAvailable,
   renderTimelineExport,
+  resolveChapterRenderGroups,
   resolveComfyBundleDir,
   resolveTargetDimensions,
   runFfmpegCommand,
@@ -311,5 +315,149 @@ describe('FFmpeg parameter-array builders & Timeline Renderer', () => {
     });
     assert.equal(picked.length, 1);
     assert.equal(picked[0].filename, 'af-voice-clone_00001.wav');
+  });
+
+  it('parses SRT & Whisper JSON, detects B-Roll gaps, and isolates chapter caches by aspectRatio & interpolateFps', () => {
+    const srt = [
+      '1',
+      '00:00:00,000 --> 00:00:03,500',
+      'Host: 大家好，欢迎来到今天的深度评测',
+      '',
+      '2',
+      '00:00:03,800 --> 00:00:10,200',
+      '现在我们来看户外实拍画质和动态范围表现',
+      '',
+    ].join('\n');
+    const segs = parseSrtToAsrSegments(srt);
+    assert.equal(segs.length, 2);
+    assert.equal(segs[0].speaker, 'Host');
+    assert.equal(segs[0].text, '大家好，欢迎来到今天的深度评测');
+    assert.equal(segs[1].startMs, 3800);
+    assert.equal(segs[1].endMs, 10200);
+
+    const whisperJson = JSON.stringify({
+      segments: [
+        { start: 0.0, end: 2.5, text: ' 第一句测试 ' },
+        { start: 2.8, end: 8.4, text: '第二句长口播需要补空镜' },
+      ],
+    });
+    const wSegs = parseWhisperJsonToAsrSegments(whisperJson);
+    assert.equal(wSegs.length, 2);
+    assert.equal(wSegs[0].endMs, 2500);
+
+    // First 3s covered by V1 video clip; 3s..10.2s uncovered -> should detect 1 B-Roll gap (>= 4s)
+    const gaps = detectBrollGaps(
+      segs,
+      {
+        videoClips: [
+          {
+            id: 'c1',
+            shotId: null,
+            chapterId: null,
+            title: 'Intro',
+            mediaRelPath: '02_takes/ch01/intro.mp4',
+            sourceDurationMs: 3000,
+            trimInMs: 0,
+            trimOutMs: 3000,
+            speed: 1,
+            zoom: 1,
+            opacity: 1,
+            volume: 1,
+            transitionIn: { type: 'none', durationMs: 0 },
+            transitionOut: { type: 'none', durationMs: 0 },
+          },
+        ],
+        overlayClips: [],
+      },
+      undefined,
+      4000
+    );
+    assert.equal(gaps.length, 1);
+    assert.equal(gaps[0].startMs, 3000);
+    assert.equal(gaps[0].endMs, 10200);
+    assert.ok(gaps[0].excerpt.includes('户外实拍画质'));
+
+    // Multi-aspect & interpolateFps produce distinct cache paths and content hashes
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-cache-iso-'));
+    try {
+      const rel = '02_takes/ch01/s1.mp4';
+      const abs = path.join(tmpDir, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, Buffer.from('fake-mp4-bytes'));
+      const baseTimeline = {
+        schemaVersion: '1.0',
+        fps: 24,
+        aspectRatio: '16:9',
+        videoClips: [
+          {
+            id: 'c1',
+            shotId: 's1',
+            chapterId: 'ch1',
+            title: 'Clip 1',
+            mediaRelPath: rel,
+            sourceDurationMs: 4000,
+            trimInMs: 0,
+            trimOutMs: 4000,
+            speed: 1,
+            zoom: 1,
+            opacity: 1,
+            volume: 1,
+            transitionIn: { type: 'none', durationMs: 0 },
+            transitionOut: { type: 'none', durationMs: 0 },
+          },
+        ],
+        overlayClips: [],
+        audioClips: [],
+        subtitles: [],
+        subtitleStyle: { fontSize: 36, positionY: 'bottom', bgOpacity: 0.72, textColor: '#ffffff' },
+        tracks: {
+          v1: { muted: false, solo: false, locked: false, volume: 1 },
+          v2: { muted: false, solo: false, locked: false, volume: 1 },
+          a1: { muted: false, solo: false, locked: false, volume: 1 },
+          a2: { muted: false, solo: false, locked: false, volume: 0.65 },
+          a3: { muted: false, solo: false, locked: false, volume: 0.85 },
+          a4: { muted: false, solo: false, locked: false, volume: 0.55 },
+          s1: { muted: false, solo: false, locked: false, volume: 1 },
+        },
+        updatedAt: '',
+      };
+      const chMap = new Map([['ch1', { code: 'SC01', title: 'S1', cacheHash: null, cacheRelPath: null }]]);
+      const shaMap = new Map([[rel, 'a'.repeat(64)]]);
+      const g16x9 = resolveChapterRenderGroups({
+        projectRoot: tmpDir,
+        timeline: baseTimeline,
+        profileId: '1080p24_high_master',
+        aspectRatio: '16:9',
+        letterbox239: false,
+        interpolateFps: false,
+        chapterLookup: chMap,
+        clipShaLookup: shaMap,
+      });
+      const g9x16 = resolveChapterRenderGroups({
+        projectRoot: tmpDir,
+        timeline: baseTimeline,
+        profileId: '1080p24_high_master',
+        aspectRatio: '9:16',
+        letterbox239: false,
+        interpolateFps: false,
+        chapterLookup: chMap,
+        clipShaLookup: shaMap,
+      });
+      const gInterp = resolveChapterRenderGroups({
+        projectRoot: tmpDir,
+        timeline: baseTimeline,
+        profileId: '4k60_nature_master',
+        aspectRatio: '16:9',
+        letterbox239: false,
+        interpolateFps: true,
+        chapterLookup: chMap,
+        clipShaLookup: shaMap,
+      });
+      assert.notEqual(g16x9.groups[0].cacheRelPath, g9x16.groups[0].cacheRelPath);
+      assert.notEqual(g16x9.groups[0].contentHash, g9x16.groups[0].contentHash);
+      assert.notEqual(g16x9.groups[0].contentHash, gInterp.groups[0].contentHash);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

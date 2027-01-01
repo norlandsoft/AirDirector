@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import {
   Captions,
   Film,
+  Layers,
   Loader2,
+  Mic,
   Palette,
   PanelRightClose,
   RotateCcw,
@@ -16,6 +19,7 @@ import {
   type ClipColorGrade,
   type SubtitleStyle,
   type TimelineAudioClip,
+  type TimelineOverlayClip,
   type TimelineSubtitleCue,
   type TimelineVideoClip,
   type VideoTransitionType,
@@ -80,6 +84,14 @@ interface InspectorMixerPanelProps {
   onUpdateSubtitle: (cueId: string, patch: Partial<TimelineSubtitleCue>) => void;
   onDeleteSubtitle: (cueId: string) => void;
   onUpdateSubtitleStyle: (patch: Partial<SubtitleStyle>) => void;
+  overlayClips?: TimelineOverlayClip[];
+  onUpdateOverlayClip?: (overlayId: string, patch: Partial<TimelineOverlayClip>) => void;
+  onDeleteOverlayClip?: (overlayId: string) => void;
+  onAddPresetOverlay?: (preset: 'cta' | 'chapter') => void;
+  onReplaceAudioClipWithTts?: (
+    clip: TimelineAudioClip,
+    newText: string
+  ) => Promise<void>;
   lutOptions?: Array<{ label: string; relPath: string; source: 'project' | 'library' }>;
   canAutoColorMatch?: boolean;
   autoColorMatching?: boolean;
@@ -121,6 +133,11 @@ export function InspectorMixerPanel({
   onUpdateSubtitle,
   onDeleteSubtitle,
   onUpdateSubtitleStyle,
+  overlayClips = [],
+  onUpdateOverlayClip,
+  onDeleteOverlayClip,
+  onAddPresetOverlay,
+  onReplaceAudioClipWithTts,
   lutOptions = [],
   canAutoColorMatch = false,
   autoColorMatching = false,
@@ -128,6 +145,9 @@ export function InspectorMixerPanel({
   realMeterLevels,
 }: InspectorMixerPanelProps): React.JSX.Element {
   const compact = widthPx < 255;
+  const [sectionTtsText, setSectionTtsText] = useState('');
+  const [sectionTtsBusy, setSectionTtsBusy] = useState(false);
+  const [sectionTtsError, setSectionTtsError] = useState<string | null>(null);
 
   const tabs: Array<{ id: RightDockTab; icon: typeof Film; zh: string; en: string }> = [
     { id: 'video', icon: Film, zh: '视频', en: 'Video' },
@@ -671,6 +691,174 @@ export function InspectorMixerPanel({
                   : 'Select a video clip or transition on the timeline to inspect'}
               </div>
             )}
+
+            {/* V2 Overlay / Tutorial PiP / Ad CTA Layer Manager */}
+            <div className="space-y-2 rounded-lg border border-cyan-500/20 bg-[#10151f] p-2.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
+                  <Layers className="h-3 w-3" />
+                  {isZh ? `V2 叠加 / 画中画 / CTA (${overlayClips.length})` : `V2 Overlays (${overlayClips.length})`}
+                </span>
+                {onAddPresetOverlay && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onAddPresetOverlay('cta')}
+                      className="rounded border border-indigo-400/35 bg-indigo-500/15 px-1.5 py-0.5 text-[9px] text-indigo-200 hover:bg-indigo-500/25"
+                    >
+                      +CTA
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAddPresetOverlay('chapter')}
+                      className="rounded border border-cyan-400/35 bg-cyan-500/15 px-1.5 py-0.5 text-[9px] text-cyan-200 hover:bg-cyan-500/25"
+                    >
+                      {isZh ? '+章节卡' : '+Card'}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {overlayClips.length === 0 ? (
+                <div className="text-[10px] text-slate-500">
+                  {isZh
+                    ? '可从左侧媒体箱点击 +V2 叠加录屏/幻灯片/产品图，或点击上方添加广告 CTA / 教程章节卡。'
+                    : 'Use +V2 from Media Bin for PiP/Slides or add a CTA/Chapter card above.'}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {overlayClips.map((ov) => (
+                    <div
+                      key={ov.id}
+                      className="space-y-1.5 rounded border border-white/10 bg-[#0d1017] p-2 text-[10px]"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate font-medium text-cyan-200">
+                          {ov.kind === 'title' ? 'T · ' : 'PiP · '}
+                          {ov.title}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteOverlayClip?.(ov.id)}
+                          className="rounded p-0.5 text-slate-500 hover:bg-rose-500/20 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                      {ov.kind === 'title' && (
+                        <input
+                          type="text"
+                          value={ov.titleText ?? ''}
+                          onChange={(e) =>
+                            onUpdateOverlayClip?.(ov.id, { titleText: e.target.value })
+                          }
+                          placeholder={isZh ? '花字 / CTA 文本...' : 'Overlay text...'}
+                          className="w-full rounded border border-white/10 bg-[#131824] px-1.5 py-1 text-[10px] text-slate-100"
+                        />
+                      )}
+                      <div className="grid grid-cols-3 gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOverlayClip?.(ov.id, { x: 0.78, y: 0.2, scale: 0.32 })
+                          }
+                          className="rounded bg-white/5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
+                        >
+                          {isZh ? '右上画中画' : 'Top-Right'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOverlayClip?.(ov.id, { x: 0.5, y: 0.5, scale: 1 })
+                          }
+                          className="rounded bg-white/5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
+                        >
+                          {isZh ? '居中全屏' : 'Center Full'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOverlayClip?.(ov.id, { x: 0.5, y: 0.84, scale: 0.9 })
+                          }
+                          className="rounded bg-white/5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
+                        >
+                          {isZh ? '底部横幅' : 'Bottom Bar'}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <label className="space-y-0.5 text-[9px] text-slate-400">
+                          <span className="flex justify-between">
+                            <span>X</span>
+                            <span className="mono">{Math.round(ov.x * 100)}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={ov.x}
+                            onChange={(e) =>
+                              onUpdateOverlayClip?.(ov.id, { x: Number(e.target.value) })
+                            }
+                            className="h-1 w-full accent-cyan-400"
+                          />
+                        </label>
+                        <label className="space-y-0.5 text-[9px] text-slate-400">
+                          <span className="flex justify-between">
+                            <span>Y</span>
+                            <span className="mono">{Math.round(ov.y * 100)}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={ov.y}
+                            onChange={(e) =>
+                              onUpdateOverlayClip?.(ov.id, { y: Number(e.target.value) })
+                            }
+                            className="h-1 w-full accent-cyan-400"
+                          />
+                        </label>
+                        <label className="space-y-0.5 text-[9px] text-slate-400">
+                          <span className="flex justify-between">
+                            <span>{isZh ? '缩放' : 'Scale'}</span>
+                            <span className="mono">{Math.round(ov.scale * 100)}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={0.15}
+                            max={1.5}
+                            step={0.05}
+                            value={ov.scale}
+                            onChange={(e) =>
+                              onUpdateOverlayClip?.(ov.id, { scale: Number(e.target.value) })
+                            }
+                            className="h-1 w-full accent-cyan-400"
+                          />
+                        </label>
+                        <label className="space-y-0.5 text-[9px] text-slate-400">
+                          <span className="flex justify-between">
+                            <span>{isZh ? '时长' : 'Dur'}</span>
+                            <span className="mono">{(ov.durationMs / 1000).toFixed(1)}s</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={500}
+                            max={30000}
+                            step={500}
+                            value={ov.durationMs}
+                            onChange={(e) =>
+                              onUpdateOverlayClip?.(ov.id, { durationMs: Number(e.target.value) })
+                            }
+                            className="h-1 w-full accent-cyan-400"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -706,12 +894,13 @@ export function InspectorMixerPanel({
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                     {isZh ? '所属音轨' : 'Audio Track'}
                   </div>
-                  <div className="grid grid-cols-3 gap-1 text-[10px]">
+                  <div className="grid grid-cols-4 gap-1 text-[10px]">
                     {(
                       [
                         ['a1', isZh ? 'A1 旁白' : 'A1 VO'],
                         ['a2', isZh ? 'A2 配乐' : 'A2 BGM'],
                         ['a3', isZh ? 'A3 音效' : 'A3 SFX'],
+                        ['a4', isZh ? 'A4 环境' : 'A4 Amb'],
                       ] as const
                     ).map(([id, label]) => (
                       <button
@@ -818,6 +1007,54 @@ export function InspectorMixerPanel({
                       className="mt-0.5 accent-teal-500"
                     />
                   </label>
+                )}
+
+                {/* Tutorial / Podcast Section In-Place Narration Replace (A21 Voice Clone) */}
+                {activeAudioClip.track === 'a1' && onReplaceAudioClipWithTts && (
+                  <div className="space-y-2 rounded-lg border border-emerald-500/25 bg-[#0f1715] p-2.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-300">
+                      <Mic className="h-3 w-3" />
+                      <span>{isZh ? '本段旁白原地重配 (A21 克隆)' : 'In-Place Section VO Replace'}</span>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={sectionTtsText}
+                      onChange={(e) => setSectionTtsText(e.target.value)}
+                      placeholder={
+                        isZh
+                          ? '输入修改后的本段解说/台词，保持原音色原地替换...'
+                          : 'Enter revised narration text to replace this clip in-place...'
+                      }
+                      className="w-full rounded border border-white/10 bg-[#0b1014] p-1.5 text-[10px] text-slate-100 placeholder:text-slate-600 focus:border-emerald-500/50 focus:outline-none"
+                    />
+                    {sectionTtsError && (
+                      <div className="text-[9px] text-rose-300">{sectionTtsError}</div>
+                    )}
+                    <button
+                      type="button"
+                      disabled={sectionTtsBusy || !sectionTtsText.trim()}
+                      onClick={async () => {
+                        setSectionTtsBusy(true);
+                        setSectionTtsError(null);
+                        try {
+                          await onReplaceAudioClipWithTts(activeAudioClip, sectionTtsText.trim());
+                          setSectionTtsText('');
+                        } catch (err) {
+                          setSectionTtsError(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setSectionTtsBusy(false);
+                        }
+                      }}
+                      className="flex w-full items-center justify-center gap-1 rounded border border-emerald-400/40 bg-emerald-500/20 py-1 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-45"
+                    >
+                      {sectionTtsBusy ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      <span>{sectionTtsBusy ? (isZh ? '5090 合成中...' : 'Synthesizing...') : (isZh ? '原地克隆替换本段旁白' : 'Replace Clip with Cloned VO')}</span>
+                    </button>
+                  </div>
                 )}
               </>
             ) : (

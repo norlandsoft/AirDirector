@@ -91,6 +91,12 @@ const api: AirDirectorBridgeApi = {
   getDeliverPreflight: (profileId) =>
     ipcRenderer.invoke(IPC_CHANNELS.DELIVER_PREFLIGHT, profileId),
   startDeliverExport: (input) => ipcRenderer.invoke(IPC_CHANNELS.DELIVER_EXPORT, input),
+  startBatchAspectExport: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELIVER_BATCH_ASPECT_EXPORT, input),
+  upscaleApprovedTakes4k: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELIVER_UPSCALE_TAKES_4K, input),
+  promoteMasterToLibrary: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELIVER_PROMOTE_TO_LIBRARY, input),
   cancelDeliverExport: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.DELIVER_CANCEL_EXPORT, jobId),
   onDeliverExportProgress: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, progress: DeliverExportProgress) =>
@@ -100,6 +106,11 @@ const api: AirDirectorBridgeApi = {
   },
   revealDeliverExport: (relPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.DELIVER_REVEAL_EXPORT, relPath),
+  buildMediaProxies: (input) => ipcRenderer.invoke(IPC_CHANNELS.MEDIA_BUILD_PROXIES, input),
+  probeLocalAsr: () => ipcRenderer.invoke(IPC_CHANNELS.ASR_PROBE),
+  transcribeAudioAsr: (input) => ipcRenderer.invoke(IPC_CHANNELS.ASR_TRANSCRIBE_AUDIO, input),
+  importSrtAsr: (input) => ipcRenderer.invoke(IPC_CHANNELS.ASR_IMPORT_SRT, input),
+  listAsrSegments: () => ipcRenderer.invoke(IPC_CHANNELS.ASR_LIST_SEGMENTS),
   planSmartArchive: (options) => ipcRenderer.invoke(IPC_CHANNELS.ARCHIVE_PLAN, options),
   executeSmartArchive: (options) => ipcRenderer.invoke(IPC_CHANNELS.ARCHIVE_EXECUTE, options),
   updateBudgetLimits: (input) => ipcRenderer.invoke(IPC_CHANNELS.BUDGET_UPDATE_LIMITS, input),

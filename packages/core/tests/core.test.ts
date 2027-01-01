@@ -795,6 +795,24 @@ describe('P0 Genre Preset Baseline, Cost Ledger, Fail Streak & Smart Archive Exe
     const allTakesIncludingPruned = db.listAllTakes(true);
     expect(allTakesIncludingPruned.find((t) => t.id === t1.id)?.isPruned).toBe(true);
 
+    // Phase P3: Proxy relPath update + ASR segments persistence
+    const updatedProxy = await db.updateTakeProxyRelPath(t2.id, '03_proxy/t2_720p.mp4');
+    expect(updatedProxy).toBe(true);
+    expect(db.listTakesByShot(shot.id).find((t) => t.id === t2.id)?.proxyRelPath).toBe(
+      '03_proxy/t2_720p.mp4'
+    );
+    await expect(db.updateTakeProxyRelPath(t2.id, '/etc/passwd')).rejects.toThrow();
+
+    const savedAsr = await db.replaceAsrSegments(
+      [
+        { id: 'asr_1', startMs: 0, endMs: 4200, text: '欢迎来到本期播客', speaker: 'Host' },
+        { id: 'asr_2', startMs: 4400, endMs: 9800, text: '今天聊聊电影工业流程', speaker: 'Guest' },
+      ],
+      ch.id
+    );
+    expect(savedAsr.length).toBe(2);
+    expect(db.listAsrSegments(ch.id)[1]?.speaker).toBe('Guest');
+
     await db.closeSafely();
     expect(fs.existsSync(path.join(projectRoot, 'project.db-wal'))).toBe(false);
     expect(fs.existsSync(path.join(projectRoot, 'project.db-shm'))).toBe(false);

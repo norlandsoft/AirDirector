@@ -4,14 +4,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  analyzeRgb24ColorStats,
+  buildA21VoiceCloneWorkflow,
   buildAssSubtitles,
   buildAtempoFilterChain,
   buildChapterSegmentArgs,
+  buildColorGradeFilters,
   buildConcatArgs,
   buildProxyArgs,
   buildTakeAudioBalanceArgs,
+  computeAutoColorMatchGrade,
+  extractAudioWaveformPeaks,
+  pickComfyAudioOutputs,
   probeFfmpegAvailable,
   renderTimelineExport,
+  resolveComfyBundleDir,
+  resolveTargetDimensions,
   runFfmpegCommand,
 } from '../dist/index.js';
 
@@ -228,8 +236,80 @@ describe('FFmpeg parameter-array builders & Timeline Renderer', () => {
       assert.equal(run2.reusedChapters, 2);
       assert.equal(run2.reencodedChapters, 0);
       assert.ok(fs.existsSync(path.join(projectRoot, run2.outputRelPath)));
+
+      // Extract real waveform peaks from generated MP4 audio
+      const peaks = await extractAudioWaveformPeaks(path.join(projectRoot, run2.outputRelPath), 32);
+      assert.equal(peaks.length, 32);
+      assert.ok(peaks.some((p) => p > 0.5), 'Expected audible sine-wave waveform peak > 0.5');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('computes color grading filters, aspect ratio dimensions, auto color match, and A21 TTS workflow', () => {
+    // Aspect ratio dimension resolution
+    assert.deepEqual(resolveTargetDimensions(1920, 1080, '16:9'), { width: 1920, height: 1080 });
+    assert.deepEqual(resolveTargetDimensions(1920, 1080, '9:16'), { width: 1080, height: 1920 });
+    assert.deepEqual(resolveTargetDimensions(1920, 1080, '1:1'), { width: 1080, height: 1080 });
+
+    // Primary color grading filter compilation
+    const gradeFilters = buildColorGradeFilters(
+      {
+        exposure: 0.2,
+        contrast: 1.15,
+        saturation: 1.1,
+        temperature: 0.25,
+        tint: -0.1,
+        gamma: 1.05,
+        lutRelPath: null,
+        lutSource: 'library',
+        lutIntensity: 1,
+      },
+      '/tmp/proj',
+      '/tmp/lib'
+    );
+    assert.ok(gradeFilters.some((f) => f.startsWith('eq=')));
+    assert.ok(gradeFilters.some((f) => f.startsWith('colorbalance=')));
+
+    // Auto color matching aligns dark cool target toward bright warm reference
+    const warmRefBuf = Buffer.from([220, 180, 120, 200, 160, 100, 240, 190, 130]);
+    const coolDarkBuf = Buffer.from([60, 90, 150, 50, 80, 140, 70, 100, 160]);
+    const refStats = analyzeRgb24ColorStats(warmRefBuf);
+    const tgtStats = analyzeRgb24ColorStats(coolDarkBuf);
+    const matched = computeAutoColorMatchGrade(refStats, tgtStats);
+    assert.ok(matched.exposure > 0.1, 'Dark target should get positive exposure boost');
+    assert.ok(matched.temperature > 0.1, 'Cool target should warm up toward warm reference');
+
+    // A21 Voice Clone workflow builder + audio output picker
+    const bundleDir = resolveComfyBundleDir([
+      path.resolve(process.cwd(), 'assets/comfyui-bundle'),
+      '/opt/AirDirector/packages/engines/assets/comfyui-bundle',
+    ]);
+    const built = buildA21VoiceCloneWorkflow({
+      bundleDir,
+      refAudioFileName: 'hero_voice.wav',
+      targetText: '雨快停了，我们出发吧。',
+      language: 'Chinese',
+      instruct: '低沉坚定',
+      seed: 42,
+    });
+    assert.equal(built.workflowId, 'A21');
+    assert.equal(built.workflow['1'].inputs.audio, 'hero_voice.wav');
+    assert.equal(built.workflow['2'].inputs.target_text, '雨快停了，我们出发吧。');
+    assert.equal(built.workflow['2'].inputs.instruct, '低沉坚定');
+    assert.equal(built.workflow['2'].inputs.x_vector_only, true);
+
+    const picked = pickComfyAudioOutputs({
+      outputs: {
+        '3': {
+          audio: [
+            { filename: 'temp_skip.wav', subfolder: '', type: 'temp' },
+            { filename: 'af-voice-clone_00001.wav', subfolder: 'audio', type: 'output' },
+          ],
+        },
+      },
+    });
+    assert.equal(picked.length, 1);
+    assert.equal(picked[0].filename, 'af-voice-clone_00001.wav');
   });
 });

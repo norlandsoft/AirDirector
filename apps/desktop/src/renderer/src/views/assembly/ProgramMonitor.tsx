@@ -17,15 +17,35 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type {
+  ClipColorGrade,
   SubtitleStyle,
+  TimelineOverlayClip,
   TimelineSubtitleCue,
   VideoTransitionType,
 } from '@airdirector/shared';
 import {
+  buildAudioMediaUrl,
   formatTimecode,
   type RenderedVideoClip,
   type ViewerZoom,
 } from './types';
+
+function buildCssColorGradeFilter(grade?: ClipColorGrade): string {
+  if (!grade) return '';
+  const parts: string[] = [];
+  const brightness = Math.max(0.2, 1 + (grade.exposure ?? 0) * 0.55 + ((grade.gamma ?? 1) - 1) * 0.35);
+  const contrast = Math.max(0.4, grade.contrast ?? 1);
+  const saturate = Math.max(0, grade.saturation ?? 1);
+  const temp = grade.temperature ?? 0;
+  const tint = grade.tint ?? 0;
+  if (Math.abs(brightness - 1) >= 0.01) parts.push(`brightness(${brightness.toFixed(2)})`);
+  if (Math.abs(contrast - 1) >= 0.01) parts.push(`contrast(${contrast.toFixed(2)})`);
+  if (Math.abs(saturate - 1) >= 0.01) parts.push(`saturate(${saturate.toFixed(2)})`);
+  if (temp > 0.02) parts.push(`sepia(${Math.min(0.45, temp * 0.35).toFixed(2)})`);
+  const hueDeg = Math.round(-temp * 14 + tint * 22);
+  if (Math.abs(hueDeg) >= 1) parts.push(`hue-rotate(${hueDeg}deg)`);
+  return parts.join(' ');
+}
 
 interface DeckSlot {
   clipId: string | null;
@@ -38,12 +58,14 @@ interface ProgramMonitorProps {
   fps: number;
   aspectRatio: number;
   resolutionLabel: string;
+  projectId?: string | null;
   projectTitle: string;
   prevClip: RenderedVideoClip | null;
   activeClip: RenderedVideoClip | null;
   activeVideoUrl: string | null;
   nextClip: RenderedVideoClip | null;
   nextVideoUrl: string | null;
+  overlayClips?: TimelineOverlayClip[];
   onActiveClipMediaEnded: () => void;
   activeSubtitle: TimelineSubtitleCue | null;
   subtitleStyle: SubtitleStyle;
@@ -203,12 +225,14 @@ export function ProgramMonitor({
   fps,
   aspectRatio,
   resolutionLabel,
+  projectId,
   projectTitle,
   prevClip,
   activeClip,
   activeVideoUrl,
   nextClip,
   nextVideoUrl,
+  overlayClips = [],
   onActiveClipMediaEnded,
   activeSubtitle,
   subtitleStyle,
@@ -595,6 +619,16 @@ export function ProgramMonitor({
                     ? transitionStyle.standbyBlurPx
                     : 0;
 
+                const gradeFilter = isActive ? buildCssColorGradeFilter(activeClip?.clip.colorGrade) : '';
+                const combinedFilter = [
+                  gradeFilter,
+                  computedBlur > 0.05 ? `blur(${computedBlur.toFixed(1)}px)` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                const panX = isActive ? (activeClip?.clip.reframe?.panX ?? 0) * 18 : 0;
+                const panY = isActive ? (activeClip?.clip.reframe?.panY ?? 0) * 18 : 0;
+
                 return (
                   <video
                     key={slotIdx}
@@ -608,9 +642,9 @@ export function ProgramMonitor({
                       if (isActive) onActiveClipMediaEnded();
                     }}
                     style={{
-                      transform: `scale(${computedScale})`,
+                      transform: `translate(${panX.toFixed(1)}%, ${panY.toFixed(1)}%) scale(${computedScale})`,
                       opacity: computedOpacity,
-                      filter: computedBlur > 0.05 ? `blur(${computedBlur.toFixed(1)}px)` : undefined,
+                      filter: combinedFilter || undefined,
                       zIndex: activeVisible ? 10 : standbyVisible ? 5 : 0,
                     }}
                     className={`pointer-events-none absolute inset-0 h-full w-full ${
@@ -619,6 +653,51 @@ export function ProgramMonitor({
                   />
                 );
               })}
+
+              {/* V2 Overlay Layer (Title Cards & Media PiP/B-Roll) */}
+              {overlayClips
+                .filter((ov) => {
+                  const tMs = Math.round(playheadSec * 1000);
+                  return tMs >= ov.startMs && tMs <= ov.startMs + ov.durationMs;
+                })
+                .map((ov) => {
+                  if (ov.kind === 'title' && ov.titleText) {
+                    return (
+                      <div
+                        key={ov.id}
+                        style={{
+                          left: `${Math.round(ov.x * 100)}%`,
+                          top: `${Math.round(ov.y * 100)}%`,
+                          transform: 'translate(-50%, -50%)',
+                          opacity: ov.opacity,
+                          color: ov.textColor || '#ffffff',
+                          fontSize: `${Math.max(14, Math.round((ov.fontSize ?? 42) * 0.55))}px`,
+                          background: `rgba(0, 0, 0, ${ov.bgOpacity ?? 0.55})`,
+                        }}
+                        className="pointer-events-none absolute z-25 rounded-md px-3 py-1 font-semibold tracking-wide shadow-lg backdrop-blur-sm"
+                      >
+                        {ov.titleText}
+                      </div>
+                    );
+                  }
+                  const mediaUrl = buildAudioMediaUrl(projectId, ov.source, ov.relPath);
+                  if (!mediaUrl) return null;
+                  return (
+                    <img
+                      key={ov.id}
+                      src={mediaUrl}
+                      alt={ov.title}
+                      style={{
+                        left: `${Math.round(ov.x * 100)}%`,
+                        top: `${Math.round(ov.y * 100)}%`,
+                        width: `${Math.round(ov.scale * 100)}%`,
+                        transform: 'translate(-50%, -50%)',
+                        opacity: ov.opacity,
+                      }}
+                      className="pointer-events-none absolute z-25 rounded border border-white/20 object-contain shadow-xl"
+                    />
+                  );
+                })}
             </>
           )}
 

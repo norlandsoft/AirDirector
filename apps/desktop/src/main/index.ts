@@ -61,6 +61,7 @@ import {
   UpdateGlobalAssetInputSchema,
   UpdateProjectAssetInputSchema,
   UpdateScriptUnitMetaInputSchema,
+  VoiceCloneGenerateInputSchema,
   WorkstationProvisionSyncInputSchema,
   extractBlenderPythonScript,
   inferWorkstationProvider,
@@ -97,6 +98,7 @@ import {
   type TelaQualityPreset,
   type Venue3DAssetMetadata,
   type Venue3DEnvironmentStatus,
+  type VoiceCloneGenerateResult,
   type WorkspaceConfigInfo,
   type WorkstationInput,
   type WorkstationProvisionProgress,
@@ -115,13 +117,16 @@ import {
   WATCHDOG_INTERVAL_MS,
   analyzeShotFramePairQa,
   balanceTakeAudioFile,
+  buildA21VoiceCloneWorkflow,
   buildDefaultSceneMultiCamBpyScript,
   buildDshRuntimePatchYaml,
   buildShotVideoWorkflow,
   buildTelaImageRequest,
   buildTelaShotVideoRequest,
+  computeAutoColorMatchGrade,
   computeWorkflowShape,
   detectPortraitSheetLayout,
+  extractAudioWaveformPeaks,
   extractPortraitSheetLeftZoneForTarget,
   formatComfyCrashDiagnostic,
   getBundledAgentVersionInfo,
@@ -130,9 +135,11 @@ import {
   isStylePromptOnlyAsset,
   normalizeH3ReferenceTags,
   packAgentBundle,
+  pickComfyAudioOutputs,
   pickComfyVideoOutputs,
   planPortraitSheetExpansion,
   probeFfmpegAvailable,
+  probeMediaStreams,
   renderTimelineExport,
   resolveAgentAssetsDir,
   resolveChapterRenderGroups,
@@ -141,6 +148,7 @@ import {
   rewriteH3PromptForExpandedSheets,
   runBlenderMultiCamStage,
   runBlenderVenueStage,
+  sampleMediaColorStats,
   splitPortraitSheet4kZones,
   stitchPortraitSheet4k,
   syncWorkstationResources,
@@ -2353,6 +2361,223 @@ function registerIpcHandlers(): void {
     }
     return saveEditTimeline(activeProjectRoot, doc as Parameters<typeof saveEditTimeline>[1]);
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.EDIT_AUTO_COLOR_MATCH,
+    async (_e, raw: { referenceRelPath: string; targetRelPath: string }) => {
+      if (!activeProjectRoot) {
+        throw new Error('No active project open');
+      }
+      const refAbs = RelativePathGuard.resolveInsideProject(
+        activeProjectRoot,
+        RelativePathGuard.assertValidRelPath(raw.referenceRelPath)
+      );
+      const tgtAbs = RelativePathGuard.resolveInsideProject(
+        activeProjectRoot,
+        RelativePathGuard.assertValidRelPath(raw.targetRelPath)
+      );
+      const [refStats, tgtStats] = await Promise.all([
+        sampleMediaColorStats(refAbs),
+        sampleMediaColorStats(tgtAbs),
+      ]);
+      return computeAutoColorMatchGrade(refStats, tgtStats);
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.AUDIO_EXTRACT_WAVEFORM,
+    async (_e, raw: { relPath: string; source: 'project' | 'library'; buckets?: number }) => {
+      const baseRoot =
+        raw.source === 'library' ? getWorkspaceLayout().libraryDir : activeProjectRoot;
+      if (!baseRoot) return [];
+      const abs = RelativePathGuard.resolveInsideProject(
+        baseRoot,
+        RelativePathGuard.assertValidRelPath(raw.relPath)
+      );
+      if (!fs.existsSync(abs)) return [];
+      return extractAudioWaveformPeaks(abs, raw.buckets ?? 96);
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.AUDIO_GENERATE_VOICE_CLONE,
+    async (_e, rawInput: unknown): Promise<VoiceCloneGenerateResult> => {
+      if (!activeProjectRoot || !activeProjectDb || !activeProjectId) {
+        throw new Error('请先打开一个项目后再生成角色克隆配音。');
+      }
+      const input = VoiceCloneGenerateInputSchema.parse(rawInput);
+      const startedAt = Date.now();
+
+      const workstations = getSettingsDb().listWorkstations().filter((w) => w.enabled);
+      let targetWs = input.workstationId
+        ? workstations.find((w) => w.id === input.workstationId)
+        : undefined;
+      if (!targetWs && workstations.length > 0) {
+        const bestId = gpuJobScheduler.pickBestNode(
+          workstations.map((w) => w.id),
+          'comfyui:a21'
+        );
+        targetWs =
+          (bestId ? workstations.find((w) => w.id === bestId) : undefined) ??
+          workstations.find((w) => w.isDefault) ??
+          workstations[0];
+      }
+      if (!targetWs) {
+        throw new Error('未找到可用的远程 5090 ComfyUI 节点，请先在设置中启用节点。');
+      }
+
+      const refBase =
+        input.refAudioSource === 'library' ? getWorkspaceLayout().libraryDir : activeProjectRoot;
+      const refAbs = RelativePathGuard.resolveInsideProject(refBase, input.refAudioRelPath);
+      if (!fs.existsSync(refAbs)) {
+        throw new Error(`参考音色音频不存在：${input.refAudioRelPath}`);
+      }
+
+      const bundleDir = resolveComfyBundleDir([
+        path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'comfyui-bundle'),
+        path.resolve(app.getAppPath(), '../../packages/engines/assets/comfyui-bundle'),
+      ]);
+
+      const jobId = `a21_${crypto.randomUUID().slice(0, 10)}`;
+      const controller = new AbortController();
+      globalTaskRegistry.register(
+        {
+          taskId: jobId,
+          kind: 'other',
+          projectId: activeProjectId,
+          workstationId: targetWs.id,
+          priority: 'interactive',
+          label: `A21 角色音色克隆 · ${input.title ?? input.targetText.slice(0, 14)}`,
+          percent: 5,
+          status: 'running',
+          message: `连接 ${targetWs.name} 上传参考音色...`,
+        },
+        () => controller.abort()
+      );
+
+      try {
+        const comfy = new ComfyClient({
+          comfyUrl: targetWs.baseUrl,
+          authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
+          timeoutMs: 300_000,
+        });
+        const refBuf = fs.readFileSync(refAbs);
+        const uploadedAudioName = await comfy.uploadImage(
+          `voice_ref_${Date.now()}_${path.basename(refAbs)}`,
+          refBuf,
+          detectMimeType(refAbs),
+          controller.signal
+        );
+
+        const built = buildA21VoiceCloneWorkflow({
+          bundleDir,
+          refAudioFileName: uploadedAudioName,
+          targetText: input.targetText,
+          refText: input.refText,
+          language: input.language,
+          instruct: input.instruct,
+          seed: input.seed,
+          filenamePrefix: `audio/ad_voice_${jobId}`,
+        });
+
+        let downloadedAudio: Buffer | null = null;
+        let outExt = '.wav';
+
+        await gpuJobScheduler.enqueue({
+          jobId,
+          serverId: targetWs.id,
+          workflowShape: 'comfyui:a21_qwen3_tts',
+          skipModelFree: true,
+          run: async () => {
+            globalTaskRegistry.update(jobId, {
+              percent: 25,
+              message: `正在 ${targetWs!.name} 上运行 Qwen3-TTS 音色克隆...`,
+            });
+            const promptId = await comfy.submitPrompt(built.workflow, `ad-${jobId}`);
+            const outputs = await comfy.waitForPrompt(promptId, {
+              clientId: `ad-${jobId}`,
+              onProgress: (step, maxSteps) => {
+                if (maxSteps > 0) {
+                  const pct = Math.min(85, Math.round(25 + (step / maxSteps) * 60));
+                  globalTaskRegistry.update(jobId, { percent: pct });
+                }
+              },
+              signal: controller.signal,
+            });
+            const audioOutputs = pickComfyAudioOutputs({ outputs });
+            const chosen = audioOutputs[0];
+            if (!chosen) {
+              throw new Error('A21 音色克隆任务完成，但未返回音频文件输出。');
+            }
+            outExt = path.extname(chosen.filename) || '.wav';
+            globalTaskRegistry.update(jobId, { percent: 90, message: '正在下载克隆对白音频...' });
+            downloadedAudio = await comfy.downloadOutput(
+              { ...chosen, media: 'audio' },
+              controller.signal
+            );
+          },
+        });
+
+        if (!downloadedAudio) {
+          throw new Error('未获取到克隆音频数据。');
+        }
+        const savedTitle =
+          input.title?.trim() || `克隆对白 · ${input.targetText.slice(0, 18)}`;
+        const fileName = `tts_${Date.now()}_${built.seed}${outExt}`;
+        const saved = await saveGeneratedProjectAsset(
+          activeProjectRoot,
+          activeProjectDb,
+          'audio_inputs',
+          {
+            title: savedTitle,
+            fileName,
+            data: downloadedAudio,
+            tags: ['A21', 'TTS', '角色配音'],
+            metadata: {
+              workflowId: 'A21',
+              targetText: input.targetText,
+              language: input.language,
+              refAudioRelPath: input.refAudioRelPath,
+              seed: built.seed,
+            },
+          }
+        );
+
+        const absSaved = RelativePathGuard.resolveInsideProject(activeProjectRoot, saved.relPath);
+        const probe = await probeMediaStreams(absSaved);
+        const durationMs = Math.max(500, Math.round((probe.durationSec || 3) * 1000));
+        const elapsedMs = Date.now() - startedAt;
+
+        globalTaskRegistry.update(jobId, {
+          status: 'completed',
+          percent: 100,
+          message: `已生成克隆对白 (${(durationMs / 1000).toFixed(1)}s)`,
+          resultSummary: saved.relPath,
+          engine: 'comfyui:A21',
+        });
+        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+
+        return {
+          assetId: saved.assetId ?? saved.sha256,
+          title: savedTitle,
+          relPath: saved.relPath,
+          sha256: saved.sha256,
+          durationMs,
+          workstationId: targetWs.id,
+          elapsedMs,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        globalTaskRegistry.update(jobId, {
+          status: controller.signal.aborted ? 'cancelled' : 'failed',
+          percent: 0,
+          error: msg,
+          message: msg,
+        });
+        throw err;
+      }
+    }
+  );
 
   ipcMain.handle(IPC_CHANNELS.SCRIPT_GET, () => {
     if (!activeProjectRoot) return null;

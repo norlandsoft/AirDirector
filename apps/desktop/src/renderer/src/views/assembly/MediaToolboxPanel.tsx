@@ -162,6 +162,14 @@ export function MediaToolboxPanel({
   const [auditioningId, setAuditioningId] = useState<string | null>(null);
   const auditionAudioRef = useRef<HTMLAudioElement | null>(null);
 
+  // A21 Character Voice Clone inline state
+  const [voiceCloneOpen, setVoiceCloneOpen] = useState(false);
+  const [voiceCloneRefKey, setVoiceCloneRefKey] = useState('');
+  const [voiceCloneText, setVoiceCloneText] = useState('');
+  const [voiceCloneInstruct, setVoiceCloneInstruct] = useState('');
+  const [voiceCloneBusy, setVoiceCloneBusy] = useState(false);
+  const [voiceCloneError, setVoiceCloneError] = useState<string | null>(null);
+
   const compact = widthPx < 245;
 
   const loadAudioBin = useCallback(async () => {
@@ -609,6 +617,108 @@ export function MediaToolboxPanel({
                   </button>
                 ))}
               </div>
+            </div>
+            {/* A21 Character Voice Clone Toggle & Panel */}
+            <div className="pt-1 border-t border-white/8">
+              <button
+                type="button"
+                onClick={() => setVoiceCloneOpen((v) => !v)}
+                className="flex w-full items-center justify-between rounded-md border border-violet-500/35 bg-violet-500/12 px-2 py-1 text-[10px] font-medium text-violet-200 hover:bg-violet-500/20"
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Sparkles className="h-3 w-3 text-violet-300" />
+                  <span>{isZh ? 'A21 角色音色克隆配音 (Qwen3-TTS)' : 'A21 Voice Clone TTS'}</span>
+                </span>
+                <span>{voiceCloneOpen ? '−' : '+'}</span>
+              </button>
+              {voiceCloneOpen && (
+                <div className="mt-1.5 space-y-1.5 rounded-md border border-white/10 bg-[#0f131b] p-2 text-[10px]">
+                  <select
+                    value={voiceCloneRefKey}
+                    onChange={(e) => setVoiceCloneRefKey(e.target.value)}
+                    className="w-full rounded border border-white/10 bg-[#151924] px-1.5 py-1 text-[10px] text-slate-200"
+                  >
+                    <option value="">
+                      {isZh ? '选择参考音色样本（≥3秒人声）...' : 'Select reference voice (≥3s)...'}
+                    </option>
+                    {audioItems.map((it) => (
+                      <option key={`${it.source}:${it.relPath}`} value={`${it.source}:${it.relPath}`}>
+                        {it.title}
+                      </option>
+                    ))}
+                  </select>
+                  <textarea
+                    rows={2}
+                    value={voiceCloneText}
+                    onChange={(e) => setVoiceCloneText(e.target.value)}
+                    placeholder={isZh ? '输入要合成的角色对白台词...' : 'Enter dialogue line to synthesize...'}
+                    className="w-full rounded border border-white/10 bg-[#151924] px-1.5 py-1 text-[10px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={voiceCloneInstruct}
+                    onChange={(e) => setVoiceCloneInstruct(e.target.value)}
+                    placeholder={isZh ? '情绪/语气提示（可选，如：低沉冷静）' : 'Tone/emotion cue (optional)'}
+                    className="w-full rounded border border-white/10 bg-[#151924] px-1.5 py-1 text-[10px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  />
+                  {voiceCloneError && (
+                    <div className="text-[9px] text-rose-300">{voiceCloneError}</div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={voiceCloneBusy || !voiceCloneRefKey || !voiceCloneText.trim()}
+                    onClick={async () => {
+                      const bridge = window.airDirector;
+                      if (!bridge?.generateVoiceClone) return;
+                      const [src, ...rest] = voiceCloneRefKey.split(':');
+                      setVoiceCloneBusy(true);
+                      setVoiceCloneError(null);
+                      try {
+                        const res = await bridge.generateVoiceClone({
+                          refAudioSource: src === 'library' ? 'library' : 'project',
+                          refAudioRelPath: rest.join(':'),
+                          targetText: voiceCloneText.trim(),
+                          instruct: voiceCloneInstruct.trim() || undefined,
+                        });
+                        await loadAudioBin();
+                        onAddAudioAssetToTimeline(
+                          {
+                            id: res.assetId,
+                            sha256: res.sha256,
+                            title: res.title,
+                            relPath: res.relPath,
+                            source: 'project',
+                            fileSizeBytes: 0,
+                          },
+                          'a1',
+                          res.durationMs
+                        );
+                        setVoiceCloneText('');
+                      } catch (err) {
+                        setVoiceCloneError(err instanceof Error ? err.message : String(err));
+                      } finally {
+                        setVoiceCloneBusy(false);
+                      }
+                    }}
+                    className="flex w-full items-center justify-center gap-1 rounded bg-violet-600 py-1 font-medium text-white hover:bg-violet-500 disabled:opacity-45"
+                  >
+                    {voiceCloneBusy ? (
+                      <RefreshCw className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3 w-3" />
+                    )}
+                    <span>
+                      {voiceCloneBusy
+                        ? isZh
+                          ? '5090 合成中...'
+                          : 'Synthesizing...'
+                        : isZh
+                          ? '生成克隆配音并排入 A1'
+                          : 'Synthesize & Add to A1'}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

@@ -47,8 +47,11 @@ import type {
   UpdateScriptUnitMetaInput,
 } from './script.js';
 import type {
+  ClipColorGrade,
   EditTimelineDoc,
   EditTimelineDocInput,
+  VoiceCloneGenerateInput,
+  VoiceCloneGenerateResult,
 } from './timeline.js';
 import type {
   BudgetLimitsInput,
@@ -168,6 +171,9 @@ export const IPC_CHANNELS = {
   TASKS_RETRY: 'tasks:retry',
   EDIT_TIMELINE_GET: 'edit:getTimeline',
   EDIT_TIMELINE_SAVE: 'edit:saveTimeline',
+  EDIT_AUTO_COLOR_MATCH: 'edit:autoColorMatch',
+  AUDIO_GENERATE_VOICE_CLONE: 'audio:generateVoiceClone',
+  AUDIO_EXTRACT_WAVEFORM: 'audio:extractWaveform',
   DELIVER_PREFLIGHT: 'deliver:preflight',
   DELIVER_EXPORT: 'deliver:export',
   DELIVER_CANCEL_EXPORT: 'deliver:cancelExport',
@@ -400,6 +406,16 @@ export interface AirDirectorBridgeApi {
   retryTask(taskId: string): Promise<{ ok: boolean; message: string }>;
   getEditTimeline(): Promise<EditTimelineDoc | null>;
   saveEditTimeline(doc: EditTimelineDocInput): Promise<EditTimelineDoc>;
+  autoColorMatchClip(input: {
+    referenceRelPath: string;
+    targetRelPath: string;
+  }): Promise<ClipColorGrade>;
+  generateVoiceClone(input: VoiceCloneGenerateInput): Promise<VoiceCloneGenerateResult>;
+  extractAudioWaveform(input: {
+    relPath: string;
+    source: 'project' | 'library';
+    buckets?: number;
+  }): Promise<number[]>;
   getDeliverPreflight(profileId?: string): Promise<DeliverPreflightSummary>;
   startDeliverExport(input: DeliverExportInput): Promise<DeliverExportResult>;
   cancelDeliverExport(jobId: string): Promise<boolean>;

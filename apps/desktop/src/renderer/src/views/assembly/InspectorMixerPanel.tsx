@@ -1,19 +1,24 @@
 import {
   Captions,
   Film,
+  Loader2,
+  Palette,
   PanelRightClose,
   RotateCcw,
   Sliders,
+  Sparkles,
   Trash2,
   Volume2,
 } from 'lucide-react';
-import type {
-  AudioTrackKind,
-  SubtitleStyle,
-  TimelineAudioClip,
-  TimelineSubtitleCue,
-  TimelineVideoClip,
-  VideoTransitionType,
+import {
+  DEFAULT_CLIP_COLOR_GRADE,
+  type AudioTrackKind,
+  type ClipColorGrade,
+  type SubtitleStyle,
+  type TimelineAudioClip,
+  type TimelineSubtitleCue,
+  type TimelineVideoClip,
+  type VideoTransitionType,
 } from '@airdirector/shared';
 import {
   formatTimecode,
@@ -75,6 +80,15 @@ interface InspectorMixerPanelProps {
   onUpdateSubtitle: (cueId: string, patch: Partial<TimelineSubtitleCue>) => void;
   onDeleteSubtitle: (cueId: string) => void;
   onUpdateSubtitleStyle: (patch: Partial<SubtitleStyle>) => void;
+  lutOptions?: Array<{ label: string; relPath: string; source: 'project' | 'library' }>;
+  canAutoColorMatch?: boolean;
+  autoColorMatching?: boolean;
+  onAutoColorMatch?: (clipId: string) => void;
+  realMeterLevels?: {
+    left: number;
+    right: number;
+    perTrack: Partial<Record<AudioTrackKind, number>>;
+  };
 }
 
 export function InspectorMixerPanel({
@@ -107,6 +121,11 @@ export function InspectorMixerPanel({
   onUpdateSubtitle,
   onDeleteSubtitle,
   onUpdateSubtitleStyle,
+  lutOptions = [],
+  canAutoColorMatch = false,
+  autoColorMatching = false,
+  onAutoColorMatch,
+  realMeterLevels,
 }: InspectorMixerPanelProps): React.JSX.Element {
   const compact = widthPx < 255;
 
@@ -126,14 +145,15 @@ export function InspectorMixerPanel({
         playheadMs <= c.startMs + (c.trimOutMs - c.trimInMs)
     );
 
-  const levelForTrack = (track: AudioTrackKind, seed: number): number => {
+  const levelForTrack = (track: AudioTrackKind, _seed: number): number => {
     if (!playing || !isAudioTrackAudible(track, tracksState)) return 0;
+    const real = realMeterLevels?.perTrack[track];
+    if (typeof real === 'number') {
+      return Math.min(100, Math.max(0, real));
+    }
     const hasClip = trackHasActiveClip(track);
-    if (!hasClip && audioClips.length > 0) return 0;
-    const trackVol = tracksState[track].volume;
-    const raw =
-      38 + Math.sin(playheadSec * (6 + seed * 1.7) + seed) * 28 + Math.cos(playheadSec * 4.3) * 10;
-    return Math.min(96, Math.max(8, raw * trackVol * masterVolume));
+    if (!hasClip) return 0;
+    return Math.min(96, Math.max(8, 35 * tracksState[track].volume * masterVolume));
   };
 
   return (
@@ -480,7 +500,169 @@ export function InspectorMixerPanel({
                       className="h-1 w-full accent-blue-500"
                     />
                   </div>
+
+                  {/* Reframe Pan X / Y (crucial for 9:16 & 1:1 reframing) */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[9px] text-slate-400">
+                        <span>Pan X</span>
+                        <span className="mono text-slate-300">
+                          {Math.round((activeClip.clip.reframe?.panX ?? 0) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.05}
+                        value={activeClip.clip.reframe?.panX ?? 0}
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.clip.id, {
+                            reframe: {
+                              panX: Number(e.target.value),
+                              panY: activeClip.clip.reframe?.panY ?? 0,
+                            },
+                          })
+                        }
+                        className="h-1 w-full accent-blue-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[9px] text-slate-400">
+                        <span>Pan Y</span>
+                        <span className="mono text-slate-300">
+                          {Math.round((activeClip.clip.reframe?.panY ?? 0) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.05}
+                        value={activeClip.clip.reframe?.panY ?? 0}
+                        onChange={(e) =>
+                          onUpdateClip(activeClip.clip.id, {
+                            reframe: {
+                              panX: activeClip.clip.reframe?.panX ?? 0,
+                              panY: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="h-1 w-full accent-blue-500"
+                      />
+                    </div>
+                  </div>
                 </div>
+
+                {/* Local Cinema Color Grading + 3D LUT + Auto Shot Match */}
+                {(() => {
+                  const grade: ClipColorGrade = {
+                    ...DEFAULT_CLIP_COLOR_GRADE,
+                    ...(activeClip.clip.colorGrade ?? {}),
+                  };
+                  const patchGrade = (partial: Partial<ClipColorGrade>) =>
+                    onUpdateClip(activeClip.clip.id, {
+                      colorGrade: { ...grade, ...partial },
+                    });
+                  return (
+                    <div className="space-y-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-amber-300/90">
+                          <Palette className="h-3 w-3" />
+                          <span>{isZh ? '电影调色与 LUT' : 'Color Grading & LUT'}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateClip(activeClip.clip.id, {
+                              colorGrade: { ...DEFAULT_CLIP_COLOR_GRADE },
+                            })
+                          }
+                          className="text-[9px] text-slate-400 hover:text-slate-200"
+                        >
+                          {isZh ? '归零' : 'Reset'}
+                        </button>
+                      </div>
+
+                      {onAutoColorMatch && (
+                        <button
+                          type="button"
+                          disabled={!canAutoColorMatch || autoColorMatching}
+                          onClick={() => onAutoColorMatch(activeClip.clip.id)}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-1 text-[10px] font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-40"
+                        >
+                          {autoColorMatching ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3 w-3" />
+                          )}
+                          <span>
+                            {isZh ? '一键匹配上一镜色彩 (Auto Match)' : 'Auto Color Match Prev Clip'}
+                          </span>
+                        </button>
+                      )}
+
+                      {(
+                        [
+                          ['exposure', isZh ? '曝光' : 'Exposure', -0.6, 0.6, 0.02, grade.exposure],
+                          ['contrast', isZh ? '对比度' : 'Contrast', 0.6, 1.6, 0.02, grade.contrast],
+                          ['saturation', isZh ? '饱和度' : 'Saturation', 0, 1.8, 0.02, grade.saturation],
+                          ['temperature', isZh ? '色温 (冷/暖)' : 'Temp', -0.6, 0.6, 0.02, grade.temperature],
+                          ['tint', isZh ? '色调 (绿/品)' : 'Tint', -0.5, 0.5, 0.02, grade.tint],
+                          ['gamma', isZh ? '中间调 Gamma' : 'Gamma', 0.6, 1.5, 0.02, grade.gamma],
+                        ] as const
+                      ).map(([field, label, min, max, step, val]) => (
+                        <div key={field} className="space-y-0.5">
+                          <div className="flex items-center justify-between text-[9px]">
+                            <span className="text-slate-400">{label}</span>
+                            <span className="mono text-slate-300">{val.toFixed(2)}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={min}
+                            max={max}
+                            step={step}
+                            value={val}
+                            onChange={(e) => patchGrade({ [field]: Number(e.target.value) })}
+                            className="h-1 w-full accent-amber-400"
+                          />
+                        </div>
+                      ))}
+
+                      <div className="space-y-1 pt-1 border-t border-white/8">
+                        <label className="text-[9px] text-slate-400">
+                          {isZh ? '3D LUT (.cube)' : '3D LUT (.cube)'}
+                        </label>
+                        <select
+                          value={grade.lutRelPath ? `${grade.lutSource}:${grade.lutRelPath}` : ''}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (!v) {
+                              patchGrade({ lutRelPath: null });
+                              return;
+                            }
+                            const [src, ...rest] = v.split(':');
+                            patchGrade({
+                              lutSource: src === 'project' ? 'project' : 'library',
+                              lutRelPath: rest.join(':'),
+                            });
+                          }}
+                          className="w-full rounded border border-white/10 bg-[#0d1017] px-2 py-1 text-[10px] text-slate-200"
+                        >
+                          <option value="">{isZh ? '无 LUT（原色）' : 'None'}</option>
+                          {lutOptions.map((lut) => (
+                            <option
+                              key={`${lut.source}:${lut.relPath}`}
+                              value={`${lut.source}:${lut.relPath}`}
+                            >
+                              {lut.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })()}
               </>
             ) : (
               <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">
@@ -945,18 +1127,25 @@ interface CompactMasterVuStripProps {
   playheadSec: number;
   volume: number;
   muted: boolean;
+  leftLevel?: number;
+  rightLevel?: number;
 }
 
 export function CompactMasterVuStrip({
   playing,
-  playheadSec,
   volume,
   muted,
+  leftLevel,
+  rightLevel,
 }: CompactMasterVuStripProps): React.JSX.Element {
   const vuLeft =
-    playing && !muted ? Math.min(92, Math.max(18, (45 + Math.sin(playheadSec * 9) * 28) * volume)) : 0;
+    playing && !muted
+      ? Math.min(100, Math.max(0, typeof leftLevel === 'number' ? leftLevel : 32 * volume))
+      : 0;
   const vuRight =
-    playing && !muted ? Math.min(92, Math.max(16, (42 + Math.cos(playheadSec * 7.5) * 26) * volume)) : 0;
+    playing && !muted
+      ? Math.min(100, Math.max(0, typeof rightLevel === 'number' ? rightLevel : 30 * volume))
+      : 0;
 
   return (
     <aside

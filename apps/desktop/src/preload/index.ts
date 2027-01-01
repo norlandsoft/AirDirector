@@ -85,6 +85,9 @@ const api: AirDirectorBridgeApi = {
   retryTask: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_RETRY, taskId),
   getEditTimeline: () => ipcRenderer.invoke(IPC_CHANNELS.EDIT_TIMELINE_GET),
   saveEditTimeline: (doc) => ipcRenderer.invoke(IPC_CHANNELS.EDIT_TIMELINE_SAVE, doc),
+  autoColorMatchClip: (input) => ipcRenderer.invoke(IPC_CHANNELS.EDIT_AUTO_COLOR_MATCH, input),
+  generateVoiceClone: (input) => ipcRenderer.invoke(IPC_CHANNELS.AUDIO_GENERATE_VOICE_CLONE, input),
+  extractAudioWaveform: (input) => ipcRenderer.invoke(IPC_CHANNELS.AUDIO_EXTRACT_WAVEFORM, input),
   getDeliverPreflight: (profileId) =>
     ipcRenderer.invoke(IPC_CHANNELS.DELIVER_PREFLIGHT, profileId),
   startDeliverExport: (input) => ipcRenderer.invoke(IPC_CHANNELS.DELIVER_EXPORT, input),

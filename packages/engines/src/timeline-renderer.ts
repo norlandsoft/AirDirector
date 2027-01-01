@@ -2,13 +2,17 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  DEFAULT_CLIP_COLOR_GRADE,
   EXPORT_PROFILES,
+  type ClipColorGrade,
   type DeliverExportProgress,
   type DeliverExportResult,
   type EditTimelineDoc,
   type ExportProfileId,
   type SubtitleStyle,
+  type TimelineAspectRatio,
   type TimelineAudioClip,
+  type TimelineOverlayClip,
   type TimelineSubtitleCue,
   type TimelineVideoClip,
 } from '@airdirector/shared';
@@ -309,12 +313,15 @@ export function resolveChapterRenderGroups(input: {
           v1Muted: v1State.muted,
           v1Volume: v1State.volume,
           letterbox239,
+          aspectRatio: timeline.aspectRatio ?? '16:9',
           transforms: currentClips.map((c) => ({
             id: c.clip.id,
             speed: c.clip.speed,
             zoom: c.clip.zoom,
             opacity: c.clip.opacity,
             volume: c.clip.volume,
+            colorGrade: c.clip.colorGrade ?? DEFAULT_CLIP_COLOR_GRADE,
+            reframe: c.clip.reframe ?? null,
             tIn: c.clip.transitionIn,
             tOut: c.clip.transitionOut,
           })),
@@ -386,12 +393,78 @@ export function resolveChapterRenderGroups(input: {
   return { groups, missingMediaClips, readyClips, estimatedDurationMs };
 }
 
+export function resolveTargetDimensions(
+  baseWidth: number,
+  baseHeight: number,
+  aspectRatio: TimelineAspectRatio = '16:9'
+): { width: number; height: number } {
+  if (aspectRatio === '9:16') {
+    // Vertical 9:16 preserves height (e.g. 1080x1920 for 1080p, 2160x3840 for 4K)
+    return { width: baseHeight, height: baseWidth };
+  }
+  if (aspectRatio === '1:1') {
+    const side = Math.min(baseWidth, baseHeight);
+    return { width: side, height: side };
+  }
+  return { width: baseWidth, height: baseHeight };
+}
+
+export function buildColorGradeFilters(
+  grade: ClipColorGrade | undefined,
+  projectRoot: string,
+  libraryRoot: string
+): string[] {
+  if (!grade) return [];
+  const filters: string[] = [];
+  const exp = Number(grade.exposure ?? 0);
+  const con = Number(grade.contrast ?? 1);
+  const sat = Number(grade.saturation ?? 1);
+  const gam = Number(grade.gamma ?? 1);
+  const temp = Number(grade.temperature ?? 0);
+  const tint = Number(grade.tint ?? 0);
+
+  if (
+    Math.abs(exp) >= 0.005 ||
+    Math.abs(con - 1) >= 0.005 ||
+    Math.abs(sat - 1) >= 0.005 ||
+    Math.abs(gam - 1) >= 0.005
+  ) {
+    const brightness = Math.max(-0.5, Math.min(0.5, exp * 0.45)).toFixed(3);
+    filters.push(
+      `eq=brightness=${brightness}:contrast=${con.toFixed(3)}:saturation=${sat.toFixed(3)}:gamma=${gam.toFixed(3)}`
+    );
+  }
+
+  if (Math.abs(temp) >= 0.005 || Math.abs(tint) >= 0.005) {
+    const rs = Math.max(-0.5, Math.min(0.5, temp * 0.3 + tint * 0.15)).toFixed(3);
+    const gs = Math.max(-0.5, Math.min(0.5, -tint * 0.25)).toFixed(3);
+    const bs = Math.max(-0.5, Math.min(0.5, -temp * 0.3 + tint * 0.15)).toFixed(3);
+    filters.push(`colorbalance=rs=${rs}:gs=${gs}:bs=${bs}:rm=${rs}:gm=${gs}:bm=${bs}`);
+  }
+
+  if (grade.lutRelPath && (grade.lutIntensity ?? 1) > 0.01) {
+    const base = grade.lutSource === 'project' ? projectRoot : libraryRoot;
+    try {
+      const lutAbs = RelativePathGuard.resolveInsideProject(base, grade.lutRelPath);
+      if (fs.existsSync(lutAbs)) {
+        filters.push(`lut3d=file='${escapeFfmpegFilterPath(lutAbs)}'`);
+      }
+    } catch {
+      // Ignore invalid LUT path defensively
+    }
+  }
+
+  return filters;
+}
+
 function buildClipVideoFilter(
   clip: TimelineVideoClip,
   width: number,
   height: number,
   fps: number,
-  letterbox239: boolean
+  letterbox239: boolean,
+  projectRoot: string,
+  libraryRoot: string
 ): string {
   const filters: string[] = [];
   if (Math.abs(clip.speed - 1) >= 0.001) {
@@ -399,17 +472,24 @@ function buildClipVideoFilter(
   }
 
   const zoom = Math.min(3, Math.max(0.5, clip.zoom || 1));
-  if (Math.abs(zoom - 1) < 0.001) {
+  const panX = Math.max(-1, Math.min(1, clip.reframe?.panX ?? 0));
+  const panY = Math.max(-1, Math.min(1, clip.reframe?.panY ?? 0));
+  const needsCoverCrop = zoom > 1.001 || width <= height;
+
+  if (needsCoverCrop) {
+    const effZoom = Math.max(1, zoom);
+    const scaledW = Math.max(2, Math.round((width * effZoom) / 2) * 2);
+    const scaledH = Math.max(2, Math.round((height * effZoom) / 2) * 2);
+    const xExpr = `max(0,min(iw-${width},(iw-${width})*${((panX + 1) * 0.5).toFixed(3)}))`;
+    const yExpr = `max(0,min(ih-${height},(ih-${height})*${((panY + 1) * 0.5).toFixed(3)}))`;
+    filters.push(
+      `scale=${scaledW}:${scaledH}:force_original_aspect_ratio=increase`,
+      `crop=${width}:${height}:'${xExpr}':'${yExpr}'`
+    );
+  } else if (Math.abs(zoom - 1) < 0.001) {
     filters.push(
       `scale=${width}:${height}:force_original_aspect_ratio=decrease`,
       `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black`
-    );
-  } else if (zoom > 1) {
-    const scaledW = Math.max(2, Math.round((width * zoom) / 2) * 2);
-    const scaledH = Math.max(2, Math.round((height * zoom) / 2) * 2);
-    filters.push(
-      `scale=${scaledW}:${scaledH}:force_original_aspect_ratio=increase`,
-      `crop=${width}:${height}:(iw-${width})/2:(ih-${height})/2`
     );
   } else {
     const scaledW = Math.max(2, Math.round((width * zoom) / 2) * 2);
@@ -420,12 +500,15 @@ function buildClipVideoFilter(
     );
   }
 
+  // Primary color grade & optional 3D .cube LUT
+  filters.push(...buildColorGradeFilters(clip.colorGrade, projectRoot, libraryRoot));
+
   if (clip.opacity < 0.999) {
     const alpha = Math.max(0, Math.min(1, clip.opacity)).toFixed(3);
     filters.push(`lutrgb=r='val*${alpha}':g='val*${alpha}':b='val*${alpha}'`);
   }
 
-  if (letterbox239) {
+  if (letterbox239 && width > height) {
     const activeH = Math.round(width / 2.39);
     const barH = Math.max(0, Math.floor((height - activeH) / 2));
     if (barH > 0) {
@@ -469,6 +552,11 @@ export async function renderTimelineExport(
   }
   const useVideoToolbox = probe.videoToolbox;
   const videoCodec = resolveVideoCodec(profile.videoCodec, useVideoToolbox);
+  const { width: targetWidth, height: targetHeight } = resolveTargetDimensions(
+    profile.width,
+    profile.height,
+    opts.timeline.aspectRatio ?? '16:9'
+  );
 
   // Build sha lookup for all referenced clips
   const clipShaLookup = new Map<string, string>();
@@ -531,7 +619,8 @@ export async function renderTimelineExport(
   const anyAudioSolo =
     opts.timeline.tracks.a1.solo ||
     opts.timeline.tracks.a2.solo ||
-    opts.timeline.tracks.a3.solo;
+    opts.timeline.tracks.a3.solo ||
+    Boolean(opts.timeline.tracks.a4?.solo);
   const v1AudioEnabled = !v1Track.muted && (!anyAudioSolo || v1Track.solo);
 
   let reusedChapters = 0;
@@ -595,10 +684,12 @@ export async function renderTimelineExport(
         const trimLenSec = Math.max(0.1, (entry.clip.trimOutMs - entry.clip.trimInMs) / 1000);
         const vFilter = buildClipVideoFilter(
           entry.clip,
-          profile.width,
-          profile.height,
+          targetWidth,
+          targetHeight,
           profile.fps,
-          letterbox239
+          letterbox239,
+          opts.projectRoot,
+          opts.libraryRoot
         );
 
         const args: string[] = [
@@ -830,13 +921,34 @@ export async function renderTimelineExport(
       opts.projectRoot,
       opts.libraryRoot
     );
+    const activeV2Overlays = resolveActiveOverlayClips(
+      opts.timeline,
+      opts.projectRoot,
+      opts.libraryRoot
+    );
+    const mediaOverlays = activeV2Overlays.filter((o) => o.kind === 'media' && o.absPath);
+    const titleOverlays = activeV2Overlays.filter(
+      (o) => o.kind === 'title' && (o.clip.titleText ?? '').trim().length > 0
+    );
     const activeSubtitles =
       burnSubtitles && !opts.timeline.tracks.s1.muted
         ? opts.timeline.subtitles.filter((c) => c.text.trim().length > 0 && c.endMs > c.startMs)
         : [];
+    const combinedSubtitleCues: TimelineSubtitleCue[] = [
+      ...activeSubtitles,
+      ...titleOverlays.map((o) => ({
+        id: `v2title_${o.clip.id}`,
+        shotId: null,
+        startMs: o.clip.startMs,
+        endMs: o.clip.startMs + o.clip.durationMs,
+        text: o.clip.titleText!.trim(),
+      })),
+    ];
 
+    const needsVideoReencodeInMaster =
+      combinedSubtitleCues.length > 0 || mediaOverlays.length > 0;
     const needsMasterPass =
-      activeAudioClips.length > 0 || activeSubtitles.length > 0 || normalizeLoudness;
+      activeAudioClips.length > 0 || needsVideoReencodeInMaster || normalizeLoudness;
 
     if (!needsMasterPass) {
       fs.copyFileSync(baseConcatAbs, outputAbsPath);
@@ -844,8 +956,8 @@ export async function renderTimelineExport(
       emitProgress(
         'mixing',
         84,
-        activeSubtitles.length > 0
-          ? '正在合成多轨音频、响度标准化并压制字幕...'
+        needsVideoReencodeInMaster
+          ? '正在合成 V2 叠加轨、多轨音频、响度标准化并压制字幕...'
           : '正在进行多轨混音与响度标准化（视频流无损直拷）...',
         { reused: reusedChapters, reencoded: reencodedChapters }
       );
@@ -854,22 +966,49 @@ export async function renderTimelineExport(
       for (const item of activeAudioClips) {
         args.push('-i', item.absPath);
       }
+      const mediaOverlayStartIdx = 1 + activeAudioClips.length;
+      for (const ov of mediaOverlays) {
+        args.push('-i', ov.absPath!);
+      }
 
       const filterParts: string[] = [];
       let vMap = '0:v:0';
-      if (activeSubtitles.length > 0) {
+      let currentVLabel = '[0:v]';
+
+      // Composite V2 media overlays (PiP / B-Roll / Screen recording / Logo)
+      for (let mIdx = 0; mIdx < mediaOverlays.length; mIdx += 1) {
+        const ov = mediaOverlays[mIdx]!;
+        const inIdx = mediaOverlayStartIdx + mIdx;
+        const ovW = Math.max(32, Math.round((targetWidth * ov.clip.scale) / 2) * 2);
+        const startSec = (ov.clip.startMs / 1000).toFixed(3);
+        const endSec = ((ov.clip.startMs + ov.clip.durationMs) / 1000).toFixed(3);
+        const xExpr = `(W-w)*${ov.clip.x.toFixed(3)}`;
+        const yExpr = `(H-h)*${ov.clip.y.toFixed(3)}`;
+        const prepLabel = `[ovp${mIdx}]`;
+        const nextV = `[vov${mIdx}]`;
+        filterParts.push(
+          `[${inIdx}:v]scale=${ovW}:-2,format=rgba,colorchannelmixer=aa=${ov.clip.opacity.toFixed(3)},setpts=PTS-STARTPTS+${startSec}/TB${prepLabel}`
+        );
+        filterParts.push(
+          `${currentVLabel}${prepLabel}overlay=x=${xExpr}:y=${yExpr}:enable='between(t,${startSec},${endSec})':eof_action=pass${nextV}`
+        );
+        currentVLabel = nextV;
+        vMap = nextV;
+      }
+
+      if (combinedSubtitleCues.length > 0) {
         const assPath = path.join(tmpDirAbs, 'subtitles.ass');
         fs.writeFileSync(
           assPath,
           buildAssSubtitles(
-            activeSubtitles,
+            combinedSubtitleCues,
             opts.timeline.subtitleStyle,
-            profile.width,
-            profile.height
+            targetWidth,
+            targetHeight
           ),
           'utf8'
         );
-        filterParts.push(`[0:v]ass='${escapeFfmpegFilterPath(assPath)}'[vsub]`);
+        filterParts.push(`${currentVLabel}ass='${escapeFfmpegFilterPath(assPath)}'[vsub]`);
         vMap = '[vsub]';
       }
 
@@ -973,7 +1112,7 @@ export async function renderTimelineExport(
       }
       args.push('-map', vMap, '-map', aMap);
 
-      if (activeSubtitles.length > 0) {
+      if (needsVideoReencodeInMaster) {
         args.push(
           '-r',
           String(profile.fps),
@@ -985,7 +1124,7 @@ export async function renderTimelineExport(
           'yuv420p'
         );
       } else {
-        // Zero video re-encoding when no subtitles are burned in!
+        // Zero video re-encoding when no V2 media/subtitles are burned in!
         args.push('-c:v', 'copy');
       }
 
@@ -1040,18 +1179,49 @@ export async function renderTimelineExport(
   }
 }
 
+function resolveActiveOverlayClips(
+  timeline: EditTimelineDoc,
+  projectRoot: string,
+  libraryRoot: string
+): Array<{ clip: TimelineOverlayClip; kind: 'media' | 'title'; absPath: string | null }> {
+  if (timeline.tracks.v2?.muted) return [];
+  const overlays = timeline.overlayClips ?? [];
+  const out: Array<{ clip: TimelineOverlayClip; kind: 'media' | 'title'; absPath: string | null }> = [];
+  for (const clip of overlays) {
+    if (clip.kind === 'title') {
+      out.push({ clip, kind: 'title', absPath: null });
+      continue;
+    }
+    if (!clip.relPath) continue;
+    const baseRoot = clip.source === 'library' ? libraryRoot : projectRoot;
+    try {
+      const absPath = RelativePathGuard.resolveInsideProject(baseRoot, clip.relPath);
+      if (fs.existsSync(absPath)) {
+        out.push({ clip, kind: 'media', absPath });
+      }
+    } catch {
+      // skip invalid overlay path
+    }
+  }
+  return out;
+}
+
 function resolveActiveAudioClips(
   timeline: EditTimelineDoc,
   projectRoot: string,
   libraryRoot: string
 ): Array<{ clip: TimelineAudioClip; absPath: string; effectiveGain: number }> {
   const tracks = timeline.tracks;
-  const anySolo = tracks.a1.solo || tracks.a2.solo || tracks.a3.solo;
+  const anySolo =
+    tracks.a1.solo ||
+    tracks.a2.solo ||
+    tracks.a3.solo ||
+    Boolean(tracks.a4?.solo);
   const result: Array<{ clip: TimelineAudioClip; absPath: string; effectiveGain: number }> = [];
 
   for (const clip of timeline.audioClips) {
     const tr = tracks[clip.track];
-    if (tr.muted) continue;
+    if (!tr || tr.muted) continue;
     if (anySolo && !tr.solo) continue;
     const effectiveGain = Math.max(0, Math.min(2, clip.gain * tr.volume));
     if (effectiveGain <= 0.001) continue;

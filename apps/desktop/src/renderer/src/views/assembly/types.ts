@@ -15,7 +15,7 @@ export type PoolView = 'list' | 'grid';
 export type PoolFilter = 'all' | 'approved' | 'pending';
 export type ViewerZoom = 'fit' | '50' | '100';
 
-export type TrackId = 'v1' | 'a1' | 'a2' | 'a3' | 's1';
+export type TrackId = 'v1' | 'v2' | 'a1' | 'a2' | 'a3' | 'a4' | 's1';
 
 export interface TrackToggleState {
   muted: boolean;
@@ -561,8 +561,10 @@ export function serializeSrtText(cues: TimelineSubtitleCue[]): string {
 
 export const INITIAL_TRACKS_STATE: TracksStateMap = {
   v1: { muted: false, solo: false, locked: false, volume: 1 },
+  v2: { muted: false, solo: false, locked: false, volume: 1 },
   a1: { muted: false, solo: false, locked: false, volume: 1 },
   a2: { muted: false, solo: false, locked: false, volume: 0.65 },
   a3: { muted: false, solo: false, locked: false, volume: 0.85 },
+  a4: { muted: false, solo: false, locked: false, volume: 0.55 },
   s1: { muted: false, solo: false, locked: false, volume: 1 },
 };

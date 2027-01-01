@@ -7,15 +7,18 @@ import {
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
-import type {
-  AudioTrackKind,
-  ShotRecord,
-  SubtitleStyle,
-  TakeRecord,
-  TimelineAudioClip,
-  TimelineSubtitleCue,
-  TimelineVideoClip,
-  VideoTransitionType,
+import {
+  DEFAULT_CLIP_COLOR_GRADE,
+  type AudioTrackKind,
+  type ShotRecord,
+  type SubtitleStyle,
+  type TakeRecord,
+  type TimelineAspectRatio,
+  type TimelineAudioClip,
+  type TimelineOverlayClip,
+  type TimelineSubtitleCue,
+  type TimelineVideoClip,
+  type VideoTransitionType,
 } from '@airdirector/shared';
 import {
   HeroActionButton,
@@ -82,14 +85,31 @@ export function AssemblyView(): React.JSX.Element {
   const setGlobalToast = useAppStore((s) => s.setGlobalToast);
   const isZh = language === 'zh';
 
-  const fps = activeProject?.videoSpec.fps ?? 30;
+  const fps = activeProject?.videoSpec.fps ?? 24;
+  const [timelineAspectRatio, setTimelineAspectRatio] = useState<TimelineAspectRatio>('16:9');
+  const [overlayClips, setOverlayClips] = useState<TimelineOverlayClip[]>([]);
+  const [lutOptions, setLutOptions] = useState<
+    Array<{ label: string; relPath: string; source: 'project' | 'library' }>
+  >([]);
+  const [autoColorMatching, setAutoColorMatching] = useState(false);
+  const [waveformsByKey, setWaveformsByKey] = useState<Record<string, number[]>>({});
+
   const aspectRatio =
-    activeProject && activeProject.videoSpec.height > 0
-      ? activeProject.videoSpec.width / activeProject.videoSpec.height
-      : 16 / 9;
-  const resolutionLabel = activeProject
-    ? `${activeProject.videoSpec.width}×${activeProject.videoSpec.height} · ${fps}fps`
-    : '1920×1080 · 30fps';
+    timelineAspectRatio === '9:16'
+      ? 9 / 16
+      : timelineAspectRatio === '1:1'
+        ? 1
+        : activeProject && activeProject.videoSpec.height > 0
+          ? activeProject.videoSpec.width / activeProject.videoSpec.height
+          : 16 / 9;
+  const resolutionLabel =
+    timelineAspectRatio === '9:16'
+      ? `1080×1920 · ${fps}fps`
+      : timelineAspectRatio === '1:1'
+        ? `1080×1080 · ${fps}fps`
+        : activeProject
+          ? `${activeProject.videoSpec.width}×${activeProject.videoSpec.height} · ${fps}fps`
+          : `1920×1080 · ${fps}fps`;
 
   // Adaptive workspace measurement
   const workspaceRef = useRef<HTMLDivElement | null>(null);
@@ -172,6 +192,8 @@ export function AssemblyView(): React.JSX.Element {
       if (saved) {
         initialSeedDoneRef.current = true;
         setVideoClips(saved.videoClips);
+        setOverlayClips(saved.overlayClips ?? []);
+        setTimelineAspectRatio(saved.aspectRatio ?? '16:9');
         setAudioClips(saved.audioClips);
         setSubtitles(saved.subtitles);
         setSubtitleStyle(saved.subtitleStyle ?? DEFAULT_SUBTITLE_STYLE);
@@ -180,9 +202,11 @@ export function AssemblyView(): React.JSX.Element {
         setSelectedSubtitleId(null);
         setTracksState({
           v1: { ...saved.tracks.v1 },
+          v2: { ...(saved.tracks.v2 ?? INITIAL_TRACKS_STATE.v2) },
           a1: { ...saved.tracks.a1 },
           a2: { ...saved.tracks.a2 },
           a3: { ...saved.tracks.a3 },
+          a4: { ...(saved.tracks.a4 ?? INITIAL_TRACKS_STATE.a4) },
           s1: { ...saved.tracks.s1 },
         });
       } else {
@@ -253,7 +277,9 @@ export function AssemblyView(): React.JSX.Element {
           .saveEditTimeline({
             schemaVersion: '1.0',
             fps,
+            aspectRatio: timelineAspectRatio,
             videoClips: nextVideoClips,
+            overlayClips,
             audioClips: nextAudioClips,
             subtitles: nextSubtitles,
             subtitleStyle: nextSubtitleStyle,
@@ -263,8 +289,54 @@ export function AssemblyView(): React.JSX.Element {
           .catch(() => setSaveState('idle'));
       }, 400);
     },
-    [timelineHydrated, projectId, fps]
+    [timelineHydrated, projectId, fps, timelineAspectRatio, overlayClips]
   );
+
+  // Load available .cube LUT files from global library & project assets
+  useEffect(() => {
+    const bridge = window.airDirector;
+    if (!bridge || !projectId) return;
+    let active = true;
+    void Promise.all([
+      bridge.queryGlobalAssets({ category: 'luts' }).catch(() => null),
+      bridge.queryProjectAssets({}).catch(() => null),
+    ]).then(([glob, proj]) => {
+      if (!active) return;
+      const list: Array<{ label: string; relPath: string; source: 'project' | 'library' }> = [];
+      for (const a of glob?.assets ?? []) {
+        if (/\.cube$/i.test(a.relPath)) {
+          list.push({ label: `${a.title} (Library)`, relPath: a.relPath, source: 'library' });
+        }
+      }
+      for (const a of proj?.assets ?? []) {
+        if (/\.cube$/i.test(a.relPath)) {
+          list.push({ label: `${a.title} (Project)`, relPath: a.relPath, source: 'project' });
+        }
+      }
+      setLutOptions(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  // Extract real PCM audio waveform peaks for audio clips on timeline (powers real VU metering)
+  useEffect(() => {
+    const bridge = window.airDirector;
+    if (!bridge?.extractAudioWaveform || audioClips.length === 0) return;
+    for (const clip of audioClips) {
+      const key = `${clip.source}:${clip.relPath}`;
+      if (waveformsByKey[key]) continue;
+      void bridge
+        .extractAudioWaveform({ relPath: clip.relPath, source: clip.source, buckets: 120 })
+        .then((peaks) => {
+          if (peaks.length > 0) {
+            setWaveformsByKey((prev) => (prev[key] ? prev : { ...prev, [key]: peaks }));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [audioClips, waveformsByKey]);
 
   useEffect(() => {
     return () => {
@@ -1329,6 +1401,132 @@ export function AssemblyView(): React.JSX.Element {
 
   const allAudioMuted = tracksState.a1.muted && tracksState.a2.muted && tracksState.a3.muted;
 
+  const realMeterLevels = useMemo(() => {
+    const perTrack: Partial<Record<AudioTrackKind, number>> = {};
+    if (!playing) {
+      return { left: 0, right: 0, perTrack };
+    }
+    const tMs = Math.round(playheadSec * 1000);
+    let sumEnergy = 0;
+    for (const clip of audioClips) {
+      const endMs = clip.startMs + (clip.trimOutMs - clip.trimInMs);
+      if (tMs < clip.startMs || tMs >= endMs) continue;
+      const gain = computeAudioClipGain(clip, tMs, audioClips, tracksState, volume);
+      if (gain <= 0.001) continue;
+      const key = `${clip.source}:${clip.relPath}`;
+      const peaks = waveformsByKey[key];
+      const sourceOffsetMs = clip.trimInMs + (tMs - clip.startMs);
+      const frac = clip.sourceDurationMs > 0 ? sourceOffsetMs / clip.sourceDurationMs : 0;
+      const idx = peaks ? Math.min(peaks.length - 1, Math.max(0, Math.floor(frac * peaks.length))) : 0;
+      const amp = peaks ? (peaks[idx] ?? 0.25) : 0.35;
+      const level = Math.min(100, Math.round(amp * gain * 100));
+      perTrack[clip.track] = Math.max(perTrack[clip.track] ?? 0, level);
+      sumEnergy = Math.max(sumEnergy, level);
+    }
+    const v1Level =
+      !tracksState.v1.muted && activeVideoUrl ? Math.round(36 * tracksState.v1.volume * volume) : 0;
+    const masterPeak = Math.min(100, Math.max(sumEnergy, v1Level));
+    return {
+      left: masterPeak,
+      right: Math.max(0, Math.round(masterPeak * 0.96)),
+      perTrack,
+    };
+  }, [playing, playheadSec, audioClips, tracksState, volume, waveformsByKey, activeVideoUrl]);
+
+  const handleAutoColorMatch = useCallback(
+    async (clipId: string) => {
+      const bridge = window.airDirector;
+      if (!bridge?.autoColorMatchClip) return;
+      const idx = renderedClips.findIndex((r) => r.clip.id === clipId);
+      if (idx <= 0) return;
+      const refClip = renderedClips[idx - 1]!;
+      const tgtClip = renderedClips[idx]!;
+      const refRel = refClip.clip.mediaRelPath;
+      const tgtRel = tgtClip.clip.mediaRelPath;
+      if (!refRel || !tgtRel) {
+        setGlobalToast({
+          tone: 'err',
+          text: isZh ? '相邻镜头缺少可采样视频文件，无法执行色彩匹配。' : 'Missing media for color match.',
+        });
+        return;
+      }
+      setAutoColorMatching(true);
+      try {
+        const grade = await bridge.autoColorMatchClip({
+          referenceRelPath: refRel,
+          targetRelPath: tgtRel,
+        });
+        handleUpdateClip(clipId, {
+          colorGrade: { ...DEFAULT_CLIP_COLOR_GRADE, ...grade },
+        });
+        setGlobalToast({
+          tone: 'ok',
+          text: isZh ? '已自动匹配上一镜曝光与色温！' : 'Auto-matched color to previous clip.',
+        });
+      } catch (err) {
+        setGlobalToast({
+          tone: 'err',
+          text: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        setAutoColorMatching(false);
+      }
+    },
+    [renderedClips, handleUpdateClip, isZh, setGlobalToast]
+  );
+
+  const handleAddV2TitleOverlay = useCallback(() => {
+    const startMs = Math.max(0, Math.round(playheadSec * 1000));
+    const nextOverlay: TimelineOverlayClip = {
+      id: `v2title_${Date.now()}`,
+      kind: 'title',
+      title: isZh ? 'V2 花字标题' : 'V2 Title',
+      relPath: null,
+      source: 'project',
+      startMs,
+      durationMs: 3000,
+      x: 0.5,
+      y: 0.16,
+      scale: 0.6,
+      opacity: 1,
+      titleText: activeProject?.title || (isZh ? '章节标题' : 'Chapter Title'),
+      fontSize: 44,
+      textColor: '#ffffff',
+      bgOpacity: 0.6,
+    };
+    setOverlayClips((prev) => {
+      const next = [...prev, nextOverlay];
+      void window.airDirector?.saveEditTimeline({
+        schemaVersion: '1.0',
+        fps,
+        aspectRatio: timelineAspectRatio,
+        videoClips,
+        overlayClips: next,
+        audioClips,
+        subtitles,
+        subtitleStyle,
+        tracks: tracksState,
+      });
+      return next;
+    });
+    setGlobalToast({
+      tone: 'ok',
+      text: isZh ? '已在当前播放头插入 3 秒 V2 花字标题' : 'Added 3s V2 title overlay at playhead',
+    });
+  }, [
+    playheadSec,
+    isZh,
+    activeProject?.title,
+    fps,
+    timelineAspectRatio,
+    videoClips,
+    audioClips,
+    subtitles,
+    subtitleStyle,
+    tracksState,
+    setGlobalToast,
+  ]);
+
   return (
     <div
       className={`flex h-full min-h-0 flex-col overflow-hidden ${
@@ -1366,6 +1564,38 @@ export function AssemblyView(): React.JSX.Element {
         }
         actions={
           <>
+            <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-[#121622] p-0.5 text-[10px]">
+              {(['16:9', '9:16', '1:1'] as const).map((ar) => (
+                <button
+                  key={ar}
+                  type="button"
+                  onClick={() => {
+                    setTimelineAspectRatio(ar);
+                    void window.airDirector?.saveEditTimeline({
+                      schemaVersion: '1.0',
+                      fps,
+                      aspectRatio: ar,
+                      videoClips,
+                      overlayClips,
+                      audioClips,
+                      subtitles,
+                      subtitleStyle,
+                      tracks: tracksState,
+                    });
+                  }}
+                  className={`mono rounded px-1.5 py-0.5 transition ${
+                    timelineAspectRatio === ar
+                      ? 'bg-blue-500/25 text-blue-200 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {ar}
+                </button>
+              ))}
+            </div>
+            <HeroActionButton onClick={handleAddV2TitleOverlay}>
+              <span>{isZh ? '+ V2 花字' : '+ V2 Title'}</span>
+            </HeroActionButton>
             <HeroActionButton onClick={handleSyncMissingShots}>
               <RefreshCw className="h-3.5 w-3.5" />
               <span>{isZh ? '同步分镜' : 'Sync Shots'}</span>
@@ -1489,12 +1719,14 @@ export function AssemblyView(): React.JSX.Element {
             fps={fps}
             aspectRatio={aspectRatio}
             resolutionLabel={resolutionLabel}
+            projectId={projectId}
             projectTitle={activeProject?.title ?? (isZh ? '时间线预览' : 'Timeline Preview')}
             prevClip={prevClip}
             activeClip={activeClip}
             activeVideoUrl={activeVideoUrl}
             nextClip={nextClip}
             nextVideoUrl={nextVideoUrl}
+            overlayClips={overlayClips}
             onActiveClipMediaEnded={handleActiveClipMediaEnded}
             activeSubtitle={activeSubtitleForMonitor}
             subtitleStyle={subtitleStyle}
@@ -1565,6 +1797,13 @@ export function AssemblyView(): React.JSX.Element {
                 onUpdateSubtitle={handleUpdateSubtitle}
                 onDeleteSubtitle={handleDeleteSubtitle}
                 onUpdateSubtitleStyle={handleUpdateSubtitleStyle}
+                lutOptions={lutOptions}
+                canAutoColorMatch={
+                  Boolean(inspectedVideoClip) && (inspectedVideoClip?.index ?? 0) > 0
+                }
+                autoColorMatching={autoColorMatching}
+                onAutoColorMatch={(clipId) => void handleAutoColorMatch(clipId)}
+                realMeterLevels={realMeterLevels}
               />
             </>
           ) : (
@@ -1574,6 +1813,8 @@ export function AssemblyView(): React.JSX.Element {
                 playheadSec={playheadSec}
                 volume={volume}
                 muted={allAudioMuted}
+                leftLevel={realMeterLevels.left}
+                rightLevel={realMeterLevels.right}
               />
             )
           )}

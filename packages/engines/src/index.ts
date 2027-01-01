@@ -4,6 +4,7 @@ export * from './agent-cli-runner.js';
 export * from './blender-stage.js';
 export * from './blender-venue.js';
 export * from './ffmpeg-adapter.js';
+export * from './timeline-renderer.js';
 export * from './frame-qa.js';
 export * from './portrait-sheet.js';
 export * from './remote/agent-client.js';

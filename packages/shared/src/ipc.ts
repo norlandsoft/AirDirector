@@ -51,6 +51,16 @@ import type {
   EditTimelineDocInput,
 } from './timeline.js';
 import type {
+  BudgetLimitsInput,
+  DeliverExportInput,
+  DeliverExportProgress,
+  DeliverExportResult,
+  DeliverPreflightSummary,
+  SmartArchiveExecuteResult,
+  SmartArchiveOptions,
+  SmartArchivePlanResult,
+} from './deliver.js';
+import type {
   ChapterRecord,
   ChapterStorylineDoc,
   ProjectScriptDoc,
@@ -140,6 +150,7 @@ export const IPC_CHANNELS = {
   SHOT_REORDER: 'shot:reorder',
   TAKE_LIST_BY_SHOT: 'take:listByShot',
   TAKE_APPROVE: 'take:approve',
+  TAKE_REJECT: 'take:reject',
   TAKE_DELETE: 'take:delete',
   TAKE_DOWNLOAD: 'take:download',
   SHOOT_GENERATE_SHOT: 'shoot:generateShot',
@@ -147,6 +158,14 @@ export const IPC_CHANNELS = {
   SHOOT_GENERATION_PROGRESS: 'shoot:generationProgress',
   EDIT_TIMELINE_GET: 'edit:getTimeline',
   EDIT_TIMELINE_SAVE: 'edit:saveTimeline',
+  DELIVER_PREFLIGHT: 'deliver:preflight',
+  DELIVER_EXPORT: 'deliver:export',
+  DELIVER_CANCEL_EXPORT: 'deliver:cancelExport',
+  DELIVER_EXPORT_PROGRESS: 'deliver:exportProgress',
+  DELIVER_REVEAL_EXPORT: 'deliver:revealExport',
+  ARCHIVE_PLAN: 'archive:plan',
+  ARCHIVE_EXECUTE: 'archive:execute',
+  BUDGET_UPDATE_LIMITS: 'budget:updateLimits',
   SCRIPT_GET: 'script:get',
   SCRIPT_SAVE: 'script:save',
   SCRIPT_GET_INDEX: 'script:getIndex',
@@ -347,6 +366,14 @@ export interface AirDirectorBridgeApi {
   reorderShots(chapterId: string, orderedShotIds: string[]): Promise<ShotRecord[]>;
   listTakesByShot(shotId: string): Promise<TakeRecord[]>;
   approveTake(shotId: string, takeId: string): Promise<boolean>;
+  rejectShotTake(
+    shotId: string,
+    takeId?: string
+  ): Promise<{
+    failStreak: number;
+    shouldSuggestFallback: boolean;
+    suggestion?: string;
+  }>;
   deleteTake(shotId: string, takeId: string): Promise<boolean>;
   downloadTake(
     shotId: string,
@@ -357,6 +384,14 @@ export interface AirDirectorBridgeApi {
   onShootGenerationProgress(cb: (progress: ShootGenerationProgress) => void): () => void;
   getEditTimeline(): Promise<EditTimelineDoc | null>;
   saveEditTimeline(doc: EditTimelineDocInput): Promise<EditTimelineDoc>;
+  getDeliverPreflight(profileId?: string): Promise<DeliverPreflightSummary>;
+  startDeliverExport(input: DeliverExportInput): Promise<DeliverExportResult>;
+  cancelDeliverExport(jobId: string): Promise<boolean>;
+  onDeliverExportProgress(cb: (progress: DeliverExportProgress) => void): () => void;
+  revealDeliverExport(relPath: string): Promise<boolean>;
+  planSmartArchive(options: SmartArchiveOptions): Promise<SmartArchivePlanResult>;
+  executeSmartArchive(options: SmartArchiveOptions): Promise<SmartArchiveExecuteResult>;
+  updateBudgetLimits(input: BudgetLimitsInput): Promise<BudgetSummary>;
   getProjectScript(): Promise<ProjectScriptDoc | null>;
   saveProjectScript(doc: ProjectScriptDocInput): Promise<ProjectScriptDoc>;
   getScriptIndex(): Promise<ProjectScriptIndexV2 | null>;

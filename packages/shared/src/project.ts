@@ -489,6 +489,8 @@ export const ShootShotInputSchema = z.object({
   telaQuality: TelaQualityPresetSchema.optional(),
   remixFromTakeId: z.string().trim().min(1).max(128).optional(),
   seed: z.number().int().min(-1).max(9007199254740991).nullable().optional(),
+  bypassRecipeCache: z.boolean().optional(),
+  confirmBudgetOverride: z.boolean().optional(),
 });
 
 export type ShootShotInput = z.input<typeof ShootShotInputSchema>;
@@ -527,6 +529,8 @@ export interface ShootShotResult {
   seed: number;
   durationMs: number;
   deduplicated: boolean;
+  reusedFromTakeId?: string;
+  estimatedCostCny?: number;
 }
 
 export interface LinkRecord {

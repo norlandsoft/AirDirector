@@ -471,6 +471,18 @@ export function ShootView(): React.JSX.Element {
     setSelectedTakeId(takeId);
   };
 
+  const handleRejectTake = async (takeId: string): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || !activeShot || !bridge.rejectShotTake) return;
+    const res = await bridge.rejectShotTake(activeShot.id, takeId);
+    if (res.shouldSuggestFallback && res.suggestion) {
+      setShootErrorByShotId((prev) => ({
+        ...prev,
+        [activeShot.id]: `[连败 ${res.failStreak} 次熔断建议] ${res.suggestion}`,
+      }));
+    }
+  };
+
   const handleConfirmDeleteTake = async (): Promise<void> => {
     const bridge = window.airDirector;
     if (!bridge || !activeShot || !pendingDeleteTake) return;
@@ -1240,8 +1252,15 @@ export function ShootView(): React.JSX.Element {
                           </span>
                         </div>
                       )}
-                      <div className="mono truncate text-[10px] text-slate-400" title={t.fileRelPath}>
-                        {t.fileRelPath.split('/').pop()}
+                      <div className="mono flex items-center justify-between gap-1 text-[10px] text-slate-400">
+                        <span className="truncate" title={t.fileRelPath}>
+                          {t.fileRelPath.split('/').pop()}
+                        </span>
+                        {t.costCny > 0 && (
+                          <span className="shrink-0 rounded bg-white/5 px-1 text-[9px] text-amber-300">
+                            ¥{t.costCny.toFixed(2)}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="mono truncate text-[9px] text-slate-500" title={formatFullDateTime(t.createdAt)}>
@@ -1273,6 +1292,17 @@ export function ShootView(): React.JSX.Element {
                               className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-200 transition hover:bg-emerald-600 hover:border-emerald-500 hover:text-white"
                             >
                               {isZh ? '锁定采用' : 'Approve'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleRejectTake(t.id);
+                              }}
+                              title={isZh ? '标记废片（连续 2 次触发熔断回退建议）' : 'Reject take (2x triggers fallback)'}
+                              className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300 transition hover:bg-amber-500/20"
+                            >
+                              {isZh ? '标废' : 'Reject'}
                             </button>
                             <button
                               type="button"

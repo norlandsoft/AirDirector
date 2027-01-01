@@ -3,6 +3,7 @@ import {
   IPC_CHANNELS,
   type AirDirectorBridgeApi,
   type AssetGenerationProgress,
+  type DeliverExportProgress,
   type EngineHealthStatus,
   type ShootGenerationProgress,
   type TaskProgress,
@@ -55,6 +56,8 @@ const api: AirDirectorBridgeApi = {
   listTakesByShot: (shotId) => ipcRenderer.invoke(IPC_CHANNELS.TAKE_LIST_BY_SHOT, shotId),
   approveTake: (shotId, takeId) =>
     ipcRenderer.invoke(IPC_CHANNELS.TAKE_APPROVE, shotId, takeId),
+  rejectShotTake: (shotId, takeId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TAKE_REJECT, shotId, takeId),
   deleteTake: (shotId, takeId) =>
     ipcRenderer.invoke(IPC_CHANNELS.TAKE_DELETE, shotId, takeId),
   downloadTake: (shotId, takeId) =>
@@ -70,6 +73,21 @@ const api: AirDirectorBridgeApi = {
   },
   getEditTimeline: () => ipcRenderer.invoke(IPC_CHANNELS.EDIT_TIMELINE_GET),
   saveEditTimeline: (doc) => ipcRenderer.invoke(IPC_CHANNELS.EDIT_TIMELINE_SAVE, doc),
+  getDeliverPreflight: (profileId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELIVER_PREFLIGHT, profileId),
+  startDeliverExport: (input) => ipcRenderer.invoke(IPC_CHANNELS.DELIVER_EXPORT, input),
+  cancelDeliverExport: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.DELIVER_CANCEL_EXPORT, jobId),
+  onDeliverExportProgress: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, progress: DeliverExportProgress) =>
+      cb(progress);
+    ipcRenderer.on(IPC_CHANNELS.DELIVER_EXPORT_PROGRESS, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.DELIVER_EXPORT_PROGRESS, listener);
+  },
+  revealDeliverExport: (relPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELIVER_REVEAL_EXPORT, relPath),
+  planSmartArchive: (options) => ipcRenderer.invoke(IPC_CHANNELS.ARCHIVE_PLAN, options),
+  executeSmartArchive: (options) => ipcRenderer.invoke(IPC_CHANNELS.ARCHIVE_EXECUTE, options),
+  updateBudgetLimits: (input) => ipcRenderer.invoke(IPC_CHANNELS.BUDGET_UPDATE_LIMITS, input),
   getProjectScript: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET),
   saveProjectScript: (doc) => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_SAVE, doc),
   getScriptIndex: () => ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_GET_INDEX),

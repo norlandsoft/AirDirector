@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveShotShootMode } from '@airdirector/shared';
+import {
+  GENRE_PRESETS,
+  resolveShotShootMode,
+} from '@airdirector/shared';
 import {
   BudgetGuard,
   CircuitBreaker,
@@ -11,11 +14,13 @@ import {
   ProjectDB,
   RelativePathGuard,
   SettingsDB,
+  buildProjectArchivePlan,
   computeChapterContentHash,
   computeFileSha256,
   computeRecipeHash,
   createProjectScaffold,
   evaluateChapterCacheState,
+  executeSmartArchive,
   planSmartArchive,
   queryGlobalAssets,
   queryProjectAssets,
@@ -636,5 +641,163 @@ describe('Managed asset tags CRUD', () => {
 
     await projectDb.closeSafely();
     await libraryDb.closeSafely();
+  });
+});
+
+describe('P0 Genre Preset Baseline, Cost Ledger, Fail Streak & Smart Archive Executor', () => {
+  it('sets nature to 4K 60fps and the other 5 genres to 1080p high-bitrate 24fps', () => {
+    expect(GENRE_PRESETS.nature.width).toBe(3840);
+    expect(GENRE_PRESETS.nature.height).toBe(2160);
+    expect(GENRE_PRESETS.nature.fps).toBe(60);
+    expect(GENRE_PRESETS.nature.defaultExportProfile).toBe('4k60_nature_master');
+
+    for (const preset of ['film', 'ad', 'podcast', 'vlog', 'tutorial'] as const) {
+      expect(GENRE_PRESETS[preset].width).toBe(1920);
+      expect(GENRE_PRESETS[preset].height).toBe(1080);
+      expect(GENRE_PRESETS[preset].fps).toBe(24);
+      expect(GENRE_PRESETS[preset].defaultExportProfile).toBe('1080p24_high_master');
+    }
+  });
+
+  it('tracks cost ledger totals, shot fail_streak circuit breaker, and executes full Smart Archive safely', async () => {
+    const root = makeTempDir();
+    const projectsRoot = path.join(root, 'projects');
+    const libraryRoot = path.join(root, 'library');
+    fs.mkdirSync(projectsRoot, { recursive: true });
+    fs.mkdirSync(path.join(libraryRoot, 'characters'), { recursive: true });
+
+    const created = await createProjectScaffold(projectsRoot, {
+      title: '测试美剧',
+      preset: 'film',
+      slug: 'test-drama',
+    });
+    const projectRoot = created.projectRoot;
+    const db = new ProjectDB(path.join(projectRoot, 'project.db'));
+    const libDb = new LibraryDB(path.join(libraryRoot, 'library.db'));
+
+    const ch = db.listChapters()[0]!;
+    const shot = await db.createShot({ id: 's1', chapterId: ch.id, shotNo: 10, title: 'Opening', sortOrder: 10 });
+
+    // Fail streak & Circuit Breaker
+    expect(await db.incrementShotFailStreak(shot.id)).toBe(1);
+    const streak2 = await db.incrementShotFailStreak(shot.id);
+    expect(streak2).toBe(2);
+    expect(CircuitBreaker.evaluate(streak2).triggered).toBe(true);
+
+    // Create approved + unapproved take files + proxy + global link
+    const approvedRel = '02_takes/sc01/shot_010_v02.mp4';
+    const draftRel = '02_takes/sc01/shot_010_v01.mp4';
+    const proxyRel = '03_edit/proxies/shot_010.mp4';
+    fs.mkdirSync(path.join(projectRoot, '02_takes/sc01'), { recursive: true });
+    fs.writeFileSync(path.join(projectRoot, approvedRel), Buffer.alloc(4096, 1));
+    fs.writeFileSync(path.join(projectRoot, draftRel), Buffer.alloc(8192, 2));
+    fs.writeFileSync(path.join(projectRoot, proxyRel), Buffer.alloc(2048, 3));
+
+    const libFileRel = 'characters/hero.png';
+    fs.writeFileSync(path.join(libraryRoot, libFileRel), Buffer.from('hero-image-bytes'));
+    const libSha = await computeFileSha256(path.join(libraryRoot, libFileRel));
+    await libDb.upsertAsset({
+      sha256: libSha,
+      category: 'characters',
+      title: 'Hero',
+      relPath: libFileRel,
+      fileSizeBytes: 16,
+      mimeType: 'image/png',
+    });
+
+    const t1 = await db.addTake({
+      id: 'take_1',
+      shotId: shot.id,
+      version: 'v01',
+      engine: 'tela',
+      tier: 'draft',
+      fileRelPath: draftRel,
+      fileSha256: await computeFileSha256(path.join(projectRoot, draftRel)),
+      costCny: 0.5,
+    });
+    const t2 = await db.addTake({
+      id: 'take_2',
+      shotId: shot.id,
+      version: 'v02',
+      engine: 'tela',
+      tier: 'master',
+      fileRelPath: approvedRel,
+      fileSha256: await computeFileSha256(path.join(projectRoot, approvedRel)),
+      costCny: 1.5,
+    });
+    await db.approveTake(shot.id, t2.id);
+    // Approving resets fail_streak to 0
+    expect(db.listAllShots()[0]?.failStreak).toBe(0);
+
+    await db.addLink({
+      id: 'link_1',
+      shotId: shot.id,
+      assetSha256: libSha,
+      assetCategory: 'characters',
+      hintRelPath: libFileRel,
+    });
+
+    // Cost ledger
+    await db.recordCostLedger({
+      id: 'c1',
+      sessionId: 'sess_a',
+      engine: 'tela',
+      shotId: shot.id,
+      takeId: t1.id,
+      amountCny: 0.5,
+      cacheHit: false,
+    });
+    await db.recordCostLedger({
+      id: 'c2',
+      sessionId: 'sess_a',
+      engine: 'tela',
+      shotId: shot.id,
+      takeId: t2.id,
+      amountCny: 1.5,
+      cacheHit: false,
+    });
+    const totals = db.getBudgetLedgerTotals('sess_a');
+    expect(totals.todaySpentCny).toBeCloseTo(2.0, 3);
+    expect(totals.sessionSpentCny).toBeCloseTo(2.0, 3);
+
+    // Chapter cache update
+    await db.updateChapterCache(ch.id, 'cached', '03_edit/segment_cache/1080p24_high_master/SC01_1.mp4', 'hash123');
+    expect(db.listChapters()[0]?.cacheStatus).toBe('cached');
+
+    // Smart Archive plan + execute
+    const opts = {
+      pruneUnapprovedTakes: true,
+      cleanProxiesAndCache: true,
+      walCheckpoint: true,
+      packRefsSnapshot: true,
+    };
+    const plan = buildProjectArchivePlan(projectRoot, db, opts);
+    expect(plan.filesToDelete.map((f) => f.relPath).sort()).toEqual([draftRel, proxyRel].sort());
+    expect(plan.estimatedReclaimedBytes).toBe(8192 + 2048);
+
+    const execRes = await executeSmartArchive({
+      projectRoot,
+      projectDb: db,
+      libraryRoot,
+      libraryDb: libDb,
+      options: opts,
+    });
+    expect(execRes.deletedFilesCount).toBe(2);
+    expect(execRes.snapshottedLinksCount).toBe(1);
+    expect(execRes.walCheckpointed).toBe(true);
+    expect(execRes.residualWalFiles).toEqual([]);
+    expect(execRes.checksumFileRelPath).toBe('archive/checksums.sha256');
+    expect(fs.existsSync(path.join(projectRoot, draftRel))).toBe(false);
+    expect(fs.existsSync(path.join(projectRoot, proxyRel))).toBe(false);
+    expect(fs.existsSync(path.join(projectRoot, approvedRel))).toBe(true);
+    expect(fs.existsSync(path.join(projectRoot, 'archive/checksums.sha256'))).toBe(true);
+    // Recipe row for pruned take stays in SQLite with is_pruned = 1
+    const allTakesIncludingPruned = db.listAllTakes(true);
+    expect(allTakesIncludingPruned.find((t) => t.id === t1.id)?.isPruned).toBe(true);
+
+    await db.closeSafely();
+    expect(fs.existsSync(path.join(projectRoot, 'project.db-wal'))).toBe(false);
+    expect(fs.existsSync(path.join(projectRoot, 'project.db-shm'))).toBe(false);
+    await libDb.closeSafely();
   });
 });

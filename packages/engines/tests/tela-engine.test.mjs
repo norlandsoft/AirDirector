@@ -209,6 +209,47 @@ describe('Tela H3 frame grid, checkpoint selection & request builder', () => {
         refImages: [],
       })
     );
+
+    // Provisioned models.txt Pika Flex 8step HD LoRAs must pick 8-step 2-stage 1080p (never silently fall back to 4-step)
+    const pikaRefReq = buildTelaShotVideoRequest({
+      mode: 'ingredients',
+      prompt: '参考图1080p自动选型测试',
+      durationSec: 6,
+      seed: 123,
+      refImages: [{ fileName: 'hero.png', mimeType: 'image/png', data: imgBuf, sha256: 'sha_1' }],
+      availableLoras: [
+        'minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors',
+        'pika_h3_flex_turbo_8step_hd_ref2va.safetensors',
+      ],
+      availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
+    });
+    assert.equal(pikaRefReq.steps, 8);
+    assert.equal(pikaRefReq.sampler, 'euler');
+    assert.equal(pikaRefReq.shift, '12/3');
+    assert.equal(pikaRefReq.outputSize, '1920x1080');
+    assert.ok(pikaRefReq.latentUpscaler?.includes('4+4:size=1920x1088'));
+    assert.deepEqual(pikaRefReq.payload.options, [
+      'lora=none',
+      'lora=pika_h3_flex_turbo_8step_hd_ref2va.safetensors:1:fold',
+    ]);
+
+    const pikaFlReq = buildTelaShotVideoRequest({
+      mode: 'frames',
+      prompt: '首尾帧1080p自动选型测试',
+      durationSec: 6,
+      seed: 124,
+      startFrame: { fileName: 'start.png', mimeType: 'image/png', data: imgBuf },
+      availableLoras: [
+        'minimax_h3_pdmd_4nfe_comfyui_v6.safetensors',
+        'pika_h3_flex_turbo_8step_hd_fl2va.safetensors',
+      ],
+      availableLatentUpscalers: ['minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors'],
+    });
+    assert.equal(pikaFlReq.steps, 8);
+    assert.equal(pikaFlReq.sampler, 'euler');
+    assert.equal(pikaFlReq.shift, '6/3');
+    assert.equal(pikaFlReq.outputSize, '1920x1080');
+    assert.ok(pikaFlReq.latentUpscaler?.includes('4+4:size=1920x1088'));
   });
 
   it('supports 2-tier presets (draft & 1080p), Beta knots, prompt_only style refs, and remotePath without inline upscaler', () => {

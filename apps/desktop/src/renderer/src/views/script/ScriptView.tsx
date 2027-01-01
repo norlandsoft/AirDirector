@@ -52,6 +52,7 @@ import {
 import { SelectMenu } from '../../components/SelectMenu';
 import { useAppStore } from '../../stores/useAppStore';
 import { ImportNovelModal } from './ImportNovelModal';
+import { ConvertStoryboardModal } from './ConvertStoryboardModal';
 import {
   buildAiStoryboardPrompt,
   buildChapterExpandPrompt,
@@ -176,6 +177,7 @@ export function ScriptView(): React.JSX.Element {
 
   // Modals
   const [importOpen, setImportOpen] = useState(false);
+  const [batchStoryboardOpen, setBatchStoryboardOpen] = useState(false);
   const [pendingOverwriteUnit, setPendingOverwriteUnit] = useState<ScriptUnitMeta | null>(null);
 
   const activeUnit: ScriptUnitMeta | null = useMemo(() => {
@@ -1838,6 +1840,21 @@ export function ScriptView(): React.JSX.Element {
                             : 'Generate Storyboard'}
                       </span>
                     </button>
+
+                    <button
+                      type="button"
+                      disabled={aiRunningId !== null || !index}
+                      title={
+                        zh
+                          ? '支持整本批量转换或本地秒级拆解为分镜'
+                          : 'Batch convert all chapters or instant local storyboard breakdown'
+                      }
+                      onClick={() => setBatchStoryboardOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#171c27] px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:border-blue-400/50 hover:text-white disabled:opacity-45"
+                    >
+                      <Layers className="h-3 w-3 text-blue-400" />
+                      <span>{zh ? '全本批转' : 'Batch SB'}</span>
+                    </button>
                   </>
                 )}
               </div>
@@ -2226,15 +2243,26 @@ export function ScriptView(): React.JSX.Element {
                     {zh ? 'AI 扩写 / 优化当前段' : 'Expand / Refine Section'}
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={aiRunningId !== null || scriptLocked || !scriptDraft.trim()}
-                    onClick={() => void handlePolishOrStressTest('polish_script')}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {zh ? 'AI 润色当前段剧本' : 'Polish Current Script'}
-                  </button>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={aiRunningId !== null || scriptLocked || !scriptDraft.trim()}
+                      onClick={() => void handlePolishOrStressTest('polish_script')}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {zh ? 'AI 润色当前段剧本' : 'Polish Current Script'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aiRunningId !== null || !scriptDraft.trim()}
+                      onClick={() => void handlePolishOrStressTest('stress_test')}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {zh ? '剧本体检（只检不改）' : 'Script Stress Test'}
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -2450,6 +2478,32 @@ export function ScriptView(): React.JSX.Element {
           });
         }}
       />
+      {/* Batch & Local Storyboard Conversion Modal */}
+      {index && (
+        <ConvertStoryboardModal
+          open={batchStoryboardOpen}
+          zh={zh}
+          preset={preset}
+          index={index}
+          activeUnit={activeUnit}
+          selectedAgentId={selectedAgentId}
+          agentDisplayName={
+            agentSettings?.agents[selectedAgentId]?.name ?? selectedAgentId
+          }
+          onBeforeImport={async () => {
+            if (unitDirty.script) {
+              await handleSaveScript();
+            } else if (unitDirty.expanded) {
+              await handleSaveStory();
+            }
+          }}
+          onClose={() => setBatchStoryboardOpen(false)}
+          onImported={() => {
+            setBatchStoryboardOpen(false);
+            useAppStore.getState().setActiveRoute('workbench');
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -342,6 +342,7 @@ export class ProjectDB {
 
   constructor(readonly dbPath: string) {
     this.db = openSqlite(dbPath);
+    this.db.exec('PRAGMA busy_timeout = 5000;');
     this.db.exec(PROJECT_SCHEMA_V1);
     const now = new Date().toISOString();
     this.db
@@ -1245,11 +1246,199 @@ export class ProjectDB {
       const now = new Date().toISOString();
       this.db
         .prepare(
-          `UPDATE shots SET approved_take_id = ?, status = 'approved', updated_at = ? WHERE id = ?`
+          `UPDATE shots SET approved_take_id = ?, status = 'approved', fail_streak = 0, updated_at = ? WHERE id = ?`
         )
         .run(takeId, now, shotId);
       return true;
     });
+  }
+
+  async incrementShotFailStreak(shotId: string): Promise<number> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE shots SET fail_streak = COALESCE(fail_streak, 0) + 1, updated_at = ? WHERE id = ?`
+        )
+        .run(now, shotId);
+      const row = this.db
+        .prepare(`SELECT fail_streak FROM shots WHERE id = ?`)
+        .get(shotId) as { fail_streak: number } | undefined;
+      return Number(row?.fail_streak ?? 0);
+    });
+  }
+
+  async resetShotFailStreak(shotId: string): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(`UPDATE shots SET fail_streak = 0, updated_at = ? WHERE id = ?`)
+        .run(now, shotId);
+    });
+  }
+
+  async updateChapterCache(
+    chapterId: string,
+    cacheStatus: ChapterRecord['cacheStatus'],
+    cacheRelPath: string | null,
+    cacheHash: string | null
+  ): Promise<void> {
+    const safeRel = cacheRelPath ? RelativePathGuard.assertValidRelPath(cacheRelPath) : null;
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE chapters
+           SET cache_status = ?, cache_rel_path = ?, cache_hash = ?, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(cacheStatus, safeRel, cacheHash, now, chapterId);
+    });
+  }
+
+  async resetAllChapterCaches(): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE chapters
+           SET cache_status = 'reencode', cache_rel_path = NULL, cache_hash = NULL, updated_at = ?`
+        )
+        .run(now);
+    });
+  }
+
+  listAllTakes(includePruned = false): TakeRecord[] {
+    const whereClause = includePruned ? '' : 'WHERE is_pruned = 0';
+    const rows = this.db
+      .prepare(
+        `SELECT id, shot_id, version, engine, tier, prompt, context_ir, params_json,
+                recipe_hash, file_rel_path, file_sha256, proxy_rel_path,
+                duration_ms, width, height, fps, is_pruned, cost_cny, created_at
+         FROM takes ${whereClause}
+         ORDER BY created_at DESC`
+      )
+      .all() as Array<{
+      id: string;
+      shot_id: string;
+      version: string;
+      engine: string;
+      tier: TakeRecord['tier'];
+      prompt: string | null;
+      context_ir: string | null;
+      params_json: string;
+      recipe_hash: string | null;
+      file_rel_path: string;
+      file_sha256: string;
+      proxy_rel_path: string | null;
+      duration_ms: number | null;
+      width: number | null;
+      height: number | null;
+      fps: number | null;
+      is_pruned: number;
+      cost_cny: number;
+      created_at: string;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      shotId: r.shot_id,
+      version: r.version,
+      engine: r.engine,
+      tier: r.tier,
+      prompt: r.prompt,
+      contextIr: r.context_ir,
+      paramsJson: r.params_json,
+      recipeHash: r.recipe_hash,
+      fileRelPath: r.file_rel_path,
+      fileSha256: r.file_sha256,
+      proxyRelPath: r.proxy_rel_path,
+      durationMs: r.duration_ms,
+      width: r.width,
+      height: r.height,
+      fps: r.fps,
+      isPruned: Boolean(r.is_pruned),
+      costCny: r.cost_cny,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async markTakePruned(takeId: string): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      this.db.prepare(`UPDATE takes SET is_pruned = 1 WHERE id = ?`).run(takeId);
+    });
+  }
+
+  async updateLinkSnapshot(linkId: string, snapshotRelPath: string | null): Promise<void> {
+    const safeSnap = snapshotRelPath
+      ? RelativePathGuard.assertValidRelPath(snapshotRelPath)
+      : null;
+    return this.writeQueue.enqueue(() => {
+      this.db
+        .prepare(`UPDATE links SET snapshot_rel_path = ? WHERE id = ?`)
+        .run(safeSnap, linkId);
+    });
+  }
+
+  async recordCostLedger(input: {
+    id: string;
+    sessionId: string;
+    engine: string;
+    shotId?: string | null;
+    takeId?: string | null;
+    amountCny: number;
+    cacheHit?: boolean;
+    note?: string | null;
+  }): Promise<void> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO cost_ledger (id, created_at, session_id, engine, shot_id, take_id, amount_cny, cache_hit, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          input.id,
+          now,
+          input.sessionId,
+          input.engine,
+          input.shotId ?? null,
+          input.takeId ?? null,
+          Math.max(0, Number(input.amountCny) || 0),
+          input.cacheHit ? 1 : 0,
+          input.note ?? null
+        );
+    });
+  }
+
+  getBudgetLedgerTotals(sessionId: string): {
+    todaySpentCny: number;
+    sessionSpentCny: number;
+    totalSpentCny: number;
+  } {
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    const todayRow = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(amount_cny), 0) AS total
+         FROM cost_ledger
+         WHERE substr(created_at, 1, 10) = ?`
+      )
+      .get(todayPrefix) as { total: number } | undefined;
+    const sessionRow = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(amount_cny), 0) AS total
+         FROM cost_ledger
+         WHERE session_id = ?`
+      )
+      .get(sessionId) as { total: number } | undefined;
+    const allRow = this.db
+      .prepare(`SELECT COALESCE(SUM(amount_cny), 0) AS total FROM cost_ledger`)
+      .get() as { total: number } | undefined;
+    return {
+      todaySpentCny: Number((todayRow?.total ?? 0).toFixed(4)),
+      sessionSpentCny: Number((sessionRow?.total ?? 0).toFixed(4)),
+      totalSpentCny: Number((allRow?.total ?? 0).toFixed(4)),
+    };
   }
 
   async deleteTake(

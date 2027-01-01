@@ -160,11 +160,13 @@ export function HeroActionButton({
   onClick,
   variant = 'secondary',
   title,
+  disabled = false,
 }: {
   children: ReactNode;
   onClick: () => void;
   variant?: 'secondary' | 'primary';
   title?: string;
+  disabled?: boolean;
 }): React.JSX.Element {
   if (variant === 'primary') {
     return (
@@ -172,7 +174,8 @@ export function HeroActionButton({
         type="button"
         onClick={onClick}
         title={title}
-        className="flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-b from-blue-500 to-blue-600 px-3.5 py-1.5 text-xs font-medium text-white transition duration-150 hover:-translate-y-[0.5px] hover:from-blue-400 hover:to-blue-600 active:translate-y-0"
+        disabled={disabled}
+        className="flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-b from-blue-500 to-blue-600 px-3.5 py-1.5 text-xs font-medium text-white transition duration-150 hover:-translate-y-[0.5px] hover:from-blue-400 hover:to-blue-600 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0"
         style={{ boxShadow: 'var(--hero-primary-shadow)' }}
       >
         {children}
@@ -184,7 +187,8 @@ export function HeroActionButton({
       type="button"
       onClick={onClick}
       title={title}
-      className="flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition duration-150 hover:-translate-y-[0.5px] hover:brightness-105 active:translate-y-0"
+      disabled={disabled}
+      className="flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition duration-150 hover:-translate-y-[0.5px] hover:brightness-105 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0"
       style={{
         background: 'var(--hero-btn-bg)',
         borderColor: 'var(--hero-btn-border)',

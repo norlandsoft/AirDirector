@@ -21,11 +21,14 @@ import {
   AgentCliRunRequestSchema,
   AgentCliSettingsPatchSchema,
   AssetQueryInputSchema,
+  BudgetLimitsInputSchema,
   ChapterStorylineDocSchema,
   CommitSplitUnitsInputSchema,
   CreateProjectInputSchema,
   CreateScriptUnitInputSchema,
   DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
+  DeliverExportInputSchema,
+  EXPORT_PROFILES,
   GenerateAssetImg2ImgInputSchema,
   GenerateShotFrameInputSchema,
   GenerateVenue3DInputSchema,
@@ -50,6 +53,7 @@ import {
   SetWorkspaceDirInputSchema,
   ShootShotInputSchema,
   ShotBriefSchema,
+  SmartArchiveOptionsSchema,
   SplitUnitInputSchema,
   StoryboardImportPayloadSchema,
   UpdateGlobalAssetInputSchema,
@@ -65,6 +69,9 @@ import {
   type AgentCliProvider,
   type AppVersionInfo,
   type AssetGenerationProgress,
+  type DeliverExportProgress,
+  type DeliverPreflightSummary,
+  type ExportProfileId,
   type SceneBlenderCameraPlate,
   type DisplaySettings,
   type GenerateAssetImg2ImgResult,
@@ -96,10 +103,12 @@ import {
   AgentCliRunner,
   AgentClient,
   ComfyClient,
+  ComfyWatchdogService,
   GlobalTaskRegistry,
   GpuJobScheduler,
   TelaEngineAdapter,
   VENUE_3D_PRESETS,
+  WATCHDOG_INTERVAL_MS,
   analyzeShotFramePairQa,
   balanceTakeAudioFile,
   buildDefaultSceneMultiCamBpyScript,
@@ -118,7 +127,10 @@ import {
   packAgentBundle,
   pickComfyVideoOutputs,
   planPortraitSheetExpansion,
+  probeFfmpegAvailable,
+  renderTimelineExport,
   resolveAgentAssetsDir,
+  resolveChapterRenderGroups,
   resolveCliExecutable,
   resolveComfyBundleDir,
   rewriteH3PromptForExpandedSheets,
@@ -129,18 +141,25 @@ import {
   syncWorkstationResources,
 } from '@airdirector/engines';
 import {
+  BudgetGuard,
+  CircuitBreaker,
   LibraryDB,
   ProjectDB,
   ProjectScriptService,
   RelativePathGuard,
   SettingsDB,
+  buildInitialTimelineFromShots,
+  buildProjectArchivePlan,
   cleanupOrphanedStorylineFiles,
+  computeRecipeHash,
   createProjectScaffold,
   deleteGlobalAsset,
   deleteProjectAsset,
   deleteShotFrameResource,
   detectMimeType,
   ensurePlatformWorkspaceScaffold,
+  evaluateChapterCacheState,
+  executeSmartArchive,
   extractStorylineFileRelPaths,
   importGlobalAssets,
   importProjectAssets,
@@ -226,7 +245,95 @@ let activeWorkspaceLayout: WorkspaceConfigInfo | null = null;
 let settingsDb: SettingsDB | null = null;
 let libraryDb: LibraryDB | null = null;
 let isQuitting = false;
+const appSessionId = `sess_${crypto.randomUUID().slice(0, 12)}`;
 const agentCliRunner = new AgentCliRunner();
+const quitAbortHooks: Array<() => void> = [];
+let watchdogInterval: NodeJS.Timeout | null = null;
+const workstationWatchdogs = new Map<string, ComfyWatchdogService>();
+
+const ENC_TOKEN_PREFIX = 'enc:';
+
+function encryptWorkstationToken(plain: string): string {
+  const trimmed = plain.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith(ENC_TOKEN_PREFIX)) return trimmed;
+  if (safeStorage.isEncryptionAvailable()) {
+    return `${ENC_TOKEN_PREFIX}${safeStorage.encryptString(trimmed).toString('base64')}`;
+  }
+  return trimmed;
+}
+
+function decryptWorkstationToken(stored: string): string {
+  if (!stored) return '';
+  if (!stored.startsWith(ENC_TOKEN_PREFIX)) return stored;
+  try {
+    if (safeStorage.isEncryptionAvailable()) {
+      return safeStorage.decryptString(
+        Buffer.from(stored.slice(ENC_TOKEN_PREFIX.length), 'base64')
+      );
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function startWorkstationWatchdogLoop(): void {
+  if (watchdogInterval) return;
+  watchdogInterval = setInterval(() => {
+    if (isQuitting) return;
+    let workstations: ReturnType<SettingsDB['listWorkstations']>;
+    try {
+      workstations = getSettingsDb().listWorkstations().filter((w) => w.enabled);
+    } catch {
+      return;
+    }
+    for (const ws of workstations) {
+      if (!ws.agentUrl) continue;
+      let wd = workstationWatchdogs.get(ws.id);
+      if (!wd) {
+        const wsId = ws.id;
+        wd = new ComfyWatchdogService({
+          getServiceStatus: () => getSettingsDb().getWorkstation(wsId)?.serviceStatus ?? 'unknown',
+          probeComfy: async () => {
+            const cur = getSettingsDb().getWorkstation(wsId);
+            if (!cur) return true;
+            const token = decryptWorkstationToken(cur.authToken) || undefined;
+            const client = new ComfyClient({ comfyUrl: cur.baseUrl, authToken: token, timeoutMs: 20_000 });
+            const stats = await client.getSystemStats(20_000).catch(() => null);
+            return Boolean(stats);
+          },
+          getQueueActiveCount: async () => {
+            const cur = getSettingsDb().getWorkstation(wsId);
+            if (!cur) return 0;
+            const token = decryptWorkstationToken(cur.authToken) || undefined;
+            const client = new ComfyClient({ comfyUrl: cur.baseUrl, authToken: token, timeoutMs: 10_000 });
+            const q = await client.getQueueCount().catch(() => null);
+            return q ? q.running + q.pending : 0;
+          },
+          isAgentReachable: async () => {
+            const cur = getSettingsDb().getWorkstation(wsId);
+            if (!cur?.agentUrl) return false;
+            const token = decryptWorkstationToken(cur.authToken) || undefined;
+            const agent = new AgentClient({ agentUrl: cur.agentUrl, authToken: token, timeoutMs: 6000 });
+            const probeRes = await agent.probe().catch(() => null);
+            return Boolean(probeRes?.reachable);
+          },
+          startService: async () => {
+            const cur = getSettingsDb().getWorkstation(wsId);
+            if (!cur?.agentUrl) return false;
+            const token = decryptWorkstationToken(cur.authToken) || undefined;
+            const agent = new AgentClient({ agentUrl: cur.agentUrl, authToken: token, timeoutMs: 30_000 });
+            return agent.startService().catch(() => false);
+          },
+        });
+        workstationWatchdogs.set(ws.id, wd);
+      }
+      void wd.tick().catch(() => {});
+    }
+  }, WATCHDOG_INTERVAL_MS);
+  watchdogInterval.unref();
+}
 
 function getWorkspaceLayout(): WorkspaceConfigInfo {
   if (!activeWorkspaceLayout) {
@@ -369,6 +476,17 @@ async function closeActiveProject(): Promise<void> {
 }
 
 async function closeAllOnQuit(): Promise<void> {
+  if (watchdogInterval) {
+    clearInterval(watchdogInterval);
+    watchdogInterval = null;
+  }
+  for (const hook of quitAbortHooks) {
+    try {
+      hook();
+    } catch {
+      // ignore abort hook errors
+    }
+  }
   agentCliRunner.cancelAll();
   await closeActiveProject();
   if (libraryDb) {
@@ -410,16 +528,16 @@ async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResul
     };
   }
 
-  const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+  const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: decryptWorkstationToken(ws.authToken) });
   const agentClient = ws.agentUrl
-    ? new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken })
+    ? new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) })
     : null;
   const telaAdapter = new TelaEngineAdapter({
     mode: ws.telaMode,
     comfyUrl: ws.baseUrl,
     telaUrl: ws.telaUrl || undefined,
     agentUrl: ws.agentUrl || undefined,
-    authToken: ws.authToken,
+    authToken: decryptWorkstationToken(ws.authToken),
   });
 
   const [comfy, agent] = await Promise.all([
@@ -518,7 +636,7 @@ async function performWorkstationAction(
   }
 
   if (action === 'free_vram') {
-    const comfy = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+    const comfy = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: decryptWorkstationToken(ws.authToken) });
     const tela =
       ws.agentUrl || ws.telaUrl
         ? new TelaEngineAdapter({
@@ -526,7 +644,7 @@ async function performWorkstationAction(
             comfyUrl: ws.baseUrl,
             telaUrl: ws.telaUrl || undefined,
             agentUrl: ws.agentUrl || undefined,
-            authToken: ws.authToken || undefined,
+            authToken: decryptWorkstationToken(ws.authToken) || undefined,
           })
         : null;
     const [comfyOk, telaOk] = await Promise.all([
@@ -552,7 +670,7 @@ async function performWorkstationAction(
       comfyUrl: ws.baseUrl,
       telaUrl: ws.telaUrl || undefined,
       agentUrl: ws.agentUrl || undefined,
-      authToken: ws.authToken || undefined,
+      authToken: decryptWorkstationToken(ws.authToken) || undefined,
     });
     const ok = await tela.freeVram();
     return {
@@ -566,7 +684,7 @@ async function performWorkstationAction(
     return { ok: false, action, message: 'Agent (:6008) URL is required for lifecycle actions.' };
   }
 
-  const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+  const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
 
   if (action === 'tela_start' || action === 'tela_stop' || action === 'tela_restart') {
     if (action === 'tela_start') {
@@ -780,6 +898,15 @@ function registerAirMediaProtocol(): void {
     // Strict mutual isolation: resource asset URLs cannot access isolated shot frame storage (02_frames/).
     if (RelativePathGuard.isShotFrameRelPath(relPath)) {
       return new Response('Shot frames are isolated from project resource assets', { status: 403 });
+    }
+
+    // Security allowlist: only expose project media/asset directories (never project.db, -wal, -shm, or project.json).
+    const allowedMediaPrefixes = ['01_brief/', '02_takes/', '03_edit/', '04_out/', 'archive/'];
+    if (
+      !allowedMediaPrefixes.some((prefix) => relPath.startsWith(prefix)) ||
+      /\.(db|db-wal|db-shm|sqlite|sqlite3)$/i.test(relPath)
+    ) {
+      return new Response('Forbidden project file', { status: 403 });
     }
 
     try {
@@ -1343,13 +1470,13 @@ function registerIpcHandlers(): void {
               comfyUrl: targetWs.baseUrl,
               telaUrl: targetWs.telaUrl || undefined,
               agentUrl: targetWs.agentUrl || undefined,
-              authToken: targetWs.authToken || undefined,
+              authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
             })
           : null;
       const agentForTelaImg = targetWs.agentUrl
         ? new AgentClient({
             agentUrl: targetWs.agentUrl,
-            authToken: targetWs.authToken || undefined,
+            authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
           })
         : null;
       if (!telaImgAdapter) {
@@ -1427,7 +1554,7 @@ function registerIpcHandlers(): void {
             }
             const client = new ComfyClient({
               comfyUrl: targetWs.baseUrl,
-              authToken: targetWs.authToken || undefined,
+              authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
             });
             if (previousShape === null || !previousShape.startsWith('tela:')) {
               try {
@@ -2248,14 +2375,27 @@ function registerIpcHandlers(): void {
     if (!activeProjectRoot) {
       throw new Error('No active project.');
     }
-    const parsed = ProjectScriptDocSchema.parse({
-      ...(typeof rawDoc === 'object' && rawDoc !== null ? rawDoc : {}),
-      updatedAt: new Date().toISOString(),
-    });
     const scriptPath = RelativePathGuard.resolveInsideProject(
       activeProjectRoot,
       '01_brief/story_script.json'
     );
+    // Guard against legacy v1 calls clobbering a v2 script index.
+    if (fs.existsSync(scriptPath)) {
+      try {
+        const existing = JSON.parse(fs.readFileSync(scriptPath, 'utf8')) as { schemaVersion?: string };
+        if (existing.schemaVersion === '2.0') {
+          throw new Error('Project uses Script Index v2; use script:saveIndex / script:saveUnitContent instead.');
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('Script Index v2')) {
+          throw err;
+        }
+      }
+    }
+    const parsed = ProjectScriptDocSchema.parse({
+      ...(typeof rawDoc === 'object' && rawDoc !== null ? rawDoc : {}),
+      updatedAt: new Date().toISOString(),
+    });
     const dir = path.dirname(scriptPath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
@@ -2439,23 +2579,74 @@ function registerIpcHandlers(): void {
     return result;
   });
 
-  ipcMain.handle(IPC_CHANNELS.BUDGET_GET_SUMMARY, () => {
+  const computeLiveBudgetSummary = () => {
     const summary = getActiveSummary();
-    if (!summary) return null;
-    const ratio =
-      summary.budget.daily_limit_cny > 0
-        ? summary.budget.total_spent_cny / summary.budget.daily_limit_cny
-        : 0;
-    const level = ratio >= 1 ? 'blocked' : ratio >= 0.8 ? 'warn' : 'ok';
+    if (!summary || !activeProjectDb) return null;
+    const ledger = activeProjectDb.getBudgetLedgerTotals(appSessionId);
+    const todaySpentCny = Math.max(ledger.todaySpentCny, 0);
+    const sessionSpentCny = Math.max(ledger.sessionSpentCny, 0);
+    const decision = BudgetGuard.evaluate(
+      {
+        todaySpentCny,
+        dailyLimitCny: summary.budget.daily_limit_cny,
+        sessionSpentCny,
+        sessionLimitCny: summary.budget.session_limit_cny,
+      },
+      0
+    );
+    const ratioDaily =
+      summary.budget.daily_limit_cny > 0 ? todaySpentCny / summary.budget.daily_limit_cny : 0;
+    const ratioSession =
+      summary.budget.session_limit_cny > 0 ? sessionSpentCny / summary.budget.session_limit_cny : 0;
+    const maxRatio = Math.max(ratioDaily, ratioSession);
+    const level: 'ok' | 'warn' | 'blocked' =
+      maxRatio >= 1 ? 'blocked' : maxRatio >= 0.8 ? 'warn' : decision.level;
     return {
       projectId: summary.projectId,
-      todaySpentCny: summary.budget.total_spent_cny,
+      todaySpentCny,
       dailyLimitCny: summary.budget.daily_limit_cny,
-      sessionSpentCny: 0,
+      sessionSpentCny,
       sessionLimitCny: summary.budget.session_limit_cny,
       level,
     };
+  };
+
+  ipcMain.handle(IPC_CHANNELS.BUDGET_GET_SUMMARY, () => computeLiveBudgetSummary());
+
+  ipcMain.handle(IPC_CHANNELS.BUDGET_UPDATE_LIMITS, (_event, rawInput: unknown) => {
+    if (!activeProjectRoot || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    const parsed = BudgetLimitsInputSchema.parse(rawInput);
+    const pjson = readProjectJson(activeProjectRoot);
+    pjson.budget.daily_limit_cny = parsed.dailyLimitCny;
+    pjson.budget.session_limit_cny = parsed.sessionLimitCny;
+    pjson.updated_at = new Date().toISOString();
+    writeJsonAtomic(path.join(activeProjectRoot, 'project.json'), pjson);
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    const updated = computeLiveBudgetSummary();
+    if (!updated) {
+      throw new Error('Failed to refresh budget summary.');
+    }
+    return updated;
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.TAKE_REJECT,
+    async (_event, shotId: string, _takeId?: string) => {
+      if (!activeProjectDb || !activeProjectId) {
+        throw new Error('No active project.');
+      }
+      const failStreak = await activeProjectDb.incrementShotFailStreak(shotId);
+      const cb = CircuitBreaker.evaluate(failStreak);
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      return {
+        failStreak: cb.failStreak,
+        shouldSuggestFallback: cb.triggered,
+        suggestion: cb.message,
+      };
+    }
+  );
 
   ipcMain.handle(IPC_CHANNELS.TASKS_LIST, async () => {
     await taskHistoryReady;
@@ -2977,6 +3168,289 @@ function registerIpcHandlers(): void {
   const gpuJobScheduler = new GpuJobScheduler();
   const activeAssetGenJobs = new Map<string, AbortController>();
   const activeShootJobs = new Map<string, AbortController>();
+  const activeDeliverExports = new Map<string, AbortController>();
+
+  quitAbortHooks.push(() => {
+    for (const c of activeAssetGenJobs.values()) c.abort();
+    for (const c of activeShootJobs.values()) c.abort();
+    for (const c of activeDeliverExports.values()) c.abort();
+    activeAssetGenJobs.clear();
+    activeShootJobs.clear();
+    activeDeliverExports.clear();
+  });
+
+  const emitDeliverProgress = (progress: DeliverExportProgress): void => {
+    mainWindow?.webContents.send(IPC_CHANNELS.DELIVER_EXPORT_PROGRESS, progress);
+    globalTaskRegistry.update(progress.jobId, {
+      status:
+        progress.phase === 'done'
+          ? 'completed'
+          : progress.phase === 'error'
+            ? 'failed'
+            : progress.phase === 'cancelled'
+              ? 'cancelled'
+              : 'running',
+      percent: progress.percent,
+      message: progress.message,
+      ...(progress.phase === 'error' ? { error: progress.message } : {}),
+    });
+  };
+
+  const buildDeliverTimelineWithFallback = () => {
+    if (!activeProjectRoot || !activeProjectDb) {
+      throw new Error('No active project.');
+    }
+    const chapters = activeProjectDb.listChapters();
+    const shots = activeProjectDb.listAllShots();
+    const shotMediaFallback = new Map<string, { relPath: string; sha256: string }>();
+    const allTakes = activeProjectDb.listAllTakes(false);
+    const takesByShot = new Map<string, typeof allTakes>();
+    for (const t of allTakes) {
+      const list = takesByShot.get(t.shotId) ?? [];
+      list.push(t);
+      takesByShot.set(t.shotId, list);
+    }
+    for (const s of shots) {
+      const takes = takesByShot.get(s.id) ?? [];
+      const chosen =
+        (s.approvedTakeId ? takes.find((t) => t.id === s.approvedTakeId) : undefined) ?? takes[0];
+      if (chosen) {
+        shotMediaFallback.set(s.id, {
+          relPath: chosen.fileRelPath,
+          sha256: chosen.fileSha256,
+        });
+      }
+    }
+
+    let timeline = readEditTimeline(activeProjectRoot);
+    if (!timeline || timeline.videoClips.length === 0) {
+      const summary = getActiveSummary();
+      timeline = buildInitialTimelineFromShots(shots, summary?.videoSpec.fps ?? 24);
+      timeline.videoClips = timeline.videoClips.map((c) => ({
+        ...c,
+        mediaRelPath: (c.shotId ? shotMediaFallback.get(c.shotId)?.relPath : null) ?? c.mediaRelPath,
+      }));
+    }
+    const chapterLookup = new Map(
+      chapters.map((c) => [
+        c.id,
+        {
+          code: c.code,
+          title: c.title,
+          cacheHash: c.cacheHash ?? null,
+          cacheRelPath: c.cacheRelPath ?? null,
+        },
+      ])
+    );
+    return { timeline, chapters, chapterLookup, shotMediaFallback };
+  };
+
+  ipcMain.handle(
+    IPC_CHANNELS.DELIVER_PREFLIGHT,
+    async (_event, rawProfileId?: unknown): Promise<DeliverPreflightSummary> => {
+      if (!activeProjectRoot || !activeProjectDb) {
+        throw new Error('No active project.');
+      }
+      const summary = getActiveSummary();
+      const profileId: ExportProfileId =
+        typeof rawProfileId === 'string' && rawProfileId in EXPORT_PROFILES
+          ? (rawProfileId as ExportProfileId)
+          : (summary?.defaultExportProfile ?? '1080p24_high_master');
+
+      const [ffmpegInfo] = await Promise.all([probeFfmpegAvailable('ffmpeg')]);
+      const { timeline, chapterLookup, shotMediaFallback } = buildDeliverTimelineWithFallback();
+      const resolved = resolveChapterRenderGroups({
+        projectRoot: activeProjectRoot,
+        timeline,
+        profileId,
+        letterbox239: false,
+        chapterLookup,
+        shotMediaFallback,
+        clipShaLookup: new Map(),
+      });
+
+      const chapterSummaries = resolved.groups.map((g) => {
+        const stored = chapterLookup.get(g.chapterId);
+        const segAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot!, g.cacheRelPath);
+        const cacheStatus = evaluateChapterCacheState(
+          stored?.cacheHash ?? null,
+          g.contentHash,
+          fs.existsSync(segAbs) && fs.statSync(segAbs).size > 0
+        );
+        return {
+          chapterId: g.chapterId,
+          code: g.chapterCode,
+          title: g.chapterTitle,
+          clipCount: g.clips.length,
+          cacheStatus,
+          cacheRelPath: cacheStatus === 'cached' ? g.cacheRelPath : null,
+        };
+      });
+
+      const outDir = path.join(activeProjectRoot, '04_out');
+      const existingExports: DeliverPreflightSummary['existingExports'] = [];
+      if (fs.existsSync(outDir)) {
+        for (const entry of fs.readdirSync(outDir, { withFileTypes: true })) {
+          if (!entry.isFile() || !/\.(mp4|mov|mkv)$/i.test(entry.name)) continue;
+          const abs = path.join(outDir, entry.name);
+          const stat = fs.statSync(abs);
+          existingExports.push({
+            relPath: RelativePathGuard.toProjectRelative(abs, activeProjectRoot),
+            fileName: entry.name,
+            sizeBytes: stat.size,
+            mtimeMs: stat.mtimeMs,
+          });
+        }
+        existingExports.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      }
+
+      return {
+        ffmpegAvailable: ffmpegInfo.available,
+        ffmpegVersion: ffmpegInfo.versionLine,
+        videoToolbox: ffmpegInfo.videoToolbox,
+        totalClips: timeline.videoClips.length,
+        readyClips: resolved.readyClips,
+        missingMediaClips: resolved.missingMediaClips,
+        estimatedDurationMs: resolved.estimatedDurationMs,
+        chapters: chapterSummaries,
+        existingExports,
+      };
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DELIVER_EXPORT, async (_event, rawInput: unknown) => {
+    if (!activeProjectRoot || !activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    const input = DeliverExportInputSchema.parse(rawInput);
+    const summary = getActiveSummary();
+    const jobId = `export_${crypto.randomUUID().slice(0, 10)}`;
+    const controller = new AbortController();
+    activeDeliverExports.set(jobId, controller);
+
+    const profile = EXPORT_PROFILES[input.profileId];
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const defaultName = `${summary?.rootName ?? activeProjectId}_${input.profileId}_${stamp}.mp4`;
+    const outputFileName = input.outputFileName?.trim() || defaultName;
+
+    globalTaskRegistry.register(
+      {
+        taskId: jobId,
+        kind: 'other',
+        projectId: activeProjectId,
+        priority: 'export',
+        label: `导出成片 · ${profile.label}`,
+        percent: 0,
+        status: 'running',
+        message: '准备导出管线...',
+      },
+      () => controller.abort()
+    );
+
+    try {
+      const { timeline, chapterLookup, shotMediaFallback } = buildDeliverTimelineWithFallback();
+      const result = await renderTimelineExport({
+        jobId,
+        projectRoot: activeProjectRoot,
+        libraryRoot: getWorkspaceLayout().libraryDir,
+        timeline,
+        profileId: input.profileId,
+        outputFileName,
+        letterbox239: input.letterbox239 ?? false,
+        burnSubtitles: input.burnSubtitles ?? true,
+        normalizeLoudness: input.normalizeLoudness ?? true,
+        forceReencodeAll: input.forceReencodeAll ?? false,
+        chapterLookup,
+        shotMediaFallback,
+        onChapterCacheUpdated: async ({ chapterId, cacheRelPath, cacheHash }) => {
+          await activeProjectDb?.updateChapterCache(chapterId, 'cached', cacheRelPath, cacheHash);
+        },
+        onProgress: emitDeliverProgress,
+        signal: controller.signal,
+      });
+
+      try {
+        const pjson = readProjectJson(activeProjectRoot);
+        pjson.updated_at = new Date().toISOString();
+        pjson.export_summary.last_export_at = pjson.updated_at;
+        pjson.export_summary.default_profile = input.profileId;
+        writeJsonAtomic(path.join(activeProjectRoot, 'project.json'), pjson);
+      } catch {
+        // non-fatal
+      }
+
+      globalTaskRegistry.update(jobId, {
+        status: 'completed',
+        percent: 100,
+        message: `已导出 ${result.outputRelPath}`,
+        resultSummary: `${result.outputRelPath} (${(result.fileSizeBytes / 1024 / 1024).toFixed(1)} MB · 复用 ${result.reusedChapters}/${result.totalChapters} 章)`,
+      });
+      mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+      return result;
+    } catch (err) {
+      const aborted = controller.signal.aborted;
+      const msg = aborted
+        ? '导出已取消'
+        : err instanceof Error
+          ? err.message
+          : String(err);
+      emitDeliverProgress({
+        jobId,
+        phase: aborted ? 'cancelled' : 'error',
+        percent: 0,
+        message: msg,
+        reusedChapters: 0,
+        reencodedChapters: 0,
+        totalChapters: 0,
+      });
+      throw err;
+    } finally {
+      activeDeliverExports.delete(jobId);
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DELIVER_CANCEL_EXPORT, (_event, jobId: string) => {
+    const controller = activeDeliverExports.get(jobId);
+    if (!controller) return false;
+    controller.abort();
+    return true;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DELIVER_REVEAL_EXPORT, (_event, relPath: string) => {
+    if (!activeProjectRoot) return false;
+    const safeRel = RelativePathGuard.assertValidRelPath(relPath);
+    if (!safeRel.startsWith('04_out/')) {
+      throw new Error('只能定位 04_out/ 下的导出成片文件');
+    }
+    const abs = RelativePathGuard.resolveInsideProject(activeProjectRoot, safeRel);
+    if (!fs.existsSync(abs)) return false;
+    shell.showItemInFolder(abs);
+    return true;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ARCHIVE_PLAN, (_event, rawOptions: unknown) => {
+    if (!activeProjectRoot || !activeProjectDb) {
+      throw new Error('No active project.');
+    }
+    const options = SmartArchiveOptionsSchema.parse(rawOptions ?? {});
+    return buildProjectArchivePlan(activeProjectRoot, activeProjectDb, options);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.ARCHIVE_EXECUTE, async (_event, rawOptions: unknown) => {
+    if (!activeProjectRoot || !activeProjectDb || !activeProjectId) {
+      throw new Error('No active project.');
+    }
+    const options = SmartArchiveOptionsSchema.parse(rawOptions ?? {});
+    const res = await executeSmartArchive({
+      projectRoot: activeProjectRoot,
+      projectDb: activeProjectDb,
+      libraryRoot: getWorkspaceLayout().libraryDir,
+      libraryDb: getLibraryDb(),
+      options,
+    });
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    return res;
+  });
 
   const mapStageToTaskStatus = (
     stage: AssetGenerationProgress['stage'] | ShootGenerationProgress['stage']
@@ -3290,8 +3764,93 @@ function registerIpcHandlers(): void {
           ? input.seed
           : crypto.randomInt(1, 2_147_483_647);
 
+      const hasExplicitDeterministicSeed =
+        typeof input.seed === 'number' && input.seed >= 0;
+      const preflightRefShas = [
+        ...refFiles.map((r) => r.sha256),
+        ...(startFrameFile?.sha256 ? [`start:${startFrameFile.sha256}`] : []),
+        ...(endFrameFile?.sha256 ? [`end:${endFrameFile.sha256}`] : []),
+      ];
+      const deterministicRecipeHash = computeRecipeHash({
+        modelTier: `${engine}:${workflowId}:${engine === 'tela' ? telaQuality : '1080p'}`,
+        prompt,
+        params: {
+          durationSec,
+          seed,
+          shootMode,
+        },
+        referenceSha256s: preflightRefShas,
+      });
+
+      // Guardrail 1: Content-addressed Recipe Hash cache hit (¥0.00, 0s wait)
+      if (hasExplicitDeterministicSeed && !input.bypassRecipeCache) {
+        const cachedHit = activeProjectDb.findTakeByRecipeHash(deterministicRecipeHash);
+        if (cachedHit) {
+          const cachedAbs = RelativePathGuard.resolveInsideProject(
+            activeProjectRoot!,
+            cachedHit.fileRelPath
+          );
+          if (fs.existsSync(cachedAbs)) {
+            const matchedTake = activeProjectDb
+              .listAllTakes(false)
+              .find((t) => t.id === cachedHit.id);
+            if (matchedTake) {
+              await activeProjectDb.recordCostLedger({
+                id: `cost_${crypto.randomUUID().slice(0, 12)}`,
+                sessionId: appSessionId,
+                engine,
+                shotId: shot.id,
+                takeId: matchedTake.id,
+                amountCny: 0,
+                cacheHit: true,
+                note: `Recipe cache hit (${deterministicRecipeHash.slice(0, 12)})`,
+              });
+              return {
+                jobId: input.jobId ?? `cache-${crypto.randomUUID().slice(0, 8)}`,
+                shotId: shot.id,
+                workflowId,
+                engine,
+                take: matchedTake,
+                seed,
+                durationMs: 0,
+                deduplicated: true,
+                reusedFromTakeId: matchedTake.id,
+                estimatedCostCny: 0,
+              };
+            }
+          }
+        }
+      }
+
+      // Guardrail 2: Pre-flight Cost Estimation & Daily/Session Budget Cap
+      const estimatedRenderSec =
+        engine === 'tela' && telaQuality === 'draft' ? 25 : Math.max(45, durationSec * 14);
+      const estimatedCostCny =
+        (targetWs.hourlyRateCny ?? 0) > 0
+          ? Number((((estimatedRenderSec / 3600) * (targetWs.hourlyRateCny ?? 0))).toFixed(4))
+          : 0;
+      const activeSummaryForBudget = getActiveSummary();
+      if (activeSummaryForBudget && estimatedCostCny > 0 && !input.confirmBudgetOverride) {
+        const ledgerTotals = activeProjectDb.getBudgetLedgerTotals(appSessionId);
+        const budgetDecision = BudgetGuard.evaluate(
+          {
+            todaySpentCny: ledgerTotals.todaySpentCny,
+            dailyLimitCny: activeSummaryForBudget.budget.daily_limit_cny,
+            sessionSpentCny: ledgerTotals.sessionSpentCny,
+            sessionLimitCny: activeSummaryForBudget.budget.session_limit_cny,
+          },
+          estimatedCostCny
+        );
+        if (!budgetDecision.allowed) {
+          throw new Error(
+            `[BUDGET_BLOCKED] ${budgetDecision.reason ?? '已超出今日或本次会话预算上限'}（预估本次 ¥${estimatedCostCny.toFixed(2)}，今日已花 ¥${ledgerTotals.todaySpentCny.toFixed(2)} / ¥${activeSummaryForBudget.budget.daily_limit_cny.toFixed(2)}）。请在顶栏调整预算上限后再试。`
+          );
+        }
+      }
+
       const jobId = input.jobId ?? `${workflowId.toLowerCase()}-${crypto.randomUUID().slice(0, 10)}`;
       const startedAt = Date.now();
+      const targetWsToken = decryptWorkstationToken(targetWs.authToken) || undefined;
 
       const telaAdapter =
         targetWs.agentUrl || targetWs.telaUrl
@@ -3300,7 +3859,7 @@ function registerIpcHandlers(): void {
               comfyUrl: targetWs.baseUrl,
               telaUrl: targetWs.telaUrl || undefined,
               agentUrl: targetWs.agentUrl || undefined,
-              authToken: targetWs.authToken || undefined,
+              authToken: targetWsToken,
             })
           : null;
 
@@ -3312,7 +3871,7 @@ function registerIpcHandlers(): void {
       const agentForTela = targetWs.agentUrl
         ? new AgentClient({
             agentUrl: targetWs.agentUrl,
-            authToken: targetWs.authToken || undefined,
+            authToken: targetWsToken,
           })
         : null;
 
@@ -3422,7 +3981,7 @@ function registerIpcHandlers(): void {
 
             const comfyClient = new ComfyClient({
               comfyUrl: targetWs.baseUrl,
-              authToken: targetWs.authToken || undefined,
+              authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
             });
 
             let videoBuffer: Buffer;
@@ -3687,7 +4246,7 @@ function registerIpcHandlers(): void {
               const agentForComfy = targetWs.agentUrl
                 ? new AgentClient({
                     agentUrl: targetWs.agentUrl,
-                    authToken: targetWs.authToken || undefined,
+                    authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
                   })
                 : null;
 
@@ -3923,22 +4482,7 @@ function registerIpcHandlers(): void {
             const finalBuffer = audioBalance.balanced ? fs.readFileSync(absOut) : videoBuffer;
             const fileSha256 = crypto.createHash('sha256').update(finalBuffer).digest('hex');
 
-            const recipeHash = crypto
-              .createHash('sha256')
-              .update(
-                JSON.stringify({
-                  workflowId,
-                  engine,
-                  ...(engine === 'tela' ? { telaQuality } : {}),
-                  prompt: normalizedPrompt,
-                  durationSec,
-                  seed,
-                  refs: refFiles.map((r) => r.sha256),
-                  startFrame: brief.startFrameRelPath ?? null,
-                  endFrame: brief.endFrameRelPath ?? null,
-                })
-              )
-              .digest('hex');
+            const recipeHash = deterministicRecipeHash;
 
             const elapsedMs = Date.now() - startedAt;
             paramsMeta.elapsedMs = elapsedMs;
@@ -3959,6 +4503,26 @@ function registerIpcHandlers(): void {
               fileSha256,
               costCny,
             });
+
+            await activeProjectDb!.recordCostLedger({
+              id: `cost_${crypto.randomUUID().slice(0, 12)}`,
+              sessionId: appSessionId,
+              engine,
+              shotId: shot.id,
+              takeId: take.id,
+              amountCny: costCny,
+              cacheHit: false,
+              note: `${workflowId} ${version} (${Math.round(elapsedMs / 1000)}s)`,
+            });
+            try {
+              const totals = activeProjectDb!.getBudgetLedgerTotals(appSessionId);
+              const pjson = readProjectJson(activeProjectRoot!);
+              pjson.budget.total_spent_cny = totals.totalSpentCny;
+              pjson.updated_at = new Date().toISOString();
+              writeJsonAtomic(path.join(activeProjectRoot!, 'project.json'), pjson);
+            } catch {
+              // non-fatal
+            }
 
             void thumbnailService
               .ensureThumbnail(
@@ -3981,6 +4545,7 @@ function registerIpcHandlers(): void {
               seed,
               durationMs: elapsedMs,
               deduplicated: false,
+              estimatedCostCny,
             };
 
             emitShootProgress({
@@ -3995,19 +4560,35 @@ function registerIpcHandlers(): void {
         });
       } catch (err) {
         const aborted = controller.signal.aborted;
+        let finalMessage = aborted
+          ? '已取消拍摄任务'
+          : err instanceof Error
+            ? err.message
+            : String(err);
+
+        // Guardrail 3: Continuous failure circuit breaker (fail_streak >= 2 suggests Previz/Keyframe fallback)
+        if (!aborted && activeProjectDb) {
+          try {
+            const streak = await activeProjectDb.incrementShotFailStreak(shot.id);
+            const cb = CircuitBreaker.evaluate(streak);
+            if (cb.triggered && cb.message) {
+              finalMessage = `${finalMessage}\n[熔断回退建议] ${cb.message}`;
+            }
+            mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+          } catch {
+            // ignore fail-streak update error
+          }
+        }
+
         emitShootProgress({
           jobId,
           shotId: shot.id,
           workflowId,
           stage: aborted ? 'cancelled' : 'failed',
           percent: 0,
-          message: aborted
-            ? '已取消拍摄任务'
-            : err instanceof Error
-              ? err.message
-              : String(err),
+          message: finalMessage,
         });
-        throw err;
+        throw new Error(finalMessage);
       } finally {
         activeShootJobs.delete(jobId);
       }
@@ -4148,13 +4729,13 @@ function registerIpcHandlers(): void {
               comfyUrl: targetWs.baseUrl,
               telaUrl: targetWs.telaUrl || undefined,
               agentUrl: targetWs.agentUrl || undefined,
-              authToken: targetWs.authToken || undefined,
+              authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
             })
           : null;
       const agentForTelaImg = targetWs.agentUrl
         ? new AgentClient({
             agentUrl: targetWs.agentUrl,
-            authToken: targetWs.authToken || undefined,
+            authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
           })
         : null;
 
@@ -4249,7 +4830,7 @@ function registerIpcHandlers(): void {
 
             const client = new ComfyClient({
               comfyUrl: targetWs.baseUrl,
-              authToken: targetWs.authToken || undefined,
+              authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
             });
 
             let finalBuffer: Buffer;
@@ -5258,11 +5839,22 @@ function registerIpcHandlers(): void {
     async (_event, patch: Partial<DisplaySettings>) => getSettingsDb().setDisplaySettings(patch)
   );
 
-  ipcMain.handle(IPC_CHANNELS.WORKSTATION_LIST, () => getSettingsDb().listWorkstations());
-
-  ipcMain.handle(IPC_CHANNELS.WORKSTATION_UPSERT, async (_event, input: WorkstationInput) =>
-    getSettingsDb().upsertWorkstation(input)
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_LIST, () =>
+    getSettingsDb()
+      .listWorkstations()
+      .map((ws) => ({ ...ws, authToken: '' }))
   );
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_UPSERT, async (_event, input: WorkstationInput) => {
+    const encryptedInput: WorkstationInput = {
+      ...input,
+      ...(input.authToken !== undefined
+        ? { authToken: input.authToken.trim() ? encryptWorkstationToken(input.authToken) : '' }
+        : {}),
+    };
+    const saved = await getSettingsDb().upsertWorkstation(encryptedInput);
+    return { ...saved, authToken: '' };
+  });
 
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_DELETE, async (_event, id: string) => {
     await getSettingsDb().deleteWorkstation(id);
@@ -5280,7 +5872,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_GET_TELEMETRY, async (_event, id: string) => {
     const ws = getSettingsDb().getWorkstation(id);
     if (!ws || !ws.agentUrl) return null;
-    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
     return agent.getSystemTelemetry();
   });
 
@@ -5317,13 +5909,13 @@ function registerIpcHandlers(): void {
           const checkedAt = new Date().toISOString();
           const comfyClient = new ComfyClient({
             comfyUrl: ws.baseUrl,
-            authToken: ws.authToken || undefined,
+            authToken: decryptWorkstationToken(ws.authToken) || undefined,
             timeoutMs: 5000,
           });
           const agentClient = ws.agentUrl
             ? new AgentClient({
                 agentUrl: ws.agentUrl,
-                authToken: ws.authToken || undefined,
+                authToken: decryptWorkstationToken(ws.authToken) || undefined,
                 timeoutMs: 5000,
               })
             : null;
@@ -5439,14 +6031,14 @@ function registerIpcHandlers(): void {
     if (!ws || !ws.agentUrl) {
       throw new Error('Agent (:6008) URL is required to fetch logs.');
     }
-    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
     return agent.getLogs(tail);
   });
 
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_AGENT_STATUS, async (_event, id: string) => {
     const ws = getSettingsDb().getWorkstation(id);
     if (!ws || !ws.agentUrl) return null;
-    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
     return agent.getAgentStatus();
   });
 
@@ -5476,7 +6068,7 @@ function registerIpcHandlers(): void {
       };
     }
     const zipBuffer = await packAgentBundle(agentDir);
-    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
     return agent.updateAgent(zipBuffer);
   });
 
@@ -5491,7 +6083,7 @@ function registerIpcHandlers(): void {
         message: 'Agent (:6008) URL is required for rollback.',
       };
     }
-    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
     return agent.rollbackAgent();
   });
 
@@ -5503,7 +6095,7 @@ function registerIpcHandlers(): void {
     if (!ws.agentUrl) {
       throw new Error('该工作站未配置 Agent (:6008) 地址，无法获取服务器端模型存储信息。');
     }
-    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+    const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
     const [models, telemetry] = await Promise.all([
       agent.listModels(),
       agent.getSystemTelemetry().catch(() => null),
@@ -5540,7 +6132,7 @@ function registerIpcHandlers(): void {
           message: 'Invalid relative model path.',
         };
       }
-      const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
+      const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
       return agent.deleteModel(cleanRel);
     }
   );
@@ -5557,14 +6149,14 @@ function registerIpcHandlers(): void {
       path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'comfyui-bundle'),
       path.resolve(app.getAppPath(), '../../packages/engines/assets/comfyui-bundle'),
     ]);
-    const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
-    const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+    const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
+    const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: decryptWorkstationToken(ws.authToken) });
     const telaAdapter = new TelaEngineAdapter({
       mode: ws.telaMode,
       comfyUrl: ws.baseUrl,
       telaUrl: ws.telaUrl || undefined,
       agentUrl: ws.agentUrl || undefined,
-      authToken: ws.authToken || undefined,
+      authToken: decryptWorkstationToken(ws.authToken) || undefined,
     });
     return inspectWorkstationResources({
       workstationId: ws.id,
@@ -5594,14 +6186,14 @@ function registerIpcHandlers(): void {
         path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'agent'),
         path.resolve(app.getAppPath(), '../../packages/engines/assets/agent'),
       ]);
-      const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: ws.authToken });
-      const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: ws.authToken });
+      const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
+      const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: decryptWorkstationToken(ws.authToken) });
       const telaAdapter = new TelaEngineAdapter({
         mode: ws.telaMode,
         comfyUrl: ws.baseUrl,
         telaUrl: ws.telaUrl || undefined,
         agentUrl: ws.agentUrl || undefined,
-        authToken: ws.authToken || undefined,
+        authToken: decryptWorkstationToken(ws.authToken) || undefined,
       });
       const sender = event.sender;
       const syncTaskId = `sync-${ws.id}-${Date.now().toString(36)}`;
@@ -5766,19 +6358,22 @@ function registerIpcHandlers(): void {
       };
     }
 
-    const loginCmd =
+    const shellQuote = (arg: string): string => `'${arg.replace(/'/g, "'\\''")}'`;
+    const loginArgs =
       agentId === 'codex'
-        ? `"${resolvedBin.replaceAll('"', '\\"')}" login`
+        ? `${shellQuote(resolvedBin)} login`
         : agentId === 'dsh'
-          ? `"${resolvedBin.replaceAll('"', '\\"')}" tui`
-          : `"${resolvedBin.replaceAll('"', '\\"')}"`;
+          ? `${shellQuote(resolvedBin)} tui`
+          : shellQuote(resolvedBin);
 
     if (process.platform === 'darwin') {
-      const appleScript = `tell application "Terminal"
-  activate
-  do script "${loginCmd.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"
-end tell`;
-      spawn('osascript', ['-e', appleScript], {
+      const appleScript = `on run argv
+  tell application "Terminal"
+    activate
+    do script (item 1 of argv)
+  end tell
+end run`;
+      spawn('osascript', ['-e', appleScript, '--', loginArgs], {
         shell: false,
         detached: true,
         stdio: 'ignore',
@@ -5791,7 +6386,7 @@ end tell`;
 
     return {
       ok: false,
-      message: `请在终端手动运行: ${loginCmd}`,
+      message: `请在终端手动运行: ${loginArgs}`,
     };
   });
 
@@ -6048,6 +6643,7 @@ app.whenReady().then(async () => {
   setupApplicationMenu();
   registerAirMediaProtocol();
   registerIpcHandlers();
+  startWorkstationWatchdogLoop();
   createWindow();
 
   app.on('activate', () => {

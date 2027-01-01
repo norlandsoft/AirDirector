@@ -9,7 +9,9 @@ import {
   Scissors,
   Send,
   Settings,
+  Wallet,
 } from 'lucide-react';
+import type { BudgetSummary } from '@airdirector/shared';
 import { UI_MESSAGES } from '../i18n';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
 import { TaskCenterPopover } from './TaskCenterPopover';
@@ -27,6 +29,11 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
   const resetProjectState = useAppStore((s) => s.resetProjectState);
 
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const [budget, setBudget] = useState<BudgetSummary | null>(null);
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const [dailyLimitDraft, setDailyLimitDraft] = useState('50');
+  const [sessionLimitDraft, setSessionLimitDraft] = useState('30');
+  const [savingBudget, setSavingBudget] = useState(false);
 
   useEffect(() => {
     const bridge = window.airDirector;
@@ -42,18 +49,62 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
     };
   }, []);
 
+  useEffect(() => {
+    const bridge = window.airDirector;
+    if (!activeProject || !bridge?.getBudgetSummary) {
+      setBudget(null);
+      return;
+    }
+    let active = true;
+    const refreshBudget = () => {
+      void bridge
+        .getBudgetSummary()
+        .then((res) => {
+          if (!active || !res) return;
+          setBudget(res);
+          setDailyLimitDraft(String(res.dailyLimitCny));
+          setSessionLimitDraft(String(res.sessionLimitCny));
+        })
+        .catch(() => {});
+    };
+    refreshBudget();
+    const unsub = bridge.onProjectMutated?.(() => refreshBudget());
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [activeProject?.projectId, activeProject?.updatedAt]);
+
+  const handleSaveBudgetLimits = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge?.updateBudgetLimits) return;
+    const daily = Math.max(0, Number(dailyLimitDraft) || 0);
+    const session = Math.max(0, Number(sessionLimitDraft) || 0);
+    setSavingBudget(true);
+    try {
+      const updated = await bridge.updateBudgetLimits({
+        dailyLimitCny: daily,
+        sessionLimitCny: session,
+      });
+      setBudget(updated);
+      setBudgetOpen(false);
+    } finally {
+      setSavingBudget(false);
+    }
+  };
+
   const t = UI_MESSAGES[language];
   const isZh = language === 'zh';
 
-  // 6-step project workflow:
-  // 创作(故事与剧本创作) → 分镜(拆解) → 拍摄(H3/Tela 核心) → 剪辑 → 交付 → 资产库
+  // 6-step project workflow aligned with true production order:
+  // 创作 → 资产库(筹备) → 分镜 → 拍摄 → 剪辑 → 交付
   const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
     { id: 'script', label: t.nav.script, icon: Feather },
+    { id: 'project-assets', label: t.nav.projectAssets, icon: FolderKanban },
     { id: 'workbench', label: t.nav.storyboard, icon: Layers },
     { id: 'shoot', label: t.nav.shoot, icon: Clapperboard },
     { id: 'assembly', label: t.nav.edit, icon: Scissors },
     { id: 'deliver', label: t.nav.deliver, icon: Send },
-    { id: 'project-assets', label: t.nav.projectAssets, icon: FolderKanban },
   ];
 
   const handleCloseProject = async (): Promise<void> => {
@@ -190,8 +241,92 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
         </nav>
       </div>
 
-      {/* Right: Global Modules (Task Center + Library + Settings) */}
-      <div className="titlebar-no-drag flex items-center gap-2">
+      {/* Right: Budget Guardrail + Global Modules (Task Center + Library + Settings) */}
+      <div className="titlebar-no-drag relative flex items-center gap-2">
+        {budget && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setBudgetOpen((v) => !v)}
+              title={
+                isZh
+                  ? `今日算力花费 ¥${budget.todaySpentCny.toFixed(2)} / 上限 ¥${budget.dailyLimitCny.toFixed(0)}（点击调整预算护栏）`
+                  : `Today ¥${budget.todaySpentCny.toFixed(2)} / ¥${budget.dailyLimitCny.toFixed(0)} (click to adjust limits)`
+              }
+              className={`mono flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                budget.level === 'blocked'
+                  ? 'border-rose-500/50 bg-rose-500/15 text-rose-200'
+                  : budget.level === 'warn'
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                    : 'border-white/10 bg-[#1d222e] text-slate-300 hover:bg-[#242a38]'
+              }`}
+            >
+              <Wallet className="h-3 w-3 shrink-0" />
+              <span>
+                ¥{budget.todaySpentCny.toFixed(2)} / ¥{budget.dailyLimitCny.toFixed(0)}
+              </span>
+            </button>
+            {budgetOpen && (
+              <div className="absolute right-0 top-9 z-50 w-64 rounded-lg border border-white/15 bg-[#151924] p-3 shadow-2xl">
+                <div className="text-xs font-semibold text-slate-100">
+                  {isZh ? '算力机时预算护栏' : 'Compute Budget Guardrails'}
+                </div>
+                <div className="mono mt-2 space-y-1 text-[11px] text-slate-400">
+                  <div className="flex justify-between">
+                    <span>{isZh ? '今日已花' : 'Today'}</span>
+                    <span className="text-slate-200">¥{budget.todaySpentCny.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>{isZh ? '本次会话' : 'Session'}</span>
+                    <span className="text-slate-200">¥{budget.sessionSpentCny.toFixed(2)}</span>
+                  </div>
+                </div>
+                <div className="mt-3 space-y-2 border-t border-white/10 pt-2.5 text-[11px]">
+                  <label className="flex items-center justify-between gap-2 text-slate-300">
+                    <span>{isZh ? '日上限 (¥)' : 'Daily Cap (¥)'}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={10}
+                      value={dailyLimitDraft}
+                      onChange={(e) => setDailyLimitDraft(e.target.value)}
+                      className="mono w-24 rounded border border-white/15 bg-[#0e1118] px-2 py-1 text-right text-slate-100"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-slate-300">
+                    <span>{isZh ? '会话上限 (¥)' : 'Session Cap (¥)'}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={5}
+                      value={sessionLimitDraft}
+                      onChange={(e) => setSessionLimitDraft(e.target.value)}
+                      className="mono w-24 rounded border border-white/15 bg-[#0e1118] px-2 py-1 text-right text-slate-100"
+                    />
+                  </label>
+                  <div className="flex justify-end gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setBudgetOpen(false)}
+                      className="rounded border border-white/10 px-2 py-1 text-slate-400 hover:text-slate-200"
+                    >
+                      {isZh ? '取消' : 'Cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingBudget}
+                      onClick={() => void handleSaveBudgetLimits()}
+                      className="rounded bg-blue-600 px-2.5 py-1 font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                    >
+                      {isZh ? '保存上限' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <TaskCenterPopover />
 
         <button

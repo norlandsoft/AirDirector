@@ -4,6 +4,7 @@ export * from './script.js';
 export * from './screenplay.js';
 export * from './production-prep.js';
 export * from './timeline.js';
+export * from './deliver.js';
 export * from './assets.js';
 export * from './concepts.js';
 export * from './storyline.js';

@@ -321,6 +321,14 @@ const REF2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
     cfg: 1.0,
   },
   {
+    file: 'pika_h3_flex_turbo_8step_hd_ref2va.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 8,
+    shift: '12/3',
+    cfg: 1.0,
+  },
+  {
     file: 'pika_h3_flex_ref2va_v1_bf16.safetensors',
     strength: 1.0,
     sampler: 'lcm',
@@ -364,12 +372,20 @@ const REF2VA_DRAFT_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
     shift: '6/3',
     cfg: 1.0,
   },
-  ...REF2VA_LORA_RECIPES.slice(0, 2),
+  ...REF2VA_LORA_RECIPES.slice(0, 3),
 ];
 
 const FL2VA_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
   {
     file: 'dmad_minimax_h3_8step_full_critic_comfyui.safetensors',
+    strength: 1.0,
+    sampler: 'euler',
+    steps: 8,
+    shift: '6/3',
+    cfg: 1.0,
+  },
+  {
+    file: 'pika_h3_flex_turbo_8step_hd_fl2va.safetensors',
     strength: 1.0,
     sampler: 'euler',
     steps: 8,
@@ -403,9 +419,10 @@ const FL2VA_DRAFT_LORA_RECIPES: readonly TelaTurboLoraRecipe[] = [
     shift: '6/3',
     cfg: 1.0,
   },
-  FL2VA_LORA_RECIPES[2],
+  FL2VA_LORA_RECIPES[3],
   FL2VA_LORA_RECIPES[0],
   FL2VA_LORA_RECIPES[1],
+  FL2VA_LORA_RECIPES[2],
 ];
 
 const DEFAULT_LATENT_UPSCALERS = [
@@ -610,6 +627,15 @@ export function resolveTelaSamplingRecipe(
   if (explicitLoras && explicitLoras.length > 0) {
     const clean = explicitLoras.map((l) => l.trim()).filter(Boolean);
     const firstLow = (clean[0] ?? '').toLowerCase();
+    if (firstLow.includes('pika') && firstLow.includes('8step')) {
+      return {
+        loras: clean,
+        sampler: 'euler',
+        steps: 8,
+        shift: mode === 'frames' ? '6/3' : '12/3',
+        cfg: 1.0,
+      };
+    }
     if (firstLow.includes('pika')) {
       return {
         loras: clean,

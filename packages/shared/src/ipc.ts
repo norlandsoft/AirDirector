@@ -75,6 +75,7 @@ import type {
   SmartArchiveExecuteResult,
   SmartArchiveOptions,
   SmartArchivePlanResult,
+  SystemReadinessReport,
 } from './deliver.js';
 import type {
   BatchShootInput,
@@ -200,6 +201,7 @@ export const IPC_CHANNELS = {
   ASR_TRANSCRIBE_AUDIO: 'asr:transcribeAudio',
   ASR_IMPORT_SRT: 'asr:importSrt',
   ASR_LIST_SEGMENTS: 'asr:listSegments',
+  SYSTEM_GET_READINESS: 'system:getReadiness',
   ARCHIVE_PLAN: 'archive:plan',
   ARCHIVE_EXECUTE: 'archive:execute',
   BUDGET_UPDATE_LIMITS: 'budget:updateLimits',
@@ -452,6 +454,7 @@ export interface AirDirectorBridgeApi {
   transcribeAudioAsr(input: AsrTranscribeInput): Promise<AsrTranscribeResult>;
   importSrtAsr(input: AsrImportSrtInput): Promise<AsrTranscribeResult>;
   listAsrSegments(): Promise<{ segments: AsrSegmentRecord[]; brollGaps: BrollGapItem[] }>;
+  getSystemReadiness(): Promise<SystemReadinessReport>;
   planSmartArchive(options: SmartArchiveOptions): Promise<SmartArchivePlanResult>;
   executeSmartArchive(options: SmartArchiveOptions): Promise<SmartArchiveExecuteResult>;
   updateBudgetLimits(input: BudgetLimitsInput): Promise<BudgetSummary>;

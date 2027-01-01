@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   Clapperboard,
   Feather,
   FolderKanban,
@@ -9,9 +10,11 @@ import {
   Scissors,
   Send,
   Settings,
+  Sliders,
+  Sparkles,
   Wallet,
 } from 'lucide-react';
-import type { BudgetSummary } from '@airdirector/shared';
+import { GENRE_WORKFLOW_LABELS, type BudgetSummary } from '@airdirector/shared';
 import { UI_MESSAGES } from '../i18n';
 import { useAppStore, type WorkbenchRoute } from '../stores/useAppStore';
 import { TaskCenterPopover } from './TaskCenterPopover';
@@ -19,12 +22,15 @@ import { PRESET_COVERS } from './PresetCard';
 
 interface TopBarProps {
   onOpenSettings: () => void;
+  onOpenReadiness: () => void;
 }
 
-export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
+export function TopBar({ onOpenSettings, onOpenReadiness }: TopBarProps): React.JSX.Element {
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const language = useAppStore((s) => s.language);
+  const uiMode = useAppStore((s) => s.uiMode);
+  const setUiMode = useAppStore((s) => s.setUiMode);
   const activeProject = useAppStore((s) => s.activeProject);
   const resetProjectState = useAppStore((s) => s.resetProjectState);
 
@@ -96,15 +102,29 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
   const t = UI_MESSAGES[language];
   const isZh = language === 'zh';
 
-  // 6-step project workflow aligned with true production order:
-  // 创作 → 资产库(筹备) → 分镜 → 拍摄 → 剪辑 → 交付
+  // 6-step project workflow aligned with true production order & adapted to active project genre:
+  // 创作 → 筹备 → 分镜 → 拍摄 → 剪辑 → 交付
+  const genreLabels = activeProject ? GENRE_WORKFLOW_LABELS[activeProject.preset] : null;
+  const pickLabel = (
+    pair: { zh: string; en: string } | undefined,
+    fallback: string
+  ): string => (pair ? (isZh ? pair.zh : pair.en) : fallback);
+
   const navItems: Array<{ id: WorkbenchRoute; label: string; icon: typeof Layers }> = [
-    { id: 'script', label: t.nav.script, icon: Feather },
-    { id: 'project-assets', label: t.nav.projectAssets, icon: FolderKanban },
-    { id: 'workbench', label: t.nav.storyboard, icon: Layers },
-    { id: 'shoot', label: t.nav.shoot, icon: Clapperboard },
-    { id: 'assembly', label: t.nav.edit, icon: Scissors },
-    { id: 'deliver', label: t.nav.deliver, icon: Send },
+    { id: 'script', label: pickLabel(genreLabels?.nav.script, t.nav.script), icon: Feather },
+    {
+      id: 'project-assets',
+      label: pickLabel(genreLabels?.nav.projectAssets, t.nav.projectAssets),
+      icon: FolderKanban,
+    },
+    {
+      id: 'workbench',
+      label: pickLabel(genreLabels?.nav.storyboard, t.nav.storyboard),
+      icon: Layers,
+    },
+    { id: 'shoot', label: pickLabel(genreLabels?.nav.shoot, t.nav.shoot), icon: Clapperboard },
+    { id: 'assembly', label: pickLabel(genreLabels?.nav.edit, t.nav.edit), icon: Scissors },
+    { id: 'deliver', label: pickLabel(genreLabels?.nav.deliver, t.nav.deliver), icon: Send },
   ];
 
   const handleCloseProject = async (): Promise<void> => {
@@ -131,6 +151,16 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
         }`}
       >
         <div className="titlebar-no-drag flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenReadiness}
+            title={isZh ? '工作站环境自检（FFmpeg / 5090 集群 / AI 智能体）' : 'Workstation Readiness Check'}
+            style={globalPillStyle}
+            className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium shadow-sm backdrop-blur-md transition hover:brightness-95"
+          >
+            <Activity className="h-3.5 w-3.5 text-emerald-400" />
+            <span>{isZh ? '环境自检' : 'Readiness'}</span>
+          </button>
           <TaskCenterPopover pillStyle={globalPillStyle} pillRounded />
           <button
             type="button"
@@ -241,8 +271,52 @@ export function TopBar({ onOpenSettings }: TopBarProps): React.JSX.Element {
         </nav>
       </div>
 
-      {/* Right: Budget Guardrail + Global Modules (Task Center + Library + Settings) */}
+      {/* Right: Director/Pro Mode + Budget Guardrail + Global Modules */}
       <div className="titlebar-no-drag relative flex items-center gap-2">
+        {/* Director Mode vs Pro Mode Toggle */}
+        <div
+          className="hidden xl:flex items-center rounded-md border border-white/10 bg-[#141822] p-0.5 text-[10px]"
+          title={
+            isZh
+              ? '导演模式：隐藏底层模型代号与工程参数；专业模式：展示全部算力与工作流高级参数'
+              : 'Director Mode hides low-level workflow IDs/seeds; Pro Mode exposes all engineering controls'
+          }
+        >
+          <button
+            type="button"
+            onClick={() => setUiMode('director')}
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition ${
+              uiMode === 'director'
+                ? 'bg-blue-500/25 text-blue-200'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Sparkles className="h-2.5 w-2.5" />
+            <span>{isZh ? '导演' : 'Director'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setUiMode('pro')}
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition ${
+              uiMode === 'pro'
+                ? 'bg-indigo-500/25 text-indigo-200'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Sliders className="h-2.5 w-2.5" />
+            <span>{isZh ? '专业' : 'Pro'}</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenReadiness}
+          title={isZh ? '工作站环境自检' : 'Readiness Check'}
+          className="hidden lg:flex items-center justify-center rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-emerald-400 hover:bg-[#242a38]"
+        >
+          <Activity className="h-3.5 w-3.5" />
+        </button>
+
         {budget && (
           <div className="relative">
             <button

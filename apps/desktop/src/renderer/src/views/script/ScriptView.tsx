@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import {
   AGENT_CLI_PROVIDERS,
+  GENRE_WORKFLOW_LABELS,
   SCRIPT_PRESET_PROFILES,
   StoryboardImportPayloadSchema,
   countNonWhitespaceChars,
@@ -85,6 +86,7 @@ export function ScriptView(): React.JSX.Element {
 
   const preset: PresetId = activeProject?.preset ?? 'film';
   const profile = SCRIPT_PRESET_PROFILES[preset];
+  const genreLabels = GENRE_WORKFLOW_LABELS[preset];
 
   const [index, setIndex] = useState<ProjectScriptIndexV2 | null>(null);
   const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
@@ -790,7 +792,7 @@ export function ScriptView(): React.JSX.Element {
     if (!baseText) {
       setFeedback({
         type: 'err',
-        text: zh ? '当前章节没有可扩写的文本，请先导入小说或填写原文。' : 'No story text to expand.',
+        text: zh ? genreLabels.emptyStoryHint.zh : genreLabels.emptyStoryHint.en,
       });
       return;
     }
@@ -1327,7 +1329,7 @@ export function ScriptView(): React.JSX.Element {
       <PageHeroHeader
         themeKey="storyboard"
         icon={<Feather className="h-5 w-5" />}
-        title={zh ? '创作' : 'Create'}
+        title={zh ? genreLabels.nav.script.zh : genreLabels.nav.script.en}
         subtitle={
           stage === 'story'
             ? zh
@@ -1341,7 +1343,7 @@ export function ScriptView(): React.JSX.Element {
           <>
             <HeroActionButton onClick={() => setImportOpen(true)}>
               <FolderUp className="h-3.5 w-3.5" />
-              <span>{zh ? '导入小说' : 'Import Text'}</span>
+              <span>{zh ? genreLabels.importTextLabel.zh : genreLabels.importTextLabel.en}</span>
             </HeroActionButton>
             <HeroActionButton onClick={() => setBibleOpen(true)}>
               <SlidersHorizontal className="h-3.5 w-3.5" />

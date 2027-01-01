@@ -126,6 +126,94 @@ export interface ExportProfileDefinition {
   note: string;
 }
 
+export interface GenreWorkflowLabels {
+  nav: {
+    script: { zh: string; en: string };
+    projectAssets: { zh: string; en: string };
+    storyboard: { zh: string; en: string };
+    shoot: { zh: string; en: string };
+    edit: { zh: string; en: string };
+    deliver: { zh: string; en: string };
+  };
+  importTextLabel: { zh: string; en: string };
+  emptyStoryHint: { zh: string; en: string };
+}
+
+export const GENRE_WORKFLOW_LABELS: Record<PresetId, GenreWorkflowLabels> = {
+  film: {
+    nav: {
+      script: { zh: '剧本创作', en: 'Script' },
+      projectAssets: { zh: '美术筹备', en: 'Art Prep' },
+      storyboard: { zh: '分镜', en: 'Storyboard' },
+      shoot: { zh: '拍摄', en: 'Shoot' },
+      edit: { zh: '剪辑', en: 'Edit' },
+      deliver: { zh: '交付', en: 'Deliver' },
+    },
+    importTextLabel: { zh: '导入小说 / 剧本', en: 'Import Novel / Script' },
+    emptyStoryHint: { zh: '当前章节暂无内容，请导入小说或直接撰写故事。', en: 'No content yet. Import a story or start writing.' },
+  },
+  nature: {
+    nav: {
+      script: { zh: '风光企划', en: 'Plan' },
+      projectAssets: { zh: '取景与光比', en: 'Locations' },
+      storyboard: { zh: '风光镜头表', en: 'Shot List' },
+      shoot: { zh: '素材生成', en: 'Generate' },
+      edit: { zh: '调色精剪', en: 'Color & Cut' },
+      deliver: { zh: '4K60 交付', en: '4K60 Master' },
+    },
+    importTextLabel: { zh: '导入企划文案', en: 'Import Treatment' },
+    emptyStoryHint: { zh: '当前段落暂无内容，请导入风光企划文案或直接填写镜头描述。', en: 'No treatment yet. Import text or write scene notes.' },
+  },
+  podcast: {
+    nav: {
+      script: { zh: '播客大纲', en: 'Outline' },
+      projectAssets: { zh: '人声与封面', en: 'Voices & Art' },
+      storyboard: { zh: '章节与空镜', en: 'Chapters' },
+      shoot: { zh: 'B-Roll 生成', en: 'B-Roll' },
+      edit: { zh: '口播与字幕', en: 'Edit & ASR' },
+      deliver: { zh: '播客交付', en: 'Deliver' },
+    },
+    importTextLabel: { zh: '导入大纲 / 逐字稿', en: 'Import Outline / Transcript' },
+    emptyStoryHint: { zh: '当前章节暂无讲稿，请导入播客大纲或逐字稿。', en: 'No outline yet. Import a podcast outline or transcript.' },
+  },
+  vlog: {
+    nav: {
+      script: { zh: 'Vlog 脚本', en: 'Vlog Plan' },
+      projectAssets: { zh: '人物与素材', en: 'Footage' },
+      storyboard: { zh: '镜头列表', en: 'Shots' },
+      shoot: { zh: 'AI 补拍', en: 'AI Inserts' },
+      edit: { zh: '代理粗剪', en: 'Proxy Cut' },
+      deliver: { zh: '成片交付', en: 'Deliver' },
+    },
+    importTextLabel: { zh: '导入脚本 / 笔记', en: 'Import Script / Notes' },
+    emptyStoryHint: { zh: '当前章节暂无内容，请导入 Vlog 拍摄笔记或脚本。', en: 'No notes yet. Import Vlog notes or start writing.' },
+  },
+  tutorial: {
+    nav: {
+      script: { zh: '课程讲稿', en: 'Lesson Script' },
+      projectAssets: { zh: '讲师与素材', en: 'Slides & Media' },
+      storyboard: { zh: '步骤演示', en: 'Walkthrough' },
+      shoot: { zh: '演示镜头', en: 'Visuals' },
+      edit: { zh: '录屏画中画', en: 'PiP Edit' },
+      deliver: { zh: '课程交付', en: 'Deliver' },
+    },
+    importTextLabel: { zh: '导入课程讲稿', en: 'Import Lesson Script' },
+    emptyStoryHint: { zh: '当前小节暂无讲稿，请导入课程大纲或直接编写讲解词。', en: 'No lesson text yet. Import your lecture notes.' },
+  },
+  ad: {
+    nav: {
+      script: { zh: '广告创意', en: 'Ad Brief' },
+      projectAssets: { zh: '产品与视觉', en: 'Brand Pack' },
+      storyboard: { zh: '广告分镜', en: 'Ad Boards' },
+      shoot: { zh: '主视觉拍摄', en: 'Hero Shoot' },
+      edit: { zh: '多画幅精剪', en: 'Reframe Edit' },
+      deliver: { zh: '多渠道交付', en: 'Multi-Aspect' },
+    },
+    importTextLabel: { zh: '导入 Brief / 文案', en: 'Import Brief / Copy' },
+    emptyStoryHint: { zh: '当前片段暂无文案，请导入产品 Brief 或广告脚本。', en: 'No copy yet. Import a campaign brief or ad script.' },
+  },
+};
+
 export const EXPORT_PROFILES: Record<ExportProfileId, ExportProfileDefinition> = {
   '1080p24_high_master': {
     id: '1080p24_high_master',

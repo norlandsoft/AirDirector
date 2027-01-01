@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   GENRE_PRESETS,
+  GENRE_WORKFLOW_LABELS,
   resolveShotShootMode,
 } from '@airdirector/shared';
 import {
@@ -14,6 +15,7 @@ import {
   ProjectDB,
   RelativePathGuard,
   SettingsDB,
+  StructuredLogger,
   buildProjectArchivePlan,
   computeChapterContentHash,
   computeFileSha256,
@@ -817,5 +819,49 @@ describe('P0 Genre Preset Baseline, Cost Ledger, Fail Streak & Smart Archive Exe
     expect(fs.existsSync(path.join(projectRoot, 'project.db-wal'))).toBe(false);
     expect(fs.existsSync(path.join(projectRoot, 'project.db-shm'))).toBe(false);
     await libDb.closeSafely();
+  });
+
+  it('writes sanitized JSONL logs without leaking secrets and provides workflow labels for all 6 genres', () => {
+    const logsDir = path.join(makeTempDir(), 'logs');
+    const logger = new StructuredLogger(() => logsDir);
+    logger.info('deliver.export_completed', {
+      taskId: 'job_123',
+      projectId: 'proj_abc',
+      engine: 'ffmpeg:videotoolbox',
+      elapsedMs: 1420,
+      cacheHit: true,
+      message: 'Export finished with Bearer secret-token-value and sk-1234567890abcdef',
+      meta: {
+        apiKey: 'super-secret-key',
+        authToken: 'my-workstation-token',
+        profileId: '1080p24_high_master',
+      },
+    });
+
+    const files = fs.readdirSync(logsDir).filter((f) => f.endsWith('.jsonl'));
+    expect(files.length).toBe(1);
+    const raw = fs.readFileSync(path.join(logsDir, files[0]), 'utf8').trim();
+    expect(raw).not.toContain('super-secret-key');
+    expect(raw).not.toContain('my-workstation-token');
+    expect(raw).not.toContain('secret-token-value');
+    expect(raw).not.toContain('sk-1234567890abcdef');
+
+    const parsed = JSON.parse(raw) as {
+      event: string;
+      meta: Record<string, string>;
+      cacheHit: boolean;
+    };
+    expect(parsed.event).toBe('deliver.export_completed');
+    expect(parsed.cacheHit).toBe(true);
+    expect(parsed.meta.apiKey).toBe('[REDACTED]');
+    expect(parsed.meta.authToken).toBe('[REDACTED]');
+    expect(parsed.meta.profileId).toBe('1080p24_high_master');
+
+    for (const presetId of Object.keys(GENRE_PRESETS) as Array<keyof typeof GENRE_PRESETS>) {
+      const labels = GENRE_WORKFLOW_LABELS[presetId];
+      expect(labels.nav.script.zh.length).toBeGreaterThan(0);
+      expect(labels.nav.deliver.en.length).toBeGreaterThan(0);
+      expect(labels.importTextLabel.zh.length).toBeGreaterThan(0);
+    }
   });
 });

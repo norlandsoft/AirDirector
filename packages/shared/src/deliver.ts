@@ -256,3 +256,33 @@ export const BudgetLimitsInputSchema = z.object({
 });
 
 export type BudgetLimitsInput = z.infer<typeof BudgetLimitsInputSchema>;
+
+export interface SystemReadinessReport {
+  checkedAt: string;
+  ffmpeg: {
+    available: boolean;
+    videoToolbox: boolean;
+    versionLine?: string;
+  };
+  whisperAsr: {
+    available: boolean;
+    executable?: string;
+    kind?: string;
+  };
+  workstations: {
+    totalConfigured: number;
+    onlineCount: number;
+    nodes: Array<{
+      id: string;
+      name: string;
+      online: boolean;
+      gpuName?: string;
+    }>;
+  };
+  agents: {
+    installedCount: number;
+    defaultAgentId: string;
+    installedIds: string[];
+  };
+  workspaceDir: string;
+}

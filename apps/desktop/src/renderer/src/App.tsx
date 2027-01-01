@@ -4,6 +4,7 @@ import type { PresetId } from '@airdirector/shared';
 import { TopBar } from './components/TopBar';
 import { FloatingToast } from './components/FloatingToast';
 import { NewProjectModal } from './components/NewProjectModal';
+import { ReadinessWizardModal } from './components/ReadinessWizardModal';
 import { SettingsModal } from './components/SettingsModal';
 import { useAppStore } from './stores/useAppStore';
 import { WorkbenchView } from './views/workbench/WorkbenchView';
@@ -21,6 +22,7 @@ export function App(): React.JSX.Element {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newProjectPreset, setNewProjectPreset] = useState<PresetId | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
 
   const openNewProject = (preset?: PresetId): void => {
     setNewProjectPreset(preset);
@@ -144,7 +146,10 @@ export function App(): React.JSX.Element {
       className="flex h-screen w-screen flex-col overflow-hidden"
       style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
-      <TopBar onOpenSettings={() => setSettingsOpen(true)} />
+      <TopBar
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenReadiness={() => setReadinessOpen(true)}
+      />
       <main className="flex-1 min-h-0 overflow-hidden">
         {activeRoute === 'tasks' ? (
           <TasksView />
@@ -208,6 +213,11 @@ export function App(): React.JSX.Element {
         }}
       />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ReadinessWizardModal
+        open={readinessOpen}
+        onClose={() => setReadinessOpen(false)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
     </div>
   );
 }

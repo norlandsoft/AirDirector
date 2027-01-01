@@ -11,3 +11,4 @@ export * from './timeline-service.js';
 export * from './guardrails.js';
 export * from './chapter-cache.js';
 export * from './archive.js';
+export * from './logger.js';

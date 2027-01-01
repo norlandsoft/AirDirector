@@ -139,6 +139,8 @@ function buildAssetThumbUrl(
 
 export function ShootView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
+  const uiMode = useAppStore((s) => s.uiMode);
+  const setUiMode = useAppStore((s) => s.setUiMode);
   const activeProject = useAppStore((s) => s.activeProject);
   const chapters = useAppStore((s) => s.chapters);
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
@@ -1541,13 +1543,63 @@ export function ShootView(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Section 2: Generation Engine (Only Editable Control in Shoot) */}
+          {/* Section 2: Generation Engine (Simplified in Director Mode, Full Controls in Pro Mode) */}
           <div className="space-y-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
-              <Cpu className="h-3.5 w-3.5 text-blue-400" />
-              <span>{isZh ? '生成引擎' : 'Generation Engine'}</span>
+            <div className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-200">
+              <span className="flex items-center gap-1.5">
+                <Cpu className="h-3.5 w-3.5 text-blue-400" />
+                <span>{isZh ? '生成引擎与算力' : 'Generation Engine'}</span>
+              </span>
+              {uiMode === 'director' && (
+                <button
+                  type="button"
+                  onClick={() => setUiMode('pro')}
+                  className="text-[10px] font-normal text-blue-300 hover:text-blue-200"
+                >
+                  {isZh ? '展开高级参数' : 'Pro Controls'}
+                </button>
+              )}
             </div>
 
+            {uiMode === 'director' ? (
+              <div className="space-y-2 rounded-lg border border-white/10 bg-[#11141b] p-3 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">{isZh ? '当前管线' : 'Pipeline'}</span>
+                  <span className="font-medium text-blue-200">{activeWorkflowLabel}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">{isZh ? '算力节点' : 'Cluster'}</span>
+                  <span className="truncate text-emerald-300">
+                    {workstations.find((w) => w.id === selectedWorkstationId)?.name ??
+                      workstations[0]?.name ??
+                      (isZh ? '未配置节点' : 'No Node')}
+                  </span>
+                </div>
+                {engine === 'tela' && (
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    {TELA_QUALITY_OPTIONS.map((q) => {
+                      const active = telaQuality === q.id;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          disabled={!activeShot || savingEngine}
+                          onClick={() => void handleTelaQualityChange(q.id)}
+                          className={`rounded-md border px-2 py-1 text-center text-[10px] font-medium transition disabled:opacity-50 ${
+                            active
+                              ? 'border-blue-500/60 bg-blue-500/20 text-blue-100'
+                              : 'border-white/10 bg-[#0d1017] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {isZh ? q.zh : q.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
             <div className="space-y-1.5">
               {ENGINE_OPTIONS.map((opt) => {
                 const selected = engine === opt.id;
@@ -1649,6 +1701,8 @@ export function ShootView(): React.JSX.Element {
                   />
                 )}
               </div>
+            )}
+              </>
             )}
           </div>
 

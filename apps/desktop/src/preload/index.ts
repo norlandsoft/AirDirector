@@ -111,6 +111,7 @@ const api: AirDirectorBridgeApi = {
   transcribeAudioAsr: (input) => ipcRenderer.invoke(IPC_CHANNELS.ASR_TRANSCRIBE_AUDIO, input),
   importSrtAsr: (input) => ipcRenderer.invoke(IPC_CHANNELS.ASR_IMPORT_SRT, input),
   listAsrSegments: () => ipcRenderer.invoke(IPC_CHANNELS.ASR_LIST_SEGMENTS),
+  getSystemReadiness: () => ipcRenderer.invoke(IPC_CHANNELS.SYSTEM_GET_READINESS),
   planSmartArchive: (options) => ipcRenderer.invoke(IPC_CHANNELS.ARCHIVE_PLAN, options),
   executeSmartArchive: (options) => ipcRenderer.invoke(IPC_CHANNELS.ARCHIVE_EXECUTE, options),
   updateBudgetLimits: (input) => ipcRenderer.invoke(IPC_CHANNELS.BUDGET_UPDATE_LIMITS, input),

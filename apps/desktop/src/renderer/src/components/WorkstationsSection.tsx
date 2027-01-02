@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Globe,
   KeyRound,
   Lock,
   MemoryStick,
@@ -27,6 +28,7 @@ import {
 import type {
   AgentStatusInfo,
   BundledProbeVersionInfo,
+  ComfyExternalAccessStatus,
   RemoteServiceAction,
   WorkstationInput,
   WorkstationProvider,
@@ -85,6 +87,10 @@ export function WorkstationsSection(): React.JSX.Element {
   const [showToken, setShowToken] = useState(false);
   const [bundledProbe, setBundledProbe] = useState<BundledProbeVersionInfo | null>(null);
   const [agentStatuses, setAgentStatuses] = useState<Record<string, AgentStatusInfo | null>>({});
+  const [comfyExtMap, setComfyExtMap] = useState<
+    Record<string, ComfyExternalAccessStatus | null>
+  >({});
+  const [togglingExtId, setTogglingExtId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
@@ -114,10 +120,16 @@ export function WorkstationsSection(): React.JSX.Element {
     await Promise.all(
       withAgent.map(async (ws) => {
         try {
-          const st = await bridge.getWorkstationAgentStatus(ws.id);
+          const [st, ext] = await Promise.all([
+            bridge.getWorkstationAgentStatus(ws.id).catch(() => null),
+            bridge.getWorkstationComfyExternalAccess?.(ws.id).catch(() => null) ??
+              Promise.resolve(null),
+          ]);
           setAgentStatuses((prev) => ({ ...prev, [ws.id]: st }));
+          setComfyExtMap((prev) => ({ ...prev, [ws.id]: ext }));
         } catch {
           setAgentStatuses((prev) => ({ ...prev, [ws.id]: null }));
+          setComfyExtMap((prev) => ({ ...prev, [ws.id]: null }));
         }
       })
     );
@@ -162,11 +174,11 @@ export function WorkstationsSection(): React.JSX.Element {
         type: 'ok',
         text: next.allowDirectComfyFallback
           ? zh
-            ? '已开启旧节点 ComfyUI (:6006) 直连兼容'
-            : 'Legacy direct ComfyUI (:6006) fallback enabled.'
+            ? '已开启 ComfyUI (:6008) 外网直连兼容'
+            : 'Direct ComfyUI (:6008) fallback enabled.'
           : zh
-            ? '已关闭直连兼容：全部节点现强制经 Agent (:6008) 鉴权通道访问'
-            : 'Direct :6006 fallback disabled: all traffic now goes through authenticated Agent.',
+            ? '已关闭直连兼容：全部 API 强制经 Agent (:6006) Token 鉴权通道访问'
+            : 'Direct :6008 fallback disabled: all traffic requires authenticated Agent (:6006).',
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -245,6 +257,33 @@ export function WorkstationsSection(): React.JSX.Element {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleComfyExternalAccess = async (ws: WorkstationRecord): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge?.setWorkstationComfyExternalAccess || togglingExtId) return;
+    const currentEnabled = Boolean(comfyExtMap[ws.id]?.enabled);
+    const nextEnabled = !currentEnabled;
+    setTogglingExtId(ws.id);
+    setFeedback(null);
+    try {
+      const updated = await bridge.setWorkstationComfyExternalAccess(ws.id, nextEnabled);
+      setComfyExtMap((prev) => ({ ...prev, [ws.id]: updated }));
+      setFeedback({
+        type: 'ok',
+        text: updated.enabled
+          ? zh
+            ? `已开启 ${ws.name} 的 ComfyUI (:${updated.port}) 对外访问（0.0.0.0）${updated.restarted ? '，已自动重启生效' : ''}`
+            : `Enabled ComfyUI (:${updated.port}) external access (0.0.0.0)${updated.restarted ? ' & restarted' : ''}`
+          : zh
+            ? `已关闭 ${ws.name} 的 ComfyUI (:${updated.port}) 对外访问（仅本机 127.0.0.1）${updated.restarted ? '，已自动重启生效' : ''}`
+            : `Disabled ComfyUI (:${updated.port}) external access (loopback 127.0.0.1)${updated.restarted ? ' & restarted' : ''}`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setTogglingExtId(null);
     }
   };
 
@@ -385,7 +424,7 @@ export function WorkstationsSection(): React.JSX.Element {
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs font-medium text-slate-100">
               <span>
-                {zh ? '允许旧节点直连 ComfyUI (:6006)' : 'Allow Legacy Direct ComfyUI (:6006)'}
+                {zh ? '允许客户端直连 ComfyUI (:6008)' : 'Allow Direct ComfyUI (:6008) Fallback'}
               </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
@@ -406,11 +445,11 @@ export function WorkstationsSection(): React.JSX.Element {
             <p className="mt-0.5 text-[11px] text-slate-400">
               {security.allowDirectComfyFallback
                 ? zh
-                  ? '新节点默认经 Agent (:6008) 鉴权桥接 ComfyUI / Tela / 扩展服务；关闭此项可随时禁用旧节点 :6006 直连。'
-                  : 'New nodes route through authenticated Agent (:6008) by default; disable anytime to block direct :6006.'
+                  ? 'Agent 运行在 AutoDL 主映射端口 (:6006，Header Token 鉴权)；ComfyUI 运行在 :6008，可在各节点卡片通过开关控制是否对外开放 :6008。'
+                  : 'Agent runs on :6006 with Header Token auth; ComfyUI runs on :6008 with per-node external access switch.'
                 : zh
-                  ? '已关闭直连兼容：全部资源监控、ComfyUI API/WS、Tela 与扩展服务强制经 Agent (:6008) 统一鉴权通道桥接。'
-                  : 'Legacy direct :6006 disabled: all telemetry, ComfyUI API/WS, Tela & extension services require Agent (:6008).'}
+                  ? '已强制全部 API 流量走 Agent (:6006) Token 鉴权桥接，不直接调用 :6008。'
+                  : 'All API traffic is strictly routed through authenticated Agent (:6006).'}
             </p>
           </div>
         </div>
@@ -427,8 +466,8 @@ export function WorkstationsSection(): React.JSX.Element {
             }`}
             title={
               zh
-                ? '切换是否允许旧节点直连 ComfyUI (:6006)'
-                : 'Toggle legacy direct ComfyUI (:6006) fallback'
+                ? '切换是否允许直连 ComfyUI (:6008)'
+                : 'Toggle direct ComfyUI (:6008) fallback'
             }
           >
             <span
@@ -494,8 +533,8 @@ export function WorkstationsSection(): React.JSX.Element {
             <div>
               <label className="mb-1 block text-[11px] text-slate-400">
                 {zh
-                  ? `Agent 统一通道地址 (:6008)${!security.allowDirectComfyFallback || editing.useAgentBridge ? ' *' : '（推荐）'}`
-                  : `Agent Gateway URL (:6008)${!security.allowDirectComfyFallback || editing.useAgentBridge ? ' *' : ' (Recommended)'}`}
+                  ? `Agent 统一通道地址 (:6006，AutoDL 主映射)${!security.allowDirectComfyFallback || editing.useAgentBridge ? ' *' : '（推荐）'}`
+                  : `Agent Gateway URL (:6006)${!security.allowDirectComfyFallback || editing.useAgentBridge ? ' *' : ' (Recommended)'}`}
               </label>
               <input
                 type="url"
@@ -608,16 +647,16 @@ export function WorkstationsSection(): React.JSX.Element {
                   />
                   <span>
                     {zh
-                      ? '通过 Agent (:6008) 桥接 ComfyUI（推荐，远端无需暴露 :6006）'
-                      : 'Bridge ComfyUI through Agent (:6008) (Recommended)'}
+                      ? '通过 Agent (:6006) 鉴权桥接 ComfyUI（推荐，:6008 关闭对外访问也能正常出片）'
+                      : 'Bridge ComfyUI through Agent (:6006) (works even when :6008 external access is OFF)'}
                   </span>
                 </label>
 
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-400">
                     {zh
-                      ? `旧节点 ComfyUI 直连地址 (:6006)${editing.useAgentBridge ? '（可选兼容项）' : ' *'}`
-                      : `Legacy Direct ComfyUI URL (:6006)${editing.useAgentBridge ? ' (Optional)' : ' *'}`}
+                      ? `ComfyUI 外网映射地址 (:6008)${editing.useAgentBridge ? '（可选，需开启对外访问开关）' : ' *'}`
+                      : `ComfyUI External URL (:6008)${editing.useAgentBridge ? ' (Optional)' : ' *'}`}
                   </label>
                   <input
                     type="url"
@@ -716,8 +755,8 @@ export function WorkstationsSection(): React.JSX.Element {
                               ? 'Agent 桥接'
                               : 'Agent Bridge'
                             : zh
-                              ? '直连 :6006'
-                              : 'Direct :6006'}
+                              ? '直连 :6008'
+                              : 'Direct :6008'}
                       </span>
                     );
                   })()}
@@ -858,7 +897,7 @@ export function WorkstationsSection(): React.JSX.Element {
                 {ws.agentUrl && (
                   <div className="flex min-w-0 items-center gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-1.5">
                     <span className="mono shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                      Agent :6008
+                      Agent :6006
                     </span>
                     <span
                       title={ws.agentUrl}
@@ -884,7 +923,7 @@ export function WorkstationsSection(): React.JSX.Element {
                 {ws.baseUrl && (security.allowDirectComfyFallback || !ws.agentUrl) && (
                   <div className="flex min-w-0 items-center gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-1.5">
                     <span className="mono shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-                      ComfyUI :6006
+                      ComfyUI :6008
                     </span>
                     <span
                       title={ws.baseUrl}
@@ -957,12 +996,57 @@ export function WorkstationsSection(): React.JSX.Element {
                   {ws.agentUrl && (
                     <button
                       type="button"
+                      disabled={busyId === ws.id || togglingExtId === ws.id}
+                      onClick={() => void handleToggleComfyExternalAccess(ws)}
+                      title={
+                        comfyExtMap[ws.id]?.enabled
+                          ? zh
+                            ? '当前 ComfyUI (:6008) 允许对外访问（0.0.0.0），点击关闭为仅本机回环（127.0.0.1）'
+                            : 'ComfyUI (:6008) external access ON (0.0.0.0). Click to restrict to 127.0.0.1.'
+                          : zh
+                            ? '当前 ComfyUI (:6008) 已关闭对外访问（仅本机 127.0.0.1），点击开启对外访问（0.0.0.0）'
+                            : 'ComfyUI (:6008) external access OFF (127.0.0.1). Click to enable external access.'
+                      }
+                      className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                        comfyExtMap[ws.id]?.enabled
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                          : 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20'
+                      }`}
+                    >
+                      {comfyExtMap[ws.id]?.enabled ? (
+                        <Globe className="h-3 w-3" />
+                      ) : (
+                        <Lock className="h-3 w-3" />
+                      )}
+                      <span>
+                        {togglingExtId === ws.id
+                          ? zh
+                            ? '切换中...'
+                            : 'Switching...'
+                          : comfyExtMap[ws.id]?.enabled
+                            ? zh
+                              ? '6008 对外: 开'
+                              : ':6008 Public: ON'
+                            : zh
+                              ? '6008 对外: 关'
+                              : ':6008 Public: OFF'}
+                      </span>
+                    </button>
+                  )}
+
+                  {ws.agentUrl && (
+                    <button
+                      type="button"
                       disabled={busyId === ws.id}
                       onClick={() => void handleOpenComfyConsole(ws)}
                       title={
-                        zh
-                          ? `经单端口反向代理在浏览器中免登打开 ${ws.agentUrl.replace(/\/+$/, '')}/comfyui/`
-                          : `Open ComfyUI console via reverse proxy (${ws.agentUrl.replace(/\/+$/, '')}/comfyui/)`
+                        comfyExtMap[ws.id]?.enabled && ws.baseUrl
+                          ? zh
+                            ? `打开 ComfyUI 外网映射控制台：${ws.baseUrl}`
+                            : `Open ComfyUI external console: ${ws.baseUrl}`
+                          : zh
+                            ? `经 Agent (:6006) 鉴权反向代理打开控制台：${ws.agentUrl.replace(/\/+$/, '')}/comfyui/`
+                            : `Open ComfyUI console via Agent (:6006) reverse proxy`
                       }
                       className="flex items-center gap-1 rounded-lg border border-blue-500/35 bg-blue-500/15 px-2 py-1 text-[11px] font-medium text-blue-300 transition hover:bg-blue-500/25 disabled:opacity-50"
                     >

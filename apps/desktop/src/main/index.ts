@@ -753,7 +753,7 @@ async function performWorkstationAction(
   }
 
   if (!ws.agentUrl) {
-    return { ok: false, action, message: 'Agent (:6008) URL is required for lifecycle actions.' };
+    return { ok: false, action, message: 'Agent (:6006) URL is required for lifecycle actions.' };
   }
 
   const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
@@ -1553,7 +1553,7 @@ function registerIpcHandlers(): void {
         : null;
       if (!telaImgAdapter) {
         throw new Error(
-          '当前算力工作站未配置 Agent (:6008) 或 Tela 地址，无法调用 Tela H3-Image 引擎。'
+          '当前算力工作站未配置 Agent (:6006) 或 Tela 地址，无法调用 Tela H3-Image 引擎。'
         );
       }
 
@@ -3908,7 +3908,7 @@ function registerIpcHandlers(): void {
       if (engine === 'tela') {
         if (!telaAdapter) {
           throw new Error(
-            '当前算力工作站未配置 Agent (:6008) 或 Tela 地址，无法调用 Tela 推理引擎。'
+            '当前算力工作站未配置 Agent (:6006) 或 Tela 地址，无法调用 Tela 推理引擎。'
           );
         }
         let probe = await telaAdapter.probeStandalone();
@@ -4910,7 +4910,7 @@ function registerIpcHandlers(): void {
           ? allEnabled.filter((w) => input.workstationIds!.includes(w.id))
           : allEnabled;
       if (targets.length === 0) {
-        throw new Error('没有启用且配置了 Agent (:6008) 的 Tela 节点。');
+        throw new Error('没有启用且配置了 Agent (:6006) 的 Tela 节点。');
       }
 
       let absPath: string;
@@ -5145,7 +5145,7 @@ function registerIpcHandlers(): void {
 
       if (!telaImgAdapter) {
         throw new Error(
-          '当前算力工作站未配置 Agent (:6008) 或 Tela 地址，无法调用 Tela H3-Image 引擎。'
+          '当前算力工作站未配置 Agent (:6006) 或 Tela 地址，无法调用 Tela H3-Image 引擎。'
         );
       }
       let probe = await telaImgAdapter.probeStandalone();
@@ -6290,28 +6290,71 @@ function registerIpcHandlers(): void {
     const token = decryptWorkstationToken(ws.authToken) || '';
 
     let targetUrl = '';
+    let displayUrl = '';
     if (agentUrl) {
       const agent = new AgentClient({
         agentUrl,
         authToken: token || undefined,
       });
-      const ticketRes = token ? await agent.requestWebConsoleTicket('comfy') : null;
-      targetUrl = agent.buildComfyConsoleUrl(ticketRes?.ticket);
+      // 如果配置了 ComfyUI (:6008) 外网映射地址且远端已开启对外访问开关，则直接打开 :6008 映射地址
+      if (baseUrl) {
+        const ext = await agent.getComfyExternalAccess().catch(() => null);
+        if (ext?.enabled) {
+          targetUrl = baseUrl;
+          displayUrl = baseUrl;
+        }
+      }
+      // 否则通过已鉴权的 Agent (:6006) 反向代理免登打开控制台
+      if (!targetUrl) {
+        const ticketRes = token ? await agent.requestWebConsoleTicket('comfy') : null;
+        targetUrl = agent.buildComfyConsoleUrl(ticketRes?.ticket);
+        displayUrl = `${agentUrl}/comfyui/`;
+      }
     } else if (baseUrl) {
       targetUrl = baseUrl;
+      displayUrl = baseUrl;
     } else {
-      return { ok: false, error: '该工作站未配置有效的 Agent 地址或 ComfyUI 地址' };
+      return { ok: false, error: '该工作站未配置有效的 Agent (:6006) 或 ComfyUI (:6008) 地址' };
     }
 
     if (!/^https?:\/\//i.test(targetUrl)) {
       return { ok: false, error: '控制台地址协议不合法（仅支持 http/https）' };
     }
     await shell.openExternal(targetUrl);
-    return {
-      ok: true,
-      url: agentUrl ? `${agentUrl}/comfyui/` : targetUrl,
-    };
+    return { ok: true, url: displayUrl };
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_GET_COMFY_EXTERNAL_ACCESS,
+    async (_event, id: string) => {
+      const ws = getSettingsDb().getWorkstation(id);
+      if (!ws?.agentUrl) return null;
+      const agent = new AgentClient({
+        agentUrl: ws.agentUrl,
+        authToken: decryptWorkstationToken(ws.authToken) || undefined,
+      });
+      try {
+        return await agent.getComfyExternalAccess();
+      } catch {
+        return null;
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_SET_COMFY_EXTERNAL_ACCESS,
+    async (_event, id: string, enabled: boolean) => {
+      const ws = getSettingsDb().getWorkstation(id);
+      if (!ws?.agentUrl) {
+        throw new Error('该节点未配置 Agent (:6006) 地址，无法切换 ComfyUI (:6008) 对外访问开关。');
+      }
+      const agent = new AgentClient({
+        agentUrl: ws.agentUrl,
+        authToken: decryptWorkstationToken(ws.authToken) || undefined,
+      });
+      return agent.setComfyExternalAccess(Boolean(enabled), true);
+    }
+  );
 
   ipcMain.handle(
     IPC_CHANNELS.WORKSTATION_SERVICE_ACTION,
@@ -6321,7 +6364,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_LIST_SERVICES, async (_event, id: string) => {
     const ws = getSettingsDb().getWorkstation(id);
     if (!ws || !ws.agentUrl) {
-      throw new Error('Agent (:6008) URL is required to list registered services.');
+      throw new Error('Agent (:6006) URL is required to list registered services.');
     }
     const agent = new AgentClient({
       agentUrl: ws.agentUrl,
@@ -6335,7 +6378,7 @@ function registerIpcHandlers(): void {
     async (_event, id: string, rawInput: RegisterRemoteServiceInput) => {
       const ws = getSettingsDb().getWorkstation(id);
       if (!ws || !ws.agentUrl) {
-        throw new Error('Agent (:6008) URL is required to register an extension service.');
+        throw new Error('Agent (:6006) URL is required to register an extension service.');
       }
       const parsed = RegisterRemoteServiceInputSchema.parse(rawInput);
       const agent = new AgentClient({
@@ -6351,7 +6394,7 @@ function registerIpcHandlers(): void {
     async (_event, id: string, serviceName: string) => {
       const ws = getSettingsDb().getWorkstation(id);
       if (!ws || !ws.agentUrl) {
-        throw new Error('Agent (:6008) URL is required to unregister an extension service.');
+        throw new Error('Agent (:6006) URL is required to unregister an extension service.');
       }
       const agent = new AgentClient({
         agentUrl: ws.agentUrl,
@@ -6523,7 +6566,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_GET_LOGS, async (_event, id: string, tail = 200) => {
     const ws = getSettingsDb().getWorkstation(id);
     if (!ws || !ws.agentUrl) {
-      throw new Error('Agent (:6008) URL is required to fetch logs.');
+      throw new Error('Agent (:6006) URL is required to fetch logs.');
     }
     const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
     return agent.getLogs(tail);
@@ -6544,7 +6587,7 @@ function registerIpcHandlers(): void {
         updated: false,
         restarting: false,
         files: [],
-        message: 'Agent (:6008) URL is required for online update.',
+        message: 'Agent (:6006) URL is required for online update.',
       };
     }
     const agentDirCandidates = [
@@ -6574,7 +6617,7 @@ function registerIpcHandlers(): void {
         rollback: false,
         restarting: false,
         files: [],
-        message: 'Agent (:6008) URL is required for rollback.',
+        message: 'Agent (:6006) URL is required for rollback.',
       };
     }
     const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
@@ -6587,7 +6630,7 @@ function registerIpcHandlers(): void {
       throw new Error('未找到对应的远程工作站。');
     }
     if (!ws.agentUrl) {
-      throw new Error('该工作站未配置 Agent (:6008) 地址，无法获取服务器端模型存储信息。');
+      throw new Error('该工作站未配置 Agent (:6006) 地址，无法获取服务器端模型存储信息。');
     }
     const agent = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
     const [models, telemetry] = await Promise.all([
@@ -6610,7 +6653,7 @@ function registerIpcHandlers(): void {
         return {
           ok: false,
           relPath: String(relPath ?? ''),
-          message: 'Agent (:6008) URL is required to delete remote models.',
+          message: 'Agent (:6006) URL is required to delete remote models.',
         };
       }
       const cleanRel = String(relPath ?? '').trim();
@@ -6637,7 +6680,7 @@ function registerIpcHandlers(): void {
       throw new Error('Workstation not found.');
     }
     if (!ws.agentUrl) {
-      throw new Error('Agent (:6008) URL is required for resource inspection.');
+      throw new Error('Agent (:6006) URL is required for resource inspection.');
     }
     const bundleDir = resolveComfyBundleDir([
       path.join('/opt/AirDirector', 'packages', 'engines', 'assets', 'comfyui-bundle'),
@@ -6669,7 +6712,7 @@ function registerIpcHandlers(): void {
         throw new Error('Workstation not found.');
       }
       if (!ws.agentUrl) {
-        throw new Error('Agent (:6008) URL is required for resource sync.');
+        throw new Error('Agent (:6006) URL is required for resource sync.');
       }
       const parsed = WorkstationProvisionSyncInputSchema.parse(rawInput);
       const bundleDir = resolveComfyBundleDir([

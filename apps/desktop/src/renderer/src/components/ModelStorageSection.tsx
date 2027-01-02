@@ -335,12 +335,12 @@ export function ModelStorageSection(): React.JSX.Element {
       <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/15 p-10 text-center">
         <Server className="mb-2.5 h-6 w-6 text-slate-500" />
         <div className="text-xs font-medium text-slate-200">
-          {zh ? '暂无已配置 Agent (:6008) 的远程工作站' : 'No workstation with Agent (:6008) configured'}
+          {zh ? '暂无已配置 Agent (:6006) 的远程工作站' : 'No workstation with Agent (:6006) configured'}
         </div>
         <p className="mt-1 max-w-md text-[11px] text-slate-400">
           {zh
-            ? '请先在左侧「工作站」页面添加远程算力节点并填写 Agent (:6008) 地址，即可查看并管理服务器端模型存储。'
-            : 'Add a remote workstation with an Agent (:6008) URL in the Workstations section first.'}
+            ? '请先在左侧「工作站」页面添加远程算力节点并填写 Agent (:6006) 地址，即可查看并管理服务器端模型存储。'
+            : 'Add a remote workstation with an Agent (:6006) URL in the Workstations section first.'}
         </p>
       </div>
     );
@@ -758,7 +758,7 @@ export function ModelStorageSection(): React.JSX.Element {
         </div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 py-12 text-center text-xs text-slate-400">
-          <span>{zh ? '无法读取该工作站的模型存储信息，请确认 Agent (:6008) 在线后重试。' : 'Failed to fetch model storage. Check Agent (:6008) and retry.'}</span>
+          <span>{zh ? '无法读取该工作站的模型存储信息，请确认 Agent (:6006) 在线后重试。' : 'Failed to fetch model storage. Check Agent (:6006) and retry.'}</span>
         </div>
       )}
     </div>

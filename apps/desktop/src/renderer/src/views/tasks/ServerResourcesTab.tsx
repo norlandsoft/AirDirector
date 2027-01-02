@@ -234,7 +234,7 @@ function WorkstationResourceCard({
                     : 'bg-white/6 text-slate-500'
               }`}
             >
-              Agent :6008 {ws.agentOnline ? '●' : ws.agentUrl ? '✕' : 'N/A'}
+              Agent :6006 {ws.agentOnline ? '●' : ws.agentUrl ? '✕' : 'N/A'}
             </span>
             <span
               className={`rounded-full px-2 py-0.5 font-medium ${

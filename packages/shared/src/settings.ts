@@ -61,14 +61,23 @@ const OptionalHttpUrlSchema = z
 
 export const WorkstationSecuritySettingsSchema = z.object({
   /**
-   * Whether legacy direct connections to ComfyUI (:6006) are permitted when
+   * Whether direct connections to ComfyUI (:6008) are permitted when
    * Agent bridge is disabled on a workstation or no Agent URL is configured.
-   * Turning this off enforces all traffic through the authenticated Agent channel.
+   * Turning this off enforces all traffic through the authenticated Agent (:6006) channel.
    */
   allowDirectComfyFallback: z.boolean().default(true),
 });
 
 export type WorkstationSecuritySettings = z.infer<typeof WorkstationSecuritySettingsSchema>;
+
+export interface ComfyExternalAccessStatus {
+  enabled: boolean;
+  listenHost: string;
+  port: number;
+  online: boolean;
+  changed?: boolean;
+  restarted?: boolean;
+}
 
 export const RegisterRemoteServiceInputSchema = z.object({
   name: z
@@ -104,9 +113,9 @@ export const WorkstationInputSchema = z
     name: z.string().min(1).max(100),
     provider: WorkstationProviderSchema.optional(),
     serviceType: WorkstationServiceTypeSchema.optional().default('comfyui'),
-    /** Optional legacy direct ComfyUI / data-plane URL (e.g. :6006). Not required when Agent bridge is used. */
+    /** Optional external ComfyUI URL mapped by AutoDL (:6008). Controlled by remote external-access switch. */
     baseUrl: OptionalHttpUrlSchema.optional().default(''),
-    /** Control-plane & unified gateway Python Agent URL (e.g. :6008). Relays ComfyUI, Tela, and future services. */
+    /** Control-plane & unified gateway Python Agent URL mapped by AutoDL (:6006, Header Token auth). */
     agentUrl: OptionalHttpUrlSchema.optional().default(''),
     /** Whether to route ComfyUI API & WebSocket traffic through Agent `/api/proxy/comfy/*` (recommended). */
     useAgentBridge: z.boolean().optional().default(true),
@@ -130,7 +139,7 @@ export const WorkstationInputSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['agentUrl'],
-        message: '请至少填写 Agent 地址 (:6008) 或旧节点 ComfyUI 直连地址 (:6006)',
+        message: '请至少填写 Agent 地址 (:6006) 或 ComfyUI 外网地址 (:6008)',
       });
     }
   });
@@ -209,7 +218,7 @@ export function resolveWorkstationComfyTarget(
   if (!security.allowDirectComfyFallback) {
     return {
       mode: 'blocked',
-      reason: '已关闭旧节点 ComfyUI (:6006) 直连模式，请为该节点配置 Agent (:6008) 地址。',
+      reason: '已关闭 ComfyUI (:6008) 直连模式，请为该节点配置 Agent (:6006) 地址。',
     };
   }
 
@@ -231,7 +240,7 @@ export function resolveWorkstationComfyTarget(
 
   return {
     mode: 'blocked',
-    reason: '该节点未配置有效的 Agent (:6008) 或 ComfyUI (:6006) 地址。',
+    reason: '该节点未配置有效的 Agent (:6006) 或 ComfyUI (:6008) 地址。',
   };
 }
 

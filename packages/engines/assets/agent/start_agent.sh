@@ -142,8 +142,8 @@ do_status() {
   else
     echo "开机守护：未安装（可用 autostart 子命令安装）"
   fi
-  # /health 探活（默认 6008；可用 AF_LISTEN_PORT 对齐）
-  local port="${AF_LISTEN_PORT:-6008}"
+  # /health 探活（默认 6006；可用 AF_LISTEN_PORT 或 agent_config.json 对齐）
+  local port="${AF_LISTEN_PORT:-$(conf_num listen_port 6006)}"
   if command -v curl >/dev/null 2>&1; then
     echo "health: $(curl -sf -m 3 "http://127.0.0.1:${port}/health" || echo '无响应')"
   fi
@@ -261,7 +261,7 @@ tick_comfy() {
   local comfy_dir comfy_port pid_file pid now last attempts code token
   local -a auth_args=()
   comfy_dir="$(conf_str comfy_dir /root/ComfyUI)"
-  comfy_port="$(conf_num comfy_port 6006)"
+  comfy_port="$(conf_num comfy_port 6008)"
   pid_file="$comfy_dir/.af-comfyui.pid"
   if [ ! -f "$pid_file" ]; then
     return 0
@@ -293,9 +293,10 @@ tick_comfy() {
   if [ -n "$token" ]; then
     auth_args=(-H "Authorization: Bearer ${token}")
   fi
+  local listen_port="${AF_LISTEN_PORT:-$(conf_num listen_port 6006)}"
   echo "[watchdog] ComfyUI 进程不在（PID ${pid:-?}），经 agent 拉起... $(date)" >>"$LOG_FILE"
   code=$(curl -s -o /dev/null -w '%{http_code}' -m 180 -X POST "${auth_args[@]}" \
-    "http://127.0.0.1:${AF_LISTEN_PORT:-6008}/api/service/start" 2>/dev/null || echo 000)
+    "http://127.0.0.1:${listen_port}/api/service/start" 2>/dev/null || echo 000)
   if [ "$code" = "200" ]; then
     echo "[watchdog] ComfyUI 已拉起 $(date)" >>"$LOG_FILE"
     echo "$now 0" >"$COMFY_STATE"
@@ -339,9 +340,10 @@ tick_tela() {
   if [ -n "$token" ]; then
     auth_args=(-H "Authorization: Bearer ${token}")
   fi
+  local listen_port="${AF_LISTEN_PORT:-$(conf_num listen_port 6006)}"
   echo "[watchdog] Tela 进程不在（PID ${pid:-?}），经 agent 拉起... $(date)" >>"$LOG_FILE"
   code=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X POST "${auth_args[@]}" \
-    "http://127.0.0.1:${AF_LISTEN_PORT:-6008}/api/tela/start" 2>/dev/null || echo 000)
+    "http://127.0.0.1:${listen_port}/api/tela/start" 2>/dev/null || echo 000)
   if [ "$code" = "200" ]; then
     echo "[watchdog] Tela 已拉起 $(date)" >>"$LOG_FILE"
     echo "$now 0" >"$TELA_STATE"

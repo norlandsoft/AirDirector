@@ -4,8 +4,8 @@
 comfy_agent.py —— AirFactory 执行面 ComfyUI Agent（单文件 · 纯标准库）
 
 用途：
-    部署在 ComfyUI 服务端（AutoDL 实例），监听 0.0.0.0:6008，为 AirFactory 控制面
-    提供管理通道，替代 SSH（SSH 不稳定且流量受限）：
+    部署在 ComfyUI 服务端（AutoDL 实例），默认监听 0.0.0.0:6006（AutoDL 主映射端口），为 AirDirector 控制面
+    提供鉴权管理与统一代理通道；ComfyUI 默认运行在 :6008（可通过开关控制是否对外开放 0.0.0.0:6008 或仅本机 127.0.0.1:6008）：
       - ComfyUI 服务启停/状态/日志/版本（与平台原 SSH 脚本语义一致，PID 文件互相兼容）；
       - 文件管理（列表/上传/下载/移动/删除），覆盖模型、输入输出文件；
       - 模型/IO 语义化视图、工作流管理、自定义节点管理；
@@ -57,7 +57,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/1.9.0"
+AGENT_VERSION = "airdirector-agent/2.0.0"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 非流式缓冲请求体上限 64MB
 PROXY_STREAM_MAX_BODY = 512 * 1024 * 1024  # 流式代理请求体上限 512MB
@@ -138,11 +138,11 @@ def now_iso() -> str:
 # ---------------------------------------------------------------------------
 CONFIG_DEFAULTS = {
     "listen_host": "0.0.0.0",
-    "listen_port": 6008,
-    "auth_token": "",        # 非空时启用统一 Bearer 鉴权（仅 /health 免鉴权）；支持 AF_AUTH_TOKEN 覆盖
+    "listen_port": 6006,
+    "auth_token": "",        # 非空时启用统一 Bearer/X-Agent-Token Header 鉴权（仅 /health 免鉴权）；支持 AF_AUTH_TOKEN 覆盖
     "comfy_dir": "/root/ComfyUI",
-    "comfy_listen_host": "127.0.0.1",  # 默认仅本机回环监听，通过 Agent /api/proxy/comfy/* 桥接访问
-    "comfy_port": 6006,
+    "comfy_listen_host": "127.0.0.1",  # 默认关闭对外访问（仅本机回环监听）；开启对外访问开关后切换为 0.0.0.0
+    "comfy_port": 6008,
     "python_path": "",       # 留空自动探测：conda 环境 comfyui → PATH
     "workflows_dir": "",     # 留空 = <comfy_dir>/user/default/workflows
     "upload_max_bytes": DEFAULT_UPLOAD_MAX,
@@ -153,8 +153,8 @@ CONFIG_DEFAULTS = {
     # ComfyUI 额外启动参数：显卡/驱动差异要靠它调整（如 --disable-cuda-malloc、
     # --reserve-vram 1），避免为一次实例级调参改 agent 代码重新部署。
     "comfy_extra_args": [],
-    # 本机服务中转映射（单端口入口：ComfyUI / Tela / 扩展无头服务如 Blender 均经 Agent 桥接）
-    "proxy_services": {"comfy": 6006, "tela": 6009},
+    # 本机服务中转映射（单端口入口：ComfyUI :6008 / Tela :6009 / 扩展无头服务如 Blender 均经 Agent :6006 桥接）
+    "proxy_services": {"comfy": 6008, "tela": 6009},
     "proxy_allow_arbitrary_port": False,  # 默认仅允许已注册命名服务白名单，防止任意回环端口探测
     "proxy_timeout_sec": 600,
     # 扩展服务注册表（除内置 comfy/tela 外的可插拔服务，如 blender 等）
@@ -841,6 +841,8 @@ class ServiceManager:
             "pid": pid,
             "pidAlive": bool(pid and self.pid_alive(pid)),
             "port": self.cfg.comfy_port,
+            "listenHost": self.cfg.comfy_listen_host,
+            "externalAccess": self.cfg.comfy_listen_host in ("0.0.0.0", "::"),
             "latencyMs": probe["latencyMs"],
             "system": probe["system"],
             "queue": probe["queue"],
@@ -3621,6 +3623,8 @@ def route_auth_status(app: App, handler: "AgentHandler", params: dict):
         "webTicketSupported": True,
         "comfyUiProxyPath": f"{COMFY_UI_PREFIX}/",
         "comfyListenHost": app.cfg.comfy_listen_host,
+        "comfyPort": app.cfg.comfy_port,
+        "comfyExternalAccess": app.cfg.comfy_listen_host in ("0.0.0.0", "::"),
         "proxyAllowArbitraryPort": app.cfg.proxy_allow_arbitrary_port,
     }
 
@@ -3662,6 +3666,7 @@ def route_info(app: App, handler: "AgentHandler", params: dict):
         "comfyDirExists": os.path.isdir(cfg.comfy_dir),
         "comfyListenHost": cfg.comfy_listen_host,
         "comfyPort": cfg.comfy_port,
+        "comfyExternalAccess": cfg.comfy_listen_host in ("0.0.0.0", "::"),
         "modelsDir": os.path.join(cfg.comfy_dir, "models"),
         "modelsRealDir": models_real,
         "workflowsDir": cfg.workflows_dir_abs,
@@ -3686,6 +3691,53 @@ def route_system(app: App, handler: "AgentHandler", params: dict):
 
 def route_service_status(app: App, handler: "AgentHandler", params: dict):
     return app.sm.status()
+
+
+def route_service_external_access_get(app: App, handler: "AgentHandler", params: dict):
+    """查询 ComfyUI (:6008) 对外访问开关状态（0.0.0.0 = 对外开放，127.0.0.1 = 仅本机回环）。"""
+    probe = app.sm.probe()
+    return {
+        "enabled": app.cfg.comfy_listen_host in ("0.0.0.0", "::"),
+        "listenHost": app.cfg.comfy_listen_host,
+        "port": app.cfg.comfy_port,
+        "online": probe["online"],
+    }
+
+
+def route_service_external_access_set(app: App, handler: "AgentHandler", params: dict):
+    """切换 ComfyUI (:6008) 对外访问开关：关闭时绑定 127.0.0.1（不提供对外访问），开启时绑定 0.0.0.0。"""
+    body = read_json_body(handler)
+    if "enabled" not in body or not isinstance(body["enabled"], bool):
+        raise HttpError(400, "bad_request", "请提供布尔字段 enabled（true=允许对外访问，false=仅本机访问）")
+    enabled = body["enabled"]
+    restart_if_running = bool(body.get("restartIfRunning", True))
+    target_host = "0.0.0.0" if enabled else "127.0.0.1"
+    changed = app.cfg.comfy_listen_host != target_host
+    app.cfg.comfy_listen_host = target_host
+    app.cfg.save()
+    jlog(
+        "info",
+        "已更新 ComfyUI 对外访问开关",
+        enabled=enabled,
+        listenHost=target_host,
+        port=app.cfg.comfy_port,
+    )
+
+    was_online = app.sm.probe()["online"]
+    restarted = False
+    online = was_online
+    if changed and was_online and restart_if_running:
+        res = app.sm.restart()
+        restarted = True
+        online = bool(res.get("online", False))
+    return {
+        "enabled": enabled,
+        "listenHost": app.cfg.comfy_listen_host,
+        "port": app.cfg.comfy_port,
+        "changed": changed,
+        "restarted": restarted,
+        "online": online,
+    }
 
 
 def route_service_start(app: App, handler: "AgentHandler", params: dict):
@@ -4747,6 +4799,7 @@ GET_ROUTES = {
     "/api/services": route_services_list,
     "/api/proxy/services": route_proxy_services,
     "/api/service/status": route_service_status,
+    "/api/service/external-access": route_service_external_access_get,
     "/api/service/logs": route_service_logs,
     "/api/service/version": route_service_version,
     "/api/tela/status": route_tela_status,
@@ -4778,6 +4831,7 @@ POST_ROUTES = {
     "/api/service/start": route_service_start,
     "/api/service/stop": route_service_stop,
     "/api/service/restart": route_service_restart,
+    "/api/service/external-access": route_service_external_access_set,
     "/api/tela/start": route_tela_start,
     "/api/tela/stop": route_tela_stop,
     "/api/tela/restart": route_tela_restart,

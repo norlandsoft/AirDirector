@@ -269,6 +269,70 @@ export class AgentClient {
     return `${this.baseUrl}/comfyui/`;
   }
 
+  /**
+   * Queries whether ComfyUI (:6008) is currently bound to `0.0.0.0` (external access enabled)
+   * or `127.0.0.1` (loopback-only, external access blocked).
+   */
+  async getComfyExternalAccess(): Promise<{
+    enabled: boolean;
+    listenHost: string;
+    port: number;
+    online: boolean;
+  }> {
+    const res = await this.request('/api/service/external-access', { method: 'GET' }, 8000);
+    if (!res.ok) {
+      throw new Error(`Agent /api/service/external-access failed (HTTP ${res.status})`);
+    }
+    const body = (await res.json()) as Record<string, unknown>;
+    return {
+      enabled: Boolean(body.enabled),
+      listenHost: typeof body.listenHost === 'string' ? body.listenHost : '127.0.0.1',
+      port: typeof body.port === 'number' ? body.port : 6008,
+      online: Boolean(body.online),
+    };
+  }
+
+  /**
+   * Toggles ComfyUI (:6008) external access on the remote workstation (`0.0.0.0` vs `127.0.0.1`).
+   * Persists to `agent_config.json` and restarts ComfyUI if running so the bind change takes effect immediately.
+   */
+  async setComfyExternalAccess(
+    enabled: boolean,
+    restartIfRunning = true
+  ): Promise<{
+    enabled: boolean;
+    listenHost: string;
+    port: number;
+    changed: boolean;
+    restarted: boolean;
+    online: boolean;
+  }> {
+    const res = await this.request(
+      '/api/service/external-access',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled, restartIfRunning }),
+      },
+      120_000
+    );
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      const errObj = body.error as { message?: string } | undefined;
+      throw new Error(
+        errObj?.message || `设置 ComfyUI 对外访问开关失败 (HTTP ${res.status})`
+      );
+    }
+    return {
+      enabled: Boolean(body.enabled),
+      listenHost: typeof body.listenHost === 'string' ? body.listenHost : enabled ? '0.0.0.0' : '127.0.0.1',
+      port: typeof body.port === 'number' ? body.port : 6008,
+      changed: Boolean(body.changed),
+      restarted: Boolean(body.restarted),
+      online: Boolean(body.online),
+    };
+  }
+
   async getSystemTelemetry(): Promise<RemoteSystemTelemetry> {
     const res = await this.request('/api/system', { method: 'GET' });
     if (!res.ok) {

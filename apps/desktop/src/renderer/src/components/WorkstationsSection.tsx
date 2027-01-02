@@ -17,8 +17,6 @@ import {
   PlugZap,
   RotateCw,
   Server,
-  ShieldCheck,
-  ShieldOff,
   Sparkles,
   Square,
   Trash2,
@@ -83,7 +81,6 @@ export function WorkstationsSection(): React.JSX.Element {
   const [security, setSecurity] = useState<WorkstationSecuritySettings>({
     allowDirectComfyFallback: true,
   });
-  const [savingSecurity, setSavingSecurity] = useState(false);
   const [showToken, setShowToken] = useState(false);
   const [bundledProbe, setBundledProbe] = useState<BundledProbeVersionInfo | null>(null);
   const [agentStatuses, setAgentStatuses] = useState<Record<string, AgentStatusInfo | null>>({});
@@ -159,33 +156,6 @@ export function WorkstationsSection(): React.JSX.Element {
       setLoading(false);
     }
   }, [loadAgentVersions]);
-
-  const handleToggleDirectFallback = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || savingSecurity) return;
-    setSavingSecurity(true);
-    setFeedback(null);
-    try {
-      const next = await bridge.setWorkstationSecuritySettings({
-        allowDirectComfyFallback: !security.allowDirectComfyFallback,
-      });
-      setSecurity(next);
-      setFeedback({
-        type: 'ok',
-        text: next.allowDirectComfyFallback
-          ? zh
-            ? '已开启 ComfyUI (:6008) 外网直连兼容'
-            : 'Direct ComfyUI (:6008) fallback enabled.'
-          : zh
-            ? '已关闭直连兼容：全部 API 强制经 Agent (:6006) Token 鉴权通道访问'
-            : 'Direct :6008 fallback disabled: all traffic requires authenticated Agent (:6006).',
-      });
-    } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setSavingSecurity(false);
-    }
-  };
 
   useEffect(() => {
     void load();
@@ -410,89 +380,22 @@ export function WorkstationsSection(): React.JSX.Element {
 
   return (
     <div className="space-y-4">
-      {/* Global Agent Bridge & Legacy Direct Security Control */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5"
-        style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="flex min-w-0 items-start gap-2.5">
-          {security.allowDirectComfyFallback ? (
-            <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-          ) : (
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-          )}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-100">
-              <span>
-                {zh ? '允许客户端直连 ComfyUI (:6008)' : 'Allow Direct ComfyUI (:6008) Fallback'}
-              </span>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                  security.allowDirectComfyFallback
-                    ? 'bg-amber-500/15 text-amber-300'
-                    : 'bg-emerald-500/15 text-emerald-300'
-                }`}
-              >
-                {security.allowDirectComfyFallback
-                  ? zh
-                    ? '兼容开启'
-                    : 'Fallback On'
-                  : zh
-                    ? '仅 Agent 通道'
-                    : 'Agent-Only'}
-              </span>
-            </div>
-            <p className="mt-0.5 text-[11px] text-slate-400">
-              {security.allowDirectComfyFallback
-                ? zh
-                  ? 'Agent 运行在 AutoDL 主映射端口 (:6006，Header Token 鉴权)；ComfyUI 运行在 :6008，可在各节点卡片通过开关控制是否对外开放 :6008。'
-                  : 'Agent runs on :6006 with Header Token auth; ComfyUI runs on :6008 with per-node external access switch.'
-                : zh
-                  ? '已强制全部 API 流量走 Agent (:6006) Token 鉴权桥接，不直接调用 :6008。'
-                  : 'All API traffic is strictly routed through authenticated Agent (:6006).'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2.5">
+      {!editing && (
+        <div className="flex items-center justify-end">
           <button
             type="button"
-            role="switch"
-            aria-checked={security.allowDirectComfyFallback}
-            disabled={savingSecurity}
-            onClick={() => void handleToggleDirectFallback()}
-            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
-              security.allowDirectComfyFallback ? 'bg-amber-500/70' : 'bg-emerald-600/80'
-            }`}
-            title={
-              zh
-                ? '切换是否允许直连 ComfyUI (:6008)'
-                : 'Toggle direct ComfyUI (:6008) fallback'
-            }
+            onClick={() => {
+              setFeedback(null);
+              setShowToken(false);
+              setEditing({ ...EMPTY_FORM });
+            }}
+            className="flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
           >
-            <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                security.allowDirectComfyFallback ? 'translate-x-4.5' : 'translate-x-0.5'
-              }`}
-            />
+            <Plus className="h-3.5 w-3.5" />
+            <span>{zh ? '添加工作站' : 'Add Workstation'}</span>
           </button>
-
-          {!editing && (
-            <button
-              type="button"
-              onClick={() => {
-                setFeedback(null);
-                setShowToken(false);
-                setEditing({ ...EMPTY_FORM });
-              }}
-              className="flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{zh ? '添加工作站' : 'Add Workstation'}</span>
-            </button>
-          )}
         </div>
-      </div>
+      )}
 
       <FloatingToast
         message={feedback ? { tone: feedback.type, text: feedback.text } : null}

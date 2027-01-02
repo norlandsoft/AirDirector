@@ -276,6 +276,7 @@ export const IPC_CHANNELS = {
   WORKSTATION_UPSERT: 'workstation:upsert',
   WORKSTATION_DELETE: 'workstation:delete',
   WORKSTATION_TEST: 'workstation:testConnection',
+  WORKSTATION_OPEN_COMFY_CONSOLE: 'workstation:openComfyConsole',
   WORKSTATION_SERVICE_ACTION: 'workstation:serviceAction',
   WORKSTATION_LIST_SERVICES: 'workstation:listServices',
   WORKSTATION_REGISTER_SERVICE: 'workstation:registerService',
@@ -562,6 +563,9 @@ export interface AirDirectorBridgeApi {
   upsertWorkstation(input: WorkstationInput): Promise<WorkstationRecord>;
   deleteWorkstation(id: string): Promise<void>;
   testWorkstation(id: string): Promise<WorkstationTestResult>;
+  openWorkstationComfyConsole(
+    id: string
+  ): Promise<{ ok: boolean; url?: string; error?: string }>;
   workstationServiceAction(
     id: string,
     action: RemoteServiceAction

@@ -3,6 +3,7 @@ import {
   ArrowUpCircle,
   Check,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
@@ -244,6 +245,32 @@ export function WorkstationsSection(): React.JSX.Element {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleOpenComfyConsole = async (ws: WorkstationRecord): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge?.openWorkstationComfyConsole) return;
+    setBusyId(ws.id);
+    try {
+      const res = await bridge.openWorkstationComfyConsole(ws.id);
+      if (res.ok) {
+        setFeedback({
+          type: 'ok',
+          text: zh
+            ? `已在浏览器中打开 ComfyUI 控制台：${res.url ?? ''}`
+            : `Opened ComfyUI console: ${res.url ?? ''}`,
+        });
+      } else {
+        setFeedback({
+          type: 'err',
+          text: res.error || (zh ? '打开 ComfyUI 控制台失败' : 'Failed to open ComfyUI console'),
+        });
+      }
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -925,6 +952,23 @@ export function WorkstationsSection(): React.JSX.Element {
                         <span>{zh ? '停止' : 'Stop'}</span>
                       </button>
                     </div>
+                  )}
+
+                  {ws.agentUrl && (
+                    <button
+                      type="button"
+                      disabled={busyId === ws.id}
+                      onClick={() => void handleOpenComfyConsole(ws)}
+                      title={
+                        zh
+                          ? `经单端口反向代理在浏览器中免登打开 ${ws.agentUrl.replace(/\/+$/, '')}/comfyui/`
+                          : `Open ComfyUI console via reverse proxy (${ws.agentUrl.replace(/\/+$/, '')}/comfyui/)`
+                      }
+                      className="flex items-center gap-1 rounded-lg border border-blue-500/35 bg-blue-500/15 px-2 py-1 text-[11px] font-medium text-blue-300 transition hover:bg-blue-500/25 disabled:opacity-50"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>{zh ? 'ComfyUI 控制台' : 'ComfyUI UI'}</span>
+                    </button>
                   )}
 
                   <button

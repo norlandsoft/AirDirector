@@ -210,6 +210,8 @@ const api: AirDirectorBridgeApi = {
   upsertWorkstation: (input) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_UPSERT, input),
   deleteWorkstation: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_DELETE, id),
   testWorkstation: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_TEST, id),
+  openWorkstationComfyConsole: (id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_OPEN_COMFY_CONSOLE, id),
   workstationServiceAction: (id, action) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_SERVICE_ACTION, id, action),
   listWorkstationServices: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_LIST_SERVICES, id),

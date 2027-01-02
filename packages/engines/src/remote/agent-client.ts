@@ -224,6 +224,51 @@ export class AgentClient {
     }
   }
 
+  /**
+   * Issues a short-lived one-time login ticket for opening the reverse-proxied
+   * ComfyUI web console (`/comfyui/_auth?ticket=...`) on the workstation's actual URL/domain.
+   */
+  async requestWebConsoleTicket(
+    target = 'comfy'
+  ): Promise<{ ticket: string; expiresInSec: number } | null> {
+    try {
+      const res = await this.request(
+        '/api/auth/web-ticket',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target }),
+        },
+        5000
+      );
+      if (res.ok) {
+        const body = (await res.json().catch(() => ({}))) as {
+          ticket?: unknown;
+          expiresInSec?: unknown;
+        };
+        if (typeof body.ticket === 'string' && body.ticket.trim()) {
+          return {
+            ticket: body.ticket.trim(),
+            expiresInSec: typeof body.expiresInSec === 'number' ? body.expiresInSec : 30,
+          };
+        }
+      }
+    } catch {
+      // Fallback to ws-ticket endpoint
+    }
+    return this.requestWsTicket(target);
+  }
+
+  /**
+   * Builds the browser-openable ComfyUI console URL on this workstation's actual Agent origin.
+   */
+  buildComfyConsoleUrl(oneTimeTicket?: string | null): string {
+    if (oneTimeTicket && oneTimeTicket.trim()) {
+      return `${this.baseUrl}/comfyui/_auth?ticket=${encodeURIComponent(oneTimeTicket.trim())}`;
+    }
+    return `${this.baseUrl}/comfyui/`;
+  }
+
   async getSystemTelemetry(): Promise<RemoteSystemTelemetry> {
     const res = await this.request('/api/system', { method: 'GET' });
     if (!res.ok) {

@@ -6280,6 +6280,39 @@ function registerIpcHandlers(): void {
     testWorkstationEndpoint(id)
   );
 
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_OPEN_COMFY_CONSOLE, async (_event, id: string) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws) {
+      return { ok: false, error: '未找到对应的算力工作站' };
+    }
+    const agentUrl = (ws.agentUrl ?? '').trim().replace(/\/+$/, '');
+    const baseUrl = (ws.baseUrl ?? '').trim().replace(/\/+$/, '');
+    const token = decryptWorkstationToken(ws.authToken) || '';
+
+    let targetUrl = '';
+    if (agentUrl) {
+      const agent = new AgentClient({
+        agentUrl,
+        authToken: token || undefined,
+      });
+      const ticketRes = token ? await agent.requestWebConsoleTicket('comfy') : null;
+      targetUrl = agent.buildComfyConsoleUrl(ticketRes?.ticket);
+    } else if (baseUrl) {
+      targetUrl = baseUrl;
+    } else {
+      return { ok: false, error: '该工作站未配置有效的 Agent 地址或 ComfyUI 地址' };
+    }
+
+    if (!/^https?:\/\//i.test(targetUrl)) {
+      return { ok: false, error: '控制台地址协议不合法（仅支持 http/https）' };
+    }
+    await shell.openExternal(targetUrl);
+    return {
+      ok: true,
+      url: agentUrl ? `${agentUrl}/comfyui/` : targetUrl,
+    };
+  });
+
   ipcMain.handle(
     IPC_CHANNELS.WORKSTATION_SERVICE_ACTION,
     async (_event, id: string, action: RemoteServiceAction) => performWorkstationAction(id, action)

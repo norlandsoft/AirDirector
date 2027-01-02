@@ -674,6 +674,22 @@ describe('Agent unified bridge: Bearer auth, /health exempt, ComfyUI HTTP+WS tun
     // Mock ComfyUI HTTP + RFC6455 WebSocket echo server on 127.0.0.1:<mockComfyPort>
     const mockComfyServer = http.createServer((req, res) => {
       seenDownstreamHeaders.push({ path: req.url, headers: { ...req.headers } });
+      if (req.url === '/' || req.url === '/index.html') {
+        const html =
+          '<!doctype html><html><head><title>ComfyUI</title>' +
+          '<script type="module" src="/assets/index.js"></script>' +
+          '<link rel="stylesheet" href="/assets/style.css" />' +
+          '</head><body><div id="app">ComfyUI Mock</div></body></html>';
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(html) });
+        res.end(html);
+        return;
+      }
+      if (req.url === '/scripts/app.js') {
+        const js = 'export const app = "ok";';
+        res.writeHead(200, { 'Content-Type': 'application/javascript', 'Content-Length': Buffer.byteLength(js) });
+        res.end(js);
+        return;
+      }
       if (req.url === '/system_stats') {
         const body = JSON.stringify({
           system: { comfyui_version: '0.9.9-mock' },
@@ -887,8 +903,88 @@ describe('Agent unified bridge: Bearer auth, /health exempt, ComfyUI HTTP+WS tun
       });
       assert.match(replayResp, /^HTTP\/1\.1 401 /);
 
-      // Verify Agent stripped Authorization header from ALL downstream proxied requests
-      assert.ok(seenDownstreamHeaders.length >= 3);
+      // Single-port /comfyui reverse proxy console flow:
+      // 1) /comfyui redirects to /comfyui/
+      const bareRes = await fetch(`${agentUrl}/comfyui`, { redirect: 'manual' });
+      assert.equal(bareRes.status, 302);
+      assert.equal(bareRes.headers.get('location'), '/comfyui/');
+
+      // 2) Unauthenticated /comfyui/ redirects browser to /comfyui/_login
+      const unauthUiRes = await fetch(`${agentUrl}/comfyui/`, {
+        redirect: 'manual',
+        headers: { Accept: 'text/html' },
+      });
+      assert.equal(unauthUiRes.status, 302);
+      assert.equal(unauthUiRes.headers.get('location'), '/comfyui/_login');
+
+      // 3) One-time ticket from AgentClient exchanges into HttpOnly ad_comfy_session cookie
+      const webTicket = await authAgent.requestWebConsoleTicket('comfy');
+      assert.ok(webTicket?.ticket, 'Expected one-time web console ticket');
+      const authConsoleUrl = authAgent.buildComfyConsoleUrl(webTicket.ticket);
+      assert.ok(authConsoleUrl.startsWith(`${agentUrl}/comfyui/_auth?ticket=`));
+
+      const authExchangeRes = await fetch(authConsoleUrl, { redirect: 'manual' });
+      assert.equal(authExchangeRes.status, 302);
+      assert.equal(authExchangeRes.headers.get('location'), '/comfyui/');
+      const setCookie = authExchangeRes.headers.get('set-cookie') || '';
+      assert.match(setCookie, /ad_comfy_session=[0-9a-f]+/i);
+      assert.match(setCookie, /HttpOnly/i);
+      const cookiePair = setCookie.split(';')[0];
+
+      // Replaying the consumed one-time ticket redirects to expired login page
+      const replayTicketRes = await fetch(authConsoleUrl, { redirect: 'manual' });
+      assert.equal(replayTicketRes.status, 302);
+      assert.equal(replayTicketRes.headers.get('location'), '/comfyui/_login?err=expired');
+
+      // 4) Authenticated /comfyui/ returns HTML with <base href="/comfyui/" />, prefix shim, and rewritten root attrs
+      const uiHtmlRes = await fetch(`${agentUrl}/comfyui/`, {
+        headers: { Cookie: cookiePair, Accept: 'text/html' },
+      });
+      assert.equal(uiHtmlRes.status, 200);
+      const uiHtml = await uiHtmlRes.text();
+      assert.ok(uiHtml.includes('<base href="/comfyui/" />'));
+      assert.ok(uiHtml.includes('data-airdirector-comfy-proxy="1"'));
+      assert.ok(uiHtml.includes('src="/comfyui/assets/index.js"'));
+      assert.ok(uiHtml.includes('href="/comfyui/assets/style.css"'));
+
+      // 5) Root-absolute ESM subresource (/scripts/app.js) works with console session cookie
+      const esmRes = await fetch(`${agentUrl}/scripts/app.js`, {
+        headers: { Cookie: cookiePair },
+      });
+      assert.equal(esmRes.status, 200);
+      assert.match(await esmRes.text(), /export const app/);
+
+      // 6) Console session cookie works for /comfyui/ws WebSocket upgrade
+      const uiWsPayload = await new Promise((resolve, reject) => {
+        const sock = net.createConnection({ host: '127.0.0.1', port: agentPort }, () => {
+          const wsKey = crypto.randomBytes(16).toString('base64');
+          sock.write(
+            'GET /comfyui/ws?clientId=browser_ui HTTP/1.1\r\n' +
+              `Host: 127.0.0.1:${agentPort}\r\n` +
+              `Cookie: ${cookiePair}\r\n` +
+              'Upgrade: websocket\r\n' +
+              'Connection: Upgrade\r\n' +
+              `Sec-WebSocket-Key: ${wsKey}\r\n` +
+              'Sec-WebSocket-Version: 13\r\n\r\n'
+          );
+        });
+        sock.setTimeout(5000, () => sock.destroy(new Error('ComfyUI console WS timeout')));
+        const chunks = [];
+        sock.on('data', (d) => chunks.push(d));
+        sock.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        sock.on('error', reject);
+      });
+      assert.match(uiWsPayload, /^HTTP\/1\.1 101 Switching Protocols/);
+      assert.ok(seenWsPaths.includes('/ws?clientId=browser_ui'));
+
+      // 7) Console session cookie must NOT grant access to Agent admin APIs (/api/system)
+      const adminWithCookieRes = await fetch(`${agentUrl}/api/system`, {
+        headers: { Cookie: cookiePair },
+      });
+      assert.equal(adminWithCookieRes.status, 401);
+
+      // Verify Agent stripped Authorization and Cookie headers from ALL downstream proxied requests
+      assert.ok(seenDownstreamHeaders.length >= 6);
       for (const entry of seenDownstreamHeaders) {
         assert.equal(
           entry.headers.authorization,
@@ -899,6 +995,11 @@ describe('Agent unified bridge: Bearer auth, /health exempt, ComfyUI HTTP+WS tun
           entry.headers['x-agent-token'],
           undefined,
           `X-Agent-Token leaked to downstream ${entry.path}`
+        );
+        assert.equal(
+          entry.headers.cookie,
+          undefined,
+          `Cookie leaked to downstream ${entry.path}`
         );
       }
     } finally {

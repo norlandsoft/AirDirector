@@ -57,7 +57,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/1.8.0"
+AGENT_VERSION = "airdirector-agent/1.9.0"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 非流式缓冲请求体上限 64MB
 PROXY_STREAM_MAX_BODY = 512 * 1024 * 1024  # 流式代理请求体上限 512MB
@@ -67,8 +67,22 @@ HOP_BY_HOP_HEADERS = {
     "te", "trailers", "transfer-encoding", "upgrade", "host",
 }
 PROXY_STRIP_HEADERS = {
-    "authorization", "x-agent-token",
+    "authorization", "x-agent-token", "cookie",
 }
+COMFY_UI_PREFIX = "/comfyui"
+COMFY_SESSION_COOKIE = "ad_comfy_session"
+COMFY_SESSION_TTL_SEC = 24 * 3600
+COMFY_SESSION_MAX_ITEMS = 128
+# ComfyUI 前端/插件可能以根绝对路径发起静态资源或 ES Module 导入，均不与 Agent 路由冲突
+COMFY_FALLBACK_ROOT_PREFIXES = (
+    "/scripts/",
+    "/extensions/",
+    "/assets/",
+    "/templates/",
+    "/locales/",
+    "/user.css",
+    "/favicon.ico",
+)
 WS_TICKET_TTL_SEC = 30
 WS_TICKET_MAX_ITEMS = 256
 WS_IDLE_TIMEOUT_SEC = 3600
@@ -3284,6 +3298,61 @@ class WsTicketStore:
             return True
 
 
+class WebSessionStore:
+    """线程安全的浏览器控制台 HttpOnly 会话存储（用于 /comfyui 反向代理鉴权，不暴露长期 Token）。"""
+
+    def __init__(self, ttl_sec: int = COMFY_SESSION_TTL_SEC, max_items: int = COMFY_SESSION_MAX_ITEMS):
+        self.ttl_sec = max(300, int(ttl_sec))
+        self.max_items = max(16, int(max_items))
+        self._lock = threading.Lock()
+        self._sessions: dict = {}  # sid -> expires_at
+
+    def _prune_locked(self, now: float) -> None:
+        expired = [k for k, exp in self._sessions.items() if exp <= now]
+        for k in expired:
+            self._sessions.pop(k, None)
+        if len(self._sessions) >= self.max_items:
+            oldest = sorted(self._sessions.items(), key=lambda kv: kv[1])
+            for k, _ in oldest[: len(self._sessions) - self.max_items + 1]:
+                self._sessions.pop(k, None)
+
+    def issue(self) -> str:
+        now = time.time()
+        sid = secrets.token_hex(32)
+        with self._lock:
+            self._prune_locked(now)
+            self._sessions[sid] = now + self.ttl_sec
+        return sid
+
+    def validate(self, sid: str) -> bool:
+        raw = (sid or "").strip()
+        if not raw:
+            return False
+        now = time.time()
+        with self._lock:
+            self._prune_locked(now)
+            for k in list(self._sessions.keys()):
+                if hmac.compare_digest(k, raw):
+                    exp = self._sessions.get(k, 0)
+                    if exp <= now:
+                        self._sessions.pop(k, None)
+                        return False
+                    # 滑动续期
+                    self._sessions[k] = now + self.ttl_sec
+                    return True
+            return False
+
+    def revoke(self, sid: str) -> None:
+        raw = (sid or "").strip()
+        if not raw:
+            return
+        with self._lock:
+            for k in list(self._sessions.keys()):
+                if hmac.compare_digest(k, raw):
+                    self._sessions.pop(k, None)
+                    break
+
+
 class ServiceRegistry:
     """本机代理服务注册表：内置 comfy / tela，并预留 register/unregister 供无头 Blender 等扩展服务接入。"""
 
@@ -3488,6 +3557,7 @@ class App:
         self.ops = AgentOps(self)
         self.tm = TelaManager(cfg, self.ops.dir)
         self.ws_tickets = WsTicketStore()
+        self.web_sessions = WebSessionStore()
         self.registry = ServiceRegistry(cfg)
         self.started_at = time.time()
 
@@ -3548,6 +3618,8 @@ def route_auth_status(app: App, handler: "AgentHandler", params: dict):
     return {
         "authEnabled": bool(app.cfg.auth_token),
         "wsTicketSupported": True,
+        "webTicketSupported": True,
+        "comfyUiProxyPath": f"{COMFY_UI_PREFIX}/",
         "comfyListenHost": app.cfg.comfy_listen_host,
         "proxyAllowArbitraryPort": app.cfg.proxy_allow_arbitrary_port,
     }
@@ -3560,6 +3632,13 @@ def route_auth_ws_ticket(app: App, handler: "AgentHandler", params: dict):
         spec = app.registry.resolve(target)
         if not spec.get("allowWebSocket"):
             raise HttpError(403, "ws_not_allowed", f"服务 {target} 未启用 WebSocket 桥接")
+    return app.ws_tickets.issue(target)
+
+
+def route_auth_web_ticket(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    target = str(body.get("target") or params.get("target") or "comfy").strip().lower() or "comfy"
+    app.registry.resolve(target)
     return app.ws_tickets.issue(target)
 
 
@@ -4153,9 +4232,361 @@ def handle_proxy_websocket(
             pass
 
 
+def _extract_session_cookie(handler: "AgentHandler") -> str:
+    raw_cookie = handler.headers.get("Cookie") or ""
+    if not raw_cookie:
+        return ""
+    for part in raw_cookie.split(";"):
+        name, sep, val = part.strip().partition("=")
+        if sep and name.strip() == COMFY_SESSION_COOKIE:
+            return val.strip()
+    return ""
+
+
+def _is_https_request(handler: "AgentHandler") -> bool:
+    proto = (handler.headers.get("X-Forwarded-Proto") or "").strip().lower()
+    return proto == "https"
+
+
+def _build_session_cookie_header(sid: str, max_age: int, is_https: bool) -> str:
+    parts = [
+        f"{COMFY_SESSION_COOKIE}={sid}",
+        "Path=/",
+        "HttpOnly",
+        "SameSite=Lax",
+        f"Max-Age={max_age}",
+    ]
+    if is_https:
+        parts.append("Secure")
+    return "; ".join(parts)
+
+
+def _has_valid_comfy_web_auth(app: App, handler: "AgentHandler") -> bool:
+    expected = app.cfg.auth_token
+    if not expected:
+        return True
+    token = _extract_request_token(handler)
+    if token and hmac.compare_digest(token, expected):
+        return True
+    sid = _extract_session_cookie(handler)
+    return bool(sid and app.web_sessions.validate(sid))
+
+
+def _is_comfy_fallback_root_path(path: str) -> bool:
+    return any(
+        path == p or (p.endswith("/") and path.startswith(p))
+        for p in COMFY_FALLBACK_ROOT_PREFIXES
+    )
+
+
+def _render_comfy_login_html(error_msg: str = "") -> bytes:
+    err_html = ""
+    if error_msg:
+        safe_err = (
+            error_msg.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
+        err_html = f'<div class="err">{safe_err}</div>'
+    html = f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AirDirector · ComfyUI 控制台登录</title>
+  <style>
+    :root {{ color-scheme: dark light; }}
+    body {{
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+      background: #0d1017; color: #eef2f7; padding: 16px; box-sizing: border-box;
+    }}
+    @media (prefers-color-scheme: light) {{
+      body {{ background: #f1f5f9; color: #0f172a; }}
+      .card {{ background: #ffffff !important; border-color: #cbd5e1 !important; box-shadow: 0 10px 30px rgba(15,23,42,.08); }}
+      input {{ background: #f8fafc !important; color: #0f172a !important; border-color: #cbd5e1 !important; }}
+      .hint {{ color: #64748b !important; }}
+    }}
+    .card {{
+      width: 100%; max-width: 380px; background: #151924; border: 1px solid rgba(255,255,255,.12);
+      border-radius: 14px; padding: 24px; box-sizing: border-box;
+    }}
+    h1 {{ margin: 0 0 6px; font-size: 16px; font-weight: 600; }}
+    .hint {{ margin: 0 0 18px; font-size: 12px; color: #94a3b8; line-height: 1.5; }}
+    label {{ display: block; font-size: 12px; margin-bottom: 6px; font-weight: 500; }}
+    input {{
+      width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,.15); background: #0d1017; color: #eef2f7;
+      font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }}
+    button {{
+      margin-top: 14px; width: 100%; padding: 10px 14px; border: 0; border-radius: 8px;
+      background: #2563eb; color: #ffffff; font-size: 13px; font-weight: 600; cursor: pointer;
+    }}
+    button:hover {{ background: #1d4ed8; }}
+    .err {{
+      margin-bottom: 14px; padding: 9px 11px; border-radius: 8px; font-size: 12px;
+      background: rgba(239,68,68,.15); border: 1px solid rgba(239,68,68,.4); color: #fca5a5;
+    }}
+  </style>
+</head>
+<body>
+  <form class="card" method="POST" action="{COMFY_UI_PREFIX}/_login">
+    <h1>ComfyUI 控制台反向代理</h1>
+    <p class="hint">单端口安全入口：请输入当前工作站的 Agent Auth Token（或从 AirDirector 设置中一键免登打开）。</p>
+    {err_html}
+    <label for="token">Agent Auth Token</label>
+    <input id="token" name="token" type="password" autocomplete="current-password" required autofocus placeholder="输入 Bearer Token..." />
+    <button type="submit">进入 ComfyUI 控制台</button>
+  </form>
+</body>
+</html>"""
+    return html.encode("utf-8")
+
+
+_HTML_ROOT_ATTR_RE = re.compile(
+    r"""(?i)\b(src|href|action)=(["'])/(?!comfyui(?:/|$)|/)"""
+)
+_HTML_BASE_TAG_RE = re.compile(r"""(?i)<base\b[^>]*>""")
+_HTML_HEAD_OPEN_RE = re.compile(r"""(?i)<head\b[^>]*>""")
+
+
+def _build_comfy_prefix_shim_html(mount_prefix: str) -> str:
+    prefix = mount_prefix.rstrip("/")
+    # 兼容任意部署域名/IP/端口：在 ComfyUI 前端代码加载前将根绝对路径请求自动补齐 /comfyui 前缀
+    return (
+        f'<base href="{prefix}/" />'
+        f'<script data-airdirector-comfy-proxy="1">'
+        "(function(){"
+        f'var P="{prefix}";'
+        "function rw(u){"
+        "try{"
+        'if(typeof u!=="string")return u;'
+        'if(u.indexOf("data:")===0||u.indexOf("blob:")===0||u.indexOf("javascript:")===0||u.indexOf("#")===0)return u;'
+        'if(u.indexOf("/")===0&&u.indexOf("//")!==0){'
+        'if(u===P||u.indexOf(P+"/")===0||u.indexOf("/api/proxy/")===0||u.indexOf("/api/auth/")===0)return u;'
+        "return P+u;"
+        "}"
+        "var parsed=new URL(u,window.location.href);"
+        "var sameHost=(parsed.host===window.location.host);"
+        'var okProto=(parsed.protocol==="http:"||parsed.protocol==="https:"||parsed.protocol==="ws:"||parsed.protocol==="wss:");'
+        "if(sameHost&&okProto){"
+        "var pn=parsed.pathname;"
+        'if(pn!==P&&pn.indexOf(P+"/")!==0&&pn.indexOf("/api/proxy/")!==0&&pn.indexOf("/api/auth/")!==0){'
+        "parsed.pathname=P+(pn.charAt(0)==='/'?pn:'/'+pn);"
+        "return parsed.toString();"
+        "}"
+        "}"
+        "}catch(e){}"
+        "return u;"
+        "}"
+        "var _fetch=window.fetch;"
+        "if(typeof _fetch==='function'){"
+        "window.fetch=function(input,init){"
+        "if(typeof input==='string'){return _fetch.call(this,rw(input),init);}"
+        "if(input&&typeof URL!=='undefined'&&input instanceof URL){return _fetch.call(this,rw(input.toString()),init);}"
+        "if(input&&typeof Request!=='undefined'&&input instanceof Request){"
+        "var nu=rw(input.url);"
+        "if(nu!==input.url){return _fetch.call(this,new Request(nu,input),init);}"
+        "}"
+        "return _fetch.call(this,input,init);"
+        "};"
+        "}"
+        "var _open=XMLHttpRequest.prototype.open;"
+        "XMLHttpRequest.prototype.open=function(m,u){"
+        "var args=Array.prototype.slice.call(arguments);"
+        "args[1]=rw(typeof u==='string'?u:String(u));"
+        "return _open.apply(this,args);"
+        "};"
+        "var _WS=window.WebSocket;"
+        "if(typeof _WS==='function'){"
+        "function WrappedWS(u,p){"
+        "var nu=rw(typeof u==='string'?u:String(u));"
+        "return arguments.length>1?new _WS(nu,p):new _WS(nu);"
+        "}"
+        "WrappedWS.prototype=_WS.prototype;"
+        "WrappedWS.CONNECTING=_WS.CONNECTING;WrappedWS.OPEN=_WS.OPEN;"
+        "WrappedWS.CLOSING=_WS.CLOSING;WrappedWS.CLOSED=_WS.CLOSED;"
+        "window.WebSocket=WrappedWS;"
+        "}"
+        "var _ES=window.EventSource;"
+        "if(typeof _ES==='function'){"
+        "function WrappedES(u,c){"
+        "var nu=rw(typeof u==='string'?u:String(u));"
+        "return arguments.length>1?new _ES(nu,c):new _ES(nu);"
+        "}"
+        "WrappedES.prototype=_ES.prototype;"
+        "window.EventSource=WrappedES;"
+        "}"
+        "})();"
+        "</script>"
+    )
+
+
+def _rewrite_comfy_html(body: bytes, mount_prefix: str) -> bytes:
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        return body
+    prefix = mount_prefix.rstrip("/")
+    text = _HTML_BASE_TAG_RE.sub("", text)
+    text = _HTML_ROOT_ATTR_RE.sub(rf"\1=\2{prefix}/", text)
+    shim = _build_comfy_prefix_shim_html(prefix)
+    m = _HTML_HEAD_OPEN_RE.search(text)
+    if m:
+        text = text[: m.end()] + shim + text[m.end() :]
+    else:
+        text = shim + text
+    return text.encode("utf-8")
+
+
+def _rewrite_redirect_location(location: str, mount_prefix: str) -> str:
+    prefix = mount_prefix.rstrip("/")
+    if not location or not prefix:
+        return location
+    if location.startswith("/") and not location.startswith("//"):
+        if location == prefix or location.startswith(prefix + "/"):
+            return location
+        return prefix + location
+    return location
+
+
+def handle_comfy_console_request(
+    app: App,
+    handler: "AgentHandler",
+    method: str,
+    path: str,
+    query: str,
+    is_ws_upgrade: bool,
+) -> int:
+    """处理 /comfyui 反向代理入口、一次性 Ticket 免登、登录页与子路径 HTTP/WS 透传。"""
+    is_https = _is_https_request(handler)
+
+    # 1. /comfyui（无尾斜杠）→ 302 重定向到 /comfyui/
+    if path == COMFY_UI_PREFIX:
+        loc = f"{COMFY_UI_PREFIX}/" + (f"?{query}" if query else "")
+        handler.send_raw(302, b"", [("Location", loc), ("Cache-Control", "no-store")])
+        return 302
+
+    subpath = path[len(COMFY_UI_PREFIX):] or "/"
+
+    # 2. 一次性 Ticket 换取 HttpOnly 会话 Cookie（桌面端「打开 ComfyUI 控制台」免登通道）
+    if subpath == "/_auth" and method in ("GET", "HEAD"):
+        if not app.cfg.auth_token:
+            handler.send_raw(302, b"", [("Location", f"{COMFY_UI_PREFIX}/"), ("Cache-Control", "no-store")])
+            return 302
+        qs = urllib.parse.parse_qs(query, keep_blank_values=True)
+        ticket = (qs.get("ticket") or [""])[0]
+        if ticket and app.ws_tickets.consume(ticket, "comfy"):
+            sid = app.web_sessions.issue()
+            cookie_hdr = _build_session_cookie_header(sid, COMFY_SESSION_TTL_SEC, is_https)
+            handler.send_raw(
+                302,
+                b"",
+                [
+                    ("Set-Cookie", cookie_hdr),
+                    ("Location", f"{COMFY_UI_PREFIX}/"),
+                    ("Cache-Control", "no-store"),
+                ],
+            )
+            return 302
+        handler.send_raw(
+            302,
+            b"",
+            [("Location", f"{COMFY_UI_PREFIX}/_login?err=expired"), ("Cache-Control", "no-store")],
+        )
+        return 302
+
+    # 3. 浏览器登录页 GET/POST /comfyui/_login
+    if subpath == "/_login":
+        if not app.cfg.auth_token:
+            handler.send_raw(302, b"", [("Location", f"{COMFY_UI_PREFIX}/"), ("Cache-Control", "no-store")])
+            return 302
+        if method in ("GET", "HEAD"):
+            qs = urllib.parse.parse_qs(query, keep_blank_values=True)
+            err_code = (qs.get("err") or [""])[0]
+            err_msg = "一次性登录票据已过期，请输入 Token 登录。" if err_code == "expired" else ""
+            body = _render_comfy_login_html(err_msg)
+            handler.send_raw(
+                200,
+                body,
+                [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store")],
+            )
+            return 200
+        if method == "POST":
+            raw_body = handler.read_body(64 * 1024)
+            ct = (handler.headers.get("Content-Type") or "").lower()
+            token = ""
+            if "application/json" in ct:
+                try:
+                    parsed = json.loads(raw_body.decode("utf-8"))
+                    token = str(parsed.get("token") or "").strip()
+                except Exception:
+                    token = ""
+            else:
+                form = urllib.parse.parse_qs(raw_body.decode("utf-8", "replace"), keep_blank_values=True)
+                token = (form.get("token") or [""])[0].strip()
+            if token and hmac.compare_digest(token, app.cfg.auth_token):
+                sid = app.web_sessions.issue()
+                cookie_hdr = _build_session_cookie_header(sid, COMFY_SESSION_TTL_SEC, is_https)
+                handler.send_raw(
+                    303,
+                    b"",
+                    [
+                        ("Set-Cookie", cookie_hdr),
+                        ("Location", f"{COMFY_UI_PREFIX}/"),
+                        ("Cache-Control", "no-store"),
+                    ],
+                )
+                return 303
+            body = _render_comfy_login_html("Token 校验失败，请检查后重试。")
+            handler.send_raw(
+                401,
+                body,
+                [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store")],
+            )
+            return 401
+        raise HttpError(405, "method_not_allowed", "不支持的请求方法")
+
+    # 4. 退出登录 /comfyui/_logout
+    if subpath == "/_logout":
+        sid = _extract_session_cookie(handler)
+        if sid:
+            app.web_sessions.revoke(sid)
+        clear_hdr = _build_session_cookie_header("", 0, is_https)
+        handler.send_raw(
+            302,
+            b"",
+            [
+                ("Set-Cookie", clear_hdr),
+                ("Location", f"{COMFY_UI_PREFIX}/_login"),
+                ("Cache-Control", "no-store"),
+            ],
+        )
+        return 302
+
+    # 5. 控制台请求鉴权校验（支持 HttpOnly Cookie 或 Bearer Token）
+    if not _has_valid_comfy_web_auth(app, handler):
+        accept = (handler.headers.get("Accept") or "").lower()
+        if method == "GET" and not is_ws_upgrade and ("text/html" in accept or subpath in ("/", "")):
+            handler.send_raw(
+                302,
+                b"",
+                [("Location", f"{COMFY_UI_PREFIX}/_login"), ("Cache-Control", "no-store")],
+            )
+            return 302
+        raise HttpError(401, "unauthorized", "鉴权失败：请先登录 ComfyUI 控制台或提供有效的 Bearer Token")
+
+    # 6. 转发 WebSocket 或 HTTP 至本机 ComfyUI
+    if is_ws_upgrade:
+        return handle_proxy_websocket(app, handler, "comfy", subpath, query)
+    return handle_proxy(app, handler, method, "comfy", subpath, query, mount_prefix=COMFY_UI_PREFIX)
+
+
 def handle_proxy(app: App, handler: "AgentHandler", method: str,
-                 target: str, subpath: str, query: str) -> int:
-    """HTTP 本机服务中转：严格仅连接 127.0.0.1:<port>，支持大文件流式上传与 SSE 逐行直透。"""
+                 target: str, subpath: str, query: str,
+                 mount_prefix: str = "") -> int:
+    """HTTP 本机服务中转：严格仅连接 127.0.0.1:<port>，支持大文件流式上传、SSE 透传与 /comfyui HTML 子路径改写。"""
     spec = resolve_proxy_target(app, target)
     name = spec["name"]
     port = spec["port"]
@@ -4185,8 +4616,12 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
         lk = k.lower()
         if lk in HOP_BY_HOP_HEADERS or lk in PROXY_STRIP_HEADERS or lk == "content-length":
             continue
+        if mount_prefix and lk == "accept-encoding":
+            continue
         req_headers[k] = v
     req_headers["Host"] = f"127.0.0.1:{port}"
+    if mount_prefix:
+        req_headers["Accept-Encoding"] = "identity"
     if is_chunked_req:
         req_headers["Transfer-Encoding"] = "chunked"
     elif req_content_length is not None:
@@ -4236,6 +4671,8 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
                 continue
             if lk == "content-type":
                 content_type = v.lower()
+            if mount_prefix and lk == "location":
+                v = _rewrite_redirect_location(v, mount_prefix)
             resp_headers.append((k, v))
         resp_headers.append(("X-AirDirector-Proxy-Target", f"{name}:{port}"))
 
@@ -4243,6 +4680,15 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
             if content_length is not None:
                 resp_headers.append(("Content-Length", content_length))
             handler.send_raw_headers(resp.status, resp_headers)
+            return resp.status
+
+        if mount_prefix and content_type.startswith("text/html"):
+            resp_body = _rewrite_comfy_html(resp.read(), mount_prefix)
+            resp_headers = [(k, v) for (k, v) in resp_headers if k.lower() != "content-encoding"]
+            resp_headers.append(("Content-Length", str(len(resp_body))))
+            handler.send_raw_headers(resp.status, resp_headers)
+            if resp_body:
+                handler.wfile.write(resp_body)
             return resp.status
 
         if content_type.startswith("text/event-stream"):
@@ -4326,6 +4772,7 @@ GET_ROUTES = {
 
 POST_ROUTES = {
     "/api/auth/ws-ticket": route_auth_ws_ticket,
+    "/api/auth/web-ticket": route_auth_web_ticket,
     "/api/services/register": route_services_register,
     "/api/services/unregister": route_services_unregister,
     "/api/service/start": route_service_start,
@@ -4460,6 +4907,23 @@ class AgentHandler(BaseHTTPRequestHandler):
         is_ws_upgrade = (method == "GET" and upgrade_hdr == "websocket" and "upgrade" in conn_hdr)
         try:
             app = get_app(self)
+            # 1) /comfyui 反向代理入口（自带 Cookie/Ticket/Login 浏览器鉴权）
+            if path == COMFY_UI_PREFIX or path.startswith(COMFY_UI_PREFIX + "/"):
+                status = handle_comfy_console_request(
+                    app, self, method, path, split.query, is_ws_upgrade
+                )
+                return
+            # 2) 兼容 ComfyUI 第三方插件发起的根路径静态/ESM 导入（仅在具备合法控制台会话时放行）
+            if (
+                method in ("GET", "HEAD")
+                and not is_ws_upgrade
+                and _is_comfy_fallback_root_path(path)
+                and _has_valid_comfy_web_auth(app, self)
+            ):
+                status = handle_proxy(
+                    app, self, method, "comfy", path, split.query, mount_prefix=COMFY_UI_PREFIX
+                )
+                return
             check_request_auth(app, self, method, path, split.query, is_ws_upgrade=is_ws_upgrade)
             if path.startswith("/api/proxy/") and path != "/api/proxy/services":
                 rest = path[len("/api/proxy/"):]

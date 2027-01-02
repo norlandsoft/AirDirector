@@ -11,4 +11,5 @@ export * from './storyline.js';
 export * from './engine.js';
 export * from './settings.js';
 export * from './prompts.js';
+export * from './h3-prompt-optimizer.js';
 export * from './ipc.js';

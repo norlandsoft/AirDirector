@@ -11,16 +11,15 @@ import {
   FolderOpen,
   ImagePlus,
   Info,
-  Loader2,
   Save,
   Search,
   Sliders,
   Sparkles,
-  Square,
   Undo2,
   Wand2,
 } from 'lucide-react';
 import {
+  analyzeShotReferences,
   resolveShotShootMode,
   type ChapterRecord,
   type GenerateShotFrameResult,
@@ -32,7 +31,6 @@ import {
   type ShotReferenceAsset,
   type ShotReferenceRole,
 } from '@airdirector/shared';
-import { FloatingToast } from '../../components/FloatingToast';
 import { ModalDialog } from '../../components/ModalDialog';
 import { PromptAssetEditor } from '../../components/PromptAssetEditor';
 import { useAppStore } from '../../stores/useAppStore';
@@ -42,14 +40,6 @@ import {
   isShotFrameRelPath,
 } from '../../utils/mediaUrl';
 import { ShotStagingSidebar, type ShotStagingIntent } from './ShotStagingSidebar';
-import {
-  analyzeShotReferences,
-  buildH3OptimizationInstruction,
-  cleanH3OptimizerOutput,
-  collectOptimizationReferenceFiles,
-  hydrateH3PromptChips,
-  validateH3PromptStructure,
-} from './h3PromptOptimizer';
 
 type PickerTarget = 'reference' | null;
 type ShotFramePickerSlot = ShotFrameSlot | null;
@@ -115,15 +105,8 @@ export function ShotEditorView(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
-  // AI H3 prompt optimization state
-  const [optimizing, setOptimizing] = useState(false);
-  const [optimizeRunId, setOptimizeRunId] = useState<string | null>(null);
+  // Legacy hand-written prompt backup (for shots previously optimized manually)
   const [originalPrompt, setOriginalPrompt] = useState<string | null>(null);
-  const [extraDirection, setExtraDirection] = useState('');
-  const [optimizeFeedback, setOptimizeFeedback] = useState<{
-    tone: 'ok' | 'warn' | 'error';
-    text: string;
-  } | null>(null);
 
   // Asset picker modal state (strictly for Ingredients mode resource references, NEVER start/end frames)
   const [pickerTarget, setPickerTarget] = useState<PickerTarget>(null);
@@ -242,10 +225,8 @@ export function ShotEditorView(): React.JSX.Element {
     setEndFrameSource(b.endFrameSource ?? 'local');
     setReferenceAssets(b.referenceAssets ?? []);
     setOriginalPrompt(typeof b.originalPrompt === 'string' ? b.originalPrompt : null);
-    setExtraDirection('');
     setDirty(false);
     setSaveNotice(null);
-    setOptimizeFeedback(null);
     void refreshShotFrames();
   }, [shot?.id, refreshShotFrames]);
 
@@ -478,222 +459,15 @@ export function ShotEditorView(): React.JSX.Element {
       ? chapterShots[shotIndexInChapter + 1]
       : null;
 
-  const loadScriptExcerptForChapter = useCallback(async (): Promise<string> => {
-    const bridge = window.airDirector;
-    if (!bridge) return '';
-    try {
-      const idx = await bridge.getScriptIndex();
-      if (idx && idx.units.length > 0) {
-        const chTitle = (activeChapter?.title ?? '').trim().toLowerCase();
-        const chCode = (activeChapter?.code ?? '').trim().toLowerCase();
-        const matched =
-          idx.units.find(
-            (u) =>
-              (chCode && u.code.toLowerCase() === chCode) ||
-              (chTitle && u.title.toLowerCase().includes(chTitle))
-          ) ??
-          (chapterIndex >= 0 ? idx.units[Math.min(chapterIndex, idx.units.length - 1)] : idx.units[0]);
-
-        const parts: string[] = [];
-        if (idx.bible?.logline?.trim()) parts.push(`Logline: ${idx.bible.logline.trim()}`);
-        if (idx.bible?.styleNotes?.trim()) parts.push(`Style Notes: ${idx.bible.styleNotes.trim()}`);
-        if (idx.bible?.charactersNote?.trim()) {
-          parts.push(`Characters:\n${idx.bible.charactersNote.trim().slice(0, 600)}`);
-        } else if (idx.bible?.document?.trim()) {
-          parts.push(`Global Brief:\n${idx.bible.document.trim().slice(0, 600)}`);
-        }
-        if (matched) {
-          const unitContent = await bridge.readScriptUnit(matched.id).catch(() => null);
-          const body =
-            unitContent?.scriptText?.trim() ||
-            unitContent?.expandedText?.trim() ||
-            unitContent?.sourceText?.trim() ||
-            '';
-          if (body) {
-            parts.push(`[${matched.code} ${matched.title}]\n${body.slice(0, 2000)}`);
-          }
-        }
-        return parts.join('\n\n');
-      }
-      const legacy = await bridge.getProjectScript();
-      if (legacy) {
-        const parts: string[] = [];
-        if (legacy.logline?.trim()) parts.push(`Logline: ${legacy.logline.trim()}`);
-        if (legacy.styleNotes?.trim()) parts.push(`Style Notes: ${legacy.styleNotes.trim()}`);
-        const body = legacy.scriptMarkdown?.trim() || legacy.storyOutline?.trim() || '';
-        if (body) parts.push(body.slice(0, 2200));
-        return parts.join('\n\n');
-      }
-    } catch {
-      // Non-fatal: continue optimization with shot/chapter context
-    }
-    return '';
-  }, [activeChapter?.code, activeChapter?.title, chapterIndex]);
-
-  const handleOptimizePrompt = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !shot) return;
-
-    if (optimizing && optimizeRunId) {
-      await bridge.cancelAgentCliRun(optimizeRunId);
-      setOptimizing(false);
-      setOptimizeRunId(null);
-      setOptimizeFeedback({
-        tone: 'warn',
-        text: isZh ? '已取消提示词优化。' : 'Prompt optimization cancelled.',
-      });
-      return;
-    }
-
-    const runId = `h3-opt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    setOptimizing(true);
-    setOptimizeRunId(runId);
-    setOptimizeFeedback(null);
-
-    try {
-      const scriptExcerpt = await loadScriptExcerptForChapter();
-      const referenceFiles = collectOptimizationReferenceFiles({
-        shootMode,
-        referenceAssets,
-        startFrameRelPath,
-        startFrameSource,
-        endFrameRelPath,
-        endFrameSource,
-      });
-      const { promptSettings, defaultAgentId } = useAppStore.getState();
-      const instruction = buildH3OptimizationInstruction({
-        project: activeProject,
-        chapter: activeChapter,
-        shot,
-        prevShot,
-        nextShot,
-        scriptExcerpt,
-        title,
-        draftPrompt: prompt,
-        durationSec,
-        shootMode,
-        referenceAssets,
-        projectAssets: allProjectAssets,
-        startFrameRelPath,
-        startFrameSource,
-        endFrameRelPath,
-        endFrameSource,
-        extraDirection: extraDirection.trim() || undefined,
-        isZh,
-        promptSettings,
-        agentId: defaultAgentId,
-      });
-
-      const res = await bridge.runAgentCliTask({
-        runId,
-        agentId: defaultAgentId,
-        prompt: instruction,
-        timeoutSec: 120,
-        ...(referenceFiles.length > 0 ? { referenceFiles } : {}),
-      });
-
-      if (res.cancelled) return;
-      if (!res.ok) {
-        throw new Error(
-          res.error ||
-            res.stderr?.trim() ||
-            (isZh
-              ? '智能体优化失败，请检查「设置 → Agent」中的默认智能体配置。'
-              : 'Agent optimization failed. Check default Agent settings.')
-        );
-      }
-
-      const cleaned = cleanH3OptimizerOutput(res.stdout);
-      if (!cleaned) {
-        throw new Error(isZh ? '智能体未返回有效提示词内容。' : 'Agent returned empty output.');
-      }
-
-      const validation = validateH3PromptStructure(cleaned, shootMode, {
-        boundImageCount: referenceFiles.length,
-      });
-      const hydrated = hydrateH3PromptChips(cleaned, shootMode, referenceAssets, isZh);
-
-      // Preserve the very first hand-written prompt across repeated AI optimizations & saves
-      const nextOriginalPrompt = originalPrompt !== null ? originalPrompt : prompt;
-      const targetShotId = shot.id;
-      const st = useAppStore.getState();
-      const stillOnShot = (st.selectedShotId ?? st.shots[0]?.id ?? null) === targetShotId;
-      if (stillOnShot) {
-        setOriginalPrompt(nextOriginalPrompt);
-        setPrompt(hydrated);
-        setDirty(true);
-      }
-
-      // Auto-save the optimized prompt immediately so changes are persisted without extra clicks
-      const autoSaved = await persistShotBrief({
-        targetShotId,
-        prompt: hydrated,
-        originalPrompt: nextOriginalPrompt,
-        successNotice: isZh ? '优化后的提示词已自动保存' : 'Optimized prompt auto-saved',
-        skipGuard: true,
-      });
-
-      if (!stillOnShot) return;
-
-      if (validation.ok && validation.hasTimeline) {
-        setOptimizeFeedback({
-          tone: autoSaved ? 'ok' : 'warn',
-          text: autoSaved
-            ? isZh
-              ? `已结合 ${referenceFiles.length} 张参考图视觉内容按影视级规范优化（含 ${durationSec}s 逐秒时间轴与防穿帮约束），并已自动保存。`
-              : `Optimized with ${referenceFiles.length} visual reference(s) and ${durationSec}s timeline, and auto-saved.`
-            : isZh
-              ? `已结合 ${referenceFiles.length} 张参考图优化完成，但自动保存失败，请点击「保存」重试。`
-              : `Optimized with ${referenceFiles.length} visual reference(s), but auto-save failed. Please click Save.`,
-        });
-      } else {
-        const notes: string[] = [];
-        if (validation.missingSections.length > 0) {
-          notes.push(
-            isZh
-              ? `缺少段：${validation.missingSections.join(', ')}`
-              : `Missing: ${validation.missingSections.join(', ')}`
-          );
-        }
-        if (validation.outOfRangePictureTags.length > 0) {
-          notes.push(
-            isZh
-              ? `存在未绑定的图片引用：${validation.outOfRangePictureTags.map((n) => `图片${n}`).join('、')}`
-              : `Unbound picture refs: ${validation.outOfRangePictureTags.map((n) => `Picture ${n}`).join(', ')}`
-          );
-        }
-        if (!validation.hasTimeline) {
-          notes.push(isZh ? '未检测到逐秒时间轴标记' : 'No per-second timeline detected');
-        }
-        setOptimizeFeedback({
-          tone: 'warn',
-          text: autoSaved
-            ? isZh
-              ? `已生成优化提示词并自动保存（${notes.join('；')}），可补充要求后重新优化或手动微调。`
-              : `Optimized & auto-saved with notes (${notes.join('; ')}).`
-            : isZh
-              ? `已生成优化提示词但自动保存失败（${notes.join('；')}），请检查后点击「保存」。`
-              : `Optimized with notes (${notes.join('; ')}), but auto-save failed.`,
-        });
-      }
-    } catch (err) {
-      setOptimizeFeedback({
-        tone: 'error',
-        text: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setOptimizing(false);
-      setOptimizeRunId(null);
-    }
-  };
-
   const handleRestoreOriginalPrompt = (): void => {
     if (originalPrompt === null) return;
     setPrompt(originalPrompt);
     setOriginalPrompt(null);
-    setOptimizeFeedback({
+    setSaveNotice({
       tone: 'ok',
-      text: isZh ? '已恢复原始手输提示词，点击「保存」即可生效。' : 'Restored original prompt. Click Save to persist.',
+      text: isZh
+        ? '已恢复原始手输提示词，点击「保存」即可生效。'
+        : 'Restored original prompt. Click Save to persist.',
     });
     setDirty(true);
   };
@@ -946,67 +720,21 @@ export function ShotEditorView(): React.JSX.Element {
               </div>
             }
             promptHeaderActions={
-              <>
-                {originalPrompt !== null && !optimizing && (
-                  <button
-                    type="button"
-                    onClick={handleRestoreOriginalPrompt}
-                    title={
-                      isZh
-                        ? `恢复原始手输提示词：${originalPrompt.replace(/@\{\{[^|}]+\|([^}]+)\}\}/g, '[$1]').slice(0, 120)}`
-                        : `Restore original hand-written prompt: ${originalPrompt.slice(0, 120)}`
-                    }
-                    className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-amber-500/40 hover:bg-[#242a38] hover:text-amber-200"
-                  >
-                    <Undo2 className="h-3 w-3" />
-                    <span>{isZh ? '恢复原始提示词' : 'Restore Original'}</span>
-                  </button>
-                )}
+              originalPrompt !== null ? (
                 <button
                   type="button"
-                  onClick={() => void handleOptimizePrompt()}
+                  onClick={handleRestoreOriginalPrompt}
                   title={
-                    optimizing
-                      ? isZh
-                        ? '点击取消 AI 优化'
-                        : 'Click to cancel AI optimization'
-                      : isZh
-                        ? '结合剧情、相邻镜头与参考素材，按 MiniMax-H3 影视级规范生成逐秒时间轴提示词'
-                        : 'Optimize prompt into MiniMax-H3 cinematic timeline format using full story context'
+                    isZh
+                      ? `恢复原始手输提示词：${originalPrompt.replace(/@\{\{[^|}]+\|([^}]+)\}\}/g, '[$1]').slice(0, 120)}`
+                      : `Restore original hand-written prompt: ${originalPrompt.slice(0, 120)}`
                   }
-                  className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
-                    optimizing
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                      : 'border-indigo-500/45 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25'
-                  }`}
+                  className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-amber-500/40 hover:bg-[#242a38] hover:text-amber-200"
                 >
-                  {optimizing ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>{isZh ? 'AI 优化中…' : 'Optimizing…'}</span>
-                      <Square className="h-2.5 w-2.5 fill-current text-rose-500" />
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 className="h-3.5 w-3.5" />
-                      <span>{isZh ? 'AI 优化提示词' : 'AI Optimize Prompt'}</span>
-                    </>
-                  )}
+                  <Undo2 className="h-3 w-3" />
+                  <span>{isZh ? '恢复原始提示词' : 'Restore Original'}</span>
                 </button>
-              </>
-            }
-            promptFooterBanner={
-              <FloatingToast
-                message={
-                  optimizeFeedback
-                    ? {
-                        tone: optimizeFeedback.tone === 'error' ? 'err' : optimizeFeedback.tone,
-                        text: optimizeFeedback.text,
-                      }
-                    : null
-                }
-                onDismiss={() => setOptimizeFeedback(null)}
-              />
+              ) : undefined
             }
             framesContent={
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1249,35 +977,6 @@ export function ShotEditorView(): React.JSX.Element {
                   <span>15s</span>
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* AI Prompt Optimization Refinement Note */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400">
-              <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-              <span>{isZh ? 'AI 优化定向微调（可选）' : 'AI OPTIMIZE DIRECTION'}</span>
-            </div>
-            <div
-              className="space-y-2 rounded-lg border p-3"
-              style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-            >
-              <textarea
-                rows={3}
-                value={extraDirection}
-                onChange={(e) => setExtraDirection(e.target.value)}
-                placeholder={
-                  isZh
-                    ? '例如：更靠左侧蓝抱枕坐下、保持客厅原有暖光、前 3 秒完成落座…'
-                    : 'e.g., Sit clearly on screen-left near the blue pillow, preserve warm room light, finish sitting by 3s...'
-                }
-                className="w-full resize-none rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-2 text-[11px] leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-500/60 focus:outline-none"
-              />
-              <p className="text-[10px] leading-relaxed text-slate-500">
-                {isZh
-                  ? '点击「AI 优化提示词」时会自动附带已绑定的参考图文件供智能体看图对齐光影、站位与镜头运动。'
-                  : 'Attached reference images are automatically inspected during AI prompt optimization to align lighting, blocking, and camera motion.'}
-              </p>
             </div>
           </div>
 

@@ -62,6 +62,8 @@ import {
   VoiceCloneGenerateInputSchema,
   WorkstationProvisionSyncInputSchema,
   WorkstationSecuritySettingsSchema,
+  buildH3OptimizationInstruction,
+  collectOptimizationReferenceFiles,
   extractBlenderPythonScript,
   inferWorkstationProvider,
   parseVenue3DMetadata,
@@ -70,10 +72,13 @@ import {
   type AgentCliAuthStatus,
   type AgentCliProfile,
   type AgentCliProvider,
+  type AgentCliRunRequest,
+  type AgentCliRunResult,
   type AppVersionInfo,
   type AssetGenerationProgress,
   type BatchShootProgress,
   type BuildRefmodResult,
+  type ChapterRecord,
   type ChannelProbeStatus,
   type SceneBlenderCameraPlate,
   type DisplaySettings,
@@ -82,6 +87,7 @@ import {
   type GenerateVenue3DResult,
   type LocalHostTelemetry,
   type PlatformWorkspaceSubdir,
+  type ProjectAssetRecord,
   type ProjectSummary,
   type RegisterRemoteServiceInput,
   type RemoteServiceAction,
@@ -168,6 +174,7 @@ import {
   deleteShotFrameResource,
   detectMimeType,
   ensurePlatformWorkspaceScaffold,
+  resolveOptimizedShotPrompt,
   extractStorylineFileRelPaths,
   importGlobalAssets,
   importProjectAssets,
@@ -3539,6 +3546,224 @@ function registerIpcHandlers(): void {
     return true;
   });
 
+  const writeDshRuntimePatch = (profile: AgentCliProfile): string | null => {
+    const content = buildDshRuntimePatchYaml(profile);
+    if (!content) {
+      return null;
+    }
+    const layout = getWorkspaceLayout();
+    fs.mkdirSync(layout.configDir, { recursive: true });
+    const patchPath = path.join(layout.configDir, 'dsh-runtime-override.patch.yml');
+    fs.writeFileSync(patchPath, content, 'utf8');
+    return patchPath;
+  };
+
+  const executeAgentCliTask = async (
+    rawRequest: AgentCliRunRequest | unknown,
+    options?: {
+      registerGlobalTask?: boolean;
+      signal?: AbortSignal;
+    }
+  ): Promise<AgentCliRunResult> => {
+    const req = AgentCliRunRequestSchema.parse(rawRequest);
+    const settings = getSettingsDb().getAgentCliSettings();
+    const targetId = req.agentId ?? settings.defaultAgentId;
+    const profile = settings.agents[targetId];
+    const cwd = req.cwd ?? activeProjectRoot ?? getWorkspaceLayout().workspaceDir;
+
+    if (options?.signal?.aborted) {
+      return {
+        runId: req.runId?.trim() || `agent-${crypto.randomUUID().slice(0, 10)}`,
+        ok: false,
+        cancelled: true,
+        timedOut: false,
+        agentId: targetId,
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        durationMs: 0,
+        cwd,
+        commandPreview: '',
+        error: '已取消智能体任务',
+      };
+    }
+
+    const extraEnv: Record<string, string> = {};
+    const extraLeadingArgs: string[] = [];
+
+    if (profile.authMode === 'api_key' && profile.authEnvVar.trim()) {
+      const stored = getSettingsDb().getEncryptedSecret(`agent_cli:${targetId}`);
+      if (stored && safeStorage.isEncryptionAvailable()) {
+        try {
+          const decrypted = safeStorage.decryptString(Buffer.from(stored.encrypted, 'base64'));
+          if (decrypted) {
+            extraEnv[profile.authEnvVar.trim()] = decrypted;
+          }
+        } catch {
+          // Ignore decryption failure; CLI will report missing credential cleanly
+        }
+      }
+    }
+
+    if (targetId === 'dsh') {
+      const patchPath = writeDshRuntimePatch(profile);
+      if (patchPath) {
+        extraLeadingArgs.push('--patch', patchPath);
+      }
+    }
+
+    const runTaskId = req.runId?.trim() || `agent-${crypto.randomUUID().slice(0, 10)}`;
+    const shouldRegister = options?.registerGlobalTask !== false;
+    if (shouldRegister) {
+      globalTaskRegistry.register(
+        {
+          taskId: runTaskId,
+          kind: 'agent_cli',
+          projectId: activeProjectId,
+          priority: 'interactive',
+          label: `智能体任务 · ${profile.name}`,
+          percent: 15,
+          status: 'running',
+          message: '智能体正在思考与生成…',
+        },
+        () => {
+          agentCliRunner.cancel(runTaskId);
+        }
+      );
+    }
+
+    let effectivePrompt = req.prompt;
+    if (req.referenceFiles && req.referenceFiles.length > 0) {
+      const resolvedLines: string[] = [];
+      const layout = getWorkspaceLayout();
+      for (const ref of req.referenceFiles) {
+        let resolvedAbs: string | null = null;
+        try {
+          if (ref.scope === 'project' && ref.relPath && activeProjectRoot) {
+            resolvedAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot, ref.relPath);
+          } else if (ref.scope === 'global' && ref.relPath) {
+            resolvedAbs = RelativePathGuard.resolveInsideProject(layout.libraryDir, ref.relPath);
+          } else if (ref.scope === 'local_file' && ref.absPath) {
+            const candidate = path.resolve(ref.absPath);
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+              resolvedAbs = candidate;
+            }
+          }
+        } catch {
+          resolvedAbs = null;
+        }
+        if (resolvedAbs && fs.existsSync(resolvedAbs)) {
+          resolvedLines.push(`- ${ref.label}: ${resolvedAbs}`);
+        }
+      }
+      if (resolvedLines.length > 0) {
+        effectivePrompt = [
+          req.prompt,
+          '',
+          '[ATTACHED_REFERENCE_IMAGE_FILES]',
+          '请务必先实际读取以下本地参考图文件以获取真实视觉内容（包括真实色温/光照方向、人物外貌服装与配饰、家具与空间地标、是否三视图等）；若当前工具支持看图，必须以图片真实视觉为准，避免盲猜导致图文光色或布局冲突：',
+          ...resolvedLines,
+        ].join('\n');
+      }
+    }
+
+    const onAbort = (): void => {
+      agentCliRunner.cancel(runTaskId);
+    };
+    options?.signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      const runRes = await agentCliRunner.run(profile, {
+        runId: runTaskId,
+        prompt: effectivePrompt,
+        cwd,
+        timeoutSec: req.timeoutSec,
+        extraEnv,
+        extraLeadingArgs,
+      });
+      if (shouldRegister) {
+        globalTaskRegistry.update(runTaskId, {
+          status: runRes.cancelled ? 'cancelled' : runRes.ok ? 'completed' : 'failed',
+          percent: runRes.ok ? 100 : 0,
+          message: runRes.cancelled
+            ? '已取消智能体任务'
+            : runRes.ok
+              ? `完成 (${(runRes.durationMs / 1000).toFixed(1)}s)`
+              : runRes.error || '智能体执行失败',
+          ...(!runRes.ok && !runRes.cancelled ? { error: runRes.error || runRes.stderr } : {}),
+        });
+      }
+      return runRes;
+    } finally {
+      options?.signal?.removeEventListener('abort', onAbort);
+    }
+  };
+
+  const loadScriptExcerptForChapter = (
+    projectRoot: string,
+    chapter: ChapterRecord | null,
+    chapterIndex: number
+  ): string => {
+    try {
+      const idx = ProjectScriptService.getIndex(projectRoot);
+      if (idx && idx.units.length > 0) {
+        const chTitle = (chapter?.title ?? '').trim().toLowerCase();
+        const chCode = (chapter?.code ?? '').trim().toLowerCase();
+        const matched =
+          idx.units.find(
+            (u) =>
+              (chCode && u.code.toLowerCase() === chCode) ||
+              (chTitle && u.title.toLowerCase().includes(chTitle))
+          ) ??
+          (chapterIndex >= 0
+            ? idx.units[Math.min(chapterIndex, idx.units.length - 1)]
+            : idx.units[0]);
+
+        const parts: string[] = [];
+        if (idx.bible?.logline?.trim()) parts.push(`Logline: ${idx.bible.logline.trim()}`);
+        if (idx.bible?.styleNotes?.trim()) {
+          parts.push(`Style Notes: ${idx.bible.styleNotes.trim()}`);
+        }
+        if (idx.bible?.charactersNote?.trim()) {
+          parts.push(`Characters:\n${idx.bible.charactersNote.trim().slice(0, 600)}`);
+        } else if (idx.bible?.document?.trim()) {
+          parts.push(`Global Brief:\n${idx.bible.document.trim().slice(0, 600)}`);
+        }
+        if (matched) {
+          const unitContent = ProjectScriptService.readUnitContent(projectRoot, matched.id);
+          const body =
+            unitContent?.scriptText?.trim() ||
+            unitContent?.expandedText?.trim() ||
+            unitContent?.sourceText?.trim() ||
+            '';
+          if (body) {
+            parts.push(`[${matched.code} ${matched.title}]\n${body.slice(0, 2000)}`);
+          }
+        }
+        return parts.join('\n\n');
+      }
+
+      const legacyPath = RelativePathGuard.resolveInsideProject(
+        projectRoot,
+        '01_brief/story_script.json'
+      );
+      if (fs.existsSync(legacyPath)) {
+        const legacy = ProjectScriptDocSchema.parse(
+          JSON.parse(fs.readFileSync(legacyPath, 'utf8'))
+        );
+        const parts: string[] = [];
+        if (legacy.logline?.trim()) parts.push(`Logline: ${legacy.logline.trim()}`);
+        if (legacy.styleNotes?.trim()) parts.push(`Style Notes: ${legacy.styleNotes.trim()}`);
+        const body = legacy.scriptMarkdown?.trim() || legacy.storyOutline?.trim() || '';
+        if (body) parts.push(body.slice(0, 2200));
+        return parts.join('\n\n');
+      }
+    } catch {
+      // Non-fatal: continue optimization with shot/chapter context
+    }
+    return '';
+  };
+
   const runShotVideoGeneration = async (rawInput: unknown): Promise<ShootShotResult> => {
       if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
         throw new Error('请先打开一个项目后再开始拍摄。');
@@ -3551,7 +3776,16 @@ function registerIpcHandlers(): void {
       }
 
       const chapters = activeProjectDb.listChapters();
-      const chapter = chapters.find((c) => c.id === shot.chapterId);
+      const chapterIndex = chapters.findIndex((c) => c.id === shot.chapterId);
+      const chapter = chapterIndex >= 0 ? chapters[chapterIndex]! : null;
+      const chapterShots = allShots.filter((s) => s.chapterId === shot.chapterId);
+      const shotIndexInChapter = chapterShots.findIndex((s) => s.id === shot.id);
+      const prevShot = shotIndexInChapter > 0 ? chapterShots[shotIndexInChapter - 1]! : null;
+      const nextShot =
+        shotIndexInChapter >= 0 && shotIndexInChapter < chapterShots.length - 1
+          ? chapterShots[shotIndexInChapter + 1]!
+          : null;
+
       const chSlug = (chapter?.code ?? 'ch01')
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, '_');
@@ -3563,8 +3797,8 @@ function registerIpcHandlers(): void {
         input.engine ?? (brief.engine === 'tela' ? 'tela' : 'comfyui');
       const telaQuality: TelaQualityPreset =
         input.telaQuality ?? brief.telaQuality ?? '1080p';
-      let prompt = (brief.prompt ?? '').trim();
-      if (!prompt) {
+      const rawPrompt = (brief.prompt ?? '').trim();
+      if (!rawPrompt) {
         throw new Error('该镜头尚未填写提示词，请先在分镜中完善镜头提示词。');
       }
       const durationSec = Math.min(15, Math.max(3, Math.round(brief.durationSec ?? 5)));
@@ -3652,6 +3886,29 @@ function registerIpcHandlers(): void {
         sha256: string;
       } | null = null;
 
+      let allProjAssets: ProjectAssetRecord[] = [];
+      const imageRefs =
+        workflowId === 'V78'
+          ? (brief.referenceAssets ?? []).filter((r) => imageExtRe.test(r.relPath)).slice(0, 9)
+          : [];
+      const hasStagedSceneRef =
+        workflowId === 'V78' &&
+        Boolean(brief.sceneRefRelPath && RelativePathGuard.isShotFrameRelPath(brief.sceneRefRelPath));
+      let loadedImageRefs: Array<{
+        ref: (typeof imageRefs)[number];
+        loaded: { fileName: string; mimeType: string; data: Buffer };
+        isSheet: boolean;
+        promptOnly: boolean;
+        layout?: ReturnType<typeof detectPortraitSheetLayout>;
+      }> = [];
+      let stagedSceneRefFile: {
+        fileName: string;
+        mimeType: string;
+        data: Buffer;
+        sha256: string;
+        relPath: string;
+      } | null = null;
+
       if (workflowId === 'V78') {
         const rawAudioRef = (brief.referenceAssets ?? []).find((r) => audioExtRe.test(r.relPath));
         if (rawAudioRef) {
@@ -3671,21 +3928,16 @@ function registerIpcHandlers(): void {
             // Optional guide video ref
           }
         }
-        const imageRefs = (brief.referenceAssets ?? [])
-          .filter((r) => imageExtRe.test(r.relPath))
-          .slice(0, 9);
-        const hasStagedSceneRef = Boolean(
-          brief.sceneRefRelPath && RelativePathGuard.isShotFrameRelPath(brief.sceneRefRelPath)
-        );
         if (imageRefs.length === 0 && !hasStagedSceneRef) {
           throw new Error('参考图模式至少需要 1 张参考图片或布景参考场景，请先在「布景」中绘制或绑定参考图。');
         }
 
         // Detect 4K 3-zone character casting sheets so we transparently split strict zones at native
         // scale (eliminating 7.45MP INT8 VAE nose artifacts while keeping V78 within 6-ref max budget)
-        const allProjAssets = queryProjectAssets(activeProjectDb!, getLibraryDb()).assets;
+        allProjAssets = queryProjectAssets(activeProjectDb!, getLibraryDb()).assets;
         const sheetPattern = /三区4k定妆卡|三区定妆母版|定妆母版|portrait_3zone_4k|3zone_4k/i;
-        const sheetDetection = imageRefs.map((r) => {
+        loadedImageRefs = imageRefs.map((r) => {
+          const loaded = readAssetFile(r.relPath, r.source, r.title);
           const asset = allProjAssets.find((a) => a.sha256 === r.sha256);
           const promptOnly = isStylePromptOnlyAsset({
             category: asset?.category,
@@ -3698,6 +3950,8 @@ function registerIpcHandlers(): void {
               const meta = JSON.parse(asset.metadataJson) as Record<string, unknown>;
               if (meta.sheetType === 'portrait_3zone_4k') {
                 return {
+                  ref: r,
+                  loaded,
                   isSheet: true,
                   promptOnly: false,
                   layout: detectPortraitSheetLayout(asset.metadataJson),
@@ -3710,79 +3964,27 @@ function registerIpcHandlers(): void {
           const hay = [r.title, r.relPath, asset?.title ?? '', ...(asset?.tags ?? [])].join(' ');
           const isSheet = sheetPattern.test(hay);
           return {
+            ref: r,
+            loaded,
             isSheet,
             promptOnly: isSheet ? false : promptOnly,
             layout: isSheet ? detectPortraitSheetLayout(asset?.metadataJson) : undefined,
           };
         });
 
-        const isSheetFlags = sheetDetection.map((d) => d.isSheet);
-        const sheetLayouts = sheetDetection.map((d) => d.layout);
-        const hasAnySheet = isSheetFlags.some(Boolean);
-        if (hasAnySheet) {
-          const expansionPlan = planPortraitSheetExpansion(isSheetFlags, sheetLayouts);
-          const normalizedBase = normalizeH3ReferenceTags(
-            prompt,
-            imageRefs.map((r) => r.sha256)
-          );
-          prompt = rewriteH3PromptForExpandedSheets(normalizedBase, expansionPlan);
-
-          for (let i = 0; i < imageRefs.length; i += 1) {
-            const r = imageRefs[i]!;
-            const loaded = readAssetFile(r.relPath, r.source, r.title);
-            const planEntry = expansionPlan[i]!;
-            if (isSheetFlags[i]) {
-              const splitMode =
-                planEntry.mode === 'all3'
-                  ? 'all3'
-                  : planEntry.mode === 'pair2'
-                    ? 'pair2'
-                    : 'downscale1080p';
-              const panels = await splitPortraitSheet4kZones(loaded.data, splitMode, {
-                layout: planEntry.layout,
-              });
-              for (const p of panels) {
-                refFiles.push({
-                  fileName: `${path.parse(loaded.fileName).name}_${p.suffix}.jpg`,
-                  mimeType: p.mimeType,
-                  data: p.data,
-                  sha256: crypto.createHash('sha256').update(p.data).digest('hex'),
-                  promptOnly: false,
-                });
-              }
-            } else {
-              refFiles.push({
-                ...loaded,
-                sha256: r.sha256,
-                promptOnly: sheetDetection[i]?.promptOnly ?? false,
-              });
-            }
-          }
-        } else {
-          for (let i = 0; i < imageRefs.length; i += 1) {
-            const r = imageRefs[i]!;
-            const loaded = readAssetFile(r.relPath, r.source, r.title);
-            refFiles.push({
-              ...loaded,
-              sha256: r.sha256,
-              promptOnly: sheetDetection[i]?.promptOnly ?? false,
-            });
-          }
-        }
-
-        // Append the shot's isolated staged reference scene (`02_frames/...`) without shifting existing asset tags
-        if (hasStagedSceneRef && brief.sceneRefRelPath && refFiles.length < 9) {
+        if (hasStagedSceneRef && brief.sceneRefRelPath && loadedImageRefs.length < 9) {
           const loadedScene = readAssetFile(brief.sceneRefRelPath, 'local', '布景参考场景');
           const sceneSha = crypto.createHash('sha256').update(loadedScene.data).digest('hex');
-          if (!refFiles.some((rf) => rf.sha256 === sceneSha)) {
-            refFiles.push({
+          if (!loadedImageRefs.some((item) => item.ref.sha256 === sceneSha)) {
+            stagedSceneRefFile = {
               ...loadedScene,
               sha256: sceneSha,
-              promptOnly: false,
-            });
+              relPath: brief.sceneRefRelPath,
+            };
           }
         }
       } else {
+        allProjAssets = queryProjectAssets(activeProjectDb!, getLibraryDb()).assets;
         if (brief.startFrameRelPath) {
           const loaded = readAssetFile(
             brief.startFrameRelPath,
@@ -3807,166 +4009,8 @@ function registerIpcHandlers(): void {
         }
       }
 
-      const seed =
-        typeof input.seed === 'number' && input.seed >= 0
-          ? input.seed
-          : crypto.randomInt(1, 2_147_483_647);
-
-      const hasExplicitDeterministicSeed =
-        typeof input.seed === 'number' && input.seed >= 0;
-      const preflightRefShas = [
-        ...refFiles.map((r) => r.sha256),
-        ...(startFrameFile?.sha256 ? [`start:${startFrameFile.sha256}`] : []),
-        ...(endFrameFile?.sha256 ? [`end:${endFrameFile.sha256}`] : []),
-      ];
-      const deterministicRecipeHash = computeRecipeHash({
-        modelTier: `${engine}:${workflowId}:${engine === 'tela' ? telaQuality : '1080p'}`,
-        prompt,
-        params: {
-          durationSec,
-          seed,
-          shootMode,
-        },
-        referenceSha256s: preflightRefShas,
-      });
-
-      // Guardrail 1: Content-addressed Recipe Hash cache hit (¥0.00, 0s wait)
-      if (hasExplicitDeterministicSeed && !input.bypassRecipeCache) {
-        const cachedHit = activeProjectDb.findTakeByRecipeHash(deterministicRecipeHash);
-        if (cachedHit) {
-          const cachedAbs = RelativePathGuard.resolveInsideProject(
-            activeProjectRoot!,
-            cachedHit.fileRelPath
-          );
-          if (fs.existsSync(cachedAbs)) {
-            const matchedTake = activeProjectDb
-              .listAllTakes(false)
-              .find((t) => t.id === cachedHit.id);
-            if (matchedTake) {
-              await activeProjectDb.recordCostLedger({
-                id: `cost_${crypto.randomUUID().slice(0, 12)}`,
-                sessionId: appSessionId,
-                engine,
-                shotId: shot.id,
-                takeId: matchedTake.id,
-                amountCny: 0,
-                cacheHit: true,
-                note: `Recipe cache hit (${deterministicRecipeHash.slice(0, 12)})`,
-              });
-              return {
-                jobId: input.jobId ?? `cache-${crypto.randomUUID().slice(0, 8)}`,
-                shotId: shot.id,
-                workflowId,
-                engine,
-                take: matchedTake,
-                seed,
-                durationMs: 0,
-                deduplicated: true,
-                reusedFromTakeId: matchedTake.id,
-                estimatedCostCny: 0,
-              };
-            }
-          }
-        }
-      }
-
-      // Cost estimation for optional self-hosted workstation accounting (non-blocking)
-      const estimatedRenderSec =
-        engine === 'tela' && telaQuality === 'draft' ? 25 : Math.max(45, durationSec * 14);
-      const estimatedCostCny =
-        (targetWs.hourlyRateCny ?? 0) > 0
-          ? Number((((estimatedRenderSec / 3600) * (targetWs.hourlyRateCny ?? 0))).toFixed(4))
-          : 0;
-
       const jobId = input.jobId ?? `${workflowId.toLowerCase()}-${crypto.randomUUID().slice(0, 10)}`;
       const startedAt = Date.now();
-      const targetWsToken = decryptWorkstationToken(targetWs.authToken) || undefined;
-
-      const telaAdapter =
-        targetWs.agentUrl || targetWs.telaUrl
-          ? new TelaEngineAdapter({
-              mode: targetWs.telaMode,
-              comfyUrl: targetWs.baseUrl,
-              telaUrl: targetWs.telaUrl || undefined,
-              agentUrl: targetWs.agentUrl || undefined,
-              authToken: targetWsToken,
-            })
-          : null;
-
-      let workflowShape: string;
-      let builtTela: ReturnType<typeof buildTelaShotVideoRequest> | null = null;
-      let telaInstalledModels: string[] = [];
-      let telaAvailableLoras: string[] = [];
-      let telaAvailableLatentUpscalers: string[] = [];
-      const agentForTela = targetWs.agentUrl
-        ? new AgentClient({
-            agentUrl: targetWs.agentUrl,
-            authToken: targetWsToken,
-          })
-        : null;
-
-      if (engine === 'tela') {
-        if (!telaAdapter) {
-          throw new Error(
-            '当前算力工作站未配置 Agent (:6006) 或 Tela 地址，无法调用 Tela 推理引擎。'
-          );
-        }
-        let probe = await telaAdapter.probeStandalone();
-        if (!probe.reachable && agentForTela) {
-          const startRes = await agentForTela.startTela().catch(() => null);
-          if (startRes?.ok) {
-            probe = await telaAdapter.probeStandalone();
-          }
-        }
-        if (!probe.reachable) {
-          throw new Error(
-            `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中点击「部署并启动 Tela」。`
-          );
-        }
-        const [installedCards, remoteModelsMeta] = await Promise.all([
-          telaAdapter.listModels().catch(() => []),
-          agentForTela ? agentForTela.listModels().catch(() => null) : Promise.resolve(null),
-        ]);
-        const remoteItems = Array.isArray(remoteModelsMeta?.items) ? remoteModelsMeta.items : [];
-        telaInstalledModels = installedCards.map((c) => c.id);
-        telaAvailableLoras = remoteItems
-          .filter((item) => item.folder === 'loras' && typeof item.filename === 'string')
-          .map((item) => String(item.filename));
-        telaAvailableLatentUpscalers = remoteItems
-          .filter(
-            (item) => item.folder === 'latent_upscale_models' && typeof item.filename === 'string'
-          )
-          .map((item) => String(item.filename));
-        builtTela = buildTelaShotVideoRequest({
-          mode: shootMode,
-          prompt,
-          durationSec,
-          seed,
-          quality: telaQuality,
-          refImages: refFiles,
-          startFrame: startFrameFile,
-          endFrame: endFrameFile,
-          availableModels: telaInstalledModels,
-          availableLoras: telaAvailableLoras,
-          availableLatentUpscalers: telaAvailableLatentUpscalers,
-        });
-        workflowShape = builtTela.workflowShape;
-      } else {
-        // Build placeholder workflow once to compute model fingerprint for GPU affinity
-        const placeholder = buildShotVideoWorkflow({
-          mode: shootMode,
-          prompt,
-          durationSec,
-          seed,
-          uploadedRefNames: refFiles.map((_, idx) => `ref_${idx + 1}.png`),
-          refSha256Order: refFiles.map((r) => r.sha256),
-          uploadedStartFrame: startFrameFile ? 'start.png' : null,
-          uploadedEndFrame: endFrameFile ? 'end.png' : null,
-          bundleDir,
-        });
-        workflowShape = `comfyui:${computeWorkflowShape(placeholder.workflow)}`;
-      }
-
       const controller = new AbortController();
       activeShootJobs.set(jobId, controller);
 
@@ -3980,26 +4024,420 @@ function registerIpcHandlers(): void {
           workstationId: targetWs.id,
           priority: 'interactive',
           label: `拍摄 ${shotLabel}${engine === 'tela' ? ' (Tela)' : ''}`,
-          percent: 4,
-          status: 'queued',
-          message: `等待算力节点「${targetWs.name}」空闲…`,
+          percent: 3,
+          status: 'running',
+          message: '正在准备提示词与工作流…',
         },
         () => {
           controller.abort();
         }
       );
 
-      emitShootProgress({
-        jobId,
-        shotId: shot.id,
-        workflowId,
-        stage: 'queued',
-        percent: 4,
-        message: `等待算力节点「${targetWs.name}」空闲…`,
-      });
-
       let result: ShootShotResult | null = null;
+      let enteredRenderPhase = false;
       try {
+        // Background AI Prompt Optimization (with persistent SQLite cache keyed by original prompt + shot params)
+        const promptCacheRefKeys: string[] =
+          shootMode === 'ingredients'
+            ? [
+                ...imageRefs.map((r) => r.sha256 || r.relPath),
+                ...(stagedSceneRefFile ? [`scene:${stagedSceneRefFile.relPath}`] : []),
+              ]
+            : [
+                ...(brief.startFrameRelPath
+                  ? [`start:${startFrameFile?.sha256 ?? brief.startFrameRelPath}`]
+                  : []),
+                ...(brief.endFrameRelPath
+                  ? [`end:${endFrameFile?.sha256 ?? brief.endFrameRelPath}`]
+                  : []),
+              ];
+
+        const optimizationReferenceFiles = collectOptimizationReferenceFiles({
+          shootMode,
+          referenceAssets: brief.referenceAssets ?? [],
+          sceneRefRelPath: stagedSceneRefFile?.relPath ?? null,
+          startFrameRelPath: brief.startFrameRelPath ?? null,
+          startFrameSource: brief.startFrameSource,
+          endFrameRelPath: brief.endFrameRelPath ?? null,
+          endFrameSource: brief.endFrameSource,
+        });
+
+        const promptOpt = await resolveOptimizedShotPrompt({
+          cacheStore: activeProjectDb,
+          shotId: shot.id,
+          sourcePrompt: rawPrompt,
+          shootMode,
+          durationSec,
+          referenceKeys: promptCacheRefKeys,
+          isAborted: () => controller.signal.aborted,
+          onCacheHit: () => {
+            emitShootProgress({
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              stage: 'optimizing',
+              percent: 6,
+              message: '原始提示词未变更，命中优化缓存，跳过 AI 优化…',
+            });
+          },
+          onOptimizingStart: () => {
+            emitShootProgress({
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              stage: 'optimizing',
+              percent: 4,
+              message: '正在后台自动优化提示词…',
+            });
+          },
+          buildInstruction: () => {
+            const scriptExcerpt = loadScriptExcerptForChapter(
+              activeProjectRoot!,
+              chapter,
+              chapterIndex
+            );
+            const promptSettings = getSettingsDb().getPromptSettings();
+            const defaultAgentId = getSettingsDb().getAgentCliSettings().defaultAgentId;
+            return buildH3OptimizationInstruction({
+              project: getActiveSummary(),
+              chapter,
+              shot,
+              prevShot,
+              nextShot,
+              scriptExcerpt,
+              title: shot.title ?? `Shot ${String(shot.shotNo).padStart(3, '0')}`,
+              draftPrompt: rawPrompt,
+              durationSec,
+              shootMode,
+              referenceAssets: brief.referenceAssets ?? [],
+              projectAssets: allProjAssets,
+              sceneRefRelPath: stagedSceneRefFile?.relPath ?? null,
+              startFrameRelPath: brief.startFrameRelPath ?? null,
+              startFrameSource: brief.startFrameSource,
+              endFrameRelPath: brief.endFrameRelPath ?? null,
+              endFrameSource: brief.endFrameSource,
+              isZh: true,
+              promptSettings,
+              agentId: defaultAgentId,
+            });
+          },
+          runOptimizer: async (instruction) => {
+            const optRes = await executeAgentCliTask(
+              {
+                runId: `shoot-opt-${jobId}`,
+                prompt: instruction,
+                timeoutSec: 120,
+                ...(optimizationReferenceFiles.length > 0
+                  ? { referenceFiles: optimizationReferenceFiles }
+                  : {}),
+              },
+              {
+                registerGlobalTask: false,
+                signal: controller.signal,
+              }
+            );
+            return {
+              ok: optRes.ok,
+              cancelled: optRes.cancelled,
+              stdout: optRes.stdout,
+              stderr: optRes.stderr,
+              error: optRes.error,
+              agentId: optRes.agentId,
+              durationMs: optRes.durationMs,
+            };
+          },
+        });
+
+        structuredLogger.info('shoot.prompt_optimization', {
+          taskId: jobId,
+          projectId: activeProjectId ?? undefined,
+          chapter: chapter?.code,
+          shot: shot.id,
+          engine: promptOpt.agentId ?? engine,
+          elapsedMs: promptOpt.durationMs ?? 0,
+          cacheHit: promptOpt.cacheHit,
+          ...(promptOpt.warning ? { message: promptOpt.warning } : {}),
+          meta: {
+            workflowId,
+            shootMode,
+            status: promptOpt.status,
+            cacheKey: promptOpt.cacheKey.slice(0, 16),
+          },
+        });
+
+        if (promptOpt.status === 'fallback') {
+          emitShootProgress({
+            jobId,
+            shotId: shot.id,
+            workflowId,
+            stage: 'optimizing',
+            percent: 7,
+            message: '后台提示词优化未完成，已回退原始提示词继续拍摄…',
+          });
+        }
+
+        let prompt = promptOpt.prompt;
+
+        if (workflowId === 'V78') {
+          const isSheetFlags = loadedImageRefs.map((d) => d.isSheet);
+          const sheetLayouts = loadedImageRefs.map((d) => d.layout);
+          const hasAnySheet = isSheetFlags.some(Boolean);
+          if (hasAnySheet) {
+            const effectiveSheetFlags = stagedSceneRefFile
+              ? [...isSheetFlags, false]
+              : isSheetFlags;
+            const effectiveSheetLayouts = stagedSceneRefFile
+              ? [...sheetLayouts, undefined]
+              : sheetLayouts;
+            const expansionPlan = planPortraitSheetExpansion(
+              effectiveSheetFlags,
+              effectiveSheetLayouts
+            );
+            const normalizedBase = normalizeH3ReferenceTags(prompt, [
+              ...loadedImageRefs.map((item) => item.ref.sha256),
+              ...(stagedSceneRefFile ? [stagedSceneRefFile.sha256] : []),
+            ]);
+            prompt = rewriteH3PromptForExpandedSheets(normalizedBase, expansionPlan);
+
+            for (let i = 0; i < loadedImageRefs.length; i += 1) {
+              const item = loadedImageRefs[i]!;
+              const planEntry = expansionPlan[i]!;
+              if (item.isSheet) {
+                const splitMode =
+                  planEntry.mode === 'all3'
+                    ? 'all3'
+                    : planEntry.mode === 'pair2'
+                      ? 'pair2'
+                      : 'downscale1080p';
+                const panels = await splitPortraitSheet4kZones(item.loaded.data, splitMode, {
+                  layout: planEntry.layout,
+                });
+                for (const p of panels) {
+                  refFiles.push({
+                    fileName: `${path.parse(item.loaded.fileName).name}_${p.suffix}.jpg`,
+                    mimeType: p.mimeType,
+                    data: p.data,
+                    sha256: crypto.createHash('sha256').update(p.data).digest('hex'),
+                    promptOnly: false,
+                  });
+                }
+              } else {
+                refFiles.push({
+                  ...item.loaded,
+                  sha256: item.ref.sha256,
+                  promptOnly: item.promptOnly,
+                });
+              }
+            }
+          } else {
+            for (const item of loadedImageRefs) {
+              refFiles.push({
+                ...item.loaded,
+                sha256: item.ref.sha256,
+                promptOnly: item.promptOnly,
+              });
+            }
+          }
+
+          if (stagedSceneRefFile && refFiles.length < 9) {
+            if (!refFiles.some((rf) => rf.sha256 === stagedSceneRefFile!.sha256)) {
+              refFiles.push({
+                fileName: stagedSceneRefFile.fileName,
+                mimeType: stagedSceneRefFile.mimeType,
+                data: stagedSceneRefFile.data,
+                sha256: stagedSceneRefFile.sha256,
+                promptOnly: false,
+              });
+            }
+          }
+        }
+
+        const promptOptMeta = {
+          status: promptOpt.status,
+          cacheHit: promptOpt.cacheHit,
+          cacheKey: promptOpt.cacheKey,
+          sourcePromptSha256: promptOpt.sourcePromptSha256,
+          ...(promptOpt.agentId ? { agentId: promptOpt.agentId } : {}),
+          ...(typeof promptOpt.durationMs === 'number' ? { durationMs: promptOpt.durationMs } : {}),
+          ...(promptOpt.warning ? { warning: promptOpt.warning } : {}),
+        };
+
+        const seed =
+          typeof input.seed === 'number' && input.seed >= 0
+            ? input.seed
+            : crypto.randomInt(1, 2_147_483_647);
+
+        const hasExplicitDeterministicSeed =
+          typeof input.seed === 'number' && input.seed >= 0;
+        const preflightRefShas = [
+          ...refFiles.map((r) => r.sha256),
+          ...(startFrameFile?.sha256 ? [`start:${startFrameFile.sha256}`] : []),
+          ...(endFrameFile?.sha256 ? [`end:${endFrameFile.sha256}`] : []),
+        ];
+        const deterministicRecipeHash = computeRecipeHash({
+          modelTier: `${engine}:${workflowId}:${engine === 'tela' ? telaQuality : '1080p'}`,
+          prompt,
+          params: {
+            durationSec,
+            seed,
+            shootMode,
+          },
+          referenceSha256s: preflightRefShas,
+        });
+
+        // Guardrail 1: Content-addressed Recipe Hash cache hit (¥0.00, 0s wait)
+        if (hasExplicitDeterministicSeed && !input.bypassRecipeCache) {
+          const cachedHit = activeProjectDb.findTakeByRecipeHash(deterministicRecipeHash);
+          if (cachedHit) {
+            const cachedAbs = RelativePathGuard.resolveInsideProject(
+              activeProjectRoot!,
+              cachedHit.fileRelPath
+            );
+            if (fs.existsSync(cachedAbs)) {
+              const matchedTake = activeProjectDb
+                .listAllTakes(false)
+                .find((t) => t.id === cachedHit.id);
+              if (matchedTake) {
+                await activeProjectDb.recordCostLedger({
+                  id: `cost_${crypto.randomUUID().slice(0, 12)}`,
+                  sessionId: appSessionId,
+                  engine,
+                  shotId: shot.id,
+                  takeId: matchedTake.id,
+                  amountCny: 0,
+                  cacheHit: true,
+                  note: `Recipe cache hit (${deterministicRecipeHash.slice(0, 12)})`,
+                });
+                emitShootProgress({
+                  jobId,
+                  shotId: shot.id,
+                  workflowId,
+                  stage: 'completed',
+                  percent: 100,
+                  message: `命中配方缓存，直接复用 ${matchedTake.version}`,
+                });
+                return {
+                  jobId,
+                  shotId: shot.id,
+                  workflowId,
+                  engine,
+                  take: matchedTake,
+                  seed,
+                  durationMs: 0,
+                  deduplicated: true,
+                  reusedFromTakeId: matchedTake.id,
+                  estimatedCostCny: 0,
+                };
+              }
+            }
+          }
+        }
+
+        // Cost estimation for optional self-hosted workstation accounting (non-blocking)
+        const estimatedRenderSec =
+          engine === 'tela' && telaQuality === 'draft' ? 25 : Math.max(45, durationSec * 14);
+        const estimatedCostCny =
+          (targetWs.hourlyRateCny ?? 0) > 0
+            ? Number((((estimatedRenderSec / 3600) * (targetWs.hourlyRateCny ?? 0))).toFixed(4))
+            : 0;
+
+        const targetWsToken = decryptWorkstationToken(targetWs.authToken) || undefined;
+
+        const telaAdapter =
+          targetWs.agentUrl || targetWs.telaUrl
+            ? new TelaEngineAdapter({
+                mode: targetWs.telaMode,
+                comfyUrl: targetWs.baseUrl,
+                telaUrl: targetWs.telaUrl || undefined,
+                agentUrl: targetWs.agentUrl || undefined,
+                authToken: targetWsToken,
+              })
+            : null;
+
+        let workflowShape: string;
+        let builtTela: ReturnType<typeof buildTelaShotVideoRequest> | null = null;
+        let telaInstalledModels: string[] = [];
+        let telaAvailableLoras: string[] = [];
+        let telaAvailableLatentUpscalers: string[] = [];
+        const agentForTela = targetWs.agentUrl
+          ? new AgentClient({
+              agentUrl: targetWs.agentUrl,
+              authToken: targetWsToken,
+            })
+          : null;
+
+        if (engine === 'tela') {
+          if (!telaAdapter) {
+            throw new Error(
+              '当前算力工作站未配置 Agent (:6006) 或 Tela 地址，无法调用 Tela 推理引擎。'
+            );
+          }
+          let probe = await telaAdapter.probeStandalone();
+          if (!probe.reachable && agentForTela) {
+            const startRes = await agentForTela.startTela().catch(() => null);
+            if (startRes?.ok) {
+              probe = await telaAdapter.probeStandalone();
+            }
+          }
+          if (!probe.reachable) {
+            throw new Error(
+              `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中点击「部署并启动 Tela」。`
+            );
+          }
+          const [installedCards, remoteModelsMeta] = await Promise.all([
+            telaAdapter.listModels().catch(() => []),
+            agentForTela ? agentForTela.listModels().catch(() => null) : Promise.resolve(null),
+          ]);
+          const remoteItems = Array.isArray(remoteModelsMeta?.items) ? remoteModelsMeta.items : [];
+          telaInstalledModels = installedCards.map((c) => c.id);
+          telaAvailableLoras = remoteItems
+            .filter((item) => item.folder === 'loras' && typeof item.filename === 'string')
+            .map((item) => String(item.filename));
+          telaAvailableLatentUpscalers = remoteItems
+            .filter(
+              (item) => item.folder === 'latent_upscale_models' && typeof item.filename === 'string'
+            )
+            .map((item) => String(item.filename));
+          builtTela = buildTelaShotVideoRequest({
+            mode: shootMode,
+            prompt,
+            durationSec,
+            seed,
+            quality: telaQuality,
+            refImages: refFiles,
+            startFrame: startFrameFile,
+            endFrame: endFrameFile,
+            availableModels: telaInstalledModels,
+            availableLoras: telaAvailableLoras,
+            availableLatentUpscalers: telaAvailableLatentUpscalers,
+          });
+          workflowShape = builtTela.workflowShape;
+        } else {
+          // Build placeholder workflow once to compute model fingerprint for GPU affinity
+          const placeholder = buildShotVideoWorkflow({
+            mode: shootMode,
+            prompt,
+            durationSec,
+            seed,
+            uploadedRefNames: refFiles.map((_, idx) => `ref_${idx + 1}.png`),
+            refSha256Order: refFiles.map((r) => r.sha256),
+            uploadedStartFrame: startFrameFile ? 'start.png' : null,
+            uploadedEndFrame: endFrameFile ? 'end.png' : null,
+            bundleDir,
+          });
+          workflowShape = `comfyui:${computeWorkflowShape(placeholder.workflow)}`;
+        }
+
+        emitShootProgress({
+          jobId,
+          shotId: shot.id,
+          workflowId,
+          stage: 'queued',
+          percent: 8,
+          message: `等待算力节点「${targetWs.name}」空闲…`,
+        });
+
+        enteredRenderPhase = true;
         await gpuJobScheduler.enqueue({
           jobId,
           serverId: targetWs.id,
@@ -4268,6 +4706,7 @@ function registerIpcHandlers(): void {
                 workstationName: targetWs.name,
                 telaJobId: submitted.id,
                 telaMetrics: completedJob.metrics ?? null,
+                promptOptimization: promptOptMeta,
               };
             } else {
               const agentForComfy = targetWs.agentUrl
@@ -4472,6 +4911,7 @@ function registerIpcHandlers(): void {
                 workstationId: targetWs.id,
                 workstationName: targetWs.name,
                 branch: built.branch ?? null,
+                promptOptimization: promptOptMeta,
               };
             }
 
@@ -4598,7 +5038,7 @@ function registerIpcHandlers(): void {
             : String(err);
 
         // Guardrail 3: Continuous failure circuit breaker (fail_streak >= 2 suggests Previz/Keyframe fallback)
-        if (!aborted && activeProjectDb) {
+        if (!aborted && enteredRenderPhase && activeProjectDb) {
           try {
             const streak = await activeProjectDb.incrementShotFailStreak(shot.id);
             const cb = CircuitBreaker.evaluate(streak);
@@ -6796,18 +7236,6 @@ function registerIpcHandlers(): void {
     };
   };
 
-  const writeDshRuntimePatch = (profile: AgentCliProfile): string | null => {
-    const content = buildDshRuntimePatchYaml(profile);
-    if (!content) {
-      return null;
-    }
-    const layout = getWorkspaceLayout();
-    fs.mkdirSync(layout.configDir, { recursive: true });
-    const patchPath = path.join(layout.configDir, 'dsh-runtime-override.patch.yml');
-    fs.writeFileSync(patchPath, content, 'utf8');
-    return patchPath;
-  };
-
   ipcMain.handle(IPC_CHANNELS.AGENTS_GET_AUTH_STATUS, () => {
     return {
       dsh: buildAgentAuthStatus('dsh'),
@@ -6878,107 +7306,7 @@ end run`;
   });
 
   ipcMain.handle(IPC_CHANNELS.AGENTS_RUN_TASK, async (_event, rawRequest: unknown) => {
-    const req = AgentCliRunRequestSchema.parse(rawRequest);
-    const settings = getSettingsDb().getAgentCliSettings();
-    const targetId = req.agentId ?? settings.defaultAgentId;
-    const profile = settings.agents[targetId];
-    const cwd = req.cwd ?? activeProjectRoot ?? getWorkspaceLayout().workspaceDir;
-
-    const extraEnv: Record<string, string> = {};
-    const extraLeadingArgs: string[] = [];
-
-    if (profile.authMode === 'api_key' && profile.authEnvVar.trim()) {
-      const stored = getSettingsDb().getEncryptedSecret(`agent_cli:${targetId}`);
-      if (stored && safeStorage.isEncryptionAvailable()) {
-        try {
-          const decrypted = safeStorage.decryptString(Buffer.from(stored.encrypted, 'base64'));
-          if (decrypted) {
-            extraEnv[profile.authEnvVar.trim()] = decrypted;
-          }
-        } catch {
-          // Ignore decryption failure; CLI will report missing credential cleanly
-        }
-      }
-    }
-
-    if (targetId === 'dsh') {
-      const patchPath = writeDshRuntimePatch(profile);
-      if (patchPath) {
-        extraLeadingArgs.push('--patch', patchPath);
-      }
-    }
-
-    const runTaskId = req.runId?.trim() || `agent-${crypto.randomUUID().slice(0, 10)}`;
-    globalTaskRegistry.register(
-      {
-        taskId: runTaskId,
-        kind: 'agent_cli',
-        projectId: activeProjectId,
-        priority: 'interactive',
-        label: `智能体任务 · ${profile.name}`,
-        percent: 15,
-        status: 'running',
-        message: '智能体正在思考与生成…',
-      },
-      () => {
-        agentCliRunner.cancel(runTaskId);
-      }
-    );
-
-    let effectivePrompt = req.prompt;
-    if (req.referenceFiles && req.referenceFiles.length > 0) {
-      const resolvedLines: string[] = [];
-      const layout = getWorkspaceLayout();
-      for (const ref of req.referenceFiles) {
-        let resolvedAbs: string | null = null;
-        try {
-          if (ref.scope === 'project' && ref.relPath && activeProjectRoot) {
-            resolvedAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot, ref.relPath);
-          } else if (ref.scope === 'global' && ref.relPath) {
-            resolvedAbs = RelativePathGuard.resolveInsideProject(layout.libraryDir, ref.relPath);
-          } else if (ref.scope === 'local_file' && ref.absPath) {
-            const candidate = path.resolve(ref.absPath);
-            if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-              resolvedAbs = candidate;
-            }
-          }
-        } catch {
-          resolvedAbs = null;
-        }
-        if (resolvedAbs && fs.existsSync(resolvedAbs)) {
-          resolvedLines.push(`- ${ref.label}: ${resolvedAbs}`);
-        }
-      }
-      if (resolvedLines.length > 0) {
-        effectivePrompt = [
-          req.prompt,
-          '',
-          '[ATTACHED_REFERENCE_IMAGE_FILES]',
-          '请务必先实际读取以下本地参考图文件以获取真实视觉内容（包括真实色温/光照方向、人物外貌服装与配饰、家具与空间地标、是否三视图等）；若当前工具支持看图，必须以图片真实视觉为准，避免盲猜导致图文光色或布局冲突：',
-          ...resolvedLines,
-        ].join('\n');
-      }
-    }
-
-    const runRes = await agentCliRunner.run(profile, {
-      runId: runTaskId,
-      prompt: effectivePrompt,
-      cwd,
-      timeoutSec: req.timeoutSec,
-      extraEnv,
-      extraLeadingArgs,
-    });
-    globalTaskRegistry.update(runTaskId, {
-      status: runRes.cancelled ? 'cancelled' : runRes.ok ? 'completed' : 'failed',
-      percent: runRes.ok ? 100 : 0,
-      message: runRes.cancelled
-        ? '已取消智能体任务'
-        : runRes.ok
-          ? `完成 (${(runRes.durationMs / 1000).toFixed(1)}s)`
-          : runRes.error || '智能体执行失败',
-      ...(!runRes.ok && !runRes.cancelled ? { error: runRes.error || runRes.stderr } : {}),
-    });
-    return runRes;
+    return executeAgentCliTask(rawRequest, { registerGlobalTask: true });
   });
 
   ipcMain.handle(IPC_CHANNELS.AGENTS_CANCEL_RUN, (_event, runId: string) => {

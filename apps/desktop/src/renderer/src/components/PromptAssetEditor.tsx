@@ -813,14 +813,14 @@ export function PromptAssetEditor({
 
       {/* Unified Rich Prompt Editor (Always Below) */}
       <div className="space-y-2">
-        {promptHeaderActions && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <span className="text-[11px] font-medium text-slate-400">
-              {isZh ? '镜头提示词' : 'Shot Prompt'}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <span className="text-[11px] font-medium text-slate-400">
+            {isZh ? '镜头提示词' : 'Shot Prompt'}
+          </span>
+          {promptHeaderActions && (
             <div className="flex items-center gap-1.5">{promptHeaderActions}</div>
-          </div>
-        )}
+          )}
+        </div>
         <div className="relative">
           {!value.trim() && (
             <div className="pointer-events-none absolute left-3.5 top-3 text-xs leading-relaxed text-slate-500">

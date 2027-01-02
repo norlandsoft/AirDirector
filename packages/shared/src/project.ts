@@ -497,6 +497,7 @@ export type ShootShotInput = z.input<typeof ShootShotInputSchema>;
 
 export type ShootGenerationStage =
   | 'queued'
+  | 'optimizing'
   | 'uploading'
   | 'submitting'
   | 'running'

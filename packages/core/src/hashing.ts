@@ -55,3 +55,26 @@ export function computeRecipeHash(input: RecipeHashInput): string {
   };
   return sha256String(canonicalStringify(normalized));
 }
+
+export interface PromptOptimizationCacheKeyInput {
+  shotId: string;
+  sourcePrompt: string;
+  shootMode: 'ingredients' | 'frames';
+  durationSec: number;
+  /** Ordered bound visual reference identifiers (e.g. image sha256s / POSIX relPaths). */
+  referenceKeys?: string[];
+}
+
+export function computePromptOptimizationCacheKey(
+  input: PromptOptimizationCacheKeyInput
+): string {
+  const normalized = {
+    v: 1,
+    shot_id: input.shotId.trim(),
+    source_prompt: input.sourcePrompt.trim(),
+    shoot_mode: input.shootMode,
+    duration_sec: Math.min(15, Math.max(3, Math.round(input.durationSec || 5))),
+    reference_keys: (input.referenceKeys ?? []).map((k) => k.trim()).filter(Boolean),
+  };
+  return sha256String(canonicalStringify(normalized));
+}

@@ -17,6 +17,7 @@ import {
   type ProjectAssetCategory,
   type SceneAnchorPack,
   type ShotBriefMeta,
+  type ShootMode,
   type ShotFrameRecord,
   type ShotFrameSlot,
   type ShotRecord,
@@ -370,6 +371,7 @@ export class ProjectDB {
     this.ensureShotBriefColumn();
     this.ensureChapterContinuityColumn();
     this.ensureManagedTagsTable();
+    this.ensurePromptOptimizationCacheTable();
   }
 
   private ensureManagedTagsTable(): void {
@@ -378,6 +380,23 @@ export class ProjectDB {
         tag        TEXT PRIMARY KEY,
         created_at TEXT NOT NULL
       );
+    `);
+  }
+
+  private ensurePromptOptimizationCacheTable(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS prompt_optimization_cache (
+        cache_key        TEXT PRIMARY KEY,
+        shot_id          TEXT REFERENCES shots(id) ON DELETE CASCADE,
+        shoot_mode       TEXT NOT NULL CHECK (shoot_mode IN ('ingredients', 'frames')),
+        source_prompt    TEXT NOT NULL,
+        optimized_prompt TEXT NOT NULL,
+        agent_id         TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_prompt_opt_cache_shot
+        ON prompt_optimization_cache(shot_id, updated_at DESC);
     `);
   }
 
@@ -2089,6 +2108,74 @@ export class ProjectDB {
     });
   }
 
+  getPromptOptimizationCache(cacheKey: string): PromptOptimizationCacheRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT cache_key, shot_id, shoot_mode, source_prompt, optimized_prompt,
+                agent_id, created_at, updated_at
+         FROM prompt_optimization_cache
+         WHERE cache_key = ?`
+      )
+      .get(cacheKey) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      cacheKey: String(row.cache_key),
+      shotId: row.shot_id ? String(row.shot_id) : null,
+      shootMode: String(row.shoot_mode) as ShootMode,
+      sourcePrompt: String(row.source_prompt),
+      optimizedPrompt: String(row.optimized_prompt),
+      agentId: row.agent_id ? String(row.agent_id) : null,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  async upsertPromptOptimizationCache(input: {
+    cacheKey: string;
+    shotId: string | null;
+    shootMode: ShootMode;
+    sourcePrompt: string;
+    optimizedPrompt: string;
+    agentId?: string | null;
+  }): Promise<PromptOptimizationCacheRecord> {
+    return this.writeQueue.enqueue(() => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO prompt_optimization_cache
+            (cache_key, shot_id, shoot_mode, source_prompt, optimized_prompt, agent_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(cache_key) DO UPDATE SET
+             shot_id = excluded.shot_id,
+             shoot_mode = excluded.shoot_mode,
+             source_prompt = excluded.source_prompt,
+             optimized_prompt = excluded.optimized_prompt,
+             agent_id = excluded.agent_id,
+             updated_at = excluded.updated_at`
+        )
+        .run(
+          input.cacheKey,
+          input.shotId ?? null,
+          input.shootMode,
+          input.sourcePrompt,
+          input.optimizedPrompt,
+          input.agentId ?? null,
+          now,
+          now
+        );
+      return this.getPromptOptimizationCache(input.cacheKey)!;
+    });
+  }
+
+  async clearPromptOptimizationCacheByShot(shotId: string): Promise<number> {
+    return this.writeQueue.enqueue(() => {
+      const res = this.db
+        .prepare('DELETE FROM prompt_optimization_cache WHERE shot_id = ?')
+        .run(shotId) as { changes?: number };
+      return Number(res?.changes ?? 0);
+    });
+  }
+
   async checkpointTruncate(): Promise<CheckpointResult> {
     await this.writeQueue.flush();
     const row = this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as
@@ -2101,6 +2188,17 @@ export class ProjectDB {
     await this.checkpointTruncate();
     this.db.close();
   }
+}
+
+export interface PromptOptimizationCacheRecord {
+  cacheKey: string;
+  shotId: string | null;
+  shootMode: ShootMode;
+  sourcePrompt: string;
+  optimizedPrompt: string;
+  agentId: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface StoredProjectAsset {

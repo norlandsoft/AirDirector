@@ -111,7 +111,6 @@ export function TopBar({ onOpenSettings, onOpenReadiness }: TopBarProps): React.
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
             <span>{isZh ? '环境自检' : 'Readiness'}</span>
           </button>
-          <TaskCenterPopover pillStyle={globalPillStyle} pillRounded />
           <button
             type="button"
             onClick={() => setActiveRoute(activeLibrary ? 'script' : 'asset-pool')}
@@ -129,6 +128,7 @@ export function TopBar({ onOpenSettings, onOpenReadiness }: TopBarProps): React.
             <Library className="h-3.5 w-3.5" />
             <span>{t.nav.assetPool}</span>
           </button>
+          <TaskCenterPopover pillStyle={globalPillStyle} pillRounded />
 
           <button
             type="button"
@@ -268,8 +268,6 @@ export function TopBar({ onOpenSettings, onOpenReadiness }: TopBarProps): React.
           <ShieldCheck className="h-3.5 w-3.5" />
         </button>
 
-        <TaskCenterPopover />
-
         <button
           type="button"
           onClick={() => setActiveRoute(activeLibrary ? 'script' : 'asset-pool')}
@@ -282,6 +280,8 @@ export function TopBar({ onOpenSettings, onOpenReadiness }: TopBarProps): React.
           <Library className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{t.nav.assetPool}</span>
         </button>
+
+        <TaskCenterPopover />
 
         <button
           type="button"

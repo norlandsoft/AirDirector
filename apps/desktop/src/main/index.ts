@@ -87,7 +87,6 @@ import {
   type GenerateVenue3DResult,
   type LocalHostTelemetry,
   type PlatformWorkspaceSubdir,
-  type ProjectAssetRecord,
   type ProjectSummary,
   type RegisterRemoteServiceInput,
   type RemoteServiceAction,
@@ -162,6 +161,7 @@ import {
   CircuitBreaker,
   LibraryDB,
   ProjectDB,
+  ProjectDbCoordinator,
   ProjectScriptService,
   RelativePathGuard,
   SettingsDB,
@@ -526,13 +526,38 @@ function getActiveSummary(): ProjectSummary | null {
   }
 }
 
-async function closeActiveProject(): Promise<void> {
-  if (activeProjectDb) {
-    await activeProjectDb.closeSafely();
-    activeProjectDb = null;
+const projectDbCoordinator = new ProjectDbCoordinator();
+
+function notifyProjectMutated(projectId: string | null | undefined): void {
+  if (projectId && activeProjectId === projectId) {
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, projectId);
   }
+}
+
+async function openActiveProject(projectId: string, projectRoot: string): Promise<ProjectDB> {
+  activeProjectDb = null;
   activeProjectId = null;
   activeProjectRoot = null;
+  const db = await projectDbCoordinator.openActive(projectId, projectRoot);
+  activeProjectId = projectId;
+  activeProjectRoot = projectRoot;
+  activeProjectDb = db;
+  return db;
+}
+
+async function closeActiveProject(): Promise<void> {
+  activeProjectDb = null;
+  activeProjectId = null;
+  activeProjectRoot = null;
+  await projectDbCoordinator.closeActive();
+}
+
+function withProjectDb<T>(
+  projectId: string,
+  projectRoot: string,
+  fn: (db: ProjectDB) => T | Promise<T>
+): Promise<T> {
+  return projectDbCoordinator.withProjectDb(projectId, projectRoot, fn);
 }
 
 async function closeAllOnQuit(): Promise<void> {
@@ -1091,11 +1116,8 @@ function registerIpcHandlers(): void {
       : getWorkspaceLayout().projectsDir;
     const created = await createProjectScaffold(targetParent, input);
     await getSettingsDb().registerProjectLocation(created.summary.projectId, created.projectRoot);
-    await closeActiveProject();
-    activeProjectId = created.summary.projectId;
-    activeProjectRoot = created.projectRoot;
-    activeProjectDb = new ProjectDB(path.join(created.projectRoot, 'project.db'));
-    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    await openActiveProject(created.summary.projectId, created.projectRoot);
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, created.summary.projectId);
     return created.summary;
   });
 
@@ -1113,11 +1135,8 @@ function registerIpcHandlers(): void {
           ? workspaceProjectPath
           : legacyProjectPath;
     const summary = toProjectSummary(projectRoot, readProjectJson(projectRoot));
-    await closeActiveProject();
-    activeProjectId = summary.projectId;
-    activeProjectRoot = projectRoot;
-    activeProjectDb = new ProjectDB(path.join(projectRoot, 'project.db'));
-    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+    await openActiveProject(summary.projectId, projectRoot);
+    mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, summary.projectId);
     return summary;
   });
 
@@ -1475,6 +1494,8 @@ function registerIpcHandlers(): void {
       if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
         throw new Error('请先打开一个项目后再进行镜头首尾帧布景。');
       }
+      const jobProjectId = activeProjectId;
+      const jobProjectRoot = activeProjectRoot;
       const input = GenerateShotFrameInputSchema.parse(rawInput);
       const chapter = activeProjectDb.listChapters().find((c) => c.id === input.chapterId);
       if (!chapter) {
@@ -1753,49 +1774,52 @@ function registerIpcHandlers(): void {
               message: `正在按场景与镜头落盘至 02_frames/…`,
             });
 
-            const saved = await saveGeneratedShotFrame(activeProjectRoot!, activeProjectDb!, {
-              chapterId: input.chapterId,
-              shotId: input.shotId,
-              slot: input.slot,
-              data: finalBuffer,
-              fileName: outFileName,
-              seed,
-              width: finalWidth,
-              height: finalHeight,
-              engine: 'tela',
-              prompt: input.prompt,
-              metadata: {
-                generator: 'tela:h3-image:shot-frame',
-                model: builtTelaImage.model,
-                telaMetrics: completedImgJob.metrics ?? null,
-                aspectRatio: input.aspectRatio,
-                upscaled4k,
-                steps: effectiveSteps,
-                referenceCount: refBuffers.length,
-                workstationId: targetWs.id,
-                workstationName: targetWs.name,
-                normalizedPrompt: builtTelaImage.normalizedPrompt,
-                negativePrompt: input.negativePrompt,
-              },
+            const saved = await withProjectDb(jobProjectId, jobProjectRoot, async (db) => {
+              const res = await saveGeneratedShotFrame(jobProjectRoot, db, {
+                chapterId: input.chapterId,
+                shotId: input.shotId,
+                slot: input.slot,
+                data: finalBuffer,
+                fileName: outFileName,
+                seed,
+                width: finalWidth,
+                height: finalHeight,
+                engine: 'tela',
+                prompt: input.prompt,
+                metadata: {
+                  generator: 'tela:h3-image:shot-frame',
+                  model: builtTelaImage.model,
+                  telaMetrics: completedImgJob.metrics ?? null,
+                  aspectRatio: input.aspectRatio,
+                  upscaled4k,
+                  steps: effectiveSteps,
+                  referenceCount: refBuffers.length,
+                  workstationId: targetWs.id,
+                  workstationName: targetWs.name,
+                  normalizedPrompt: builtTelaImage.normalizedPrompt,
+                  negativePrompt: input.negativePrompt,
+                },
+              });
+
+              if (input.autoBind) {
+                await db.updateShotBrief(input.shotId, {
+                  shootMode: input.slot === 'scene_ref' ? 'ingredients' : 'frames',
+                  ...(input.slot === 'scene_ref'
+                    ? { sceneRefRelPath: res.record.relPath }
+                    : input.slot === 'start'
+                      ? { startFrameRelPath: res.record.relPath, startFrameSource: 'local' }
+                      : { endFrameRelPath: res.record.relPath, endFrameSource: 'local' }),
+                });
+              }
+              return res;
             });
 
-            if (input.autoBind) {
-              await activeProjectDb!.updateShotBrief(input.shotId, {
-                shootMode: input.slot === 'scene_ref' ? 'ingredients' : 'frames',
-                ...(input.slot === 'scene_ref'
-                  ? { sceneRefRelPath: saved.record.relPath }
-                  : input.slot === 'start'
-                    ? { startFrameRelPath: saved.record.relPath, startFrameSource: 'local' }
-                    : { endFrameRelPath: saved.record.relPath, endFrameSource: 'local' }),
-              });
-            }
-
             const savedAbs = RelativePathGuard.resolveInsideProject(
-              activeProjectRoot!,
+              jobProjectRoot,
               saved.record.relPath
             );
             void thumbnailService.ensureThumbnail(savedAbs, saved.record.sha256).catch(() => {});
-            mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId!);
+            notifyProjectMutated(jobProjectId);
 
             result = {
               jobId,
@@ -3563,13 +3587,15 @@ function registerIpcHandlers(): void {
     options?: {
       registerGlobalTask?: boolean;
       signal?: AbortSignal;
+      projectRootOverride?: string | null;
     }
   ): Promise<AgentCliRunResult> => {
     const req = AgentCliRunRequestSchema.parse(rawRequest);
     const settings = getSettingsDb().getAgentCliSettings();
     const targetId = req.agentId ?? settings.defaultAgentId;
     const profile = settings.agents[targetId];
-    const cwd = req.cwd ?? activeProjectRoot ?? getWorkspaceLayout().workspaceDir;
+    const effectiveProjectRoot = options?.projectRootOverride ?? activeProjectRoot;
+    const cwd = req.cwd ?? effectiveProjectRoot ?? getWorkspaceLayout().workspaceDir;
 
     if (options?.signal?.aborted) {
       return {
@@ -3639,8 +3665,8 @@ function registerIpcHandlers(): void {
       for (const ref of req.referenceFiles) {
         let resolvedAbs: string | null = null;
         try {
-          if (ref.scope === 'project' && ref.relPath && activeProjectRoot) {
-            resolvedAbs = RelativePathGuard.resolveInsideProject(activeProjectRoot, ref.relPath);
+          if (ref.scope === 'project' && ref.relPath && effectiveProjectRoot) {
+            resolvedAbs = RelativePathGuard.resolveInsideProject(effectiveProjectRoot, ref.relPath);
           } else if (ref.scope === 'global' && ref.relPath) {
             resolvedAbs = RelativePathGuard.resolveInsideProject(layout.libraryDir, ref.relPath);
           } else if (ref.scope === 'local_file' && ref.absPath) {
@@ -3764,18 +3790,37 @@ function registerIpcHandlers(): void {
     return '';
   };
 
-  const runShotVideoGeneration = async (rawInput: unknown): Promise<ShootShotResult> => {
-      if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
+  const runShotVideoGeneration = async (
+    rawInput: unknown,
+    projectOverride?: { projectId: string; projectRoot: string }
+  ): Promise<ShootShotResult> => {
+      const jobProjectId = projectOverride?.projectId ?? activeProjectId;
+      const jobProjectRoot = projectOverride?.projectRoot ?? activeProjectRoot;
+      if (!jobProjectId || !jobProjectRoot) {
         throw new Error('请先打开一个项目后再开始拍摄。');
       }
       const input = ShootShotInputSchema.parse(rawInput);
-      const allShots = activeProjectDb.listAllShots();
+      const { allShots, chapters, allProjAssets } = await withProjectDb(
+        jobProjectId,
+        jobProjectRoot,
+        (db) => ({
+          allShots: db.listAllShots(),
+          chapters: db.listChapters(),
+          allProjAssets: queryProjectAssets(db, getLibraryDb()).assets,
+        })
+      );
       const shot = allShots.find((s) => s.id === input.shotId);
       if (!shot) {
         throw new Error('未找到目标镜头，请刷新分镜后重试。');
       }
+      const jobProjectSummary: ProjectSummary | null = (() => {
+        try {
+          return toProjectSummary(jobProjectRoot, readProjectJson(jobProjectRoot));
+        } catch {
+          return null;
+        }
+      })();
 
-      const chapters = activeProjectDb.listChapters();
       const chapterIndex = chapters.findIndex((c) => c.id === shot.chapterId);
       const chapter = chapterIndex >= 0 ? chapters[chapterIndex]! : null;
       const chapterShots = allShots.filter((s) => s.chapterId === shot.chapterId);
@@ -3838,7 +3883,7 @@ function registerIpcHandlers(): void {
         label: string
       ): { fileName: string; mimeType: string; data: Buffer } => {
         const baseDir =
-          source === 'global_link' ? getWorkspaceLayout().libraryDir : activeProjectRoot!;
+          source === 'global_link' ? getWorkspaceLayout().libraryDir : jobProjectRoot;
         const absPath = RelativePathGuard.resolveInsideProject(baseDir, relPath);
         if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
           throw new Error(`素材文件不存在（${label}）：${relPath}`);
@@ -3886,7 +3931,6 @@ function registerIpcHandlers(): void {
         sha256: string;
       } | null = null;
 
-      let allProjAssets: ProjectAssetRecord[] = [];
       const imageRefs =
         workflowId === 'V78'
           ? (brief.referenceAssets ?? []).filter((r) => imageExtRe.test(r.relPath)).slice(0, 9)
@@ -3934,7 +3978,6 @@ function registerIpcHandlers(): void {
 
         // Detect 4K 3-zone character casting sheets so we transparently split strict zones at native
         // scale (eliminating 7.45MP INT8 VAE nose artifacts while keeping V78 within 6-ref max budget)
-        allProjAssets = queryProjectAssets(activeProjectDb!, getLibraryDb()).assets;
         const sheetPattern = /三区4k定妆卡|三区定妆母版|定妆母版|portrait_3zone_4k|3zone_4k/i;
         loadedImageRefs = imageRefs.map((r) => {
           const loaded = readAssetFile(r.relPath, r.source, r.title);
@@ -3984,7 +4027,6 @@ function registerIpcHandlers(): void {
           }
         }
       } else {
-        allProjAssets = queryProjectAssets(activeProjectDb!, getLibraryDb()).assets;
         if (brief.startFrameRelPath) {
           const loaded = readAssetFile(
             brief.startFrameRelPath,
@@ -4019,7 +4061,7 @@ function registerIpcHandlers(): void {
         {
           taskId: jobId,
           kind: 'shoot_video',
-          projectId: activeProjectId,
+          projectId: jobProjectId,
           shotId: shot.id,
           workstationId: targetWs.id,
           priority: 'interactive',
@@ -4063,7 +4105,16 @@ function registerIpcHandlers(): void {
         });
 
         const promptOpt = await resolveOptimizedShotPrompt({
-          cacheStore: activeProjectDb,
+          cacheStore: {
+            getPromptOptimizationCache: (cacheKey) =>
+              withProjectDb(jobProjectId, jobProjectRoot, (db) =>
+                db.getPromptOptimizationCache(cacheKey)
+              ),
+            upsertPromptOptimizationCache: (entry) =>
+              withProjectDb(jobProjectId, jobProjectRoot, (db) =>
+                db.upsertPromptOptimizationCache(entry)
+              ),
+          },
           shotId: shot.id,
           sourcePrompt: rawPrompt,
           shootMode,
@@ -4092,14 +4143,14 @@ function registerIpcHandlers(): void {
           },
           buildInstruction: () => {
             const scriptExcerpt = loadScriptExcerptForChapter(
-              activeProjectRoot!,
+              jobProjectRoot,
               chapter,
               chapterIndex
             );
             const promptSettings = getSettingsDb().getPromptSettings();
             const defaultAgentId = getSettingsDb().getAgentCliSettings().defaultAgentId;
             return buildH3OptimizationInstruction({
-              project: getActiveSummary(),
+              project: jobProjectSummary,
               chapter,
               shot,
               prevShot,
@@ -4134,6 +4185,7 @@ function registerIpcHandlers(): void {
               {
                 registerGlobalTask: false,
                 signal: controller.signal,
+                projectRootOverride: jobProjectRoot,
               }
             );
             return {
@@ -4150,7 +4202,7 @@ function registerIpcHandlers(): void {
 
         structuredLogger.info('shoot.prompt_optimization', {
           taskId: jobId,
-          projectId: activeProjectId ?? undefined,
+          projectId: jobProjectId,
           chapter: chapter?.code,
           shot: shot.id,
           engine: promptOpt.agentId ?? engine,
@@ -4287,49 +4339,49 @@ function registerIpcHandlers(): void {
 
         // Guardrail 1: Content-addressed Recipe Hash cache hit (¥0.00, 0s wait)
         if (hasExplicitDeterministicSeed && !input.bypassRecipeCache) {
-          const cachedHit = activeProjectDb.findTakeByRecipeHash(deterministicRecipeHash);
-          if (cachedHit) {
+          const cachedTake = await withProjectDb(jobProjectId, jobProjectRoot, async (db) => {
+            const cachedHit = db.findTakeByRecipeHash(deterministicRecipeHash);
+            if (!cachedHit) return null;
             const cachedAbs = RelativePathGuard.resolveInsideProject(
-              activeProjectRoot!,
+              jobProjectRoot,
               cachedHit.fileRelPath
             );
-            if (fs.existsSync(cachedAbs)) {
-              const matchedTake = activeProjectDb
-                .listAllTakes(false)
-                .find((t) => t.id === cachedHit.id);
-              if (matchedTake) {
-                await activeProjectDb.recordCostLedger({
-                  id: `cost_${crypto.randomUUID().slice(0, 12)}`,
-                  sessionId: appSessionId,
-                  engine,
-                  shotId: shot.id,
-                  takeId: matchedTake.id,
-                  amountCny: 0,
-                  cacheHit: true,
-                  note: `Recipe cache hit (${deterministicRecipeHash.slice(0, 12)})`,
-                });
-                emitShootProgress({
-                  jobId,
-                  shotId: shot.id,
-                  workflowId,
-                  stage: 'completed',
-                  percent: 100,
-                  message: `命中配方缓存，直接复用 ${matchedTake.version}`,
-                });
-                return {
-                  jobId,
-                  shotId: shot.id,
-                  workflowId,
-                  engine,
-                  take: matchedTake,
-                  seed,
-                  durationMs: 0,
-                  deduplicated: true,
-                  reusedFromTakeId: matchedTake.id,
-                  estimatedCostCny: 0,
-                };
-              }
-            }
+            if (!fs.existsSync(cachedAbs)) return null;
+            const matchedTake = db.listAllTakes(false).find((t) => t.id === cachedHit.id);
+            if (!matchedTake) return null;
+            await db.recordCostLedger({
+              id: `cost_${crypto.randomUUID().slice(0, 12)}`,
+              sessionId: appSessionId,
+              engine,
+              shotId: shot.id,
+              takeId: matchedTake.id,
+              amountCny: 0,
+              cacheHit: true,
+              note: `Recipe cache hit (${deterministicRecipeHash.slice(0, 12)})`,
+            });
+            return matchedTake;
+          });
+          if (cachedTake) {
+            emitShootProgress({
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              stage: 'completed',
+              percent: 100,
+              message: `命中配方缓存，直接复用 ${cachedTake.version}`,
+            });
+            return {
+              jobId,
+              shotId: shot.id,
+              workflowId,
+              engine,
+              take: cachedTake,
+              seed,
+              durationMs: 0,
+              deduplicated: true,
+              reusedFromTakeId: cachedTake.id,
+              estimatedCostCny: 0,
+            };
           }
         }
 
@@ -4566,9 +4618,9 @@ function registerIpcHandlers(): void {
               // Optional Remix path: branch from a previous Tela take when requested and still live
               let submitted: Awaited<ReturnType<typeof telaAdapter.submitVideo>> | null = null;
               if (input.remixFromTakeId) {
-                const srcTake = activeProjectDb!
-                  .listTakesByShot(shot.id)
-                  .find((t) => t.id === input.remixFromTakeId);
+                const srcTake = await withProjectDb(jobProjectId, jobProjectRoot, (db) =>
+                  db.listTakesByShot(shot.id).find((t) => t.id === input.remixFromTakeId)
+                );
                 if (srcTake?.paramsJson) {
                   try {
                     const srcMeta = JSON.parse(srcTake.paramsJson) as { telaJobId?: string };
@@ -4924,7 +4976,9 @@ function registerIpcHandlers(): void {
               message: '正在落盘至 02_takes、均衡音轨并登记版本…',
             });
 
-            const existingTakes = activeProjectDb!.listTakesByShot(shot.id);
+            const existingTakes = await withProjectDb(jobProjectId, jobProjectRoot, (db) =>
+              db.listTakesByShot(shot.id)
+            );
             const maxVerNum = existingTakes.reduce((max, t) => {
               const m = /^v(\d+)$/i.exec(t.version.trim());
               return m ? Math.max(max, Number(m[1])) : max;
@@ -4933,7 +4987,7 @@ function registerIpcHandlers(): void {
             const version = `v${String(nextVerNum).padStart(2, '0')}`;
             const shotCode = `shot_${String(shot.shotNo).padStart(3, '0')}`;
             const fileRelPath = `02_takes/${chSlug}/${shotCode}_${version}.${ext}`;
-            const absOut = RelativePathGuard.resolveInsideProject(activeProjectRoot!, fileRelPath);
+            const absOut = RelativePathGuard.resolveInsideProject(jobProjectRoot, fileRelPath);
             fs.mkdirSync(path.dirname(absOut), { recursive: true });
             fs.writeFileSync(absOut, videoBuffer);
 
@@ -4957,51 +5011,55 @@ function registerIpcHandlers(): void {
             const costCny =
               hourlyRate > 0 ? Number(((elapsedMs / 3_600_000) * hourlyRate).toFixed(4)) : 0;
 
-            const take = await activeProjectDb!.addTake({
-              id: `take_${crypto.randomUUID().slice(0, 12)}`,
-              shotId: shot.id,
-              version,
-              engine,
-              tier: engine === 'tela' ? (telaQuality === 'draft' ? 'draft' : 'master') : 'master',
-              prompt: normalizedPrompt,
-              paramsJson: JSON.stringify(paramsMeta),
-              recipeHash,
-              fileRelPath,
-              fileSha256,
-              costCny,
-            });
+            const take = await withProjectDb(jobProjectId, jobProjectRoot, async (db) => {
+              const addedTake = await db.addTake({
+                id: `take_${crypto.randomUUID().slice(0, 12)}`,
+                shotId: shot.id,
+                version,
+                engine,
+                tier: engine === 'tela' ? (telaQuality === 'draft' ? 'draft' : 'master') : 'master',
+                prompt: normalizedPrompt,
+                paramsJson: JSON.stringify(paramsMeta),
+                recipeHash,
+                fileRelPath,
+                fileSha256,
+                costCny,
+              });
 
-            await activeProjectDb!.recordCostLedger({
-              id: `cost_${crypto.randomUUID().slice(0, 12)}`,
-              sessionId: appSessionId,
-              engine,
-              shotId: shot.id,
-              takeId: take.id,
-              amountCny: costCny,
-              cacheHit: false,
-              note: `${workflowId} ${version} (${Math.round(elapsedMs / 1000)}s)`,
+              await db.recordCostLedger({
+                id: `cost_${crypto.randomUUID().slice(0, 12)}`,
+                sessionId: appSessionId,
+                engine,
+                shotId: shot.id,
+                takeId: addedTake.id,
+                amountCny: costCny,
+                cacheHit: false,
+                note: `${workflowId} ${version} (${Math.round(elapsedMs / 1000)}s)`,
+              });
+              try {
+                const totals = db.getBudgetLedgerTotals(appSessionId);
+                const pjson = readProjectJson(jobProjectRoot);
+                pjson.budget.total_spent_cny = totals.totalSpentCny;
+                pjson.updated_at = new Date().toISOString();
+                writeJsonAtomic(path.join(jobProjectRoot, 'project.json'), pjson);
+              } catch {
+                // non-fatal
+              }
+
+              if (shot.status !== 'approved') {
+                await db.setShotStatus(shot.id, 'reviewing');
+              }
+              return addedTake;
             });
-            try {
-              const totals = activeProjectDb!.getBudgetLedgerTotals(appSessionId);
-              const pjson = readProjectJson(activeProjectRoot!);
-              pjson.budget.total_spent_cny = totals.totalSpentCny;
-              pjson.updated_at = new Date().toISOString();
-              writeJsonAtomic(path.join(activeProjectRoot!, 'project.json'), pjson);
-            } catch {
-              // non-fatal
-            }
 
             void thumbnailService
               .ensureThumbnail(
-                RelativePathGuard.resolveInsideProject(activeProjectRoot!, fileRelPath),
+                RelativePathGuard.resolveInsideProject(jobProjectRoot, fileRelPath),
                 fileSha256
               )
               .catch(() => {});
 
-            if (shot.status !== 'approved') {
-              await activeProjectDb!.setShotStatus(shot.id, 'reviewing');
-            }
-            mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+            notifyProjectMutated(jobProjectId);
 
             result = {
               jobId,
@@ -5038,14 +5096,16 @@ function registerIpcHandlers(): void {
             : String(err);
 
         // Guardrail 3: Continuous failure circuit breaker (fail_streak >= 2 suggests Previz/Keyframe fallback)
-        if (!aborted && enteredRenderPhase && activeProjectDb) {
+        if (!aborted && enteredRenderPhase) {
           try {
-            const streak = await activeProjectDb.incrementShotFailStreak(shot.id);
+            const streak = await withProjectDb(jobProjectId, jobProjectRoot, (db) =>
+              db.incrementShotFailStreak(shot.id)
+            );
             const cb = CircuitBreaker.evaluate(streak);
             if (cb.triggered && cb.message) {
               finalMessage = `${finalMessage}\n[熔断回退建议] ${cb.message}`;
             }
-            mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+            notifyProjectMutated(jobProjectId);
           } catch {
             // ignore fail-streak update error
           }
@@ -5130,6 +5190,8 @@ function registerIpcHandlers(): void {
       if (!activeProjectDb || !activeProjectRoot || !activeProjectId) {
         throw new Error('请先打开一个项目后再启动集群批拍。');
       }
+      const batchProjectId = activeProjectId;
+      const batchProjectRoot = activeProjectRoot;
       if (activeBatchProgress?.status === 'running') {
         throw new Error('当前已有一个集群批拍任务正在运行，请等待完成或先停止后再启动。');
       }
@@ -5240,25 +5302,31 @@ function registerIpcHandlers(): void {
             );
 
             try {
-              if (activeProjectDb) {
-                const shotRec = activeProjectDb.listAllShots().find((s) => s.id === shotId);
+              await withProjectDb(batchProjectId, batchProjectRoot, async (db) => {
+                const shotRec = db.listAllShots().find((s) => s.id === shotId);
                 if (shotRec) {
-                  await activeProjectDb.updateShotBrief(shotId, {
+                  await db.updateShotBrief(shotId, {
                     ...(shotRec.brief ?? {}),
                     engine: input.engine,
                     telaQuality: input.telaQuality,
                   });
                 }
-              }
-
-              await runShotVideoGeneration({
-                jobId: `${batchId}_${shotId.slice(-8)}_${crypto.randomUUID().slice(0, 4)}`,
-                shotId,
-                workstationId: node.id,
-                engine: input.engine,
-                telaQuality: input.telaQuality,
-                confirmBudgetOverride: input.confirmBudgetOverride,
               });
+
+              await runShotVideoGeneration(
+                {
+                  jobId: `${batchId}_${shotId.slice(-8)}_${crypto.randomUUID().slice(0, 4)}`,
+                  shotId,
+                  workstationId: node.id,
+                  engine: input.engine,
+                  telaQuality: input.telaQuality,
+                  confirmBudgetOverride: input.confirmBudgetOverride,
+                },
+                {
+                  projectId: batchProjectId,
+                  projectRoot: batchProjectRoot,
+                }
+              );
 
               completed += 1;
               shotStatuses[shotId] = {
@@ -5461,6 +5529,8 @@ function registerIpcHandlers(): void {
       if (input.scope === 'project' && (!activeProjectDb || !activeProjectRoot || !activeProjectId)) {
         throw new Error('请先打开一个项目后再在项目资产库中生成资产。');
       }
+      const jobProjectId = input.scope === 'project' ? activeProjectId : null;
+      const jobProjectRoot = input.scope === 'project' ? activeProjectRoot : null;
 
       const validatedCategory =
         input.scope === 'global'
@@ -6160,26 +6230,28 @@ function registerIpcHandlers(): void {
                     }
                   )
                 : isIsolatedStorySketch
-                  ? saveIsolatedStorySketchFile(activeProjectRoot!, {
+                  ? saveIsolatedStorySketchFile(jobProjectRoot!, {
                       data: finalBuffer,
                       fileName: outFileName,
                       title: defaultTitle,
                     })
-                  : await saveGeneratedProjectAsset(
-                      activeProjectRoot!,
-                      activeProjectDb!,
-                      validatedCategory as ReturnType<typeof ProjectAssetCategorySchema.parse>,
-                      {
-                        data: finalBuffer,
-                        fileName: outFileName,
-                        title: defaultTitle,
-                        tags: mergedTags,
-                        metadata,
-                      }
+                  : await withProjectDb(jobProjectId!, jobProjectRoot!, (db) =>
+                      saveGeneratedProjectAsset(
+                        jobProjectRoot!,
+                        db,
+                        validatedCategory as ReturnType<typeof ProjectAssetCategorySchema.parse>,
+                        {
+                          data: finalBuffer,
+                          fileName: outFileName,
+                          title: defaultTitle,
+                          tags: mergedTags,
+                          metadata,
+                        }
+                      )
                     );
 
-            if (input.scope === 'project' && activeProjectId) {
-              mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId);
+            if (input.scope === 'project') {
+              notifyProjectMutated(jobProjectId);
             }
 
             const savedAbs =
@@ -6188,7 +6260,7 @@ function registerIpcHandlers(): void {
                     getWorkspaceLayout().libraryDir,
                     saved.relPath
                   )
-                : RelativePathGuard.resolveInsideProject(activeProjectRoot!, saved.relPath);
+                : RelativePathGuard.resolveInsideProject(jobProjectRoot!, saved.relPath);
             void thumbnailService.ensureThumbnail(savedAbs, saved.sha256).catch(() => {});
 
             result = {
@@ -6312,6 +6384,8 @@ function registerIpcHandlers(): void {
       if (input.scope === 'project' && (!activeProjectDb || !activeProjectRoot || !activeProjectId)) {
         throw new Error('请先打开一个项目后再生成项目 3D 场地资产。');
       }
+      const jobProjectId = input.scope === 'project' ? activeProjectId : null;
+      const jobProjectRoot = input.scope === 'project' ? activeProjectRoot : null;
 
       const blenderBin = findLocalBlenderExecutable();
       if (!blenderBin) {
@@ -6386,7 +6460,7 @@ function registerIpcHandlers(): void {
         let blendRelPath: string | null = null;
         let scriptRelPath: string | null = null;
         const rootDir =
-          input.scope === 'global' ? getWorkspaceLayout().libraryDir : activeProjectRoot!;
+          input.scope === 'global' ? getWorkspaceLayout().libraryDir : jobProjectRoot!;
         const companionSubdir =
           input.scope === 'global' ? '_venue3d_sources' : '01_brief/assets/_venue3d_sources';
         const companionDirAbs = RelativePathGuard.resolveInsideProject(rootDir, companionSubdir);
@@ -6443,24 +6517,30 @@ function registerIpcHandlers(): void {
                   metadata: metadata as unknown as Record<string, unknown>,
                 }
               )
-            : await saveGeneratedProjectAsset(
-                activeProjectRoot!,
-                activeProjectDb!,
-                ProjectAssetCategorySchema.parse(input.category),
-                {
-                  data: rendered.glbBuffer,
-                  fileName: `${safeSlug}.glb`,
-                  title: baseTitle,
-                  tags: mergedTags,
-                  metadata: metadata as unknown as Record<string, unknown>,
-                }
+            : await withProjectDb(jobProjectId!, jobProjectRoot!, (db) =>
+                saveGeneratedProjectAsset(
+                  jobProjectRoot!,
+                  db,
+                  ProjectAssetCategorySchema.parse(input.category),
+                  {
+                    data: rendered.glbBuffer,
+                    fileName: `${safeSlug}.glb`,
+                    title: baseTitle,
+                    tags: mergedTags,
+                    metadata: metadata as unknown as Record<string, unknown>,
+                  }
+                )
               );
 
         if (rendered.previewPngBuffer && rendered.previewPngBuffer.length > 0) {
           thumbnailService.storeThumbnailFromBuffer(saved.sha256, rendered.previewPngBuffer);
         }
 
-        mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId ?? '');
+        if (input.scope === 'project') {
+          notifyProjectMutated(jobProjectId);
+        } else {
+          mainWindow?.webContents.send(IPC_CHANNELS.PROJECT_MUTATED, activeProjectId ?? '');
+        }
 
         emitAssetGenProgress({
           jobId,

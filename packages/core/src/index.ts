@@ -1,6 +1,7 @@
 export * from './path-guard.js';
 export * from './hashing.js';
 export * from './database.js';
+export * from './project-db-lease.js';
 export * from './asset-service.js';
 export * from './shot-frame-service.js';
 export * from './settings-db.js';

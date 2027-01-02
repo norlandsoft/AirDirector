@@ -7,7 +7,9 @@ import type { PromptOptimizationCacheRecord } from './database.js';
 import { computePromptOptimizationCacheKey, sha256String } from './hashing.js';
 
 export interface PromptOptimizationCacheStore {
-  getPromptOptimizationCache(cacheKey: string): PromptOptimizationCacheRecord | null;
+  getPromptOptimizationCache(
+    cacheKey: string
+  ): PromptOptimizationCacheRecord | null | Promise<PromptOptimizationCacheRecord | null>;
   upsertPromptOptimizationCache(input: {
     cacheKey: string;
     shotId: string | null;
@@ -84,7 +86,7 @@ export async function resolveOptimizedShotPrompt(
     };
   }
 
-  const cached = input.cacheStore.getPromptOptimizationCache(cacheKey);
+  const cached = await input.cacheStore.getPromptOptimizationCache(cacheKey);
   if (
     cached &&
     cached.sourcePrompt === trimmedSource &&

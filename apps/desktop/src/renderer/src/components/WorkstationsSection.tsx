@@ -3,7 +3,11 @@ import {
   ArrowUpCircle,
   Check,
   Copy,
+  Eye,
+  EyeOff,
   FileText,
+  KeyRound,
+  Lock,
   MemoryStick,
   Pencil,
   Play,
@@ -11,6 +15,9 @@ import {
   PlugZap,
   RotateCw,
   Server,
+  ShieldCheck,
+  ShieldOff,
+  Sparkles,
   Square,
   Trash2,
   Undo2,
@@ -23,6 +30,7 @@ import type {
   WorkstationInput,
   WorkstationProvider,
   WorkstationRecord,
+  WorkstationSecuritySettings,
 } from '@airdirector/shared';
 import { isProbeUpdateAvailable } from './AboutSection';
 import { FloatingToast } from './FloatingToast';
@@ -35,13 +43,27 @@ interface FormState {
   name: string;
   agentUrl: string;
   baseUrl: string;
+  useAgentBridge: boolean;
+  authToken: string;
+  hasExistingToken: boolean;
+  clearAuthToken: boolean;
 }
 
 const EMPTY_FORM: FormState = {
   name: '',
   agentUrl: '',
   baseUrl: '',
+  useAgentBridge: true,
+  authToken: '',
+  hasExistingToken: false,
+  clearAuthToken: false,
 };
+
+function generateRandomTokenHex(byteLen = 24): string {
+  const bytes = new Uint8Array(byteLen);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 const PROVIDER_LABELS: Record<WorkstationProvider, string> = {
   autodl: 'AutoDL',
@@ -55,6 +77,11 @@ export function WorkstationsSection(): React.JSX.Element {
   const zh = language === 'zh';
 
   const [items, setItems] = useState<WorkstationRecord[]>([]);
+  const [security, setSecurity] = useState<WorkstationSecuritySettings>({
+    allowDirectComfyFallback: true,
+  });
+  const [savingSecurity, setSavingSecurity] = useState(false);
+  const [showToken, setShowToken] = useState(false);
   const [bundledProbe, setBundledProbe] = useState<BundledProbeVersionInfo | null>(null);
   const [agentStatuses, setAgentStatuses] = useState<Record<string, AgentStatusInfo | null>>({});
   const [loading, setLoading] = useState(true);
@@ -102,11 +129,13 @@ export function WorkstationsSection(): React.JSX.Element {
       return;
     }
     try {
-      const [list, verInfo] = await Promise.all([
+      const [list, verInfo, secInfo] = await Promise.all([
         bridge.listWorkstations(),
         bridge.getAppVersionInfo().catch(() => null),
+        bridge.getWorkstationSecuritySettings().catch(() => ({ allowDirectComfyFallback: true })),
       ]);
       setItems(list);
+      setSecurity(secInfo);
       if (verInfo) {
         setBundledProbe(verInfo.bundledProbe);
       }
@@ -118,17 +147,49 @@ export function WorkstationsSection(): React.JSX.Element {
     }
   }, [loadAgentVersions]);
 
+  const handleToggleDirectFallback = async (): Promise<void> => {
+    const bridge = window.airDirector;
+    if (!bridge || savingSecurity) return;
+    setSavingSecurity(true);
+    setFeedback(null);
+    try {
+      const next = await bridge.setWorkstationSecuritySettings({
+        allowDirectComfyFallback: !security.allowDirectComfyFallback,
+      });
+      setSecurity(next);
+      setFeedback({
+        type: 'ok',
+        text: next.allowDirectComfyFallback
+          ? zh
+            ? '已开启旧节点 ComfyUI (:6006) 直连兼容'
+            : 'Legacy direct ComfyUI (:6006) fallback enabled.'
+          : zh
+            ? '已关闭直连兼容：全部节点现强制经 Agent (:6008) 鉴权通道访问'
+            : 'Direct :6006 fallback disabled: all traffic now goes through authenticated Agent.',
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSavingSecurity(false);
+    }
+  };
+
   useEffect(() => {
     void load();
   }, [load]);
 
   const handleEdit = (ws: WorkstationRecord): void => {
     setFeedback(null);
+    setShowToken(false);
     setEditing({
       id: ws.id,
       name: ws.name,
       agentUrl: ws.agentUrl,
       baseUrl: ws.baseUrl,
+      useAgentBridge: ws.useAgentBridge !== false,
+      authToken: '',
+      hasExistingToken: Boolean(ws.hasAuthToken),
+      clearAuthToken: false,
     });
   };
 
@@ -145,11 +206,18 @@ export function WorkstationsSection(): React.JSX.Element {
       return;
     }
 
+    const effectiveBridge = !security.allowDirectComfyFallback ? true : editing.useAgentBridge;
     const payload: WorkstationInput = {
       id: editing.id,
       name: editing.name.trim(),
       agentUrl: editing.agentUrl.trim(),
       baseUrl: editing.baseUrl.trim(),
+      useAgentBridge: effectiveBridge,
+      ...(editing.clearAuthToken
+        ? { authToken: '' }
+        : editing.authToken.trim()
+          ? { authToken: editing.authToken.trim() }
+          : {}),
     };
 
     setSaving(true);
@@ -276,21 +344,89 @@ export function WorkstationsSection(): React.JSX.Element {
 
   return (
     <div className="space-y-4">
-      {!editing && (
-        <div className="flex justify-end">
+      {/* Global Agent Bridge & Legacy Direct Security Control */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5"
+        style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="flex min-w-0 items-start gap-2.5">
+          {security.allowDirectComfyFallback ? (
+            <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          ) : (
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-100">
+              <span>
+                {zh ? '允许旧节点直连 ComfyUI (:6006)' : 'Allow Legacy Direct ComfyUI (:6006)'}
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                  security.allowDirectComfyFallback
+                    ? 'bg-amber-500/15 text-amber-300'
+                    : 'bg-emerald-500/15 text-emerald-300'
+                }`}
+              >
+                {security.allowDirectComfyFallback
+                  ? zh
+                    ? '兼容开启'
+                    : 'Fallback On'
+                  : zh
+                    ? '仅 Agent 通道'
+                    : 'Agent-Only'}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              {security.allowDirectComfyFallback
+                ? zh
+                  ? '新节点默认经 Agent (:6008) 鉴权桥接 ComfyUI / Tela / 扩展服务；关闭此项可随时禁用旧节点 :6006 直连。'
+                  : 'New nodes route through authenticated Agent (:6008) by default; disable anytime to block direct :6006.'
+                : zh
+                  ? '已关闭直连兼容：全部资源监控、ComfyUI API/WS、Tela 与扩展服务强制经 Agent (:6008) 统一鉴权通道桥接。'
+                  : 'Legacy direct :6006 disabled: all telemetry, ComfyUI API/WS, Tela & extension services require Agent (:6008).'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2.5">
           <button
             type="button"
-            onClick={() => {
-              setFeedback(null);
-              setEditing({ ...EMPTY_FORM });
-            }}
-            className="flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+            role="switch"
+            aria-checked={security.allowDirectComfyFallback}
+            disabled={savingSecurity}
+            onClick={() => void handleToggleDirectFallback()}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+              security.allowDirectComfyFallback ? 'bg-amber-500/70' : 'bg-emerald-600/80'
+            }`}
+            title={
+              zh
+                ? '切换是否允许旧节点直连 ComfyUI (:6006)'
+                : 'Toggle legacy direct ComfyUI (:6006) fallback'
+            }
           >
-            <Plus className="h-3.5 w-3.5" />
-            <span>{zh ? '添加工作站' : 'Add Workstation'}</span>
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                security.allowDirectComfyFallback ? 'translate-x-4.5' : 'translate-x-0.5'
+              }`}
+            />
           </button>
+
+          {!editing && (
+            <button
+              type="button"
+              onClick={() => {
+                setFeedback(null);
+                setShowToken(false);
+                setEditing({ ...EMPTY_FORM });
+              }}
+              className="flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{zh ? '添加工作站' : 'Add Workstation'}</span>
+            </button>
+          )}
         </div>
-      )}
+      </div>
 
       <FloatingToast
         message={feedback ? { tone: feedback.type, text: feedback.text } : null}
@@ -330,31 +466,143 @@ export function WorkstationsSection(): React.JSX.Element {
 
             <div>
               <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? 'ComfyUI API 地址 (:6006) *' : 'ComfyUI API URL (:6006) *'}
+                {zh
+                  ? `Agent 统一通道地址 (:6008)${!security.allowDirectComfyFallback || editing.useAgentBridge ? ' *' : '（推荐）'}`
+                  : `Agent Gateway URL (:6008)${!security.allowDirectComfyFallback || editing.useAgentBridge ? ' *' : ' (Recommended)'}`}
               </label>
               <input
                 type="url"
-                required
-                value={editing.baseUrl}
-                onChange={(e) => setEditing({ ...editing, baseUrl: e.target.value })}
-                placeholder="https://u126024-xxxx.bjb2.seetacloud.com:8443"
-                className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] text-slate-400">
-                {zh ? 'Agent 地址 (:6008) *' : 'Agent URL (:6008) *'}
-              </label>
-              <input
-                type="url"
-                required
+                required={!security.allowDirectComfyFallback || editing.useAgentBridge}
                 value={editing.agentUrl}
                 onChange={(e) => setEditing({ ...editing, agentUrl: e.target.value })}
                 placeholder="https://uu126024-xxxx.bjb2.seetacloud.com:8443"
                 className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
               />
+              <p className="mt-1 text-[10px] text-slate-500">
+                {zh
+                  ? '单端口入口：自动桥接服务器资源监控、ComfyUI API/WS、Tela 推理及后续无头 Blender 等扩展服务。'
+                  : 'Single-port gateway: bridges telemetry, ComfyUI API/WS, Tela inference, and registered extension services.'}
+              </p>
             </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                  <KeyRound className="h-3 w-3 text-slate-400" />
+                  <span>{zh ? 'Agent 访问令牌 (Bearer Auth Token)' : 'Agent Auth Token (Bearer)'}</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tok = generateRandomTokenHex(24);
+                      setShowToken(true);
+                      setEditing({ ...editing, authToken: tok, clearAuthToken: false });
+                    }}
+                    className="flex items-center gap-1 text-[10px] text-blue-400 hover:text-blue-300"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>{zh ? '生成随机令牌' : 'Generate Token'}</span>
+                  </button>
+                  {editing.hasExistingToken && !editing.clearAuthToken && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditing({ ...editing, authToken: '', clearAuthToken: true })
+                      }
+                      className="text-[10px] text-rose-400 hover:text-rose-300"
+                    >
+                      {zh ? '清除已存令牌' : 'Clear Saved'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type={showToken ? 'text' : 'password'}
+                  value={editing.authToken}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      authToken: e.target.value,
+                      clearAuthToken: false,
+                    })
+                  }
+                  placeholder={
+                    editing.clearAuthToken
+                      ? zh
+                        ? '保存后将清空认证令牌（关闭鉴权）'
+                        : 'Saved token will be cleared on save'
+                      : editing.hasExistingToken
+                        ? zh
+                          ? '已加密存储（留空保持不变）'
+                          : 'Stored encrypted (leave blank to keep)'
+                        : zh
+                          ? '与远端 agent_config.json 中 auth_token 一致（留空则不带令牌）'
+                          : 'Matches auth_token in remote agent_config.json (optional)'
+                  }
+                  className="mono min-w-0 flex-1 rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowToken((v) => !v)}
+                  title={showToken ? (zh ? '隐藏' : 'Hide') : zh ? '显示' : 'Show'}
+                  className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38]"
+                >
+                  {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+                {editing.authToken.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy('editing:token', editing.authToken.trim())}
+                    title={zh ? '复制令牌（同步粘贴到远端 agent_config.json）' : 'Copy Token'}
+                    className="rounded-md border border-white/10 bg-[#1d222e] p-1.5 text-slate-300 hover:bg-[#242a38]"
+                  >
+                    {copiedKey === 'editing:token' ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {security.allowDirectComfyFallback && (
+              <div className="space-y-2.5 rounded-md border border-white/8 bg-white/[0.02] p-3">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={editing.useAgentBridge}
+                    onChange={(e) =>
+                      setEditing({ ...editing, useAgentBridge: e.target.checked })
+                    }
+                    className="h-3.5 w-3.5 rounded border-white/20 bg-[#11141b] accent-blue-500"
+                  />
+                  <span>
+                    {zh
+                      ? '通过 Agent (:6008) 桥接 ComfyUI（推荐，远端无需暴露 :6006）'
+                      : 'Bridge ComfyUI through Agent (:6008) (Recommended)'}
+                  </span>
+                </label>
+
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    {zh
+                      ? `旧节点 ComfyUI 直连地址 (:6006)${editing.useAgentBridge ? '（可选兼容项）' : ' *'}`
+                      : `Legacy Direct ComfyUI URL (:6006)${editing.useAgentBridge ? ' (Optional)' : ' *'}`}
+                  </label>
+                  <input
+                    type="url"
+                    required={!editing.useAgentBridge}
+                    value={editing.baseUrl}
+                    onChange={(e) => setEditing({ ...editing, baseUrl: e.target.value })}
+                    placeholder="https://u126024-xxxx.bjb2.seetacloud.com:8443"
+                    className="mono w-full rounded-md border border-white/10 bg-[#11141b] px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 border-t border-white/10 pt-3">
@@ -417,6 +665,44 @@ export function WorkstationsSection(): React.JSX.Element {
                     {PROVIDER_LABELS[ws.provider]}
                     {ws.gpuModel ? ` · ${ws.gpuModel}` : zh ? ' · 待探测' : ' · Auto-detect'}
                   </span>
+                  {(() => {
+                    const viaBridge =
+                      Boolean(ws.agentUrl) &&
+                      (ws.useAgentBridge !== false || !security.allowDirectComfyFallback);
+                    const blocked = !ws.agentUrl && !security.allowDirectComfyFallback;
+                    return (
+                      <span
+                        className={`mono rounded-md border px-2 py-0.5 text-[11px] ${
+                          blocked
+                            ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                            : viaBridge
+                              ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
+                              : 'border-amber-500/35 bg-amber-500/12 text-amber-300'
+                        }`}
+                      >
+                        {blocked
+                          ? zh
+                            ? '已拦截（需 Agent）'
+                            : 'Blocked (Agent Req)'
+                          : viaBridge
+                            ? zh
+                              ? 'Agent 桥接'
+                              : 'Agent Bridge'
+                            : zh
+                              ? '直连 :6006'
+                              : 'Direct :6006'}
+                      </span>
+                    );
+                  })()}
+                  {ws.hasAuthToken && (
+                    <span
+                      title={zh ? '已配置加密访问令牌' : 'Encrypted Auth Token configured'}
+                      className="inline-flex items-center gap-1 rounded-md border border-cyan-500/35 bg-cyan-500/12 px-2 py-0.5 text-[11px] text-cyan-300"
+                    >
+                      <Lock className="h-3 w-3" />
+                      <span>{zh ? '已鉴权' : 'Auth'}</span>
+                    </span>
+                  )}
                   <span className="mono rounded-md border border-blue-500/35 bg-blue-500/12 px-2 py-0.5 text-[11px] text-blue-300">
                     {ws.telaMode === 'standalone'
                       ? zh
@@ -537,36 +823,14 @@ export function WorkstationsSection(): React.JSX.Element {
               {/* Row 2: Compact Side-by-Side Endpoints */}
               <div
                 className={`grid gap-2 px-4 pb-3 ${
-                  ws.agentUrl ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+                  ws.agentUrl && ws.baseUrl && security.allowDirectComfyFallback
+                    ? 'grid-cols-1 md:grid-cols-2'
+                    : 'grid-cols-1'
                 }`}
               >
-                <div className="flex min-w-0 items-center gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-1.5">
-                  <span className="mono shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-                    ComfyUI :6006
-                  </span>
-                  <span
-                    title={ws.baseUrl}
-                    className="mono min-w-0 flex-1 truncate select-all text-[11px] text-slate-300"
-                  >
-                    {ws.baseUrl}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopy(`${ws.id}:comfy`, ws.baseUrl)}
-                    title={zh ? '复制 ComfyUI 地址' : 'Copy ComfyUI URL'}
-                    className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-white/10 hover:text-slate-100"
-                  >
-                    {copiedKey === `${ws.id}:comfy` ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </div>
-
                 {ws.agentUrl && (
                   <div className="flex min-w-0 items-center gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-1.5">
-                    <span className="mono shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+                    <span className="mono shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
                       Agent :6008
                     </span>
                     <span
@@ -582,6 +846,32 @@ export function WorkstationsSection(): React.JSX.Element {
                       className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-white/10 hover:text-slate-100"
                     >
                       {copiedKey === `${ws.id}:agent` ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {ws.baseUrl && (security.allowDirectComfyFallback || !ws.agentUrl) && (
+                  <div className="flex min-w-0 items-center gap-2 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-1.5">
+                    <span className="mono shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+                      ComfyUI :6006
+                    </span>
+                    <span
+                      title={ws.baseUrl}
+                      className="mono min-w-0 flex-1 truncate select-all text-[11px] text-slate-300"
+                    >
+                      {ws.baseUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(`${ws.id}:comfy`, ws.baseUrl)}
+                      title={zh ? '复制 ComfyUI 地址' : 'Copy ComfyUI URL'}
+                      className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-white/10 hover:text-slate-100"
+                    >
+                      {copiedKey === `${ws.id}:comfy` ? (
                         <Check className="h-3.5 w-3.5 text-emerald-400" />
                       ) : (
                         <Copy className="h-3.5 w-3.5" />

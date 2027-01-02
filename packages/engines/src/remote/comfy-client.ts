@@ -4,6 +4,12 @@ export interface ComfyClientOptions {
   comfyUrl: string;
   authToken?: string;
   timeoutMs?: number;
+  /** Optional Agent WS-ticket endpoint (e.g. `<agentUrl>/api/auth/ws-ticket`) for authenticated WS tunneling. */
+  wsTicketUrl?: string;
+  /** Target service name when requesting WS ticket (default `'comfy'`). */
+  wsTicketTarget?: string;
+  /** True when `comfyUrl` points to Agent `/api/proxy/comfy`. */
+  viaAgentBridge?: boolean;
 }
 
 export interface ComfyOutputFile {
@@ -129,11 +135,38 @@ export class ComfyClient {
   private readonly baseUrl: string;
   private readonly authToken?: string;
   private readonly timeoutMs: number;
+  private readonly wsTicketUrl?: string;
+  private readonly wsTicketTarget: string;
+  private readonly viaAgentBridge: boolean;
 
   constructor(options: ComfyClientOptions) {
     this.baseUrl = options.comfyUrl.replace(/\/+$/, '');
     this.authToken = options.authToken;
     this.timeoutMs = options.timeoutMs ?? 20000;
+    this.wsTicketUrl = options.wsTicketUrl?.replace(/\/+$/, '');
+    this.wsTicketTarget = options.wsTicketTarget ?? 'comfy';
+    this.viaAgentBridge = Boolean(options.viaAgentBridge || this.baseUrl.includes('/api/proxy/'));
+  }
+
+  private async fetchWsTicket(): Promise<string | null> {
+    if (!this.wsTicketUrl) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch(this.wsTicketUrl, {
+        method: 'POST',
+        headers: this.headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ target: this.wsTicketTarget }),
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      const body = (await res.json().catch(() => ({}))) as { ticket?: unknown };
+      return typeof body.ticket === 'string' && body.ticket.trim() ? body.ticket.trim() : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private headers(extra?: Record<string, string>): Record<string, string> {
@@ -167,15 +200,19 @@ export class ComfyClient {
     try {
       const res = await this.request('/system_stats', { method: 'GET' }, timeoutMs);
       const latencyMs = Date.now() - started;
-      const reachable = res.ok || res.status === 401 || res.status === 403;
+      const authFailed = res.status === 401 || res.status === 403;
+      const reachable = res.ok;
       return {
         reachable,
         statusCode: res.status,
         latencyMs,
+        ...(authFailed ? { authFailed: true } : {}),
         message: res.ok
-          ? `ComfyUI online (HTTP ${res.status})`
-          : res.status === 401 || res.status === 403
-            ? `ComfyUI reachable, auth required (HTTP ${res.status})`
+          ? this.viaAgentBridge
+            ? `ComfyUI online via Agent bridge (HTTP ${res.status})`
+            : `ComfyUI online (HTTP ${res.status})`
+          : authFailed
+            ? `Agent/ComfyUI 鉴权失败，请检查访问令牌 (HTTP ${res.status})`
             : `ComfyUI unexpected status (HTTP ${res.status})`,
       };
     } catch (err) {
@@ -470,6 +507,10 @@ export class ComfyClient {
     const missingGraceMs = Math.max(0, options.missingGraceMs ?? 4000);
     const submittedAt = Date.now();
     const deadline = submittedAt + timeoutMs;
+    const wsTicket =
+      this.wsTicketUrl && !options.signal?.aborted
+        ? await this.fetchWsTicket().catch(() => null)
+        : null;
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -610,7 +651,8 @@ export class ComfyClient {
       const WsConstructor = (globalThis as unknown as { WebSocket?: WsCtor }).WebSocket;
       if (WsConstructor) {
         try {
-          const wsUrl = `${this.baseUrl.replace(/^http/, 'ws')}/ws?clientId=${encodeURIComponent(options.clientId)}`;
+          const ticketSuffix = wsTicket ? `&ticket=${encodeURIComponent(wsTicket)}` : '';
+          const wsUrl = `${this.baseUrl.replace(/^http/, 'ws')}/ws?clientId=${encodeURIComponent(options.clientId)}${ticketSuffix}`;
           ws = new WsConstructor(wsUrl);
           ws.onmessage = (ev) => {
             if (settled || typeof ev.data !== 'string') return;

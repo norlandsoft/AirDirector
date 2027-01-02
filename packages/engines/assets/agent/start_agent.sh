@@ -258,7 +258,8 @@ conf_num() {
 
 # 单轮 ComfyUI 守护检查：应运行但进程不在时，调 agent 的 /api/service/start 拉起
 tick_comfy() {
-  local comfy_dir comfy_port pid_file pid now last attempts code
+  local comfy_dir comfy_port pid_file pid now last attempts code token
+  local -a auth_args=()
   comfy_dir="$(conf_str comfy_dir /root/ComfyUI)"
   comfy_port="$(conf_num comfy_port 6006)"
   pid_file="$comfy_dir/.af-comfyui.pid"
@@ -288,8 +289,12 @@ tick_comfy() {
   if [ "$attempts" -ge 5 ] && [ $((now - last)) -lt 300 ]; then
     return 0
   fi
+  token="${AF_AUTH_TOKEN:-$(conf_str auth_token "")}"
+  if [ -n "$token" ]; then
+    auth_args=(-H "Authorization: Bearer ${token}")
+  fi
   echo "[watchdog] ComfyUI 进程不在（PID ${pid:-?}），经 agent 拉起... $(date)" >>"$LOG_FILE"
-  code=$(curl -s -o /dev/null -w '%{http_code}' -m 180 -X POST \
+  code=$(curl -s -o /dev/null -w '%{http_code}' -m 180 -X POST "${auth_args[@]}" \
     "http://127.0.0.1:${AF_LISTEN_PORT:-6008}/api/service/start" 2>/dev/null || echo 000)
   if [ "$code" = "200" ]; then
     echo "[watchdog] ComfyUI 已拉起 $(date)" >>"$LOG_FILE"
@@ -302,7 +307,8 @@ tick_comfy() {
 
 # 单轮 Tela 守护检查：应运行（.af-tela.pid 存在）但进程不在时，经 agent 的 /api/tela/start 拉起
 tick_tela() {
-  local tela_port pid_file pid now last attempts code
+  local tela_port pid_file pid now last attempts code token
+  local -a auth_args=()
   tela_port="$(conf_num tela_port 6009)"
   pid_file="$DIR/.af-tela.pid"
   if [ ! -f "$pid_file" ]; then
@@ -329,8 +335,12 @@ tick_tela() {
   if [ "$attempts" -ge 5 ] && [ $((now - last)) -lt 300 ]; then
     return 0
   fi
+  token="${AF_AUTH_TOKEN:-$(conf_str auth_token "")}"
+  if [ -n "$token" ]; then
+    auth_args=(-H "Authorization: Bearer ${token}")
+  fi
   echo "[watchdog] Tela 进程不在（PID ${pid:-?}），经 agent 拉起... $(date)" >>"$LOG_FILE"
-  code=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X POST \
+  code=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X POST "${auth_args[@]}" \
     "http://127.0.0.1:${AF_LISTEN_PORT:-6008}/api/tela/start" 2>/dev/null || echo 000)
   if [ "$code" = "200" ]; then
     echo "[watchdog] Tela 已拉起 $(date)" >>"$LOG_FILE"

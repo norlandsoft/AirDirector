@@ -4,10 +4,12 @@ import type {
   AgentUpdateResult,
   ChannelProbeStatus,
   DeleteRemoteModelResult,
+  RegisterRemoteServiceInput,
   RemoteDiskTelemetry,
   RemoteGpuTelemetry,
   RemoteModelFile,
   RemoteModelStorageHealth,
+  RemoteRegisteredService,
   RemoteSystemTelemetry,
 } from '@airdirector/shared';
 
@@ -124,15 +126,17 @@ export class AgentClient {
     try {
       const res = await this.request('/api/system', { method: 'GET' }, 5000);
       const latencyMs = Date.now() - started;
-      const reachable = res.ok || res.status === 401 || res.status === 403;
+      const authFailed = res.status === 401 || res.status === 403;
+      const reachable = res.ok;
       return {
         reachable,
         statusCode: res.status,
         latencyMs,
+        ...(authFailed ? { authFailed: true } : {}),
         message: res.ok
           ? `Agent online (HTTP ${res.status})`
-          : res.status === 401 || res.status === 403
-            ? `Agent reachable, auth required (HTTP ${res.status})`
+          : authFailed
+            ? `Agent 鉴权失败，请检查访问令牌 (HTTP ${res.status})`
             : `Agent unexpected status (HTTP ${res.status})`,
       };
     } catch (err) {
@@ -147,6 +151,76 @@ export class AgentClient {
               ? err.message
               : 'Agent unreachable',
       };
+    }
+  }
+
+  /**
+   * Calls the unauthenticated `GET /health` endpoint to verify Agent liveness
+   * and discover whether Bearer authentication is enabled.
+   */
+  async probeHealth(timeoutMs = 5000): Promise<{
+    ok: boolean;
+    agent: string | null;
+    uptimeSec: number | null;
+    authRequired: boolean;
+    latencyMs: number;
+  }> {
+    const started = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${this.baseUrl}/health`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      const latencyMs = Date.now() - started;
+      if (!res.ok) {
+        return { ok: false, agent: null, uptimeSec: null, authRequired: false, latencyMs };
+      }
+      const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      return {
+        ok: Boolean(raw.ok),
+        agent: typeof raw.agent === 'string' ? raw.agent : null,
+        uptimeSec: typeof raw.uptimeSec === 'number' ? raw.uptimeSec : null,
+        authRequired: Boolean(raw.authRequired),
+        latencyMs,
+      };
+    } catch {
+      return {
+        ok: false,
+        agent: null,
+        uptimeSec: null,
+        authRequired: false,
+        latencyMs: Date.now() - started,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async requestWsTicket(target = 'comfy'): Promise<{ ticket: string; expiresInSec: number } | null> {
+    try {
+      const res = await this.request(
+        '/api/auth/ws-ticket',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target }),
+        },
+        5000
+      );
+      if (!res.ok) return null;
+      const body = (await res.json().catch(() => ({}))) as {
+        ticket?: unknown;
+        expiresInSec?: unknown;
+      };
+      if (typeof body.ticket !== 'string' || !body.ticket.trim()) return null;
+      return {
+        ticket: body.ticket.trim(),
+        expiresInSec: typeof body.expiresInSec === 'number' ? body.expiresInSec : 30,
+      };
+    } catch {
+      return null;
     }
   }
 
@@ -314,6 +388,10 @@ export class AgentClient {
     return this.request(`/api/proxy/${cleanTarget}${cleanPath}`, init, timeoutOverrideMs);
   }
 
+  buildServiceProxyUrl(serviceName: string, pathname = '/'): string {
+    return this.buildProxyUrl(serviceName, pathname);
+  }
+
   async listProxyServices(): Promise<Record<string, { port: number; reachable: boolean }> | null> {
     try {
       const res = await this.request('/api/proxy/services', { method: 'GET' }, 5000);
@@ -325,6 +403,103 @@ export class AgentClient {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Lists all registered local services bridged by this Agent (built-in `comfy`, `tela`,
+   * plus dynamically registered extension services such as headless `blender`).
+   */
+  async listRegisteredServices(): Promise<RemoteRegisteredService[]> {
+    const res = await this.request('/api/services', { method: 'GET' }, 8000);
+    const effectiveRes =
+      res.status === 404
+        ? await this.request('/api/proxy/services', { method: 'GET' }, 8000)
+        : res;
+    if (!effectiveRes.ok) {
+      throw new Error(`Agent /api/services failed (HTTP ${effectiveRes.status})`);
+    }
+    const raw = (await effectiveRes.json()) as {
+      items?: Array<Record<string, unknown>>;
+      services?: Record<string, Record<string, unknown>>;
+    };
+    const rows: Array<Record<string, unknown>> = Array.isArray(raw.items)
+      ? raw.items
+      : raw.services && typeof raw.services === 'object'
+        ? Object.entries(raw.services).map(([name, info]) => ({ name, ...info }))
+        : [];
+    return rows
+      .filter((r) => typeof r.name === 'string' && typeof r.port === 'number')
+      .map((r) => ({
+        name: String(r.name),
+        port: Number(r.port),
+        reachable: Boolean(r.reachable),
+        protocol: r.protocol === 'http+ws' ? 'http+ws' : 'http',
+        healthPath: typeof r.healthPath === 'string' ? r.healthPath : '/health',
+        allowWebSocket: Boolean(r.allowWebSocket),
+        managed: Boolean(r.managed),
+        builtin: Boolean(r.builtin),
+        description: typeof r.description === 'string' ? r.description : '',
+        proxyPrefix:
+          typeof r.proxyPrefix === 'string' ? r.proxyPrefix : `/api/proxy/${String(r.name)}`,
+      }));
+  }
+
+  /**
+   * Registers an extension local service (e.g. headless Blender daemon) into Agent's
+   * authenticated proxy whitelist.
+   */
+  async registerService(input: RegisterRemoteServiceInput): Promise<RemoteRegisteredService> {
+    const res = await this.request(
+      '/api/services/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+      10000
+    );
+    const body = (await res.json().catch(() => ({}))) as {
+      service?: Record<string, unknown>;
+      error?: { message?: string };
+    };
+    if (!res.ok || !body.service) {
+      throw new Error(
+        body.error?.message ?? `Agent /api/services/register failed (HTTP ${res.status})`
+      );
+    }
+    const r = body.service;
+    return {
+      name: String(r.name),
+      port: Number(r.port),
+      reachable: Boolean(r.reachable),
+      protocol: r.protocol === 'http+ws' ? 'http+ws' : 'http',
+      healthPath: typeof r.healthPath === 'string' ? r.healthPath : '/health',
+      allowWebSocket: Boolean(r.allowWebSocket),
+      managed: Boolean(r.managed),
+      builtin: Boolean(r.builtin),
+      description: typeof r.description === 'string' ? r.description : '',
+      proxyPrefix:
+        typeof r.proxyPrefix === 'string' ? r.proxyPrefix : `/api/proxy/${String(r.name)}`,
+    };
+  }
+
+  async unregisterService(name: string): Promise<boolean> {
+    const res = await this.request(
+      '/api/services/unregister',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      },
+      10000
+    );
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      throw new Error(
+        body.error?.message ?? `Agent /api/services/unregister failed (HTTP ${res.status})`
+      );
+    }
+    return true;
   }
 
   async startService(): Promise<boolean> {

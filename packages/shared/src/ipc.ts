@@ -121,7 +121,9 @@ import type {
   DeleteRemoteModelResult,
   DisplaySettings,
   PlatformWorkspaceSubdir,
+  RegisterRemoteServiceInput,
   RemoteModelStorageInfo,
+  RemoteRegisteredService,
   RemoteServiceAction,
   RemoteServiceActionResult,
   RemoteSystemTelemetry,
@@ -136,6 +138,7 @@ import type {
   WorkstationProvisionSyncResult,
   WorkstationRecord,
   WorkstationResourceInspection,
+  WorkstationSecuritySettings,
   WorkstationTestResult,
 } from './settings.js';
 
@@ -267,11 +270,16 @@ export const IPC_CHANNELS = {
   ASSETS_VENUE_3D_OPEN_IN_BLENDER: 'assets:openVenue3dInBlender',
   SETTINGS_GET_DISPLAY: 'settings:getDisplay',
   SETTINGS_SET_DISPLAY: 'settings:setDisplay',
+  SETTINGS_GET_WORKSTATION_SECURITY: 'settings:getWorkstationSecurity',
+  SETTINGS_SET_WORKSTATION_SECURITY: 'settings:setWorkstationSecurity',
   WORKSTATION_LIST: 'workstation:list',
   WORKSTATION_UPSERT: 'workstation:upsert',
   WORKSTATION_DELETE: 'workstation:delete',
   WORKSTATION_TEST: 'workstation:testConnection',
   WORKSTATION_SERVICE_ACTION: 'workstation:serviceAction',
+  WORKSTATION_LIST_SERVICES: 'workstation:listServices',
+  WORKSTATION_REGISTER_SERVICE: 'workstation:registerService',
+  WORKSTATION_UNREGISTER_SERVICE: 'workstation:unregisterService',
   WORKSTATION_GET_TELEMETRY: 'workstation:getTelemetry',
   WORKSTATION_GET_ALL_RESOURCES: 'workstation:getAllResources',
   WORKSTATION_GET_LOGS: 'workstation:getLogs',
@@ -546,6 +554,10 @@ export interface AirDirectorBridgeApi {
   openVenue3dInBlender(input: { scope: 'global' | 'project'; blendRelPath: string }): Promise<{ ok: boolean; error?: string }>;
   getDisplaySettings(): Promise<DisplaySettings>;
   setDisplaySettings(patch: Partial<DisplaySettings>): Promise<DisplaySettings>;
+  getWorkstationSecuritySettings(): Promise<WorkstationSecuritySettings>;
+  setWorkstationSecuritySettings(
+    patch: Partial<WorkstationSecuritySettings>
+  ): Promise<WorkstationSecuritySettings>;
   listWorkstations(): Promise<WorkstationRecord[]>;
   upsertWorkstation(input: WorkstationInput): Promise<WorkstationRecord>;
   deleteWorkstation(id: string): Promise<void>;
@@ -554,6 +566,12 @@ export interface AirDirectorBridgeApi {
     id: string,
     action: RemoteServiceAction
   ): Promise<RemoteServiceActionResult>;
+  listWorkstationServices(id: string): Promise<RemoteRegisteredService[]>;
+  registerWorkstationService(
+    id: string,
+    input: RegisterRemoteServiceInput
+  ): Promise<RemoteRegisteredService>;
+  unregisterWorkstationService(id: string, serviceName: string): Promise<boolean>;
   getWorkstationTelemetry(id: string): Promise<RemoteSystemTelemetry | null>;
   getServerResources(): Promise<ServerResourcesSnapshot>;
   getWorkstationLogs(id: string, tail?: number): Promise<string>;

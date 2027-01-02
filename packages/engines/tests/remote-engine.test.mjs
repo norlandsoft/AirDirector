@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
@@ -635,5 +641,271 @@ describe('Multi-node 5090 ClusterJobScheduler (fan-out, affinity, failover)', ()
     assert.equal(res.serverId, 'gpu-good');
     // Subsequent pick avoids degraded gpu-bad
     assert.equal(scheduler.pickBestNode(nodes, 'tela:ref2va'), 'gpu-good');
+  });
+});
+
+async function getFreePort() {
+  return await new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+describe('Agent unified bridge: Bearer auth, /health exempt, ComfyUI HTTP+WS tunnel, and Service Registry', () => {
+  it('enforces Bearer auth (except /health), strips tokens to downstream, tunnels WS via one-time ticket, and registers extension services', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-agent-bridge-test-'));
+    const comfyDir = path.join(tmpDir, 'comfy');
+    fs.mkdirSync(comfyDir, { recursive: true });
+
+    const agentPort = await getFreePort();
+    const mockComfyPort = await getFreePort();
+    const mockBlenderPort = await getFreePort();
+    const secretToken = `tok_${crypto.randomBytes(16).toString('hex')}`;
+
+    const seenDownstreamHeaders = [];
+    const seenWsPaths = [];
+
+    // Mock ComfyUI HTTP + RFC6455 WebSocket echo server on 127.0.0.1:<mockComfyPort>
+    const mockComfyServer = http.createServer((req, res) => {
+      seenDownstreamHeaders.push({ path: req.url, headers: { ...req.headers } });
+      if (req.url === '/system_stats') {
+        const body = JSON.stringify({
+          system: { comfyui_version: '0.9.9-mock' },
+          devices: [{ name: 'NVIDIA GeForce RTX 5090', vram_total: 32 * 1024 ** 3, vram_free: 28 * 1024 ** 3 }],
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
+        res.end(body);
+        return;
+      }
+      if (req.url === '/upload/image' && req.method === 'POST') {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          const body = JSON.stringify({ name: 'streamed.png', bytes: buf.length });
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
+          res.end(body);
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end('not found');
+    });
+
+    mockComfyServer.on('upgrade', (req, socket) => {
+      seenWsPaths.push(req.url ?? '');
+      seenDownstreamHeaders.push({ path: `WS:${req.url}`, headers: { ...req.headers } });
+      const key = req.headers['sec-websocket-key'];
+      const accept = crypto
+        .createHash('sha1')
+        .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+        .digest('base64');
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\n' +
+          'Upgrade: websocket\r\n' +
+          'Connection: Upgrade\r\n' +
+          `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+      );
+      // Send a minimal unmasked text frame containing a ComfyUI progress JSON event
+      const msg = Buffer.from(JSON.stringify({ type: 'progress', data: { value: 3, max: 8 } }), 'utf8');
+      const frame = Buffer.concat([Buffer.from([0x81, msg.length]), msg]);
+      socket.write(frame);
+      socket.end();
+    });
+
+    // Mock headless Blender HTTP server on 127.0.0.1:<mockBlenderPort>
+    const mockBlenderServer = http.createServer((req, res) => {
+      seenDownstreamHeaders.push({ path: `BLENDER:${req.url}`, headers: { ...req.headers } });
+      const body = JSON.stringify({ service: 'blender-headless', ok: true, path: req.url });
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
+      res.end(body);
+    });
+
+    await new Promise((r) => mockComfyServer.listen(mockComfyPort, '127.0.0.1', r));
+    await new Promise((r) => mockBlenderServer.listen(mockBlenderPort, '127.0.0.1', r));
+
+    const configPath = path.join(tmpDir, 'agent_config.json');
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify(
+        {
+          listen_host: '127.0.0.1',
+          listen_port: agentPort,
+          auth_token: secretToken,
+          comfy_dir: comfyDir,
+          comfy_listen_host: '127.0.0.1',
+          comfy_port: mockComfyPort,
+          proxy_allow_arbitrary_port: false,
+        },
+        null,
+        2
+      )
+    );
+
+    const agentScript = path.resolve(import.meta.dirname, '../assets/agent/comfy_agent.py');
+    const agentProc = spawn('python3', [agentScript, '--config', configPath], {
+      stdio: 'ignore',
+    });
+
+    const agentUrl = `http://127.0.0.1:${agentPort}`;
+
+    try {
+      // Wait for unauthenticated /health to come online
+      const unauthAgent = new AgentClient({ agentUrl });
+      let ready = false;
+      for (let i = 0; i < 40; i++) {
+        const h = await unauthAgent.probeHealth(1000);
+        if (h.ok) {
+          assert.equal(h.authRequired, true);
+          ready = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      assert.ok(ready, 'Agent /health should be reachable without auth token');
+
+      // Unauthenticated /api/system must fail with 401 & authFailed=true
+      const unauthProbe = await unauthAgent.probe();
+      assert.equal(unauthProbe.reachable, false);
+      assert.equal(unauthProbe.statusCode, 401);
+      assert.equal(unauthProbe.authFailed, true);
+
+      // Unauthenticated ComfyUI proxy must fail with 401
+      const unauthComfy = new ComfyClient({
+        comfyUrl: `${agentUrl}/api/proxy/comfy`,
+        viaAgentBridge: true,
+      });
+      const unauthComfyProbe = await unauthComfy.probe(3000);
+      assert.equal(unauthComfyProbe.reachable, false);
+      assert.equal(unauthComfyProbe.statusCode, 401);
+      assert.equal(unauthComfyProbe.authFailed, true);
+
+      // Authenticated AgentClient & bridged ComfyClient
+      const authAgent = new AgentClient({ agentUrl, authToken: secretToken });
+      const authProbe = await authAgent.probe();
+      assert.equal(authProbe.reachable, true);
+      assert.equal(authProbe.statusCode, 200);
+
+      const authComfy = new ComfyClient({
+        comfyUrl: `${agentUrl}/api/proxy/comfy`,
+        authToken: secretToken,
+        wsTicketUrl: `${agentUrl}/api/auth/ws-ticket`,
+        viaAgentBridge: true,
+      });
+      const comfyProbe = await authComfy.probe(3000);
+      assert.equal(comfyProbe.reachable, true);
+      assert.match(comfyProbe.message, /Agent bridge/);
+
+      const stats = await authComfy.getSystemStats(3000);
+      assert.equal(stats?.comfyuiVersion, '0.9.9-mock');
+
+      // Streaming upload through proxy
+      const uploadedName = await authComfy.uploadImage('ref.png', Buffer.alloc(128 * 1024, 0x41));
+      assert.equal(uploadedName, 'streamed.png');
+
+      // Arbitrary raw port proxy must be denied (403) when proxy_allow_arbitrary_port=false
+      const arbRes = await authAgent.proxyRequest(mockBlenderPort, '/health', { method: 'GET' });
+      assert.equal(arbRes.status, 403);
+
+      // Service registry extension: register headless blender -> proxy works -> unregister -> 404
+      const initialServices = await authAgent.listRegisteredServices();
+      assert.ok(initialServices.some((s) => s.name === 'comfy' && s.allowWebSocket === true));
+      assert.ok(initialServices.some((s) => s.name === 'tela' && s.builtin === true));
+
+      const reg = await authAgent.registerService({
+        name: 'blender',
+        port: mockBlenderPort,
+        protocol: 'http',
+        healthPath: '/health',
+        description: 'Headless Blender render worker',
+      });
+      assert.equal(reg.name, 'blender');
+      assert.equal(reg.port, mockBlenderPort);
+      assert.equal(reg.reachable, true);
+
+      const blenderRes = await authAgent.proxyRequest('blender', '/health', { method: 'GET' });
+      assert.equal(blenderRes.status, 200);
+      const blenderBody = await blenderRes.json();
+      assert.equal(blenderBody.service, 'blender-headless');
+
+      await authAgent.unregisterService('blender');
+      const afterUnreg = await authAgent.proxyRequest('blender', '/health', { method: 'GET' });
+      assert.equal(afterUnreg.status, 404);
+
+      // WebSocket tunnel via one-time ticket
+      const ticketRes = await authAgent.requestWsTicket('comfy');
+      assert.ok(ticketRes?.ticket, 'Expected one-time WS ticket');
+
+      const wsPayload = await new Promise((resolve, reject) => {
+        const sock = net.createConnection({ host: '127.0.0.1', port: agentPort }, () => {
+          const wsKey = crypto.randomBytes(16).toString('base64');
+          sock.write(
+            `GET /api/proxy/comfy/ws?clientId=test_ws&ticket=${encodeURIComponent(ticketRes.ticket)} HTTP/1.1\r\n` +
+              `Host: 127.0.0.1:${agentPort}\r\n` +
+              'Upgrade: websocket\r\n' +
+              'Connection: Upgrade\r\n' +
+              `Sec-WebSocket-Key: ${wsKey}\r\n` +
+              'Sec-WebSocket-Version: 13\r\n\r\n'
+          );
+        });
+        sock.setTimeout(5000, () => sock.destroy(new Error('WS tunnel timeout')));
+        const chunks = [];
+        sock.on('data', (d) => chunks.push(d));
+        sock.on('end', () => resolve(Buffer.concat(chunks)));
+        sock.on('error', reject);
+      });
+      const wsText = wsPayload.toString('utf8');
+      assert.match(wsText, /^HTTP\/1\.1 101 Switching Protocols/);
+      assert.match(wsText, /"type":"progress"/);
+      // Ticket parameter must be stripped before reaching ComfyUI
+      assert.equal(seenWsPaths[0], '/ws?clientId=test_ws');
+
+      // Replaying the consumed one-time ticket must return 401
+      const replayResp = await new Promise((resolve, reject) => {
+        const sock = net.createConnection({ host: '127.0.0.1', port: agentPort }, () => {
+          const wsKey = crypto.randomBytes(16).toString('base64');
+          sock.write(
+            `GET /api/proxy/comfy/ws?clientId=replay&ticket=${encodeURIComponent(ticketRes.ticket)} HTTP/1.1\r\n` +
+              `Host: 127.0.0.1:${agentPort}\r\n` +
+              'Upgrade: websocket\r\n' +
+              'Connection: Upgrade\r\n' +
+              `Sec-WebSocket-Key: ${wsKey}\r\n` +
+              'Sec-WebSocket-Version: 13\r\n\r\n'
+          );
+        });
+        sock.setTimeout(5000, () => sock.destroy(new Error('WS replay timeout')));
+        const chunks = [];
+        sock.on('data', (d) => chunks.push(d));
+        sock.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        sock.on('error', reject);
+      });
+      assert.match(replayResp, /^HTTP\/1\.1 401 /);
+
+      // Verify Agent stripped Authorization header from ALL downstream proxied requests
+      assert.ok(seenDownstreamHeaders.length >= 3);
+      for (const entry of seenDownstreamHeaders) {
+        assert.equal(
+          entry.headers.authorization,
+          undefined,
+          `Authorization leaked to downstream ${entry.path}`
+        );
+        assert.equal(
+          entry.headers['x-agent-token'],
+          undefined,
+          `X-Agent-Token leaked to downstream ${entry.path}`
+        );
+      }
+    } finally {
+      agentProc.kill('SIGTERM');
+      mockComfyServer.close();
+      mockBlenderServer.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

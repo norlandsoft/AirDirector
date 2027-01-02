@@ -12,6 +12,7 @@ import {
   PromptSettingsActionSchema,
   PromptTemplateSettingsSchema,
   WorkstationInputSchema,
+  WorkstationSecuritySettingsSchema,
   createDefaultAgentCliSettings,
   createDefaultPromptSettings,
   inferWorkstationProvider,
@@ -29,6 +30,7 @@ import {
   type WorkstationInput,
   type WorkstationProvider,
   type WorkstationRecord,
+  type WorkstationSecuritySettings,
   type WorkstationServiceStatus,
   type WorkstationServiceType,
 } from '@airdirector/shared';
@@ -49,8 +51,9 @@ CREATE TABLE IF NOT EXISTS workstations (
     name                    TEXT NOT NULL,
     provider                TEXT NOT NULL CHECK (provider IN ('autodl', 'runpod', 'local', 'custom')),
     service_type            TEXT NOT NULL CHECK (service_type IN ('comfyui', 'tela', 'custom')),
-    base_url                TEXT NOT NULL,
+    base_url                TEXT NOT NULL DEFAULT '',
     agent_url               TEXT NOT NULL DEFAULT '',
+    use_agent_bridge        INTEGER NOT NULL DEFAULT 1 CHECK (use_agent_bridge IN (0, 1)),
     tela_url                TEXT NOT NULL DEFAULT '',
     tela_mode               TEXT NOT NULL DEFAULT 'embedded' CHECK (tela_mode IN ('embedded', 'standalone')),
     gpu_model               TEXT NOT NULL DEFAULT 'RTX 5090 32GB',
@@ -110,6 +113,7 @@ CREATE INDEX IF NOT EXISTS idx_task_history_status ON task_history(status);
 
 const WORKSTATION_V2_COLUMNS: Array<{ name: string; ddl: string }> = [
   { name: 'agent_url', ddl: "TEXT NOT NULL DEFAULT ''" },
+  { name: 'use_agent_bridge', ddl: 'INTEGER NOT NULL DEFAULT 1' },
   { name: 'tela_url', ddl: "TEXT NOT NULL DEFAULT ''" },
   { name: 'tela_mode', ddl: "TEXT NOT NULL DEFAULT 'embedded'" },
   { name: 'gpu_model', ddl: "TEXT NOT NULL DEFAULT 'RTX 5090 32GB'" },
@@ -119,6 +123,7 @@ const WORKSTATION_V2_COLUMNS: Array<{ name: string; ddl: string }> = [
 ];
 
 const DISPLAY_SETTINGS_KEY = 'display';
+const WORKSTATION_SECURITY_SETTINGS_KEY = 'workstation_security';
 const LEGACY_AGENT_CLI_NAMES: Record<(typeof AGENT_CLI_PROVIDERS)[number], readonly string[]> = {
   dsh: ['DSH CLI', 'DSH'],
   antigravity: ['Antigravity CLI'],
@@ -129,7 +134,7 @@ const AGENT_CLI_SETTINGS_KEY = 'agent_cli';
 const PROMPT_TEMPLATES_SETTINGS_KEY = 'prompt_templates';
 
 const SELECT_WORKSTATION_COLUMNS = `
-  id, name, provider, service_type, base_url, agent_url, tela_url, tela_mode,
+  id, name, provider, service_type, base_url, agent_url, use_agent_bridge, tela_url, tela_mode,
   gpu_model, hourly_rate_cny, max_concurrent_per_node, service_status,
   ssh_host, ssh_port, auth_token, enabled, is_default, notes,
   last_status, last_latency_ms, last_checked_at, created_at, updated_at
@@ -194,6 +199,38 @@ export class SettingsDB {
            ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
         )
         .run(DISPLAY_SETTINGS_KEY, JSON.stringify(next), now);
+      return next;
+    });
+  }
+
+  getWorkstationSecuritySettings(): WorkstationSecuritySettings {
+    const row = this.db
+      .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+      .get(WORKSTATION_SECURITY_SETTINGS_KEY) as { value_json: string } | undefined;
+    if (!row) {
+      return WorkstationSecuritySettingsSchema.parse({});
+    }
+    try {
+      return WorkstationSecuritySettingsSchema.parse(JSON.parse(row.value_json));
+    } catch {
+      return WorkstationSecuritySettingsSchema.parse({});
+    }
+  }
+
+  async setWorkstationSecuritySettings(
+    patch: Partial<WorkstationSecuritySettings>
+  ): Promise<WorkstationSecuritySettings> {
+    return this.writeQueue.enqueue(() => {
+      const current = this.getWorkstationSecuritySettings();
+      const next = WorkstationSecuritySettingsSchema.parse({ ...current, ...patch });
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO app_settings (key, value_json, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`
+        )
+        .run(WORKSTATION_SECURITY_SETTINGS_KEY, JSON.stringify(next), now);
       return next;
     });
   }
@@ -470,6 +507,10 @@ export class SettingsDB {
         rawInput.provider ?? inferWorkstationProvider(normalizedBase, normalizedAgent);
 
       const resolvedServiceType = rawInput.serviceType ?? existing?.serviceType ?? input.serviceType;
+      const resolvedUseAgentBridge =
+        rawInput.useAgentBridge !== undefined
+          ? rawInput.useAgentBridge
+          : (existing?.useAgentBridge ?? (normalizedAgent ? true : false));
       const resolvedTelaUrl = rawInput.telaUrl !== undefined ? normalizedTela : (existing?.telaUrl ?? '');
       const resolvedTelaMode = rawInput.telaMode ?? existing?.telaMode ?? input.telaMode;
       const resolvedGpuModel =
@@ -517,7 +558,7 @@ export class SettingsDB {
           .prepare(
             `UPDATE workstations
              SET name = ?, provider = ?, service_type = ?, base_url = ?,
-                 agent_url = ?, tela_url = ?, tela_mode = ?, gpu_model = ?,
+                 agent_url = ?, use_agent_bridge = ?, tela_url = ?, tela_mode = ?, gpu_model = ?,
                  hourly_rate_cny = ?, max_concurrent_per_node = ?, service_status = ?,
                  ssh_host = ?, ssh_port = ?, auth_token = ?, enabled = ?,
                  is_default = ?, notes = ?, updated_at = ?
@@ -529,6 +570,7 @@ export class SettingsDB {
             resolvedServiceType,
             normalizedBase,
             normalizedAgent,
+            resolvedUseAgentBridge ? 1 : 0,
             resolvedTelaUrl,
             resolvedTelaMode,
             resolvedGpuModel,
@@ -548,10 +590,10 @@ export class SettingsDB {
         this.db
           .prepare(
             `INSERT INTO workstations (
-              id, name, provider, service_type, base_url, agent_url, tela_url, tela_mode,
+              id, name, provider, service_type, base_url, agent_url, use_agent_bridge, tela_url, tela_mode,
               gpu_model, hourly_rate_cny, max_concurrent_per_node, service_status,
               ssh_host, ssh_port, auth_token, enabled, is_default, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             id,
@@ -560,6 +602,7 @@ export class SettingsDB {
             resolvedServiceType,
             normalizedBase,
             normalizedAgent,
+            resolvedUseAgentBridge ? 1 : 0,
             resolvedTelaUrl,
             resolvedTelaMode,
             resolvedGpuModel,
@@ -823,8 +866,12 @@ export class SettingsDB {
       name: String(r.name),
       provider: r.provider as WorkstationProvider,
       serviceType: r.service_type as WorkstationServiceType,
-      baseUrl: String(r.base_url),
+      baseUrl: String(r.base_url ?? ''),
       agentUrl: String(r.agent_url ?? ''),
+      useAgentBridge:
+        r.use_agent_bridge === null || r.use_agent_bridge === undefined
+          ? Boolean(r.agent_url)
+          : Number(r.use_agent_bridge) === 1,
       telaUrl: String(r.tela_url ?? ''),
       telaMode: (r.tela_mode ? String(r.tela_mode) : 'embedded') as TelaMode,
       gpuModel: String(r.gpu_model ?? ''),

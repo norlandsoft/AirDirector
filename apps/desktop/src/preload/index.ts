@@ -202,12 +202,21 @@ const api: AirDirectorBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.ASSETS_VENUE_3D_OPEN_IN_BLENDER, input),
   getDisplaySettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_DISPLAY),
   setDisplaySettings: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET_DISPLAY, patch),
+  getWorkstationSecuritySettings: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_WORKSTATION_SECURITY),
+  setWorkstationSecuritySettings: (patch) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET_WORKSTATION_SECURITY, patch),
   listWorkstations: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_LIST),
   upsertWorkstation: (input) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_UPSERT, input),
   deleteWorkstation: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_DELETE, id),
   testWorkstation: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_TEST, id),
   workstationServiceAction: (id, action) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_SERVICE_ACTION, id, action),
+  listWorkstationServices: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_LIST_SERVICES, id),
+  registerWorkstationService: (id, input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_REGISTER_SERVICE, id, input),
+  unregisterWorkstationService: (id, serviceName) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_UNREGISTER_SERVICE, id, serviceName),
   getWorkstationTelemetry: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_TELEMETRY, id),
   getServerResources: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_ALL_RESOURCES),
   getWorkstationLogs: (id, tail) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_LOGS, id, tail),

@@ -243,7 +243,9 @@ function WorkstationResourceCard({
                   : 'bg-rose-500/15 text-rose-300'
               }`}
             >
-              ComfyUI{ws.comfyVersion ? ` v${ws.comfyVersion}` : ''} {ws.comfyOnline ? '●' : '✕'}
+              ComfyUI{ws.comfyVersion ? ` v${ws.comfyVersion}` : ''}
+              {ws.comfyViaBridge ? (isZh ? ' (桥接)' : ' (Bridge)') : ''}{' '}
+              {ws.comfyOnline ? '●' : '✕'}
             </span>
             {(ws.telaInstalled || ws.telaOnline) && (
               <span

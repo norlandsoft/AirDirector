@@ -13,6 +13,7 @@ import {
   IPC_CHANNELS,
   MediaBuildProxiesInputSchema,
   SmartArchiveOptionsSchema,
+  resolveWorkstationComfyTarget,
   type DeliverBatchAspectExportResult,
   type DeliverExportProgress,
   type DeliverPreflightSummary,
@@ -628,10 +629,22 @@ export function registerDeliverAsrIpc(ctx: DeliverAsrIpcContext): void {
               outBuf = dl;
             } else {
               const wfId = input.engine === 'a11_relayvsr' ? 'A11' : 'A12';
+              const security = getSettingsDb().getWorkstationSecuritySettings();
+              const comfyTarget = resolveWorkstationComfyTarget(targetWs, security);
+              if (comfyTarget.mode === 'blocked') {
+                throw new Error(comfyTarget.reason);
+              }
               const comfy = new ComfyClient({
-                comfyUrl: targetWs.baseUrl,
+                comfyUrl: comfyTarget.comfyUrl,
                 authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
                 timeoutMs: 900_000,
+                ...(comfyTarget.mode === 'agent_bridge'
+                  ? {
+                      wsTicketUrl: comfyTarget.wsTicketUrl,
+                      wsTicketTarget: 'comfy',
+                      viaAgentBridge: true,
+                    }
+                  : { viaAgentBridge: false }),
               });
               const uploadedName = await comfy.uploadImage(
                 path.basename(srcAbs),

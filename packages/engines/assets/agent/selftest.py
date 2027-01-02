@@ -156,7 +156,7 @@ class Runner:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         # 兜底清理可能残留的 mock ComfyUI 与自重启后的 agent（按 pid 文件）
-        subprocess.run(["pkill", "-f", f"main.py --listen 0.0.0.0 --port {self.comfy_port}"],
+        subprocess.run(["pkill", "-f", f"main.py --listen .* --port {self.comfy_port}"],
                        capture_output=True)
         try:
             with open(os.path.join(self.agent_root, "agent.pid")) as f:

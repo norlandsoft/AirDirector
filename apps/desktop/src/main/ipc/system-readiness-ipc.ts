@@ -2,6 +2,7 @@ import { ipcMain } from 'electron';
 import {
   AGENT_CLI_PROVIDERS,
   IPC_CHANNELS,
+  resolveWorkstationComfyTarget,
   type SystemReadinessReport,
 } from '@airdirector/shared';
 import type { SettingsDB, StructuredLogger } from '@airdirector/core';
@@ -50,13 +51,26 @@ export function registerSystemReadinessIpc(ctx: SystemReadinessIpcContext): void
               }
             }
             if (!online) {
-              const comfy = new ComfyClient({
-                comfyUrl: ws.baseUrl,
-                authToken: token,
-                timeoutMs: 3500,
-              });
-              const probe = await comfy.probe(3500);
-              online = probe.reachable;
+              const comfyTarget = resolveWorkstationComfyTarget(
+                ws,
+                settingsDb.getWorkstationSecuritySettings()
+              );
+              if (comfyTarget.mode !== 'blocked') {
+                const comfy = new ComfyClient({
+                  comfyUrl: comfyTarget.comfyUrl,
+                  authToken: token,
+                  timeoutMs: 3500,
+                  ...(comfyTarget.mode === 'agent_bridge'
+                    ? {
+                        wsTicketUrl: comfyTarget.wsTicketUrl,
+                        wsTicketTarget: 'comfy',
+                        viaAgentBridge: true,
+                      }
+                    : { viaAgentBridge: false }),
+                });
+                const probe = await comfy.probe(3500);
+                online = probe.reachable;
+              }
             }
           } catch {
             online = false;

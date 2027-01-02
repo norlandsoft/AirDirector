@@ -1243,16 +1243,20 @@ export class TelaEngineAdapter {
     try {
       const res = await this.fetchWithTimeout('/health', { method: 'GET' }, 5000);
       const latencyMs = Date.now() - started;
-      const reachable = res.ok || res.status === 401 || res.status === 403;
+      const authFailed = res.status === 401 || res.status === 403;
+      const reachable = res.ok;
       return {
         reachable,
         statusCode: res.status,
         latencyMs,
+        ...(authFailed ? { authFailed: true } : {}),
         message: res.ok
           ? viaAgent
             ? `Tela online via Agent relay (HTTP ${res.status})`
             : `Tela online (HTTP ${res.status})`
-          : `Tela status HTTP ${res.status}`,
+          : authFailed
+            ? `Tela/Agent 鉴权失败 (HTTP ${res.status})`
+            : `Tela status HTTP ${res.status}`,
       };
     } catch (err) {
       return {

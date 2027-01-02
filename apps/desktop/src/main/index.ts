@@ -44,6 +44,7 @@ import {
   ProjectAssetCategorySchema,
   ProjectScriptDocSchema,
   PromoteProjectAssetInputSchema,
+  RegisterRemoteServiceInputSchema,
   SaveScriptIndexPatchSchema,
   SaveUnitContentInputSchema,
   SaveVenue3DCamerasInputSchema,
@@ -60,10 +61,12 @@ import {
   UpdateScriptUnitMetaInputSchema,
   VoiceCloneGenerateInputSchema,
   WorkstationProvisionSyncInputSchema,
+  WorkstationSecuritySettingsSchema,
   extractBlenderPythonScript,
   inferWorkstationProvider,
   parseVenue3DMetadata,
   resolveShotShootMode,
+  resolveWorkstationComfyTarget,
   type AgentCliAuthStatus,
   type AgentCliProfile,
   type AgentCliProvider,
@@ -71,6 +74,7 @@ import {
   type AssetGenerationProgress,
   type BatchShootProgress,
   type BuildRefmodResult,
+  type ChannelProbeStatus,
   type SceneBlenderCameraPlate,
   type DisplaySettings,
   type GenerateAssetImg2ImgResult,
@@ -79,6 +83,7 @@ import {
   type LocalHostTelemetry,
   type PlatformWorkspaceSubdir,
   type ProjectSummary,
+  type RegisterRemoteServiceInput,
   type RemoteServiceAction,
   type RemoteServiceActionResult,
   type RemoteSystemTelemetry,
@@ -96,7 +101,9 @@ import {
   type WorkspaceConfigInfo,
   type WorkstationInput,
   type WorkstationProvisionProgress,
+  type WorkstationRecord,
   type WorkstationResourceSnapshot,
+  type WorkstationSecuritySettings,
   type WorkstationTestResult,
 } from '@airdirector/shared';
 import {
@@ -281,6 +288,49 @@ function decryptWorkstationToken(stored: string): string {
   return '';
 }
 
+function sanitizeWorkstationForRenderer(ws: WorkstationRecord): WorkstationRecord {
+  return {
+    ...ws,
+    authToken: '',
+    hasAuthToken: Boolean(ws.authToken && ws.authToken.trim().length > 0),
+  };
+}
+
+function tryCreateWorkstationComfyClient(
+  ws: WorkstationRecord,
+  timeoutMs?: number
+): { client: ComfyClient; viaBridge: boolean } | { blockedReason: string } {
+  const security = getSettingsDb().getWorkstationSecuritySettings();
+  const target = resolveWorkstationComfyTarget(ws, security);
+  if (target.mode === 'blocked') {
+    return { blockedReason: target.reason };
+  }
+  const token = decryptWorkstationToken(ws.authToken) || undefined;
+  return {
+    viaBridge: target.mode === 'agent_bridge',
+    client: new ComfyClient({
+      comfyUrl: target.comfyUrl,
+      authToken: token,
+      timeoutMs,
+      ...(target.mode === 'agent_bridge'
+        ? {
+            wsTicketUrl: target.wsTicketUrl,
+            wsTicketTarget: 'comfy',
+            viaAgentBridge: true,
+          }
+        : { viaAgentBridge: false }),
+    }),
+  };
+}
+
+function createWorkstationComfyClient(ws: WorkstationRecord, timeoutMs?: number): ComfyClient {
+  const resolved = tryCreateWorkstationComfyClient(ws, timeoutMs);
+  if ('blockedReason' in resolved) {
+    throw new Error(resolved.blockedReason);
+  }
+  return resolved.client;
+}
+
 function startWorkstationWatchdogLoop(): void {
   if (watchdogInterval) return;
   watchdogInterval = setInterval(() => {
@@ -301,17 +351,17 @@ function startWorkstationWatchdogLoop(): void {
           probeComfy: async () => {
             const cur = getSettingsDb().getWorkstation(wsId);
             if (!cur) return true;
-            const token = decryptWorkstationToken(cur.authToken) || undefined;
-            const client = new ComfyClient({ comfyUrl: cur.baseUrl, authToken: token, timeoutMs: 20_000 });
-            const stats = await client.getSystemStats(20_000).catch(() => null);
+            const resolved = tryCreateWorkstationComfyClient(cur, 20_000);
+            if ('blockedReason' in resolved) return false;
+            const stats = await resolved.client.getSystemStats(20_000).catch(() => null);
             return Boolean(stats);
           },
           getQueueActiveCount: async () => {
             const cur = getSettingsDb().getWorkstation(wsId);
             if (!cur) return 0;
-            const token = decryptWorkstationToken(cur.authToken) || undefined;
-            const client = new ComfyClient({ comfyUrl: cur.baseUrl, authToken: token, timeoutMs: 10_000 });
-            const q = await client.getQueueCount().catch(() => null);
+            const resolved = tryCreateWorkstationComfyClient(cur, 10_000);
+            if ('blockedReason' in resolved) return 0;
+            const q = await resolved.client.getQueueCount().catch(() => null);
             return q ? q.running + q.pending : 0;
           },
           isAgentReachable: async () => {
@@ -531,7 +581,9 @@ async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResul
     };
   }
 
-  const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: decryptWorkstationToken(ws.authToken) });
+  const comfyResolved = tryCreateWorkstationComfyClient(ws);
+  const comfyClient = 'client' in comfyResolved ? comfyResolved.client : null;
+  const comfyViaBridge = 'client' in comfyResolved ? comfyResolved.viaBridge : false;
   const agentClient = ws.agentUrl
     ? new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) })
     : null;
@@ -544,7 +596,14 @@ async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResul
   });
 
   const [comfy, agent] = await Promise.all([
-    comfyClient.probe(5000),
+    comfyClient
+      ? comfyClient.probe(5000)
+      : Promise.resolve<ChannelProbeStatus>({
+          reachable: false,
+          statusCode: null,
+          latencyMs: null,
+          message: 'blockedReason' in comfyResolved ? comfyResolved.blockedReason : 'ComfyUI unavailable',
+        }),
     agentClient ? agentClient.probe() : Promise.resolve(undefined),
   ]);
 
@@ -579,7 +638,7 @@ async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResul
     }
   }
 
-  if (!detectedGpuModel && comfy.reachable) {
+  if (!detectedGpuModel && comfyClient && comfy.reachable) {
     const stats = await comfyClient.getSystemStats(5000);
     if (stats?.gpuName) {
       detectedGpuModel = formatDetectedGpu(stats.gpuName, stats.vramTotalGb);
@@ -587,16 +646,25 @@ async function testWorkstationEndpoint(id: string): Promise<WorkstationTestResul
   }
 
   const detectedProvider = inferWorkstationProvider(ws.baseUrl, ws.agentUrl);
-  const online = comfy.reachable || Boolean(agent?.reachable);
+  const authFailed = Boolean(agent?.authFailed || comfy.authFailed);
+  const online = !authFailed && (comfy.reachable || Boolean(agent?.reachable));
   const latencyMs = comfy.latencyMs ?? agent?.latencyMs ?? 0;
   const parts: string[] = [];
-  if (agent) parts.push(`Agent: ${agent.reachable ? 'OK' : 'Offline'}`);
-  parts.push(`ComfyUI: ${comfy.reachable ? 'OK' : 'Offline'}`);
-  if (detectedTelaMode === 'standalone') {
-    parts.push('Tela: Agent Relay OK');
-  }
-  if (detectedGpuModel) {
-    parts.push(detectedGpuModel);
+  if (authFailed) {
+    parts.push('鉴权失败（请检查 Agent 访问令牌）');
+  } else if ('blockedReason' in comfyResolved && !agentClient) {
+    parts.push(comfyResolved.blockedReason);
+  } else {
+    if (agent) parts.push(`Agent: ${agent.reachable ? 'OK' : 'Offline'}`);
+    parts.push(
+      `ComfyUI${comfyViaBridge ? ' (Agent桥接)' : ' (直连)'}: ${comfy.reachable ? 'OK' : 'Offline'}`
+    );
+    if (detectedTelaMode === 'standalone') {
+      parts.push('Tela: Agent Relay OK');
+    }
+    if (detectedGpuModel) {
+      parts.push(detectedGpuModel);
+    }
   }
 
   await db.updateWorkstationStatus(
@@ -639,7 +707,8 @@ async function performWorkstationAction(
   }
 
   if (action === 'free_vram') {
-    const comfy = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: decryptWorkstationToken(ws.authToken) });
+    const resolvedComfy = tryCreateWorkstationComfyClient(ws);
+    const comfy = 'client' in resolvedComfy ? resolvedComfy.client : null;
     const tela =
       ws.agentUrl || ws.telaUrl
         ? new TelaEngineAdapter({
@@ -651,7 +720,7 @@ async function performWorkstationAction(
           })
         : null;
     const [comfyOk, telaOk] = await Promise.all([
-      comfy.freeVram(),
+      comfy ? comfy.freeVram().catch(() => false) : Promise.resolve(false),
       tela ? tela.freeVram() : Promise.resolve(false),
     ]);
     const ok = comfyOk || telaOk;
@@ -1555,11 +1624,11 @@ function registerIpcHandlers(): void {
             if (controller.signal.aborted) {
               throw new Error('已取消布景生成任务');
             }
-            const client = new ComfyClient({
-              comfyUrl: targetWs.baseUrl,
-              authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
-            });
-            if (previousShape === null || !previousShape.startsWith('tela:')) {
+            const client = (() => {
+              const r = tryCreateWorkstationComfyClient(targetWs);
+              return 'client' in r ? r.client : null;
+            })();
+            if (client && (previousShape === null || !previousShape.startsWith('tela:'))) {
               try {
                 await client.freeVram();
               } catch {
@@ -2446,11 +2515,7 @@ function registerIpcHandlers(): void {
       );
 
       try {
-        const comfy = new ComfyClient({
-          comfyUrl: targetWs.baseUrl,
-          authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
-          timeoutMs: 300_000,
-        });
+        const comfy = createWorkstationComfyClient(targetWs, 300_000);
         const refBuf = fs.readFileSync(refAbs);
         const uploadedAudioName = await comfy.uploadImage(
           `voice_ref_${Date.now()}_${path.basename(refAbs)}`,
@@ -3944,10 +4009,7 @@ function registerIpcHandlers(): void {
               throw new Error('已取消拍摄任务');
             }
 
-            const comfyClient = new ComfyClient({
-              comfyUrl: targetWs.baseUrl,
-              authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
-            });
+            const comfyClient = createWorkstationComfyClient(targetWs);
 
             let videoBuffer: Buffer;
             let ext = 'mp4';
@@ -5170,10 +5232,10 @@ function registerIpcHandlers(): void {
               throw new Error('已取消生成任务');
             }
 
-            const client = new ComfyClient({
-              comfyUrl: targetWs.baseUrl,
-              authToken: decryptWorkstationToken(targetWs.authToken) || undefined,
-            });
+            const client = (() => {
+              const r = tryCreateWorkstationComfyClient(targetWs);
+              return 'client' in r ? r.client : null;
+            })();
 
             let finalBuffer: Buffer;
             let finalFileName: string;
@@ -5188,7 +5250,7 @@ function registerIpcHandlers(): void {
 
             {
               // Single-GPU VRAM mutual exclusion: release ComfyUI VRAM before dispatching to Tela
-              if (previousShape === null || !previousShape.startsWith('tela:')) {
+              if (client && (previousShape === null || !previousShape.startsWith('tela:'))) {
                 try {
                   await client.freeVram();
                 } catch {
@@ -6181,10 +6243,22 @@ function registerIpcHandlers(): void {
     async (_event, patch: Partial<DisplaySettings>) => getSettingsDb().setDisplaySettings(patch)
   );
 
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_WORKSTATION_SECURITY, () =>
+    getSettingsDb().getWorkstationSecuritySettings()
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.SETTINGS_SET_WORKSTATION_SECURITY,
+    async (_event, patch: Partial<WorkstationSecuritySettings>) => {
+      const parsed = WorkstationSecuritySettingsSchema.partial().parse(patch);
+      return getSettingsDb().setWorkstationSecuritySettings(parsed);
+    }
+  );
+
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_LIST, () =>
     getSettingsDb()
       .listWorkstations()
-      .map((ws) => ({ ...ws, authToken: '' }))
+      .map((ws) => sanitizeWorkstationForRenderer(ws))
   );
 
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_UPSERT, async (_event, input: WorkstationInput) => {
@@ -6195,7 +6269,7 @@ function registerIpcHandlers(): void {
         : {}),
     };
     const saved = await getSettingsDb().upsertWorkstation(encryptedInput);
-    return { ...saved, authToken: '' };
+    return sanitizeWorkstationForRenderer(saved);
   });
 
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_DELETE, async (_event, id: string) => {
@@ -6209,6 +6283,49 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     IPC_CHANNELS.WORKSTATION_SERVICE_ACTION,
     async (_event, id: string, action: RemoteServiceAction) => performWorkstationAction(id, action)
+  );
+
+  ipcMain.handle(IPC_CHANNELS.WORKSTATION_LIST_SERVICES, async (_event, id: string) => {
+    const ws = getSettingsDb().getWorkstation(id);
+    if (!ws || !ws.agentUrl) {
+      throw new Error('Agent (:6008) URL is required to list registered services.');
+    }
+    const agent = new AgentClient({
+      agentUrl: ws.agentUrl,
+      authToken: decryptWorkstationToken(ws.authToken) || undefined,
+    });
+    return agent.listRegisteredServices();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_REGISTER_SERVICE,
+    async (_event, id: string, rawInput: RegisterRemoteServiceInput) => {
+      const ws = getSettingsDb().getWorkstation(id);
+      if (!ws || !ws.agentUrl) {
+        throw new Error('Agent (:6008) URL is required to register an extension service.');
+      }
+      const parsed = RegisterRemoteServiceInputSchema.parse(rawInput);
+      const agent = new AgentClient({
+        agentUrl: ws.agentUrl,
+        authToken: decryptWorkstationToken(ws.authToken) || undefined,
+      });
+      return agent.registerService(parsed);
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.WORKSTATION_UNREGISTER_SERVICE,
+    async (_event, id: string, serviceName: string) => {
+      const ws = getSettingsDb().getWorkstation(id);
+      if (!ws || !ws.agentUrl) {
+        throw new Error('Agent (:6008) URL is required to unregister an extension service.');
+      }
+      const agent = new AgentClient({
+        agentUrl: ws.agentUrl,
+        authToken: decryptWorkstationToken(ws.authToken) || undefined,
+      });
+      return agent.unregisterService(String(serviceName ?? '').trim());
+    }
   );
 
   ipcMain.handle(IPC_CHANNELS.WORKSTATION_GET_TELEMETRY, async (_event, id: string) => {
@@ -6249,11 +6366,9 @@ function registerIpcHandlers(): void {
         workstations.map(async (ws): Promise<WorkstationResourceSnapshot> => {
           const startedAt = Date.now();
           const checkedAt = new Date().toISOString();
-          const comfyClient = new ComfyClient({
-            comfyUrl: ws.baseUrl,
-            authToken: decryptWorkstationToken(ws.authToken) || undefined,
-            timeoutMs: 5000,
-          });
+          const comfyResolved = tryCreateWorkstationComfyClient(ws, 5000);
+          const comfyClient = 'client' in comfyResolved ? comfyResolved.client : null;
+          const comfyViaBridge = 'client' in comfyResolved ? comfyResolved.viaBridge : false;
           const agentClient = ws.agentUrl
             ? new AgentClient({
                 agentUrl: ws.agentUrl,
@@ -6264,9 +6379,9 @@ function registerIpcHandlers(): void {
 
           const [comfyProbe, comfyStats, comfyQueue, agentTelemetryRes, telaStatus] =
             await Promise.all([
-              comfyClient.probe(4500).catch(() => null),
-              comfyClient.getSystemStats(4500).catch(() => null),
-              comfyClient.getQueueCount().catch(() => null),
+              comfyClient ? comfyClient.probe(4500).catch(() => null) : Promise.resolve(null),
+              comfyClient ? comfyClient.getSystemStats(4500).catch(() => null) : Promise.resolve(null),
+              comfyClient ? comfyClient.getQueueCount().catch(() => null) : Promise.resolve(null),
               agentClient
                 ? agentClient
                     .getSystemTelemetry()
@@ -6327,9 +6442,11 @@ function registerIpcHandlers(): void {
 
           const error =
             !agentOnline && !comfyOnline
-              ? (agentTelemetryRes && !agentTelemetryRes.ok
-                  ? agentTelemetryRes.error
-                  : comfyProbe?.message) || '节点离线或无法连接'
+              ? ('blockedReason' in comfyResolved && !agentClient
+                  ? comfyResolved.blockedReason
+                  : agentTelemetryRes && !agentTelemetryRes.ok
+                    ? agentTelemetryRes.error
+                    : comfyProbe?.message) || '节点离线或无法连接'
               : undefined;
 
           return {
@@ -6345,6 +6462,8 @@ function registerIpcHandlers(): void {
             isDefault: ws.isDefault,
             baseUrl: ws.baseUrl,
             agentUrl: ws.agentUrl,
+            useAgentBridge: ws.useAgentBridge,
+            comfyViaBridge,
             checkedAt,
             latencyMs,
             agentOnline,
@@ -6492,7 +6611,7 @@ function registerIpcHandlers(): void {
       path.resolve(app.getAppPath(), '../../packages/engines/assets/comfyui-bundle'),
     ]);
     const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
-    const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: decryptWorkstationToken(ws.authToken) });
+    const comfyClient = createWorkstationComfyClient(ws);
     const telaAdapter = new TelaEngineAdapter({
       mode: ws.telaMode,
       comfyUrl: ws.baseUrl,
@@ -6529,7 +6648,7 @@ function registerIpcHandlers(): void {
         path.resolve(app.getAppPath(), '../../packages/engines/assets/agent'),
       ]);
       const agentClient = new AgentClient({ agentUrl: ws.agentUrl, authToken: decryptWorkstationToken(ws.authToken) });
-      const comfyClient = new ComfyClient({ comfyUrl: ws.baseUrl, authToken: decryptWorkstationToken(ws.authToken) });
+      const comfyClient = createWorkstationComfyClient(ws);
       const telaAdapter = new TelaEngineAdapter({
         mode: ws.telaMode,
         comfyUrl: ws.baseUrl,

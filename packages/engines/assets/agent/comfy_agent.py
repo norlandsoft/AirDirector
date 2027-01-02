@@ -41,6 +41,7 @@ import posixpath
 import queue
 import re
 import secrets
+import selectors
 import shlex
 import shutil
 import signal
@@ -56,14 +57,24 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/1.7.4"
+AGENT_VERSION = "airdirector-agent/1.8.0"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
-PROXY_MAX_BODY = 64 * 1024 * 1024        # 本机服务中转请求体上限 64MB
+PROXY_MAX_BODY = 64 * 1024 * 1024        # 非流式缓冲请求体上限 64MB
+PROXY_STREAM_MAX_BODY = 512 * 1024 * 1024  # 流式代理请求体上限 512MB
 PROXY_CHUNK = 64 * 1024                  # 中转流式块 64KB
 HOP_BY_HOP_HEADERS = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailers", "transfer-encoding", "upgrade", "host",
 }
+PROXY_STRIP_HEADERS = {
+    "authorization", "x-agent-token",
+}
+WS_TICKET_TTL_SEC = 30
+WS_TICKET_MAX_ITEMS = 256
+WS_IDLE_TIMEOUT_SEC = 3600
+SERVICE_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+BUILTIN_SERVICE_NAMES = frozenset({"comfy", "tela"})
+PUBLIC_ROUTES = frozenset({("GET", "/health"), ("HEAD", "/health")})
 WRITE_MAX_BODY = 8 * 1024 * 1024         # 文本写入上限 8MB
 DOWNLOAD_CHUNK = 1 << 20                 # 下载流式块 1MB
 EXEC_MAX_LINES = 4000                    # exec 输出行数上限
@@ -114,7 +125,9 @@ def now_iso() -> str:
 CONFIG_DEFAULTS = {
     "listen_host": "0.0.0.0",
     "listen_port": 6008,
+    "auth_token": "",        # 非空时启用统一 Bearer 鉴权（仅 /health 免鉴权）；支持 AF_AUTH_TOKEN 覆盖
     "comfy_dir": "/root/ComfyUI",
+    "comfy_listen_host": "127.0.0.1",  # 默认仅本机回环监听，通过 Agent /api/proxy/comfy/* 桥接访问
     "comfy_port": 6006,
     "python_path": "",       # 留空自动探测：conda 环境 comfyui → PATH
     "workflows_dir": "",     # 留空 = <comfy_dir>/user/default/workflows
@@ -126,9 +139,12 @@ CONFIG_DEFAULTS = {
     # ComfyUI 额外启动参数：显卡/驱动差异要靠它调整（如 --disable-cuda-malloc、
     # --reserve-vram 1），避免为一次实例级调参改 agent 代码重新部署。
     "comfy_extra_args": [],
-    # 本机服务中转映射（AutoDL 仅开放 2 个端口给 ComfyUI 与 Agent，其余本机服务经 Agent 中转）
-    "proxy_services": {"tela": 6009},
+    # 本机服务中转映射（单端口入口：ComfyUI / Tela / 扩展无头服务如 Blender 均经 Agent 桥接）
+    "proxy_services": {"comfy": 6006, "tela": 6009},
+    "proxy_allow_arbitrary_port": False,  # 默认仅允许已注册命名服务白名单，防止任意回环端口探测
     "proxy_timeout_sec": 600,
+    # 扩展服务注册表（除内置 comfy/tela 外的可插拔服务，如 blender 等）
+    "service_registry": {},
     # Tela 裸金属推理引擎托管配置（监听 127.0.0.1:<tela_port>，经 /api/proxy/tela/* 中转）
     "tela_bin": "",
     "tela_port": 6009,
@@ -147,6 +163,13 @@ def env_int(name: str, default: int) -> int:
         return default
 
 
+def env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 class Config:
     """进程级配置：文件为持久事实，环境变量仅本次运行覆盖（不写回文件）。"""
 
@@ -154,8 +177,11 @@ class Config:
         self.path = path
         self.listen_host = str(data.get("listen_host", CONFIG_DEFAULTS["listen_host"]))
         self.listen_port = int(data.get("listen_port", CONFIG_DEFAULTS["listen_port"]))
+        self._persisted_auth_token = str(data.get("auth_token", CONFIG_DEFAULTS["auth_token"]) or "").strip()
+        self.auth_token = self._persisted_auth_token
 
         self.comfy_dir = os.path.abspath(os.path.expanduser(str(data.get("comfy_dir", CONFIG_DEFAULTS["comfy_dir"]))))
+        self.comfy_listen_host = str(data.get("comfy_listen_host", CONFIG_DEFAULTS["comfy_listen_host"]) or "127.0.0.1").strip()
         self.comfy_port = int(data.get("comfy_port", CONFIG_DEFAULTS["comfy_port"]))
         self.python_path = str(data.get("python_path", ""))
         self.workflows_dir = str(data.get("workflows_dir", ""))
@@ -179,7 +205,37 @@ class Config:
                     pass
         if not self.proxy_services:
             self.proxy_services = dict(CONFIG_DEFAULTS["proxy_services"])
+        self.proxy_allow_arbitrary_port = bool(
+            data.get("proxy_allow_arbitrary_port", CONFIG_DEFAULTS["proxy_allow_arbitrary_port"])
+        )
         self.proxy_timeout_sec = int(data.get("proxy_timeout_sec", CONFIG_DEFAULTS["proxy_timeout_sec"]))
+        raw_registry = data.get("service_registry", {})
+        self.service_registry = {}
+        if isinstance(raw_registry, dict):
+            for k, v in raw_registry.items():
+                name = str(k).strip().lower()
+                if not SERVICE_NAME_RE.match(name) or name in BUILTIN_SERVICE_NAMES:
+                    continue
+                if isinstance(v, dict):
+                    try:
+                        p = int(v.get("port", 0))
+                    except (TypeError, ValueError):
+                        continue
+                    if 1024 <= p <= 65535:
+                        proto = str(v.get("protocol", "http") or "http").strip().lower()
+                        if proto not in ("http", "http+ws"):
+                            proto = "http"
+                        hpath = str(v.get("healthPath", "/health") or "/health").strip()
+                        if not hpath.startswith("/"):
+                            hpath = "/" + hpath
+                        self.service_registry[name] = {
+                            "port": p,
+                            "protocol": proto,
+                            "healthPath": hpath,
+                            "allowWebSocket": bool(v.get("allowWebSocket", proto == "http+ws")),
+                            "description": str(v.get("description", "") or "").strip()[:200],
+                        }
+                        self.proxy_services[name] = p
         self.tela_bin = str(data.get("tela_bin", CONFIG_DEFAULTS["tela_bin"]) or "").strip()
         self.tela_port = int(data.get("tela_port", CONFIG_DEFAULTS["tela_port"]))
         self.tela_models_dir = str(data.get("tela_models_dir", CONFIG_DEFAULTS["tela_models_dir"]) or "").strip()
@@ -199,12 +255,16 @@ class Config:
             str(x) for x in data.get("tela_extra_args", []) if str(x).strip()
         ]
         # 环境变量覆盖（平台/部署脚本注入场景）
-
+        env_token = os.environ.get("AF_AUTH_TOKEN")
+        if env_token is not None:
+            self.auth_token = env_token.strip()
         self.comfy_dir = os.path.abspath(os.path.expanduser(
             os.environ.get("AF_COMFY_DIR", self.comfy_dir)))
+        self.comfy_listen_host = os.environ.get("AF_COMFY_LISTEN_HOST", self.comfy_listen_host).strip() or "127.0.0.1"
         self.comfy_port = env_int("AF_COMFY_PORT", self.comfy_port)
         self.listen_host = os.environ.get("AF_LISTEN_HOST", self.listen_host)
         self.listen_port = env_int("AF_LISTEN_PORT", self.listen_port)
+        self.proxy_allow_arbitrary_port = env_bool("AF_PROXY_ALLOW_ARBITRARY_PORT", self.proxy_allow_arbitrary_port)
         self.upload_max_bytes = env_int("AF_UPLOAD_MAX_BYTES", self.upload_max_bytes)
         self.start_wait_sec = env_int("AF_START_WAIT_SEC", self.start_wait_sec)
         self.stop_wait_sec = env_int("AF_STOP_WAIT_SEC", self.stop_wait_sec)
@@ -218,7 +278,9 @@ class Config:
         self.tela_idle_unload_sec = env_int("AF_TELA_IDLE_UNLOAD_SEC", self.tela_idle_unload_sec)
         self.tela_vram_budget = os.environ.get("AF_TELA_VRAM_BUDGET", self.tela_vram_budget).strip() or "auto"
         self.tela_gpu_limit = max(10, min(100, env_int("AF_TELA_GPU_LIMIT", self.tela_gpu_limit)))
-        # 保证 proxy_services["tela"] 与 tela_port 一致
+        # 保证内置服务 proxy_services["comfy"] 与 proxy_services["tela"] 与实际端口一致
+        if 1024 <= self.comfy_port <= 65535:
+            self.proxy_services["comfy"] = self.comfy_port
         if 1024 <= self.tela_port <= 65535:
             self.proxy_services["tela"] = self.tela_port
         # 额外启动参数：环境变量按 shell 规则切分，覆盖配置文件（不写回文件）
@@ -254,7 +316,9 @@ class Config:
         data = {
             "listen_host": self.listen_host,
             "listen_port": self.listen_port,
+            "auth_token": self._persisted_auth_token,
             "comfy_dir": self.comfy_dir,
+            "comfy_listen_host": self.comfy_listen_host,
             "comfy_port": self.comfy_port,
             "python_path": self.python_path,
             "workflows_dir": self.workflows_dir,
@@ -265,7 +329,9 @@ class Config:
             "exec_timeout_sec": self.exec_timeout_sec,
             "comfy_extra_args": self.comfy_extra_args,
             "proxy_services": self.proxy_services,
+            "proxy_allow_arbitrary_port": self.proxy_allow_arbitrary_port,
             "proxy_timeout_sec": self.proxy_timeout_sec,
+            "service_registry": self.service_registry,
             "tela_bin": self.tela_bin,
             "tela_port": self.tela_port,
             "tela_models_dir": self.tela_models_dir,
@@ -654,8 +720,9 @@ class ServiceManager:
                 raise HttpError(500, "internal",
                                 f"ComfyUI 未安装或目录不对：{self.cfg.comfy_dir}/main.py 不存在")
             launch = self.build_launch()
+            listen_host = self.cfg.comfy_listen_host or "127.0.0.1"
             # -u：不缓冲 stdout/stderr，进程被信号杀死时最后一段日志也能落盘（块缓冲会丢 8KB）
-            argv = [python, "-u", "main.py", "--listen", "0.0.0.0",
+            argv = [python, "-u", "main.py", "--listen", listen_host,
                     "--port", str(self.cfg.comfy_port)] + launch["extra"]
             os.makedirs(self.cfg.comfy_dir, exist_ok=True)
             # 保留上一次的退出码文件：新进程运行期间 status 仍能读到「上次为什么退出」
@@ -713,8 +780,8 @@ class ServiceManager:
                 sigterm_targets.append(port_pid)
             for target in sigterm_targets:
                 self._sig(target, signal.SIGTERM)
-            # 命令行匹配兜底（模式打断防自匹配，等价平台脚本做法）
-            pat = f"main\\.py --listen 0\\.0\\.0\\.0 --port [{port[0]}]{port[1:]}"
+            # 命令行匹配兜底（模式打断防自匹配，兼容 127.0.0.1 与 0.0.0.0）
+            pat = f"main\\.py --listen [^ ]+ --port [{port[0]}]{port[1:]}"
             try:
                 subprocess.run(["pkill", "-f", pat], capture_output=True, timeout=10)
             except (OSError, subprocess.TimeoutExpired):
@@ -3161,6 +3228,254 @@ class AgentOps:
 
 
 # ---------------------------------------------------------------------------
+# 一次性 WebSocket 鉴权票据与本机服务注册表（面向 ComfyUI / Tela / 无头 Blender 等扩展服务）
+# ---------------------------------------------------------------------------
+class WsTicketStore:
+    """线程安全的短期一次性 WebSocket 票据存储（避免长期 Token 出现在 WS URL 中）。"""
+
+    def __init__(self, ttl_sec: int = WS_TICKET_TTL_SEC, max_items: int = WS_TICKET_MAX_ITEMS):
+        self.ttl_sec = max(5, int(ttl_sec))
+        self.max_items = max(16, int(max_items))
+        self._lock = threading.Lock()
+        self._tickets: dict = {}  # ticket -> (expires_at, target)
+
+    def _prune_locked(self, now: float) -> None:
+        expired = [k for k, (exp, _) in self._tickets.items() if exp <= now]
+        for k in expired:
+            self._tickets.pop(k, None)
+        if len(self._tickets) >= self.max_items:
+            oldest = sorted(self._tickets.items(), key=lambda kv: kv[1][0])
+            for k, _ in oldest[: len(self._tickets) - self.max_items + 1]:
+                self._tickets.pop(k, None)
+
+    def issue(self, target: str = "") -> dict:
+        clean_target = (target or "").strip().lower()
+        now = time.time()
+        ticket = secrets.token_hex(24)
+        with self._lock:
+            self._prune_locked(now)
+            self._tickets[ticket] = (now + self.ttl_sec, clean_target)
+        return {
+            "ticket": ticket,
+            "expiresInSec": self.ttl_sec,
+            "target": clean_target or None,
+        }
+
+    def consume(self, ticket: str, target: str = "") -> bool:
+        raw = (ticket or "").strip()
+        if not raw:
+            return False
+        clean_target = (target or "").strip().lower()
+        now = time.time()
+        with self._lock:
+            self._prune_locked(now)
+            matched_key = None
+            for k in list(self._tickets.keys()):
+                if hmac.compare_digest(k, raw):
+                    matched_key = k
+                    break
+            if matched_key is None:
+                return False
+            exp, expected_target = self._tickets.pop(matched_key)
+            if exp <= now:
+                return False
+            if expected_target and clean_target and expected_target != clean_target:
+                return False
+            return True
+
+
+class ServiceRegistry:
+    """本机代理服务注册表：内置 comfy / tela，并预留 register/unregister 供无头 Blender 等扩展服务接入。"""
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.lock = threading.Lock()
+
+    def _builtin_specs(self) -> dict:
+        return {
+            "comfy": {
+                "name": "comfy",
+                "port": self.cfg.comfy_port,
+                "protocol": "http+ws",
+                "healthPath": "/system_stats",
+                "allowWebSocket": True,
+                "managed": True,
+                "builtin": True,
+                "description": "ComfyUI workflow execution engine (HTTP + WebSocket)",
+            },
+            "tela": {
+                "name": "tela",
+                "port": self.cfg.tela_port,
+                "protocol": "http",
+                "healthPath": "/health",
+                "allowWebSocket": False,
+                "managed": True,
+                "builtin": True,
+                "description": "Tela bare-metal video/image inference engine (OpenAI-compatible HTTP + SSE)",
+            },
+        }
+
+    def _all_specs_locked(self) -> dict:
+        specs = self._builtin_specs()
+        # 兼容旧配置 proxy_services 中手动添加的命名服务
+        for name, port in self.cfg.proxy_services.items():
+            key = str(name).strip().lower()
+            if key in specs:
+                continue
+            meta = self.cfg.service_registry.get(key, {})
+            proto = str(meta.get("protocol", "http") or "http").lower()
+            specs[key] = {
+                "name": key,
+                "port": int(port),
+                "protocol": proto if proto in ("http", "http+ws") else "http",
+                "healthPath": str(meta.get("healthPath", "/health") or "/health"),
+                "allowWebSocket": bool(meta.get("allowWebSocket", proto == "http+ws")),
+                "managed": False,
+                "builtin": False,
+                "description": str(meta.get("description", "") or ""),
+            }
+        for key, meta in self.cfg.service_registry.items():
+            if key in specs:
+                continue
+            proto = str(meta.get("protocol", "http") or "http").lower()
+            specs[key] = {
+                "name": key,
+                "port": int(meta["port"]),
+                "protocol": proto if proto in ("http", "http+ws") else "http",
+                "healthPath": str(meta.get("healthPath", "/health") or "/health"),
+                "allowWebSocket": bool(meta.get("allowWebSocket", proto == "http+ws")),
+                "managed": False,
+                "builtin": False,
+                "description": str(meta.get("description", "") or ""),
+            }
+        return specs
+
+    def resolve(self, target: str) -> dict:
+        raw = (target or "").strip()
+        if not raw:
+            raise HttpError(400, "bad_request", "中转目标不能为空")
+        key = raw.lower()
+        with self.lock:
+            specs = self._all_specs_locked()
+            if key in specs:
+                spec = dict(specs[key])
+            elif raw.isdigit():
+                if not self.cfg.proxy_allow_arbitrary_port:
+                    raise HttpError(
+                        403,
+                        "proxy_target_denied",
+                        f"已禁用任意端口中转（{raw}），请使用已注册服务名或通过 /api/services/register 注册",
+                    )
+                port = int(raw)
+                if port < 1024 or port > 65535:
+                    raise HttpError(400, "bad_request", f"中转端口超出允许范围（1024-65535）：{port}")
+                spec = {
+                    "name": raw,
+                    "port": port,
+                    "protocol": "http",
+                    "healthPath": "/health",
+                    "allowWebSocket": False,
+                    "managed": False,
+                    "builtin": False,
+                    "description": "Ad-hoc loopback port relay",
+                }
+            else:
+                raise HttpError(404, "service_not_found", f"未知的中转服务：{raw}")
+        if spec["port"] == self.cfg.listen_port:
+            raise HttpError(400, "bad_request", "禁止中转到 Agent 自身端口")
+        return spec
+
+    def list_services(self) -> dict:
+        with self.lock:
+            specs = self._all_specs_locked()
+        services_map = {}
+        items = []
+        for name in sorted(specs.keys()):
+            spec = dict(specs[name])
+            reachable = probe_loopback_port(spec["port"])
+            entry = {
+                "name": name,
+                "port": spec["port"],
+                "reachable": reachable,
+                "protocol": spec["protocol"],
+                "healthPath": spec["healthPath"],
+                "allowWebSocket": spec["allowWebSocket"],
+                "managed": spec["managed"],
+                "builtin": spec["builtin"],
+                "description": spec["description"],
+                "proxyPrefix": f"/api/proxy/{name}",
+            }
+            services_map[name] = entry
+            items.append(entry)
+        return {"services": services_map, "items": items}
+
+    def register(self, body: dict) -> dict:
+        name = str(body.get("name") or "").strip().lower()
+        if not name or not SERVICE_NAME_RE.match(name):
+            raise HttpError(400, "bad_request", "服务名称不合法（仅允许小写字母开头，含 a-z/0-9/-/_，长度 1-32）")
+        if name in BUILTIN_SERVICE_NAMES:
+            raise HttpError(409, "builtin_service", f"内置服务 {name} 不允许覆盖注册")
+        try:
+            port = int(body.get("port", 0))
+        except (TypeError, ValueError):
+            raise HttpError(400, "bad_request", "port 必须是 1024-65535 的整数")
+        if port < 1024 or port > 65535:
+            raise HttpError(400, "bad_request", f"port 超出允许范围（1024-65535）：{port}")
+        if port == self.cfg.listen_port:
+            raise HttpError(400, "bad_request", "不能注册 Agent 自身监听端口")
+        protocol = str(body.get("protocol") or "http").strip().lower()
+        if protocol not in ("http", "http+ws"):
+            raise HttpError(400, "bad_request", "protocol 仅支持 http 或 http+ws")
+        health_path = str(body.get("healthPath") or "/health").strip()
+        if not health_path.startswith("/") or any(c in health_path for c in "\r\n \t"):
+            raise HttpError(400, "bad_request", "healthPath 必须是以 / 开头的合法路径")
+        allow_ws = bool(body.get("allowWebSocket", protocol == "http+ws"))
+        description = str(body.get("description") or "").strip()[:200]
+
+        with self.lock:
+            self.cfg.service_registry[name] = {
+                "port": port,
+                "protocol": protocol,
+                "healthPath": health_path,
+                "allowWebSocket": allow_ws,
+                "description": description,
+            }
+            self.cfg.proxy_services[name] = port
+            self.cfg.save()
+        jlog("info", "已注册扩展服务", name=name, port=port, protocol=protocol, allowWs=allow_ws)
+        return {
+            "registered": True,
+            "service": {
+                "name": name,
+                "port": port,
+                "protocol": protocol,
+                "healthPath": health_path,
+                "allowWebSocket": allow_ws,
+                "managed": False,
+                "builtin": False,
+                "description": description,
+                "proxyPrefix": f"/api/proxy/{name}",
+                "reachable": probe_loopback_port(port),
+            },
+        }
+
+    def unregister(self, name: str) -> dict:
+        clean = (name or "").strip().lower()
+        if not clean:
+            raise HttpError(400, "bad_request", "name 不能为空")
+        if clean in BUILTIN_SERVICE_NAMES:
+            raise HttpError(403, "builtin_service", f"内置服务 {clean} 不可注销")
+        with self.lock:
+            removed_reg = self.cfg.service_registry.pop(clean, None)
+            removed_proxy = self.cfg.proxy_services.pop(clean, None)
+            if removed_reg is None and removed_proxy is None:
+                raise HttpError(404, "service_not_found", f"未找到已注册扩展服务：{clean}")
+            self.cfg.save()
+        jlog("info", "已注销扩展服务", name=clean)
+        return {"unregistered": True, "name": clean}
+
+
+# ---------------------------------------------------------------------------
 # HTTP 服务：路由分发 + 统一鉴权 + 统一错误信封 + 访问日志
 # ---------------------------------------------------------------------------
 class App:
@@ -3172,6 +3487,8 @@ class App:
         self.sm = ServiceManager(cfg, self.rt)
         self.ops = AgentOps(self)
         self.tm = TelaManager(cfg, self.ops.dir)
+        self.ws_tickets = WsTicketStore()
+        self.registry = ServiceRegistry(cfg)
         self.started_at = time.time()
 
 
@@ -3218,9 +3535,32 @@ def bool_param(params: dict, name: str, default: bool = False) -> bool:
 
 
 def route_health(app: App, handler: "AgentHandler", params: dict):
-    return {"ok": True, "agent": AGENT_VERSION,
-            "uptimeSec": int(time.time() - app.started_at),
-            "comfyPort": app.cfg.comfy_port}
+    """公开探活端点（唯一免鉴权接口）：仅返回最小健康与鉴权开启状态，不泄露内部路径。"""
+    return {
+        "ok": True,
+        "agent": AGENT_VERSION,
+        "uptimeSec": int(time.time() - app.started_at),
+        "authRequired": bool(app.cfg.auth_token),
+    }
+
+
+def route_auth_status(app: App, handler: "AgentHandler", params: dict):
+    return {
+        "authEnabled": bool(app.cfg.auth_token),
+        "wsTicketSupported": True,
+        "comfyListenHost": app.cfg.comfy_listen_host,
+        "proxyAllowArbitraryPort": app.cfg.proxy_allow_arbitrary_port,
+    }
+
+
+def route_auth_ws_ticket(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    target = str(body.get("target") or params.get("target") or "").strip().lower()
+    if target:
+        spec = app.registry.resolve(target)
+        if not spec.get("allowWebSocket"):
+            raise HttpError(403, "ws_not_allowed", f"服务 {target} 未启用 WebSocket 桥接")
+    return app.ws_tickets.issue(target)
 
 
 def route_info(app: App, handler: "AgentHandler", params: dict):
@@ -3238,8 +3578,10 @@ def route_info(app: App, handler: "AgentHandler", params: dict):
     return {
         "agent": AGENT_VERSION,
         "uptimeSec": int(time.time() - app.started_at),
+        "authEnabled": bool(cfg.auth_token),
         "comfyDir": cfg.comfy_dir,
         "comfyDirExists": os.path.isdir(cfg.comfy_dir),
+        "comfyListenHost": cfg.comfy_listen_host,
         "comfyPort": cfg.comfy_port,
         "modelsDir": os.path.join(cfg.comfy_dir, "models"),
         "modelsRealDir": models_real,
@@ -3248,6 +3590,9 @@ def route_info(app: App, handler: "AgentHandler", params: dict):
         "python": {"path": python, "version": python_version},
         "gpuAvailable": bool(shutil.which("nvidia-smi")),
         "proxySupported": True,
+        "wsProxySupported": True,
+        "serviceRegistrySupported": True,
+        "proxyAllowArbitraryPort": cfg.proxy_allow_arbitrary_port,
         "proxyServices": cfg.proxy_services,
         "configPath": cfg.path,
     }
@@ -3605,22 +3950,9 @@ def route_files_write(app: App, handler: "AgentHandler", params: dict):
     return write_file(handler, app.cfg, app.rt, rel, overwrite)
 
 
-def resolve_proxy_target(cfg: Config, target: str) -> tuple:
-    """解析本机中转目标：支持命名服务（如 tela）或 1024-65535 回环端口，严禁转发到外部主机。"""
-    name = (target or "").strip()
-    if not name:
-        raise HttpError(400, "bad_request", "中转目标不能为空")
-    if name in cfg.proxy_services:
-        port = cfg.proxy_services[name]
-    elif name.isdigit():
-        port = int(name)
-        if port < 1024 or port > 65535:
-            raise HttpError(400, "bad_request", f"中转端口超出允许范围（1024-65535）：{port}")
-    else:
-        raise HttpError(400, "bad_request", f"未知的中转服务：{name}")
-    if port == cfg.listen_port:
-        raise HttpError(400, "bad_request", "禁止中转到 Agent 自身端口")
-    return name, port
+def resolve_proxy_target(app: App, target: str) -> dict:
+    """解析本机中转目标：默认仅允许 ServiceRegistry 白名单服务，严禁转发到外部主机。"""
+    return app.registry.resolve(target)
 
 
 def probe_loopback_port(port: int, timeout: float = 0.4) -> bool:
@@ -3632,36 +3964,233 @@ def probe_loopback_port(port: int, timeout: float = 0.4) -> bool:
 
 
 def route_proxy_services(app: App, handler: "AgentHandler", params: dict):
-    services = {}
-    for name, port in app.cfg.proxy_services.items():
-        services[name] = {
-            "port": port,
-            "reachable": probe_loopback_port(port),
-        }
-    return {"services": services}
+    return app.registry.list_services()
+
+
+def route_services_list(app: App, handler: "AgentHandler", params: dict):
+    return app.registry.list_services()
+
+
+def route_services_register(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    return (201, app.registry.register(body))
+
+
+def route_services_unregister(app: App, handler: "AgentHandler", params: dict):
+    body = read_json_body(handler)
+    name = str(body.get("name") or params.get("name") or "")
+    return app.registry.unregister(name)
+
+
+def _strip_ticket_from_query(query: str) -> str:
+    if not query:
+        return ""
+    pairs = urllib.parse.parse_qsl(query, keep_blank_values=True)
+    filtered = [(k, v) for (k, v) in pairs if k != "ticket"]
+    return urllib.parse.urlencode(filtered)
+
+
+def _extract_request_token(handler: "AgentHandler") -> str:
+    auth = (handler.headers.get("Authorization") or "").strip()
+    if auth:
+        parts = auth.split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            return parts[1].strip()
+    alt = (handler.headers.get("X-Agent-Token") or "").strip()
+    if alt:
+        return alt
+    return ""
+
+
+def check_request_auth(
+    app: App,
+    handler: "AgentHandler",
+    method: str,
+    path: str,
+    query: str,
+    is_ws_upgrade: bool = False,
+) -> None:
+    """统一入口鉴权：仅 /health 免鉴权；切忌按 127.0.0.1 放行（容器端口映射下外网源 IP 亦可能为回环）。"""
+    if (method, path) in PUBLIC_ROUTES:
+        return
+    expected = app.cfg.auth_token
+    if not expected:
+        return
+    token = _extract_request_token(handler)
+    if token and hmac.compare_digest(token, expected):
+        return
+    if is_ws_upgrade and path.startswith("/api/proxy/"):
+        rest = path[len("/api/proxy/"):]
+        target, _, _ = rest.partition("/")
+        qs = urllib.parse.parse_qs(query, keep_blank_values=True)
+        ticket = (qs.get("ticket") or [""])[0]
+        if ticket and app.ws_tickets.consume(ticket, target):
+            return
+    raise HttpError(401, "unauthorized", "鉴权失败：请提供有效的 Bearer Token")
+
+
+def _stream_chunked_request_body(handler: "AgentHandler", conn: http.client.HTTPConnection, max_bytes: int) -> None:
+    """逐块读取客户端 Transfer-Encoding: chunked 请求体并原样分块透传给本机上游。"""
+    total = 0
+    while True:
+        size_line = handler.rfile.readline(65536)
+        if not size_line:
+            raise HttpError(400, "bad_request", "chunked 请求体意外结束")
+        semi = size_line.find(b";")
+        size_text = (size_line[:semi] if semi >= 0 else size_line).strip()
+        try:
+            chunk_size = int(size_text, 16)
+        except ValueError:
+            raise HttpError(400, "bad_request", "chunked 块大小非法")
+        if chunk_size < 0:
+            raise HttpError(400, "bad_request", "chunked 块大小非法")
+        if chunk_size == 0:
+            # 消费末尾空行/trailer
+            while True:
+                trailer = handler.rfile.readline(65536)
+                if not trailer or trailer in (b"\r\n", b"\n"):
+                    break
+            conn.send(b"0\r\n\r\n")
+            break
+        total += chunk_size
+        if total > max_bytes:
+            handler.close_connection = True
+            raise HttpError(413, "payload_too_large", f"代理请求体超限（>{max_bytes}）")
+        conn.send(f"{chunk_size:x}\r\n".encode("ascii"))
+        remaining = chunk_size
+        while remaining > 0:
+            buf = handler.rfile.read(min(PROXY_CHUNK, remaining))
+            if not buf:
+                raise HttpError(400, "bad_request", "chunked 块数据不完整")
+            handler._body_consumed += len(buf)
+            conn.send(buf)
+            remaining -= len(buf)
+        crlf = handler.rfile.read(2)
+        if crlf not in (b"\r\n", b"\n"):
+            pass
+        conn.send(b"\r\n")
+
+
+def handle_proxy_websocket(
+    app: App,
+    handler: "AgentHandler",
+    target: str,
+    subpath: str,
+    query: str,
+) -> int:
+    """纯标准库 WebSocket 双向隧道：将已鉴权的 Upgrade 请求透传至 127.0.0.1:<port>。"""
+    spec = resolve_proxy_target(app, target)
+    name = spec["name"]
+    port = spec["port"]
+    if not spec.get("allowWebSocket"):
+        raise HttpError(403, "ws_not_allowed", f"服务 {name} 未启用 WebSocket 桥接")
+
+    clean_query = _strip_ticket_from_query(query)
+    upstream_path = subpath if subpath.startswith("/") else ("/" + subpath)
+    if clean_query:
+        upstream_path = f"{upstream_path}?{clean_query}"
+
+    try:
+        upstream = socket.create_connection(("127.0.0.1", port), timeout=15)
+    except OSError as exc:
+        raise HttpError(502, "upstream_unreachable", f"本机服务 {name} (127.0.0.1:{port}) 不可达：{exc}")
+
+    handler.close_connection = True
+    client_sock = handler.connection
+    sel = selectors.DefaultSelector()
+    try:
+        lines = [f"GET {upstream_path} HTTP/1.1"]
+        for k, v in handler.headers.items():
+            lk = k.lower()
+            if lk in PROXY_STRIP_HEADERS or lk == "host":
+                continue
+            lines.append(f"{k}: {v}")
+        lines.append(f"Host: 127.0.0.1:{port}")
+        raw_req = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1", "replace")
+        upstream.sendall(raw_req)
+
+        upstream.settimeout(None)
+        client_sock.settimeout(None)
+        sel.register(client_sock, selectors.EVENT_READ, data=upstream)
+        sel.register(upstream, selectors.EVENT_READ, data=client_sock)
+
+        last_active = time.monotonic()
+        while True:
+            events = sel.select(timeout=30.0)
+            if not events:
+                if time.monotonic() - last_active >= WS_IDLE_TIMEOUT_SEC:
+                    break
+                continue
+            closed = False
+            for key, _ in events:
+                src = key.fileobj
+                dst = key.data
+                try:
+                    chunk = src.recv(PROXY_CHUNK)
+                except OSError:
+                    closed = True
+                    break
+                if not chunk:
+                    closed = True
+                    break
+                try:
+                    dst.sendall(chunk)
+                except OSError:
+                    closed = True
+                    break
+                last_active = time.monotonic()
+            if closed:
+                break
+        return 101
+    finally:
+        try:
+            sel.close()
+        except Exception:
+            pass
+        try:
+            upstream.close()
+        except Exception:
+            pass
 
 
 def handle_proxy(app: App, handler: "AgentHandler", method: str,
-                 target: str, subpath: str, query: str) -> None:
-    """HTTP 本机服务中转：严格仅连接 127.0.0.1:<port>，用于 AutoDL 双端口场景代理其余本机服务。"""
-    name, port = resolve_proxy_target(app.cfg, target)
+                 target: str, subpath: str, query: str) -> int:
+    """HTTP 本机服务中转：严格仅连接 127.0.0.1:<port>，支持大文件流式上传与 SSE 逐行直透。"""
+    spec = resolve_proxy_target(app, target)
+    name = spec["name"]
+    port = spec["port"]
     upstream_path = subpath if subpath.startswith("/") else ("/" + subpath)
     if query:
         upstream_path = f"{upstream_path}?{query}"
 
-    body = None
-    if method in ("POST", "PUT", "PATCH", "DELETE"):
-        body = handler.read_body(PROXY_MAX_BODY)
+    max_stream_bytes = max(PROXY_STREAM_MAX_BODY, app.cfg.upload_max_bytes)
+    te_header = (handler.headers.get("Transfer-Encoding") or "").lower()
+    is_chunked_req = "chunked" in te_header
+    content_length_raw = handler.headers.get("Content-Length")
+    req_content_length = None
+    if not is_chunked_req and content_length_raw is not None:
+        try:
+            req_content_length = int(content_length_raw)
+        except ValueError:
+            raise HttpError(400, "bad_request", "Content-Length 非法")
+        if req_content_length < 0:
+            raise HttpError(400, "bad_request", "Content-Length 非法")
+        if req_content_length > max_stream_bytes:
+            handler.drain_body(req_content_length)
+            raise HttpError(413, "payload_too_large",
+                            f"代理请求体超限（{req_content_length} > {max_stream_bytes}）")
 
     req_headers = {}
     for k, v in handler.headers.items():
         lk = k.lower()
-        if lk in HOP_BY_HOP_HEADERS:
+        if lk in HOP_BY_HOP_HEADERS or lk in PROXY_STRIP_HEADERS or lk == "content-length":
             continue
         req_headers[k] = v
     req_headers["Host"] = f"127.0.0.1:{port}"
-    if body is not None:
-        req_headers["Content-Length"] = str(len(body))
+    if is_chunked_req:
+        req_headers["Transfer-Encoding"] = "chunked"
+    elif req_content_length is not None:
+        req_headers["Content-Length"] = str(req_content_length)
 
     is_sse_path = subpath.endswith("/events")
     is_health_path = subpath in ("/health", "/livez", "/readyz")
@@ -3670,14 +4199,30 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
         max(app.cfg.proxy_timeout_sec, 900)
         if is_sse_path
         else max(app.cfg.proxy_timeout_sec, 600)
-        if "/content" in subpath
+        if ("/content" in subpath or "/view" in subpath or "/upload" in subpath)
         else app.cfg.proxy_timeout_sec
     )
     if use_gate:
         app.tm.gate.enter_request()
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout_sec)
     try:
-        conn.request(method, upstream_path, body=body, headers=req_headers)
+        conn.putrequest(method, upstream_path, skip_host=True, skip_accept_encoding=True)
+        for k, v in req_headers.items():
+            conn.putheader(k, v)
+        conn.endheaders()
+
+        if is_chunked_req:
+            _stream_chunked_request_body(handler, conn, max_stream_bytes)
+        elif req_content_length and req_content_length > 0:
+            remaining = req_content_length
+            while remaining > 0:
+                chunk = handler.rfile.read(min(PROXY_CHUNK, remaining))
+                if not chunk:
+                    raise HttpError(400, "bad_request", "请求体未读完连接已断开")
+                handler._body_consumed += len(chunk)
+                conn.send(chunk)
+                remaining -= len(chunk)
+
         resp = conn.getresponse()
         resp_headers = []
         content_length = None
@@ -3731,6 +4276,8 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
         if resp_body:
             handler.wfile.write(resp_body)
         return resp.status
+    except HttpError:
+        raise
     except (TimeoutError, socket.timeout):
         raise HttpError(504, "upstream_timeout",
                         f"本机服务 {name} (127.0.0.1:{port}) 响应超时")
@@ -3748,8 +4295,10 @@ def handle_proxy(app: App, handler: "AgentHandler", method: str,
 
 GET_ROUTES = {
     "/health": route_health,
+    "/api/auth/status": route_auth_status,
     "/api/info": route_info,
     "/api/system": route_system,
+    "/api/services": route_services_list,
     "/api/proxy/services": route_proxy_services,
     "/api/service/status": route_service_status,
     "/api/service/logs": route_service_logs,
@@ -3776,6 +4325,9 @@ GET_ROUTES = {
 }
 
 POST_ROUTES = {
+    "/api/auth/ws-ticket": route_auth_ws_ticket,
+    "/api/services/register": route_services_register,
+    "/api/services/unregister": route_services_unregister,
     "/api/service/start": route_service_start,
     "/api/service/stop": route_service_stop,
     "/api/service/restart": route_service_restart,
@@ -3808,6 +4360,7 @@ POST_ROUTES = {
 
 DELETE_ROUTES = {
     "/api/agent/package": route_agent_package_delete,
+    "/api/services/unregister": route_services_unregister,
 }
 
 
@@ -3902,14 +4455,21 @@ class AgentHandler(BaseHTTPRequestHandler):
         path = split.path
         status = 500
         self._body_consumed = 0
+        upgrade_hdr = (self.headers.get("Upgrade") or "").strip().lower()
+        conn_hdr = (self.headers.get("Connection") or "").lower()
+        is_ws_upgrade = (method == "GET" and upgrade_hdr == "websocket" and "upgrade" in conn_hdr)
         try:
             app = get_app(self)
+            check_request_auth(app, self, method, path, split.query, is_ws_upgrade=is_ws_upgrade)
             if path.startswith("/api/proxy/") and path != "/api/proxy/services":
                 rest = path[len("/api/proxy/"):]
                 target, _, subpath = rest.partition("/")
-                status = handle_proxy(app, self, method, target, "/" + subpath, split.query)
+                if is_ws_upgrade:
+                    status = handle_proxy_websocket(app, self, target, "/" + subpath, split.query)
+                else:
+                    status = handle_proxy(app, self, method, target, "/" + subpath, split.query)
                 return
-            routes = GET_ROUTES if method == "GET" else (
+            routes = GET_ROUTES if method in ("GET", "HEAD") else (
                 POST_ROUTES if method == "POST" else (
                     DELETE_ROUTES if method == "DELETE" else {}))
             fn = routes.get(path)
@@ -3934,7 +4494,17 @@ class AgentHandler(BaseHTTPRequestHandler):
             if exc.status >= 500:
                 jlog("warn", "请求业务错误", path=path, code=exc.code, message=exc.message)
             try:
-                self.send_json({"error": {"code": exc.code, "message": exc.message}}, exc.status)
+                err_headers = [("Content-Type", "application/json; charset=utf-8")]
+                if exc.status == 401:
+                    err_headers.append(("WWW-Authenticate", "Bearer"))
+                if is_ws_upgrade:
+                    self.close_connection = True
+                    err_headers.append(("Connection", "close"))
+                body = json.dumps(
+                    {"error": {"code": exc.code, "message": exc.message}},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                self.send_raw(exc.status, body, err_headers)
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
@@ -4000,7 +4570,9 @@ def main() -> int:
         cfg.save()
     jlog("info", "agent 启动", version=AGENT_VERSION,
          listen=f"{cfg.listen_host}:{cfg.listen_port}",
-         comfyDir=cfg.comfy_dir, comfyPort=cfg.comfy_port)
+         authEnabled=bool(cfg.auth_token),
+         comfyListen=f"{cfg.comfy_listen_host}:{cfg.comfy_port}",
+         comfyDir=cfg.comfy_dir)
     if not os.path.isdir(cfg.comfy_dir):
         jlog("warn", "ComfyUI 目录不存在，文件/服务接口将不可用", comfyDir=cfg.comfy_dir)
 

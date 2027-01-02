@@ -59,36 +59,81 @@ const OptionalHttpUrlSchema = z
     '仅支持 http:// 或 https:// 协议'
   );
 
-export const WorkstationInputSchema = z.object({
-  id: z.string().min(1).max(128).optional(),
-  name: z.string().min(1).max(100),
-  provider: WorkstationProviderSchema.optional(),
-  serviceType: WorkstationServiceTypeSchema.optional().default('comfyui'),
-  /** Primary ComfyUI / data-plane URL (e.g. :6006). Kept in sync with `comfyUrl`. */
-  baseUrl: z
-    .string()
-    .url('请输入有效的 HTTP/HTTPS 地址')
-    .refine(
-      (u) => u.startsWith('http://') || u.startsWith('https://'),
-      '仅支持 http:// 或 https:// 协议'
-    ),
-  /** Control-plane Python Agent URL (e.g. :6008). Also relays other local services. */
-  agentUrl: OptionalHttpUrlSchema.optional().default(''),
-  /** Optional standalone Tela inference service URL (legacy; normally relayed via Agent). */
-  telaUrl: OptionalHttpUrlSchema.optional().default(''),
-  telaMode: TelaModeSchema.optional().default('embedded'),
-  gpuModel: z.string().max(100).optional().default(''),
-  hourlyRateCny: z.number().nonnegative().optional().default(0),
-  maxConcurrentPerNode: z.number().int().min(1).max(4).optional().default(1),
-  serviceStatus: WorkstationServiceStatusSchema.optional().default('unknown'),
-  /** Deprecated legacy field retained for backward compatibility. */
-  sshHost: z.string().max(255).optional().default(''),
-  sshPort: z.number().int().min(1).max(65535).nullable().optional().default(null),
-  authToken: z.string().max(512).optional().default(''),
-  enabled: z.boolean().optional().default(true),
-  isDefault: z.boolean().optional().default(false),
-  notes: z.string().max(500).optional().default(''),
+export const WorkstationSecuritySettingsSchema = z.object({
+  /**
+   * Whether legacy direct connections to ComfyUI (:6006) are permitted when
+   * Agent bridge is disabled on a workstation or no Agent URL is configured.
+   * Turning this off enforces all traffic through the authenticated Agent channel.
+   */
+  allowDirectComfyFallback: z.boolean().default(true),
 });
+
+export type WorkstationSecuritySettings = z.infer<typeof WorkstationSecuritySettingsSchema>;
+
+export const RegisterRemoteServiceInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z][a-z0-9_-]{0,31}$/, '服务名仅允许小写字母开头，含 a-z/0-9/-/_，最长 32 字符'),
+  port: z.number().int().min(1024).max(65535),
+  protocol: z.enum(['http', 'http+ws']).optional().default('http'),
+  healthPath: z.string().trim().min(1).max(128).optional().default('/health'),
+  allowWebSocket: z.boolean().optional(),
+  description: z.string().trim().max(200).optional().default(''),
+});
+
+export type RegisterRemoteServiceInput = z.input<typeof RegisterRemoteServiceInputSchema>;
+
+export interface RemoteRegisteredService {
+  name: string;
+  port: number;
+  reachable: boolean;
+  protocol: 'http' | 'http+ws';
+  healthPath: string;
+  allowWebSocket: boolean;
+  managed: boolean;
+  builtin: boolean;
+  description: string;
+  proxyPrefix: string;
+}
+
+export const WorkstationInputSchema = z
+  .object({
+    id: z.string().min(1).max(128).optional(),
+    name: z.string().min(1).max(100),
+    provider: WorkstationProviderSchema.optional(),
+    serviceType: WorkstationServiceTypeSchema.optional().default('comfyui'),
+    /** Optional legacy direct ComfyUI / data-plane URL (e.g. :6006). Not required when Agent bridge is used. */
+    baseUrl: OptionalHttpUrlSchema.optional().default(''),
+    /** Control-plane & unified gateway Python Agent URL (e.g. :6008). Relays ComfyUI, Tela, and future services. */
+    agentUrl: OptionalHttpUrlSchema.optional().default(''),
+    /** Whether to route ComfyUI API & WebSocket traffic through Agent `/api/proxy/comfy/*` (recommended). */
+    useAgentBridge: z.boolean().optional().default(true),
+    /** Optional standalone Tela inference service URL (legacy; normally relayed via Agent). */
+    telaUrl: OptionalHttpUrlSchema.optional().default(''),
+    telaMode: TelaModeSchema.optional().default('embedded'),
+    gpuModel: z.string().max(100).optional().default(''),
+    hourlyRateCny: z.number().nonnegative().optional().default(0),
+    maxConcurrentPerNode: z.number().int().min(1).max(4).optional().default(1),
+    serviceStatus: WorkstationServiceStatusSchema.optional().default('unknown'),
+    /** Deprecated legacy field retained for backward compatibility. */
+    sshHost: z.string().max(255).optional().default(''),
+    sshPort: z.number().int().min(1).max(65535).nullable().optional().default(null),
+    authToken: z.string().max(512).optional().default(''),
+    enabled: z.boolean().optional().default(true),
+    isDefault: z.boolean().optional().default(false),
+    notes: z.string().max(500).optional().default(''),
+  })
+  .superRefine((val, ctx) => {
+    if (!val.agentUrl && !val.baseUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['agentUrl'],
+        message: '请至少填写 Agent 地址 (:6008) 或旧节点 ComfyUI 直连地址 (:6006)',
+      });
+    }
+  });
 
 export type WorkstationInput = z.input<typeof WorkstationInputSchema>;
 
@@ -99,6 +144,7 @@ export interface WorkstationRecord {
   serviceType: WorkstationServiceType;
   baseUrl: string;
   agentUrl: string;
+  useAgentBridge: boolean;
   telaUrl: string;
   telaMode: TelaMode;
   gpuModel: string;
@@ -108,6 +154,8 @@ export interface WorkstationRecord {
   sshHost: string;
   sshPort: number | null;
   authToken: string;
+  /** True when a non-empty authToken is stored in encrypted settings (never exposes plaintext to renderer). */
+  hasAuthToken?: boolean;
   enabled: boolean;
   isDefault: boolean;
   notes: string;
@@ -118,11 +166,81 @@ export interface WorkstationRecord {
   updatedAt: string;
 }
 
+export type ResolvedWorkstationComfyTarget =
+  | {
+      mode: 'agent_bridge';
+      comfyUrl: string;
+      agentUrl: string;
+      wsTicketUrl: string;
+    }
+  | {
+      mode: 'direct_legacy';
+      comfyUrl: string;
+    }
+  | {
+      mode: 'blocked';
+      reason: string;
+    };
+
+/**
+ * Resolves the effective ComfyUI API endpoint for a workstation under the active
+ * security policy:
+ * - Prefers Agent bridge (`/api/proxy/comfy`) whenever `agentUrl` is configured and
+ *   either `useAgentBridge` is enabled or global direct fallback is disabled.
+ * - Blocks legacy direct `:6006` access immediately when `allowDirectComfyFallback` is false.
+ */
+export function resolveWorkstationComfyTarget(
+  ws: Pick<WorkstationRecord, 'baseUrl' | 'agentUrl' | 'useAgentBridge'>,
+  security: WorkstationSecuritySettings = { allowDirectComfyFallback: true }
+): ResolvedWorkstationComfyTarget {
+  const agentUrl = (ws.agentUrl ?? '').trim().replace(/\/+$/, '');
+  const baseUrl = (ws.baseUrl ?? '').trim().replace(/\/+$/, '');
+  const preferBridge = ws.useAgentBridge !== false;
+
+  if (agentUrl && (preferBridge || !security.allowDirectComfyFallback)) {
+    return {
+      mode: 'agent_bridge',
+      comfyUrl: `${agentUrl}/api/proxy/comfy`,
+      agentUrl,
+      wsTicketUrl: `${agentUrl}/api/auth/ws-ticket`,
+    };
+  }
+
+  if (!security.allowDirectComfyFallback) {
+    return {
+      mode: 'blocked',
+      reason: '已关闭旧节点 ComfyUI (:6006) 直连模式，请为该节点配置 Agent (:6008) 地址。',
+    };
+  }
+
+  if (baseUrl) {
+    return {
+      mode: 'direct_legacy',
+      comfyUrl: baseUrl,
+    };
+  }
+
+  if (agentUrl) {
+    return {
+      mode: 'agent_bridge',
+      comfyUrl: `${agentUrl}/api/proxy/comfy`,
+      agentUrl,
+      wsTicketUrl: `${agentUrl}/api/auth/ws-ticket`,
+    };
+  }
+
+  return {
+    mode: 'blocked',
+    reason: '该节点未配置有效的 Agent (:6008) 或 ComfyUI (:6006) 地址。',
+  };
+}
+
 export interface ChannelProbeStatus {
   reachable: boolean;
   statusCode: number | null;
   latencyMs: number | null;
   message: string;
+  authFailed?: boolean;
 }
 
 export interface WorkstationTestResult {
@@ -212,6 +330,8 @@ export interface WorkstationResourceSnapshot {
   isDefault: boolean;
   baseUrl: string;
   agentUrl: string;
+  useAgentBridge?: boolean;
+  comfyViaBridge?: boolean;
   checkedAt: string;
   latencyMs: number | null;
   agentOnline: boolean;

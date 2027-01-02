@@ -57,7 +57,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/2.0.0"
+AGENT_VERSION = "airdirector-agent/2.0.1"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 非流式缓冲请求体上限 64MB
 PROXY_STREAM_MAX_BODY = 512 * 1024 * 1024  # 流式代理请求体上限 512MB
@@ -141,7 +141,7 @@ CONFIG_DEFAULTS = {
     "listen_port": 6006,
     "auth_token": "",        # 非空时启用统一 Bearer/X-Agent-Token Header 鉴权（仅 /health 免鉴权）；支持 AF_AUTH_TOKEN 覆盖
     "comfy_dir": "/root/ComfyUI",
-    "comfy_listen_host": "127.0.0.1",  # 默认关闭对外访问（仅本机回环监听）；开启对外访问开关后切换为 0.0.0.0
+    "comfy_listen_host": "127.0.0.1",  # 强制仅本机回环监听（所有 API 与控制台访问均经 Agent :6006 鉴权桥接）
     "comfy_port": 6008,
     "python_path": "",       # 留空自动探测：conda 环境 comfyui → PATH
     "workflows_dir": "",     # 留空 = <comfy_dir>/user/default/workflows
@@ -195,7 +195,8 @@ class Config:
         self.auth_token = self._persisted_auth_token
 
         self.comfy_dir = os.path.abspath(os.path.expanduser(str(data.get("comfy_dir", CONFIG_DEFAULTS["comfy_dir"]))))
-        self.comfy_listen_host = str(data.get("comfy_listen_host", CONFIG_DEFAULTS["comfy_listen_host"]) or "127.0.0.1").strip()
+        # 取消 :6008 对外映射：ComfyUI 固定绑定本机回环 127.0.0.1，所有访问经 Agent :6006 鉴权代理
+        self.comfy_listen_host = "127.0.0.1"
         self.comfy_port = int(data.get("comfy_port", CONFIG_DEFAULTS["comfy_port"]))
         self.python_path = str(data.get("python_path", ""))
         self.workflows_dir = str(data.get("workflows_dir", ""))
@@ -274,7 +275,7 @@ class Config:
             self.auth_token = env_token.strip()
         self.comfy_dir = os.path.abspath(os.path.expanduser(
             os.environ.get("AF_COMFY_DIR", self.comfy_dir)))
-        self.comfy_listen_host = os.environ.get("AF_COMFY_LISTEN_HOST", self.comfy_listen_host).strip() or "127.0.0.1"
+        self.comfy_listen_host = "127.0.0.1"
         self.comfy_port = env_int("AF_COMFY_PORT", self.comfy_port)
         self.listen_host = os.environ.get("AF_LISTEN_HOST", self.listen_host)
         self.listen_port = env_int("AF_LISTEN_PORT", self.listen_port)
@@ -734,7 +735,7 @@ class ServiceManager:
                 raise HttpError(500, "internal",
                                 f"ComfyUI 未安装或目录不对：{self.cfg.comfy_dir}/main.py 不存在")
             launch = self.build_launch()
-            listen_host = self.cfg.comfy_listen_host or "127.0.0.1"
+            listen_host = "127.0.0.1"
             # -u：不缓冲 stdout/stderr，进程被信号杀死时最后一段日志也能落盘（块缓冲会丢 8KB）
             argv = [python, "-u", "main.py", "--listen", listen_host,
                     "--port", str(self.cfg.comfy_port)] + launch["extra"]
@@ -841,8 +842,7 @@ class ServiceManager:
             "pid": pid,
             "pidAlive": bool(pid and self.pid_alive(pid)),
             "port": self.cfg.comfy_port,
-            "listenHost": self.cfg.comfy_listen_host,
-            "externalAccess": self.cfg.comfy_listen_host in ("0.0.0.0", "::"),
+            "listenHost": "127.0.0.1",
             "latencyMs": probe["latencyMs"],
             "system": probe["system"],
             "queue": probe["queue"],
@@ -3622,9 +3622,8 @@ def route_auth_status(app: App, handler: "AgentHandler", params: dict):
         "wsTicketSupported": True,
         "webTicketSupported": True,
         "comfyUiProxyPath": f"{COMFY_UI_PREFIX}/",
-        "comfyListenHost": app.cfg.comfy_listen_host,
+        "comfyListenHost": "127.0.0.1",
         "comfyPort": app.cfg.comfy_port,
-        "comfyExternalAccess": app.cfg.comfy_listen_host in ("0.0.0.0", "::"),
         "proxyAllowArbitraryPort": app.cfg.proxy_allow_arbitrary_port,
     }
 
@@ -3664,9 +3663,8 @@ def route_info(app: App, handler: "AgentHandler", params: dict):
         "authEnabled": bool(cfg.auth_token),
         "comfyDir": cfg.comfy_dir,
         "comfyDirExists": os.path.isdir(cfg.comfy_dir),
-        "comfyListenHost": cfg.comfy_listen_host,
+        "comfyListenHost": "127.0.0.1",
         "comfyPort": cfg.comfy_port,
-        "comfyExternalAccess": cfg.comfy_listen_host in ("0.0.0.0", "::"),
         "modelsDir": os.path.join(cfg.comfy_dir, "models"),
         "modelsRealDir": models_real,
         "workflowsDir": cfg.workflows_dir_abs,
@@ -3691,53 +3689,6 @@ def route_system(app: App, handler: "AgentHandler", params: dict):
 
 def route_service_status(app: App, handler: "AgentHandler", params: dict):
     return app.sm.status()
-
-
-def route_service_external_access_get(app: App, handler: "AgentHandler", params: dict):
-    """查询 ComfyUI (:6008) 对外访问开关状态（0.0.0.0 = 对外开放，127.0.0.1 = 仅本机回环）。"""
-    probe = app.sm.probe()
-    return {
-        "enabled": app.cfg.comfy_listen_host in ("0.0.0.0", "::"),
-        "listenHost": app.cfg.comfy_listen_host,
-        "port": app.cfg.comfy_port,
-        "online": probe["online"],
-    }
-
-
-def route_service_external_access_set(app: App, handler: "AgentHandler", params: dict):
-    """切换 ComfyUI (:6008) 对外访问开关：关闭时绑定 127.0.0.1（不提供对外访问），开启时绑定 0.0.0.0。"""
-    body = read_json_body(handler)
-    if "enabled" not in body or not isinstance(body["enabled"], bool):
-        raise HttpError(400, "bad_request", "请提供布尔字段 enabled（true=允许对外访问，false=仅本机访问）")
-    enabled = body["enabled"]
-    restart_if_running = bool(body.get("restartIfRunning", True))
-    target_host = "0.0.0.0" if enabled else "127.0.0.1"
-    changed = app.cfg.comfy_listen_host != target_host
-    app.cfg.comfy_listen_host = target_host
-    app.cfg.save()
-    jlog(
-        "info",
-        "已更新 ComfyUI 对外访问开关",
-        enabled=enabled,
-        listenHost=target_host,
-        port=app.cfg.comfy_port,
-    )
-
-    was_online = app.sm.probe()["online"]
-    restarted = False
-    online = was_online
-    if changed and was_online and restart_if_running:
-        res = app.sm.restart()
-        restarted = True
-        online = bool(res.get("online", False))
-    return {
-        "enabled": enabled,
-        "listenHost": app.cfg.comfy_listen_host,
-        "port": app.cfg.comfy_port,
-        "changed": changed,
-        "restarted": restarted,
-        "online": online,
-    }
 
 
 def route_service_start(app: App, handler: "AgentHandler", params: dict):
@@ -4799,7 +4750,6 @@ GET_ROUTES = {
     "/api/services": route_services_list,
     "/api/proxy/services": route_proxy_services,
     "/api/service/status": route_service_status,
-    "/api/service/external-access": route_service_external_access_get,
     "/api/service/logs": route_service_logs,
     "/api/service/version": route_service_version,
     "/api/tela/status": route_tela_status,
@@ -4831,7 +4781,6 @@ POST_ROUTES = {
     "/api/service/start": route_service_start,
     "/api/service/stop": route_service_stop,
     "/api/service/restart": route_service_restart,
-    "/api/service/external-access": route_service_external_access_set,
     "/api/tela/start": route_tela_start,
     "/api/tela/stop": route_tela_stop,
     "/api/tela/restart": route_tela_restart,

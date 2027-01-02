@@ -983,28 +983,17 @@ describe('Agent unified bridge: Bearer auth, /health exempt, ComfyUI HTTP+WS tun
       });
       assert.equal(adminWithCookieRes.status, 401);
 
-      // 8) ComfyUI (:6008) external-access switch: requires auth, defaults to OFF (127.0.0.1), toggles & persists
-      const unauthExtRes = await fetch(`${agentUrl}/api/service/external-access`);
-      assert.equal(unauthExtRes.status, 401);
-
-      const extInitial = await authAgent.getComfyExternalAccess();
-      assert.equal(extInitial.enabled, false);
-      assert.equal(extInitial.listenHost, '127.0.0.1');
-      assert.equal(extInitial.port, mockComfyPort);
-
-      const extOn = await authAgent.setComfyExternalAccess(true, false);
-      assert.equal(extOn.enabled, true);
-      assert.equal(extOn.listenHost, '0.0.0.0');
-      assert.equal(extOn.changed, true);
-      const persistedOn = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      assert.equal(persistedOn.comfy_listen_host, '0.0.0.0');
-
-      const extOff = await authAgent.setComfyExternalAccess(false, false);
-      assert.equal(extOff.enabled, false);
-      assert.equal(extOff.listenHost, '127.0.0.1');
-      assert.equal(extOff.changed, true);
-      const persistedOff = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      assert.equal(persistedOff.comfy_listen_host, '127.0.0.1');
+      // 8) /api/service/external-access is removed; ComfyUI is strictly bound to 127.0.0.1
+      const removedExtRes = await fetch(`${agentUrl}/api/service/external-access`, {
+        headers: { Authorization: `Bearer ${secretToken}` },
+      });
+      assert.equal(removedExtRes.status, 404);
+      const infoRes = await fetch(`${agentUrl}/api/info`, {
+        headers: { Authorization: `Bearer ${secretToken}` },
+      });
+      assert.equal(infoRes.status, 200);
+      const infoBody = await infoRes.json();
+      assert.equal(infoBody.comfyListenHost, '127.0.0.1');
 
       // Verify Agent stripped Authorization and Cookie headers from ALL downstream proxied requests
       assert.ok(seenDownstreamHeaders.length >= 6);

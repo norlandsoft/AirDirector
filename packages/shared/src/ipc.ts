@@ -118,7 +118,6 @@ import type {
   AgentStatusInfo,
   AgentUpdateResult,
   AppVersionInfo,
-  ComfyExternalAccessStatus,
   DeleteRemoteModelResult,
   DisplaySettings,
   PlatformWorkspaceSubdir,
@@ -278,8 +277,6 @@ export const IPC_CHANNELS = {
   WORKSTATION_DELETE: 'workstation:delete',
   WORKSTATION_TEST: 'workstation:testConnection',
   WORKSTATION_OPEN_COMFY_CONSOLE: 'workstation:openComfyConsole',
-  WORKSTATION_GET_COMFY_EXTERNAL_ACCESS: 'workstation:getComfyExternalAccess',
-  WORKSTATION_SET_COMFY_EXTERNAL_ACCESS: 'workstation:setComfyExternalAccess',
   WORKSTATION_SERVICE_ACTION: 'workstation:serviceAction',
   WORKSTATION_LIST_SERVICES: 'workstation:listServices',
   WORKSTATION_REGISTER_SERVICE: 'workstation:registerService',
@@ -569,11 +566,6 @@ export interface AirDirectorBridgeApi {
   openWorkstationComfyConsole(
     id: string
   ): Promise<{ ok: boolean; url?: string; error?: string }>;
-  getWorkstationComfyExternalAccess(id: string): Promise<ComfyExternalAccessStatus | null>;
-  setWorkstationComfyExternalAccess(
-    id: string,
-    enabled: boolean
-  ): Promise<ComfyExternalAccessStatus>;
   workstationServiceAction(
     id: string,
     action: RemoteServiceAction

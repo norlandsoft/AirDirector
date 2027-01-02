@@ -70,15 +70,6 @@ export const WorkstationSecuritySettingsSchema = z.object({
 
 export type WorkstationSecuritySettings = z.infer<typeof WorkstationSecuritySettingsSchema>;
 
-export interface ComfyExternalAccessStatus {
-  enabled: boolean;
-  listenHost: string;
-  port: number;
-  online: boolean;
-  changed?: boolean;
-  restarted?: boolean;
-}
-
 export const RegisterRemoteServiceInputSchema = z.object({
   name: z
     .string()
@@ -113,11 +104,11 @@ export const WorkstationInputSchema = z
     name: z.string().min(1).max(100),
     provider: WorkstationProviderSchema.optional(),
     serviceType: WorkstationServiceTypeSchema.optional().default('comfyui'),
-    /** Optional external ComfyUI URL mapped by AutoDL (:6008). Controlled by remote external-access switch. */
+    /** Deprecated legacy direct ComfyUI URL field (retained empty for DB backward compatibility). */
     baseUrl: OptionalHttpUrlSchema.optional().default(''),
-    /** Control-plane & unified gateway Python Agent URL mapped by AutoDL (:6006, Header Token auth). */
+    /** Single-port control-plane & unified gateway Python Agent URL mapped by AutoDL (:6006, Header Token auth). */
     agentUrl: OptionalHttpUrlSchema.optional().default(''),
-    /** Whether to route ComfyUI API & WebSocket traffic through Agent `/api/proxy/comfy/*` (recommended). */
+    /** Always true for Agent (:6006) nodes; routes all ComfyUI API/WS & console traffic through Agent. */
     useAgentBridge: z.boolean().optional().default(true),
     /** Optional standalone Tela inference service URL (legacy; normally relayed via Agent). */
     telaUrl: OptionalHttpUrlSchema.optional().default(''),
@@ -139,7 +130,7 @@ export const WorkstationInputSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['agentUrl'],
-        message: '请至少填写 Agent 地址 (:6006) 或 ComfyUI 外网地址 (:6008)',
+        message: '请填写 Agent 地址 (:6006)',
       });
     }
   });

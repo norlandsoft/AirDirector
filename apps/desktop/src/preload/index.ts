@@ -212,10 +212,6 @@ const api: AirDirectorBridgeApi = {
   testWorkstation: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_TEST, id),
   openWorkstationComfyConsole: (id) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_OPEN_COMFY_CONSOLE, id),
-  getWorkstationComfyExternalAccess: (id) =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_GET_COMFY_EXTERNAL_ACCESS, id),
-  setWorkstationComfyExternalAccess: (id, enabled) =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_SET_COMFY_EXTERNAL_ACCESS, id, enabled),
   workstationServiceAction: (id, action) =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_SERVICE_ACTION, id, action),
   listWorkstationServices: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSTATION_LIST_SERVICES, id),

@@ -6286,36 +6286,18 @@ function registerIpcHandlers(): void {
       return { ok: false, error: '未找到对应的算力工作站' };
     }
     const agentUrl = (ws.agentUrl ?? '').trim().replace(/\/+$/, '');
-    const baseUrl = (ws.baseUrl ?? '').trim().replace(/\/+$/, '');
-    const token = decryptWorkstationToken(ws.authToken) || '';
-
-    let targetUrl = '';
-    let displayUrl = '';
-    if (agentUrl) {
-      const agent = new AgentClient({
-        agentUrl,
-        authToken: token || undefined,
-      });
-      // 如果配置了 ComfyUI (:6008) 外网映射地址且远端已开启对外访问开关，则直接打开 :6008 映射地址
-      if (baseUrl) {
-        const ext = await agent.getComfyExternalAccess().catch(() => null);
-        if (ext?.enabled) {
-          targetUrl = baseUrl;
-          displayUrl = baseUrl;
-        }
-      }
-      // 否则通过已鉴权的 Agent (:6006) 反向代理免登打开控制台
-      if (!targetUrl) {
-        const ticketRes = token ? await agent.requestWebConsoleTicket('comfy') : null;
-        targetUrl = agent.buildComfyConsoleUrl(ticketRes?.ticket);
-        displayUrl = `${agentUrl}/comfyui/`;
-      }
-    } else if (baseUrl) {
-      targetUrl = baseUrl;
-      displayUrl = baseUrl;
-    } else {
-      return { ok: false, error: '该工作站未配置有效的 Agent (:6006) 或 ComfyUI (:6008) 地址' };
+    if (!agentUrl) {
+      return { ok: false, error: '该工作站未配置 Agent (:6006) 地址，无法打开 ComfyUI 控制台' };
     }
+    const token = decryptWorkstationToken(ws.authToken) || '';
+    const agent = new AgentClient({
+      agentUrl,
+      authToken: token || undefined,
+    });
+    // 所有控制台访问统一经 Agent (:6006) 鉴权反向代理（/comfyui/）进入，不再直连 :6008
+    const ticketRes = token ? await agent.requestWebConsoleTicket('comfy') : null;
+    const targetUrl = agent.buildComfyConsoleUrl(ticketRes?.ticket);
+    const displayUrl = `${agentUrl}/comfyui/`;
 
     if (!/^https?:\/\//i.test(targetUrl)) {
       return { ok: false, error: '控制台地址协议不合法（仅支持 http/https）' };
@@ -6323,38 +6305,6 @@ function registerIpcHandlers(): void {
     await shell.openExternal(targetUrl);
     return { ok: true, url: displayUrl };
   });
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSTATION_GET_COMFY_EXTERNAL_ACCESS,
-    async (_event, id: string) => {
-      const ws = getSettingsDb().getWorkstation(id);
-      if (!ws?.agentUrl) return null;
-      const agent = new AgentClient({
-        agentUrl: ws.agentUrl,
-        authToken: decryptWorkstationToken(ws.authToken) || undefined,
-      });
-      try {
-        return await agent.getComfyExternalAccess();
-      } catch {
-        return null;
-      }
-    }
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSTATION_SET_COMFY_EXTERNAL_ACCESS,
-    async (_event, id: string, enabled: boolean) => {
-      const ws = getSettingsDb().getWorkstation(id);
-      if (!ws?.agentUrl) {
-        throw new Error('该节点未配置 Agent (:6006) 地址，无法切换 ComfyUI (:6008) 对外访问开关。');
-      }
-      const agent = new AgentClient({
-        agentUrl: ws.agentUrl,
-        authToken: decryptWorkstationToken(ws.authToken) || undefined,
-      });
-      return agent.setComfyExternalAccess(Boolean(enabled), true);
-    }
-  );
 
   ipcMain.handle(
     IPC_CHANNELS.WORKSTATION_SERVICE_ACTION,

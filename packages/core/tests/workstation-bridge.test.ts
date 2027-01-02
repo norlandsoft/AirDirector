@@ -47,7 +47,7 @@ describe('Workstation Agent Bridge & Security Settings', () => {
         agentUrl: '',
         baseUrl: '',
       })
-    ).toThrow(/至少填写/);
+    ).toThrow(/请填写 Agent 地址/);
   });
 
   it('persists workstation security settings and useAgentBridge in SettingsDB', async () => {

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioWaveform,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -12,6 +11,8 @@ import {
   Film,
   Image as ImageIcon,
   Loader2,
+  Lock,
+  LockOpen,
   Maximize2,
   Minimize2,
   Pause,
@@ -470,18 +471,6 @@ export function ShootView(): React.JSX.Element {
     if (!bridge || !activeShot) return;
     await bridge.approveTake(activeShot.id, takeId);
     setSelectedTakeId(takeId);
-  };
-
-  const handleRejectTake = async (takeId: string): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge || !activeShot || !bridge.rejectShotTake) return;
-    const res = await bridge.rejectShotTake(activeShot.id, takeId);
-    if (res.shouldSuggestFallback && res.suggestion) {
-      setShootErrorByShotId((prev) => ({
-        ...prev,
-        [activeShot.id]: `[连败 ${res.failStreak} 次熔断建议] ${res.suggestion}`,
-      }));
-    }
   };
 
   const handleConfirmDeleteTake = async (): Promise<void> => {
@@ -1268,10 +1257,13 @@ export function ShootView(): React.JSX.Element {
                           {formatFullDateTime(t.createdAt)}
                         </span>
                         {approved ? (
-                          <div className="flex items-center gap-1">
-                            <span className="flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                              <CheckCircle2 className="h-3 w-3" />
-                              <span>{isZh ? '已锁定' : 'Approved'}</span>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <span
+                              title={isZh ? '已锁定采用' : 'Approved (Locked)'}
+                              aria-label={isZh ? '已锁定采用' : 'Approved (Locked)'}
+                              className="flex h-5 w-5 items-center justify-center rounded border border-emerald-500 bg-emerald-600 text-white shadow-xs"
+                            >
+                              <Lock className="h-3 w-3" />
                             </span>
                             <button
                               type="button"
@@ -1283,27 +1275,18 @@ export function ShootView(): React.JSX.Element {
                             </button>
                           </div>
                         ) : (
-                          <div className="flex items-center gap-1">
+                          <div className="flex shrink-0 items-center gap-1">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void handleApproveTake(t.id);
                               }}
-                              className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-200 transition hover:bg-emerald-600 hover:border-emerald-500 hover:text-white"
+                              title={isZh ? '锁定采用' : 'Approve & Lock'}
+                              aria-label={isZh ? '锁定采用' : 'Approve & Lock'}
+                              className="flex h-5 w-5 items-center justify-center rounded border border-emerald-500/35 bg-emerald-500/10 text-emerald-400 transition hover:border-emerald-500/70 hover:bg-emerald-500/25"
                             >
-                              {isZh ? '锁定采用' : 'Approve'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleRejectTake(t.id);
-                              }}
-                              title={isZh ? '标记废片（连续 2 次触发熔断回退建议）' : 'Reject take (2x triggers fallback)'}
-                              className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300 transition hover:bg-amber-500/20"
-                            >
-                              {isZh ? '标废' : 'Reject'}
+                              <LockOpen className="h-3 w-3" />
                             </button>
                             <button
                               type="button"

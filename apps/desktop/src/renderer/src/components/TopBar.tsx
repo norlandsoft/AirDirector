@@ -10,8 +10,6 @@ import {
   Send,
   Settings,
   ShieldCheck,
-  Sliders,
-  Sparkles,
 } from 'lucide-react';
 import { GENRE_WORKFLOW_LABELS } from '@airdirector/shared';
 import { UI_MESSAGES } from '../i18n';
@@ -28,8 +26,6 @@ export function TopBar({ onOpenSettings, onOpenReadiness }: TopBarProps): React.
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setActiveRoute = useAppStore((s) => s.setActiveRoute);
   const language = useAppStore((s) => s.language);
-  const uiMode = useAppStore((s) => s.uiMode);
-  const setUiMode = useAppStore((s) => s.setUiMode);
   const activeProject = useAppStore((s) => s.activeProject);
   const resetProjectState = useAppStore((s) => s.resetProjectState);
 
@@ -221,43 +217,8 @@ export function TopBar({ onOpenSettings, onOpenReadiness }: TopBarProps): React.
         </nav>
       </div>
 
-      {/* Right: Director/Pro Mode + Readiness + Global Modules */}
+      {/* Right: Readiness + Global Modules */}
       <div className="titlebar-no-drag relative flex items-center gap-2">
-        {/* Director Mode vs Pro Mode Toggle */}
-        <div
-          className="hidden xl:flex items-center rounded-md border border-white/10 bg-[#1d222e] p-0.5 text-[11px]"
-          title={
-            isZh
-              ? '导演模式：隐藏底层算力引擎与节点选择；专业模式：展示全部底层算力与生成参数'
-              : 'Director Mode hides low-level engine/node settings; Pro Mode exposes all engineering controls'
-          }
-        >
-          <button
-            type="button"
-            onClick={() => setUiMode('director')}
-            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition ${
-              uiMode === 'director'
-                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
-                : 'border border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Sparkles className="h-3 w-3" />
-            <span>{isZh ? '导演' : 'Director'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setUiMode('pro')}
-            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition ${
-              uiMode === 'pro'
-                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
-                : 'border border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Sliders className="h-3 w-3" />
-            <span>{isZh ? '专业' : 'Pro'}</span>
-          </button>
-        </div>
-
         <button
           type="button"
           onClick={onOpenReadiness}

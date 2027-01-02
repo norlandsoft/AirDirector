@@ -148,6 +148,8 @@ export function InspectorMixerPanel({
   const [sectionTtsText, setSectionTtsText] = useState('');
   const [sectionTtsBusy, setSectionTtsBusy] = useState(false);
   const [sectionTtsError, setSectionTtsError] = useState<string | null>(null);
+  const [showMoreColorSettings, setShowMoreColorSettings] = useState(false);
+  const [showMoreAudioSettings, setShowMoreAudioSettings] = useState(false);
 
   const tabs: Array<{ id: RightDockTab; icon: typeof Film; zh: string; en: string }> = [
     { id: 'video', icon: Film, zh: '视频', en: 'Video' },
@@ -591,17 +593,32 @@ export function InspectorMixerPanel({
                           <Palette className="h-3 w-3" />
                           <span>{isZh ? '电影调色与 LUT' : 'Color Grading & LUT'}</span>
                         </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateClip(activeClip.clip.id, {
-                              colorGrade: { ...DEFAULT_CLIP_COLOR_GRADE },
-                            })
-                          }
-                          className="text-[9px] text-slate-400 hover:text-slate-200"
-                        >
-                          {isZh ? '归零' : 'Reset'}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowMoreColorSettings((v) => !v)}
+                            className="text-[9px] text-blue-300 hover:text-blue-200"
+                          >
+                            {showMoreColorSettings
+                              ? isZh
+                                ? '收起'
+                                : 'Less'
+                              : isZh
+                                ? '更多设置...'
+                                : 'More...'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateClip(activeClip.clip.id, {
+                                colorGrade: { ...DEFAULT_CLIP_COLOR_GRADE },
+                              })
+                            }
+                            className="text-[9px] text-slate-400 hover:text-slate-200"
+                          >
+                            {isZh ? '归零' : 'Reset'}
+                          </button>
+                        </div>
                       </div>
 
                       {onAutoColorMatch && (
@@ -622,32 +639,33 @@ export function InspectorMixerPanel({
                         </button>
                       )}
 
-                      {(
-                        [
-                          ['exposure', isZh ? '曝光' : 'Exposure', -0.6, 0.6, 0.02, grade.exposure],
-                          ['contrast', isZh ? '对比度' : 'Contrast', 0.6, 1.6, 0.02, grade.contrast],
-                          ['saturation', isZh ? '饱和度' : 'Saturation', 0, 1.8, 0.02, grade.saturation],
-                          ['temperature', isZh ? '色温 (冷/暖)' : 'Temp', -0.6, 0.6, 0.02, grade.temperature],
-                          ['tint', isZh ? '色调 (绿/品)' : 'Tint', -0.5, 0.5, 0.02, grade.tint],
-                          ['gamma', isZh ? '中间调 Gamma' : 'Gamma', 0.6, 1.5, 0.02, grade.gamma],
-                        ] as const
-                      ).map(([field, label, min, max, step, val]) => (
-                        <div key={field} className="space-y-0.5">
-                          <div className="flex items-center justify-between text-[9px]">
-                            <span className="text-slate-400">{label}</span>
-                            <span className="mono text-slate-300">{val.toFixed(2)}</span>
+                      {showMoreColorSettings &&
+                        (
+                          [
+                            ['exposure', isZh ? '曝光' : 'Exposure', -0.6, 0.6, 0.02, grade.exposure],
+                            ['contrast', isZh ? '对比度' : 'Contrast', 0.6, 1.6, 0.02, grade.contrast],
+                            ['saturation', isZh ? '饱和度' : 'Saturation', 0, 1.8, 0.02, grade.saturation],
+                            ['temperature', isZh ? '色温 (冷/暖)' : 'Temp', -0.6, 0.6, 0.02, grade.temperature],
+                            ['tint', isZh ? '色调 (绿/品)' : 'Tint', -0.5, 0.5, 0.02, grade.tint],
+                            ['gamma', isZh ? '中间调 Gamma' : 'Gamma', 0.6, 1.5, 0.02, grade.gamma],
+                          ] as const
+                        ).map(([field, label, min, max, step, val]) => (
+                          <div key={field} className="space-y-0.5">
+                            <div className="flex items-center justify-between text-[9px]">
+                              <span className="text-slate-400">{label}</span>
+                              <span className="mono text-slate-300">{val.toFixed(2)}</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={min}
+                              max={max}
+                              step={step}
+                              value={val}
+                              onChange={(e) => patchGrade({ [field]: Number(e.target.value) })}
+                              className="h-1 w-full accent-amber-400"
+                            />
                           </div>
-                          <input
-                            type="range"
-                            min={min}
-                            max={max}
-                            step={step}
-                            value={val}
-                            onChange={(e) => patchGrade({ [field]: Number(e.target.value) })}
-                            className="h-1 w-full accent-amber-400"
-                          />
-                        </div>
-                      ))}
+                        ))}
 
                       <div className="space-y-1 pt-1 border-t border-white/8">
                         <label className="text-[9px] text-slate-400">
@@ -919,10 +937,25 @@ export function InspectorMixerPanel({
                   </div>
                 </div>
 
-                {/* Gain & Fades */}
+                {/* Gain & Fades (Gain visible + "更多设置..." for Fade In/Out & Auto-Ducking) */}
                 <div className="space-y-2.5 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    {isZh ? '片段增益与淡入淡出' : 'Clip Gain & Fades'}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      {isZh ? '片段增益与淡入淡出' : 'Clip Gain & Fades'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMoreAudioSettings((v) => !v)}
+                      className="text-[9px] text-blue-300 hover:text-blue-200"
+                    >
+                      {showMoreAudioSettings
+                        ? isZh
+                          ? '收起'
+                          : 'Less'
+                        : isZh
+                          ? '更多设置...'
+                          : 'More...'}
+                    </button>
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[10px]">
@@ -944,49 +977,53 @@ export function InspectorMixerPanel({
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-slate-400">{isZh ? '淡入 (Fade In)' : 'Fade In'}</span>
-                      <span className="mono text-slate-200">
-                        {(activeAudioClip.fadeInMs / 1000).toFixed(1)}s
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={5000}
-                      step={100}
-                      value={activeAudioClip.fadeInMs}
-                      onChange={(e) =>
-                        onUpdateAudioClip(activeAudioClip.id, { fadeInMs: Number(e.target.value) })
-                      }
-                      className="h-1 w-full accent-emerald-500"
-                    />
-                  </div>
+                  {showMoreAudioSettings && (
+                    <>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-slate-400">{isZh ? '淡入 (Fade In)' : 'Fade In'}</span>
+                          <span className="mono text-slate-200">
+                            {(activeAudioClip.fadeInMs / 1000).toFixed(1)}s
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={5000}
+                          step={100}
+                          value={activeAudioClip.fadeInMs}
+                          onChange={(e) =>
+                            onUpdateAudioClip(activeAudioClip.id, { fadeInMs: Number(e.target.value) })
+                          }
+                          className="h-1 w-full accent-emerald-500"
+                        />
+                      </div>
 
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-slate-400">{isZh ? '淡出 (Fade Out)' : 'Fade Out'}</span>
-                      <span className="mono text-slate-200">
-                        {(activeAudioClip.fadeOutMs / 1000).toFixed(1)}s
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={5000}
-                      step={100}
-                      value={activeAudioClip.fadeOutMs}
-                      onChange={(e) =>
-                        onUpdateAudioClip(activeAudioClip.id, { fadeOutMs: Number(e.target.value) })
-                      }
-                      className="h-1 w-full accent-emerald-500"
-                    />
-                  </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-slate-400">{isZh ? '淡出 (Fade Out)' : 'Fade Out'}</span>
+                          <span className="mono text-slate-200">
+                            {(activeAudioClip.fadeOutMs / 1000).toFixed(1)}s
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={5000}
+                          step={100}
+                          value={activeAudioClip.fadeOutMs}
+                          onChange={(e) =>
+                            onUpdateAudioClip(activeAudioClip.id, { fadeOutMs: Number(e.target.value) })
+                          }
+                          className="h-1 w-full accent-emerald-500"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
 
-                {/* Auto-Ducking Toggle */}
-                {activeAudioClip.track !== 'a1' && (
+                {/* Auto-Ducking Toggle (shown under More settings for non-VO tracks) */}
+                {showMoreAudioSettings && activeAudioClip.track !== 'a1' && (
                   <label className="flex cursor-pointer items-start justify-between gap-2 rounded-lg border border-white/8 bg-[#11141b] p-2.5">
                     <div>
                       <div className="text-[10px] font-semibold text-teal-300">

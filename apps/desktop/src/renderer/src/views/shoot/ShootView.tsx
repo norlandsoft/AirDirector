@@ -139,9 +139,8 @@ function buildAssetThumbUrl(
 
 export function ShootView(): React.JSX.Element {
   const language = useAppStore((s) => s.language);
-  const uiMode = useAppStore((s) => s.uiMode);
-  const setUiMode = useAppStore((s) => s.setUiMode);
   const activeProject = useAppStore((s) => s.activeProject);
+  const [showMoreEngineSettings, setShowMoreEngineSettings] = useState(false);
   const chapters = useAppStore((s) => s.chapters);
   const selectedChapterId = useAppStore((s) => s.selectedChapterId);
   const shots = useAppStore((s) => s.shots);
@@ -1543,25 +1542,29 @@ export function ShootView(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Section 2: Generation Engine (Simplified in Director Mode, Full Controls in Pro Mode) */}
+          {/* Section 2: Generation Engine (Smart Defaults + "更多设置..." Progressive Disclosure) */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-200">
               <span className="flex items-center gap-1.5">
                 <Cpu className="h-3.5 w-3.5 text-blue-400" />
                 <span>{isZh ? '生成引擎与算力' : 'Generation Engine'}</span>
               </span>
-              {uiMode === 'director' && (
-                <button
-                  type="button"
-                  onClick={() => setUiMode('pro')}
-                  className="text-[10px] font-normal text-blue-300 hover:text-blue-200"
-                >
-                  {isZh ? '展开高级参数' : 'Pro Controls'}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setShowMoreEngineSettings((v) => !v)}
+                className="text-[10px] font-normal text-blue-300 hover:text-blue-200"
+              >
+                {showMoreEngineSettings
+                  ? isZh
+                    ? '收起设置'
+                    : 'Less'
+                  : isZh
+                    ? '更多设置...'
+                    : 'More settings...'}
+              </button>
             </div>
 
-            {uiMode === 'director' ? (
+            {!showMoreEngineSettings ? (
               <div className="space-y-2 rounded-lg border border-white/10 bg-[#11141b] p-3 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-400">{isZh ? '当前管线' : 'Pipeline'}</span>

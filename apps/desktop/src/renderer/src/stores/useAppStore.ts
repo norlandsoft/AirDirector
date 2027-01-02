@@ -22,7 +22,6 @@ export type WorkbenchRoute =
   | 'asset-pool'
   | 'tasks';
 export type AppThemeMode = 'dark' | 'light' | 'system';
-export type UiExperienceMode = 'director' | 'pro';
 export type StoryboardRightTab = 'story' | 'shots';
 
 export interface StorylineJobState {
@@ -41,7 +40,6 @@ const STORAGE_KEYS = {
   fontFamily: 'airdirector.fontFamily',
   fontSize: 'airdirector.fontSize',
   sidebarCollapsed: 'airdirector.sidebarCollapsed',
-  uiMode: 'airdirector.uiMode',
 } as const;
 
 export const DEFAULT_FONT_FAMILY =
@@ -90,15 +88,10 @@ function loadInitialSidebarCollapsed(): boolean {
   return safeGet(STORAGE_KEYS.sidebarCollapsed) === 'true';
 }
 
-function loadInitialUiMode(): UiExperienceMode {
-  return safeGet(STORAGE_KEYS.uiMode) === 'pro' ? 'pro' : 'director';
-}
-
 interface AppState {
   activeRoute: WorkbenchRoute;
   previousRoute: WorkbenchRoute;
   sidebarCollapsed: boolean;
-  uiMode: UiExperienceMode;
   themeMode: AppThemeMode;
   language: AppLanguage;
   fontFamily: string;
@@ -129,7 +122,6 @@ interface AppState {
   setActiveRoute: (route: WorkbenchRoute) => void;
   toggleSidebar: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
-  setUiMode: (mode: UiExperienceMode) => void;
   setThemeMode: (mode: AppThemeMode) => void;
   setLanguage: (lang: AppLanguage) => void;
   setFontFamily: (family: string) => void;
@@ -160,7 +152,6 @@ export const useAppStore = create<AppState>((set) => ({
   activeRoute: 'script',
   previousRoute: 'script',
   sidebarCollapsed: loadInitialSidebarCollapsed(),
-  uiMode: loadInitialUiMode(),
   themeMode: loadInitialThemeMode(),
   language: loadInitialLanguage(),
   fontFamily: loadInitialFontFamily(),
@@ -199,10 +190,6 @@ export const useAppStore = create<AppState>((set) => ({
   setSidebarCollapsed: (sidebarCollapsed) => {
     safeSet(STORAGE_KEYS.sidebarCollapsed, String(sidebarCollapsed));
     set({ sidebarCollapsed });
-  },
-  setUiMode: (uiMode) => {
-    safeSet(STORAGE_KEYS.uiMode, uiMode);
-    set({ uiMode });
   },
   hydrateDisplaySettings: (settings) => {
     safeSet(STORAGE_KEYS.themeMode, settings.themeMode);

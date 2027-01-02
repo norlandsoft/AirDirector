@@ -88,6 +88,8 @@ export function DeliverView(): React.JSX.Element {
   const [interpolateFps, setInterpolateFps] = useState(
     defaultProfileId === '4k60_nature_master'
   );
+  const [showMoreExportSettings, setShowMoreExportSettings] = useState(false);
+  const [showMoreArchiveSettings, setShowMoreArchiveSettings] = useState(false);
 
   // Ad / multi-channel batch aspect export
   const [batchAspects, setBatchAspects] = useState<TimelineAspectRatio[]>(['16:9', '9:16', '1:1']);
@@ -543,12 +545,62 @@ export function DeliverView(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Local Mastering Options */}
+          {/* Local Mastering Options (Smart Defaults + "更多设置...") */}
           <div className="rounded-lg border border-white/10 bg-[#141821] p-3.5">
-            <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {isZh ? '全本地后期母版选项' : 'Local Mastering Options'}
-            </h3>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                {isZh ? '全本地后期母版选项' : 'Local Mastering Options'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowMoreExportSettings((v) => !v)}
+                className="text-[11px] font-medium text-blue-300 hover:text-blue-200"
+              >
+                {showMoreExportSettings
+                  ? isZh
+                    ? '收起设置'
+                    : 'Less'
+                  : isZh
+                    ? '更多设置...'
+                    : 'More settings...'}
+              </button>
+            </div>
+            {!showMoreExportSettings ? (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                <span className="rounded bg-white/5 px-2 py-0.5 text-slate-300">
+                  {burnSubtitles
+                    ? isZh
+                      ? '压制 S1 字幕'
+                      : 'Burn S1 Subs'
+                    : isZh
+                      ? '不压制字幕'
+                      : 'No Subs'}
+                </span>
+                <span className="rounded bg-white/5 px-2 py-0.5 text-slate-300">
+                  {normalizeLoudness ? '-14 LUFS 响度' : isZh ? '原始响度' : 'Raw Loudness'}
+                </span>
+                {letterbox239 && (
+                  <span className="rounded bg-white/5 px-2 py-0.5 text-slate-300">
+                    2.39:1 遮幅
+                  </span>
+                )}
+                {selectedProfileMeta.fps >= 50 && interpolateFps && (
+                  <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+                    24→{selectedProfileMeta.fps}fps 光流插帧
+                  </span>
+                )}
+                <span className="rounded bg-white/5 px-2 py-0.5 text-slate-400">
+                  {forceReencodeAll
+                    ? isZh
+                      ? '强制全片重编'
+                      : 'Full Re-encode'
+                    : isZh
+                      ? '章节增量缓存'
+                      : 'Chapter Cache'}
+                </span>
+              </div>
+            ) : (
+            <div className="mt-2.5 grid grid-cols-1 gap-3 md:grid-cols-2">
               <label className="flex flex-col gap-1 text-[11px] text-slate-300 md:col-span-2">
                 <span>{isZh ? '自定义输出文件名（可选，默认自动按规格与时间戳命名）' : 'Output filename (optional)'}</span>
                 <input
@@ -616,6 +668,7 @@ export function DeliverView(): React.JSX.Element {
                 </label>
               )}
             </div>
+            )}
           </div>
 
           {/* Dedicated Genre Finishing Strip: Nature 4K Upscale + Ad Multi-Aspect Batch Delivery */}
@@ -968,27 +1021,48 @@ export function DeliverView(): React.JSX.Element {
             ) : null}
           </div>
 
-          {/* 4 Archive Switches */}
+          {/* 4 Archive Switches (Default All Safe ON + "更多设置...") */}
           <div className="space-y-2">
-            {archiveSwitchDefs.map((sw) => (
-              <label
-                key={sw.key}
-                className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-white/10 bg-[#11141b] px-3 py-2.5 text-[11px] text-slate-300 hover:border-white/20"
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-slate-400">
+                {isZh
+                  ? `归档策略（已启用 ${Object.values(archiveOptions).filter(Boolean).length}/4 项默认保护）`
+                  : `Archive Policy (${Object.values(archiveOptions).filter(Boolean).length}/4 defaults)`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowMoreArchiveSettings((v) => !v)}
+                className="font-medium text-blue-300 hover:text-blue-200"
               >
-                <input
-                  type="checkbox"
-                  checked={archiveOptions[sw.key]}
-                  onChange={(e) =>
-                    setArchiveOptions((prev) => ({
-                      ...prev,
-                      [sw.key]: e.target.checked,
-                    }))
-                  }
-                  className="accent-blue-500"
-                />
-                <span>{isZh ? sw.zh : sw.en}</span>
-              </label>
-            ))}
+                {showMoreArchiveSettings
+                  ? isZh
+                    ? '收起设置'
+                    : 'Less'
+                  : isZh
+                    ? '更多设置...'
+                    : 'More settings...'}
+              </button>
+            </div>
+            {showMoreArchiveSettings &&
+              archiveSwitchDefs.map((sw) => (
+                <label
+                  key={sw.key}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-white/10 bg-[#11141b] px-3 py-2.5 text-[11px] text-slate-300 hover:border-white/20"
+                >
+                  <input
+                    type="checkbox"
+                    checked={archiveOptions[sw.key]}
+                    onChange={(e) =>
+                      setArchiveOptions((prev) => ({
+                        ...prev,
+                        [sw.key]: e.target.checked,
+                      }))
+                    }
+                    className="accent-blue-500"
+                  />
+                  <span>{isZh ? sw.zh : sw.en}</span>
+                </label>
+              ))}
           </div>
 
           {/* Preview Deletion List Confirmation Drawer */}

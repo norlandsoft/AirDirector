@@ -1,11 +1,11 @@
 # AirDirector 概要设计与架构设计文档
 
-> **文档版本**：v2.1（Electron 桌面端架构版，同步概念素描/白模资产血缘与分镜图文故事线持久化）  
-> **对应需求基线**：[PRD.md](PRD.md)（v2.4）  
+> **文档版本**：v2.2（Electron 桌面端架构版，同步统一提示词管理 4 阶段 23 项配置、拍摄后台 H3 提示词优化缓存、`shot_frames` 独立存储、3D 场地模型及单端口 Agent 鉴权网关）  
+> **对应需求基线**：[PRD.md](PRD.md)（v2.6）  
 > **原型参考目录**：[docs/UI/](UI/)（01–04 高保真视觉原型）  
 > **协作规范基线**：[AGENTS.md](../AGENTS.md)  
 > **目标平台**：macOS 桌面端优先（Apple Silicon + VideoToolbox 硬件加速），兼顾跨平台扩展能力  
-> **更新日期**：2026-12-28
+> **更新日期**：2027-01-02
 
 ---
 
@@ -216,7 +216,7 @@ CREATE TABLE chapters (
     continuity_note   TEXT NOT NULL DEFAULT '',
     source_unit_id    TEXT,
     source_unit_title TEXT,
-    storyline_json    TEXT NOT NULL DEFAULT '',       -- 当前场景图文故事线 JSON（含节拍叙事、场景布局/人物站位/透视视角结构、清洗后 16:9 素描线条 SVG，及校验后的手稿 PNG / Blender 白模 .py/.blend/渲染图 / 4K 参考图相对路径）
+    storyline_json    TEXT NOT NULL DEFAULT '',       -- 当前场景故事蓝图 JSON（含每拍六维空间设定及独立落盘 `01_brief/story_sketches/` 的双图写实素描相对路径）
     sort_order        INTEGER NOT NULL,
     cache_status      TEXT NOT NULL DEFAULT 'reencode' CHECK (cache_status IN ('cached', 'reencode')),
     cache_rel_path    TEXT CHECK (cache_rel_path IS NULL OR (cache_rel_path NOT LIKE '/%' AND cache_rel_path NOT LIKE '%..%')),
@@ -227,15 +227,37 @@ CREATE TABLE chapters (
 CREATE TABLE project_assets (
     id              TEXT PRIMARY KEY,
     sha256          TEXT NOT NULL,
-    category        TEXT NOT NULL CHECK (LENGTH(category) > 0), -- concept_drafts / makeup / blank_scenes / camera_designs / props_wardrobe / audio_inputs / other
+    category        TEXT NOT NULL CHECK (LENGTH(category) > 0), -- makeup / props_wardrobe / blank_scenes / camera_designs (3D场地模型) / audio_inputs / other（及历史只读兼容 concept_drafts）
     title           TEXT NOT NULL,
     rel_path        TEXT NOT NULL CHECK (rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
     file_size_bytes INTEGER NOT NULL DEFAULT 0,
     mime_type       TEXT NOT NULL,
-    metadata_json   TEXT NOT NULL DEFAULT '{}',       -- 含 conceptRole / clayLayout / derivedFromSha256 / derivedFromRole / sourceScriptUnitIds 等血缘字段
+    metadata_json   TEXT NOT NULL DEFAULT '{}',       -- 含 portrait_3zone_4k 规格、venue_3d 机位/GLB 元数据或历史派生血缘字段
     integrity_state TEXT NOT NULL DEFAULT 'ok' CHECK (integrity_state IN ('ok', 'missing', 'corrupted')),
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE shot_frames (
+    id              TEXT PRIMARY KEY,
+    chapter_id      TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+    shot_id         TEXT NOT NULL REFERENCES shots(id) ON DELETE CASCADE,
+    slot            TEXT NOT NULL CHECK (slot IN ('scene_ref', 'start', 'end')),
+    rel_path        TEXT NOT NULL CHECK (rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'), -- 隔离存储于 02_frames/
+    sha256          TEXT NOT NULL,
+    seed            INTEGER,
+    prompt          TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL
+);
+
+CREATE TABLE prompt_optimization_cache (
+    cache_key        TEXT PRIMARY KEY,                -- SHA-256(sourcePrompt + shootMode + durationSec + referenceKeys)
+    shot_id          TEXT NOT NULL,
+    shoot_mode       TEXT NOT NULL,
+    source_prompt    TEXT NOT NULL,
+    optimized_prompt TEXT NOT NULL,
+    agent_id         TEXT NOT NULL DEFAULT '',
+    updated_at       TEXT NOT NULL
 );
 
 CREATE TABLE shots (
@@ -322,7 +344,9 @@ CREATE INDEX idx_links_sha256 ON links(asset_sha256);
 CREATE INDEX idx_cost_ledger_date ON cost_ledger(created_at);
 ```
 
-### 5.2 全局公共库 `library.db` 核心表结构
+### 5.2 全局公共库 `library.db` 与全局配置库 `settings.db` 核心表结构
+
+- **`settings.db`**（位于工作区 `config/settings.db`，WAL 模式）：包含 `app_settings`（存储 `display`、`agent_cli`、`workstation_security` 与 **`prompt_templates`**——按 4 阶段 23 项工作项、视频类型适配与 Agent CLI 适配三层存储，通过 `parsePromptTemplateSettings` 向后兼容过滤已退役工作项 ID）、`workstations`、`project_locations` 与 `task_history`。
 
 ```sql
 PRAGMA journal_mode = WAL;
@@ -330,7 +354,7 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE assets (
     sha256          TEXT PRIMARY KEY,
-    category        TEXT NOT NULL CHECK (category IN ('characters', 'locations', 'luts', 'audio', 'godot_rigs', 'broll_archive')),
+    category        TEXT NOT NULL CHECK (category IN ('characters', 'wardrobe', 'props', 'locations', 'luts', 'audio', 'godot_rigs', 'broll_archive', 'palettes', 'skills')),
     title           TEXT NOT NULL,
     rel_path        TEXT NOT NULL CHECK (rel_path NOT LIKE '/%' AND rel_path NOT LIKE '%..%'),
     file_size_bytes INTEGER NOT NULL,

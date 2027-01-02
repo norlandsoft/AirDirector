@@ -1,11 +1,11 @@
 # AirDirector 前端模块划分与独立原型总览
 
-> **文档版本**：v1.3  
+> **文档版本**：v1.4  
 > **适用架构**：Electron 34+ · React 19 · TypeScript 5.x · Tailwind CSS v4 · Zustand  
-> **需求与架构基线**：[PRD.md](PRD.md)（v2.5） · [ARCHITECTURE.md](ARCHITECTURE.md)（v2.1） · [ENGINE_DESIGN.md](ENGINE_DESIGN.md)（v1.2）  
+> **需求与架构基线**：[PRD.md](PRD.md)（v2.6） · [ARCHITECTURE.md](ARCHITECTURE.md)（v2.2） · [ENGINE_DESIGN.md](ENGINE_DESIGN.md)（v1.3）  
 > **高保真视觉基准**：[docs/UI/](UI/)（01–04 整体页面原型）  
 > **独立子功能原型入口**：[docs/UI/prototypes/index.html](UI/prototypes/index.html)  
-> **更新日期**：2026-12-28
+> **更新日期**：2027-01-02
 
 ---
 
@@ -57,7 +57,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **M0.1** | 顶栏全局状态与成本护栏 | [m0-1-topbar-status-budget.html](UI/prototypes/m0-1-topbar-status-budget.html) | `useAppStore`, `useBudgetStore` | `app:listProjects`, `engine:healthStream`, `budget:getSummary`, `budget:updateLimits` |
 | **M0.2** | 新建项目、6 大题材预设、3 档导演掌控模式与前期质检向导 | [m0-2-new-project-wizard.html](UI/prototypes/m0-2-new-project-wizard.html) | `useProjectStore` | `project:create`, `dialog:selectDirectory` |
-| **M0.3** | AutoDL RTX 5090 双引擎遥测、可插拔创作 Agent 与后台任务队列 | [m0-3-settings-tasks-drawer.html](UI/prototypes/m0-3-settings-tasks-drawer.html) | `useSettingsStore`, `useTaskQueueStore` | `settings:get`, `engine:provision`, `engine:healthStream`, `keychain:setSecret`, `tasks:subscribe`, `tasks:cancel` |
+| **M0.3** | AutoDL RTX 5090 单端口鉴权双引擎遥测、可插拔创作 Agent、**统一提示词管理（`PromptsSection`：4 阶段顺序分组 23 项工作项、可拖动左右分栏 `PanelSplitter`、视频类型与 Agent CLI 适配）**与后台任务队列 | [m0-3-settings-tasks-drawer.html](UI/prototypes/m0-3-settings-tasks-drawer.html) | `useAppStore` (`promptSettings`, `tasks`) | `workstations:*`, `agents:runTask`, `prompts:getSettings`, `prompts:updateSettings`, `tasks:subscribe`, `tasks:cancel` |
 
 ### M1：主工作台与章节分镜画布（`views/workbench/`）
 
@@ -65,7 +65,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **M1.1** | 左侧章节树、Power Bins 快捷区与存储卷监控 | [m1-1-chapter-tree-sidebar.html](UI/prototypes/m1-1-chapter-tree-sidebar.html) | `useChapterStore`, `useVolumeStore` | `chapter:list`, `chapter:create`, `chapter:reorder`, `volume:statusStream` |
 | **M1.2** | 人声 / ASR 脚本驱动条与 B-Roll Gap 定位 | [m1-2-voiceover-asr-strip.html](UI/prototypes/m1-2-voiceover-asr-strip.html) | `useAsrStore`, `useWorkbenchStore` | `asr:importAudio`, `asr:getSegments`, `asr:detectGaps` |
-| **M1.3** | 分镜右侧双 Tab（先 `故事`：每场 Blender 多机位 3D 白模工程 → 一键无头渲出 6–8 机位白模图 → `主景母版 + 其余机位批量转写实空景` 构成场级锚点包，同时支持 Agent CLI 素描线稿推演；后 `镜头`：自动继承场级锚点包、单镜 `FrameStudioModal` 精修、**双 Seed 批量首尾帧生产**与 **Gate 2 首尾帧快审台**（双候选键盘秒选、0.3s 闪切/洋葱皮对比、自动画幅/色温/跳变预检）） | [m1-3-storyboard-canvas.html](UI/prototypes/m1-3-storyboard-canvas.html) | `useAppStore` (`chapters`, `shots`) | `chapter:updateStoryline`, `chapter:updateAnchorPack`, `storyline:runBlenderMultiCam`, `storyline:saveSketchPng`, `storyline:saveBlenderScript`, `agents:runTask`, `assets:generateImg2Img`, `frames:batchGenerate`, `frames:runQaCheck`, `shot:listByChapter`, `shot:create`, `shot:reorder` |
+| **M1.3** | 分镜右侧双 Tab（先 `故事`：Agent CLI 六维空间蓝图规划 + **Tela H3-Image 4 步双图写实素描**（独立落盘 `01_brief/story_sketches/`，支持单拍空间蓝图精修与级联删除）；后 `镜头`：镜头卡片、`ShotEditorView` 详情与 **`ShotStagingSidebar` 画面绘制侧栏**（Tela H3-Image 生成参考场景/首帧/尾帧/局部微调，独立存储于 `02_frames/` 与 `shot_frames` 表，支持闪切/洋葱皮对比与 QA 预检）） | [m1-3-storyboard-canvas.html](UI/prototypes/m1-3-storyboard-canvas.html) | `useAppStore` (`chapters`, `shots`) | `chapter:updateStoryline`, `chapter:updateAnchorPack`, `agents:runTask`, `assets:generateImg2Img`, `frames:generate`, `frames:listByShot`, `frames:runQaCheck`, `shot:listByChapter`, `shot:create`, `shot:reorder` |
 | **M1.4** | 底部悬浮创作坞、色卡隔离约束、Tier 3/4 路由与三道防呆护栏 | [m1-4-floating-dock-guardrails.html](UI/prototypes/m1-4-floating-dock-guardrails.html) | `useDockStore`, `useBudgetStore` | `gen:estimateCost`, `gen:checkRecipeCache`, `gen:submit`, `links:attachToShot` |
 
 ### M2：镜头精修与预演对比台（`views/shot-studio/`）
@@ -74,13 +74,13 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **M2.1** | 50/50 帧级同步分屏对比视口与机位 HUD | [m2-1-split-previz-viewport.html](UI/prototypes/m2-1-split-previz-viewport.html) | `useShotStudioStore` | `airmedia://project/...` (Range 206), `take:getPrevizMeta` |
 | **M2.2** | 底部微时间线与双轨审片控制条 | [m2-2-micro-timeline-review.html](UI/prototypes/m2-2-micro-timeline-review.html) | `useShotStudioStore` | `media:getWaveformPeaks`, `media:getFilmstrip`, `shot:updateInOut` |
-| **M2.3** | 右侧参数检查器、版本树 Diff、Tela 极速 / 1080p 两档预设与实时去噪预览、**两段式整场批拍（Draft 串播审片 → 一键升 1080p 母版）**与锁定决策 | [m2-3-inspector-version-tree.html](UI/prototypes/m2-3-inspector-version-tree.html) | `useShotStudioStore` | `take:listByShot`, `shoot:generateShot`, `shoot:generationProgress`, `shot:approveTake`, `take:markRejected` |
+| **M2.3** | 右侧参数检查器、版本树 Diff、Tela 极速 / 1080p 两档预设与实时去噪预览、**拍摄后台自动 H3 提示词优化（SQLite `prompt_optimization_cache` 缓存）**、两段式整场批拍与锁定决策 | [m2-3-inspector-version-tree.html](UI/prototypes/m2-3-inspector-version-tree.html) | `useShotStudioStore` | `take:listByShot`, `shoot:generateShot`, `shoot:generationProgress`, `shot:approveTake` |
 
 ### M3：全局公共素材库与 Power Bins（`views/asset-pool/`）
 
 | 子功能编号 | 子功能名称 | 独立原型文件 | 对应 Zustand Store | 核心 IPC 通道 |
 | :--- | :--- | :--- | :--- | :--- |
-| **M3.1** | 公共库 10 分类 + 项目资产库（新增前置分类 `concept_drafts · 素描与白模`、剧情视觉提取工作台 `StoryConceptModal` 与一键「生场景 / 生定妆」血缘派生） | [m3-1-powerbins-asset-grid.html](UI/prototypes/m3-1-powerbins-asset-grid.html) | `useAppStore` | `projectAssets:query`, `library:queryAssets`, `agents:runTask`, `assets:generateImg2Img`, `library:linkToProject` |
+| **M3.1** | 公共库 10 分类 + 筹备项目资产库 6 分类（**Tela H3-Image** 通用资产与 **4K 4:3:3 三区定妆母版**生成、**AI + Blender 3D 场地模型生成/自动修复**与浏览器 3D 播放器 `Venue3DViewer`、**筹备缺口巡检与一键自动绑定** `ProductionPrepModal`） | [m3-1-powerbins-asset-grid.html](UI/prototypes/m3-1-powerbins-asset-grid.html) | `useAppStore` | `projectAssets:query`, `library:queryAssets`, `agents:runTask`, `assets:generateImg2Img`, `assets:generateVenue3d`, `library:linkToProject` |
 | **M3.2** | 资产入库 / 精选空镜回流与详情抽屉 | [m3-2-import-promote-drawer.html](UI/prototypes/m3-2-import-promote-drawer.html) | `useAssetLibraryStore` | `library:importFiles`, `library:promoteShotTake`, `library:getProjectRefs` |
 | **M3.3** | 跨盘校验（Verify Checksums）与离线重绑向导 | [m3-3-verify-relink-wizard.html](UI/prototypes/m3-3-verify-relink-wizard.html) | `useAssetLibraryStore` | `library:verifyChecksums`, `library:scanRelinkRoot`, `library:commitRelink` |
 

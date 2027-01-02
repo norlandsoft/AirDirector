@@ -1,10 +1,10 @@
 # AirDirector 远程算力与双引擎设计文档（AutoDL RTX 5090 · ComfyUI + Tela）
 
-> **文档版本**：v1.2  
-> **调研基线**：`/opt/AirFactory` 生产实测实现 + `sfumato-ai/tela`（v0.6.1 ABI v5） + `gjunyoung/tela-core` 控制面架构经验  
-> **对应架构基线**：[PRD.md](PRD.md)（v2.5） · [ARCHITECTURE.md](ARCHITECTURE.md)（v2.1）  
-> **目标算力规格**：AutoDL 远程 GPU 实例（NVIDIA RTX 5090 · 32 GB 显存 · Blackwell `sm_120`）  
-> **更新日期**：2026-12-28
+> **文档版本**：v1.3  
+> **调研基线**：`/opt/AirFactory` 生产实测实现 + `sfumato-ai/tela`（v0.6.1 ABI v5 & Tela H3-Image `/v1/images`） + 单端口鉴权 Agent (`:6006`) 统一网关  
+> **对应架构基线**：[PRD.md](PRD.md)（v2.6） · [ARCHITECTURE.md](ARCHITECTURE.md)（v2.2）  
+> **目标算力规格**：AutoDL 远程 GPU 实例（NVIDIA RTX 5090 · 32 GB 显存 · Blackwell `sm_120`）+ 本地无头 Blender 4.x/5.x  
+> **更新日期**：2027-01-02
 
 ---
 
@@ -24,45 +24,43 @@
 
 ### 1.1 为什么必须引入远程 GPU 双引擎
 
-AirDirector 桌面端运行在本地 macOS 上，负责极简导演前台、SQLite 账本、720p VideoToolbox Proxy 审片与 FFmpeg 增量拼接；但 **MiniMax-H3 视频生成（Ref2VA / FL2VA）**、**Qwen-Image 2.1 高精参考生图**、**RelayVSR 视频 4K 超分** 等重型模型单主权重即达 20+ GB，本地端侧算力无法承载。
+AirDirector 桌面端运行在本地 macOS 上，负责极简导演前台、SQLite 账本、本地无头 Blender 3D 场地构建、720p VideoToolbox Proxy 审片与 FFmpeg 增量拼接；但 **MiniMax-H3-Image（原生 4K 多参考生图）**、**MiniMax-H3 视频生成（Ref2VA / FL2VA）**、**RelayVSR / VOVR 视频 4K 超分** 等重型模型单主权重即达 20+ GB，本地端侧算力无法承载。
 
-结合对前代项目 `/opt/AirFactory` 的深度调研，本设计完整继承并演进其经过 **RTX 5090 32GB 真机验证**的 AutoDL 远程算力方案，同时引入新一代 **Tela（`sfumato-ai/tela`）C++20/CUDA 裸金属推理引擎**，构建 **ComfyUI + Tela 双引擎协同体系**：
+结合对前代项目 `/opt/AirFactory` 的深度调研，本设计构建 **Tela（`sfumato-ai/tela`）+ ComfyUI 双引擎协同体系**（由单端口鉴权 Agent `:6006` 统一桥接）：
 
-| 维度 | ComfyUI 引擎（AirFactory 实测主力） | Tela 引擎（MiniMax-H3 专用加速） | AirDirector 协同策略 |
+| 维度 | Tela 引擎（图像与 H3 视频主力加速） | ComfyUI 引擎（V78/V80/V81 视频、超分与 TTS 生态） | AirDirector 协同策略 |
 | :--- | :--- | :--- | :--- |
-| **底层实现** | Python + PyTorch + 节点图（支持任意自定义节点生态） | 纯 C++20/CUDA 单二进制（零 Python 依赖，支持 Blackwell NVFP4 + Spark 稀疏注意力） | 共存于同一台 AutoDL RTX 5090 实例，受同一 GPU 互斥锁调度 |
-| **优势能力** | 覆盖全链路（Qwen-Image 2.1 生图、MiniMax-H3 INT8 convrot 高保真母版、Kandinsky/RelayVSR 4K 超分、Qwen3-TTS 音色克隆） | MiniMax-H3 推理在 RTX 5090 上提速约 **1.7x–1.8x**，支持低显存流式推理，启动零节点图开销 | **Tier 3 Draft** 优先走 Tela + Spark 极速验证动态；**Tier 4 Master** 走 ComfyUI INT8（或 Tela 高精档）保细节 |
-| **画质与生态权衡** | INT8 convrot 画质稳定、无 4-bit 斑块伪影，但切换大模型耗时较长 | NVFP4 速度极快但部分复杂光影/细节存在 4-bit 质量折损，且仅覆盖 H3/放大核心链路 | 按档位与任务类型自动路由，并在创作坞支持导演手动指定后端 |
+| **底层实现** | 纯 C++20/CUDA 单二进制 + `libtela.so` ABI v5 桥接（Blackwell NVFP4 / INT8 + Spark 稀疏注意力） | Python + PyTorch + 节点图（支持任意自定义节点生态） | 共存于同一台 AutoDL RTX 5090 实例，受同一 GPU 互斥锁调度 |
+| **优势能力** | 统一承接 **MiniMax-H3-Image** 全部生图（资产/4K 三区定妆母版/4 步故事双图素描/镜头首尾帧，共享常驻 Qwen3-VL 32B 编码器）及 **MiniMax-H3 Ref2VA/FL2VA** 极速/1080p 推理 | 覆盖 `V78`/`V80`/`V81` Hourglass 高保真视频母版、`A01` 图片 4K 超分、`A11`/`A12` 视频 4K 超分与 `A21` Qwen3-TTS 音色克隆 | **全部图像资产与首尾帧**默认走 Tela H3-Image；**视频拍摄**支持 Tela（`draft`/`1080p`）与 ComfyUI（`V78`/`V80`/`V81`）按需路由与同引擎聚类调度 |
+| **画质与生态权衡** | 6 步蒸馏 `cfg=1.0` 出图极快（2K ~2.3s、4K ~5.9s），无需额外负向引导；视频推理提速约 1.7x–1.8x | 完整自定义节点生态（如 Token Hourglass、Kandinsky ImageSR、Qwen3-TTS），切换大模型时由调度器自动 `/free` 释放显存 | 按模型指纹 `workflowShape` 与引擎家族亲和度合批调度，避免频繁冷重载 |
 
 ---
 
-## 2. 总体部署拓扑与双通道通信架构
+## 2. 总体部署拓扑与单端口鉴权桥接架构
 
-继承 `/opt/AirFactory` 在 M12 阶段验证定型的 **「管理面 / 数据面双通道直连」** 架构，**彻底退役不稳定的 SSH 通道**，日常启停、文件同步、模型维护、日志排查与工作流执行全部走 HTTP/WS：
+在 `/opt/AirFactory`「管理面 / 数据面分离」基础上升级为 **「单端口鉴权网关（Agent `:6006`）」** 架构：**彻底退役不稳定的 SSH 通道与裸奔外部端口**，ComfyUI（`127.0.0.1:8188`）与 Tela（`127.0.0.1:6009`）均仅监听本机回环，全部控制面 API、ComfyUI HTTP/WS、Web 控制台（一次性票据 + HttpOnly Cookie）及 Tela 推理面统一经 AutoDL 映射的 **Agent `:6006`（Bearer Token 鉴权）** 安全桥接：
 
 ```mermaid
 flowchart LR
     subgraph LOCAL["本地 macOS · AirDirector Electron 桌面端"]
-        UI["Renderer (4 大视图 + 引擎维护页)"]
-        WORKER["Utility Process: TaskScheduler + GpuQueue + Watchdog"]
-        DB["project.db / library.db (本地资产真源)"]
+        UI["Renderer (创作/筹备/分镜/拍摄/剪辑/交付/提示词管理)"]
+        WORKER["Main/Worker: TaskScheduler + GpuQueue + Watchdog + Local Blender"]
+        DB["project.db / library.db / settings.db (本地真源)"]
     end
 
     subgraph AUTODL["AutoDL 远程实例 (RTX 5090 32GB · Ubuntu)"]
-        AGENT["Python Agent :6008 (管理面 · /root/AirDirector-Agent)"]
-        COMFY["ComfyUI :6006 (数据面 · 全链路工作流)"]
-        TELA["Tela Engine :6009 或 ComfyUI 内嵌节点 (H3 极速推理)"]
+        AGENT["Python Agent :6006 (唯一外部映射端口 · Bearer Token 鉴权网关)"]
+        COMFY["ComfyUI 127.0.0.1:8188 (经 /api/proxy/comfy/* & /comfyui 桥接)"]
+        TELA["Tela Engine 127.0.0.1:6009 (经 /api/proxy/tela/* 桥接 · H3-Image & Video)"]
         FS[("/root/autodl-fs/models 持久模型盘")]
         TMP[("/root/autodl-tmp 临时输出/缓存盘")]
     end
 
     UI <--> WORKER
     WORKER <--> DB
-    WORKER -- "HTTP 管理面 (启停/文件/节点/模型/自升级)" --> AGENT
-    WORKER -- "HTTP/WS 数据面 (/prompt /ws /history /view)" --> COMFY
-    WORKER -- "HTTP/CLI 推理面 (Ref2VA / FL2VA / H3-Image)" --> TELA
-    AGENT -- "进程启停 · 显存互斥切换 · 日志采集" --> COMFY
-    AGENT -- "进程启停 · 显存互斥切换" --> TELA
+    WORKER -- "HTTPS/WS + Bearer Token (管理面 / ComfyUI / Tela 统一入口)" --> AGENT
+    AGENT -- "回环代理 · 进程启停 · 显存互斥切换 · 日志采集" --> COMFY
+    AGENT -- "回环代理 · 进程启停 · 显存互斥切换" --> TELA
     COMFY --> FS
     COMFY --> TMP
     TELA --> FS
@@ -71,13 +69,13 @@ flowchart LR
 
 ### 2.1 端口与职责划分
 
-| 端口 | 服务角色 | 平台访问方式 | 核心职责 |
+| 端口 | 服务角色 | 访问方式 | 核心职责 |
 | :--- | :--- | :--- | :--- |
-| **`:6008`** | 远端管理 Agent（`comfy_agent.py` v1.4.0，纯 Python 标准库单文件） | AutoDL 自定义服务端口映射 | ComfyUI/Tela 服务启停与日志、`/api/proxy/tela/*` 透明反代（600s 超时 + SSE 逐行直透）、GPU/磁盘监控、SHA-256 参考图缓存（`/api/tela/refs/*`）、停机前产物自动收割归档（`/api/tela/harvest` / `/api/tela/archive/*`）、`TelaRequestGate` 排他门禁协调 `refmod` / 原生 `upscale`、Agent 自升级与回滚 |
-| **`:6006`** | ComfyUI 数据面（HTTP + WebSocket） | AutoDL 自定义服务端口映射 | `/prompt` 提交工作流、`/ws` 实时步进进度、`/history` 与 `/queue` 状态对账、`/upload/image` 参考素材上传、`/view` 产物回取、`/free` 显存卸载、`/interrupt` 中断取消 |
-| **`:6009`** | Tela 独立推理服务（仅监听 `127.0.0.1:6009`，经 Agent `:6008` 代理） | 无需新增 AutoDL 端口映射，经 `/api/proxy/tela/*` 透传 | MiniMax-H3 Ref2VA / FL2VA / RelayVSR 裸金属加速推理；v0.6.0/v0.6.1 自动启用 `tela_serve_bridge.py` 直调官方 `libtela.so`（ABI v5），v0.6.2+ 修复上游 PR #576 后自动切回原生 `tela serve` |
+| **`0.0.0.0:6006`** | 远端统一管理与代理 Agent（`comfy_agent.py`，纯 Python 标准库单文件） | AutoDL 唯一外部映射端口（Bearer Token / HttpOnly Cookie 鉴权） | ComfyUI/Tela 服务启停与日志、`/api/proxy/comfy/*`（HTTP + WS 隧道）与 `/comfyui` Web 控制台（一次性票据登录）、`/api/proxy/tela/*`（600s 超时 + SSE 逐行直透）、GPU/磁盘监控、SHA-256 参考图缓存（`/api/tela/refs/*`）、停机前产物自动收割归档（`/api/tela/harvest`）、`TelaRequestGate` 排他门禁、Agent 自升级与回滚 |
+| **`127.0.0.1:8188`** | ComfyUI 数据面（仅本机回环） | 经 Agent `:6006` 鉴权隧道访问（禁止公网直连） | `/prompt` 提交工作流、`/ws` 实时步进进度、`/history` 与 `/queue` 状态对账、`/upload/image` 参考素材上传、`/view` 产物回取、`/free` 显存卸载、`/interrupt` 中断取消 |
+| **`127.0.0.1:6009`** | Tela 独立推理服务（仅本机回环） | 经 Agent `:6006` `/api/proxy/tela/*` 透传 | **MiniMax-H3-Image**（`/v1/images`）与 **MiniMax-H3 Ref2VA / FL2VA / RelayVSR**（`/v1/videos`）裸金属加速推理；v0.6.0/v0.6.1 自动启用 `tela_serve_bridge.py` 直调官方 `libtela.so`（ABI v5） |
 
-> **安全边界约束**：AutoDL 映射出的 `:6008` / `:6006` / `:6009` 等同于实例管理与算力入口，生产环境必须通过**反向代理鉴权 / IP 白名单 / 隧道**限制来源，严禁无保护公网裸奔；且所有最终产出素材必须实时回传落盘至本地 `02_takes/` 并记录 SHA-256，**远程执行面不作为资产真源**。
+> **安全边界约束**：所有外部访问均经 Agent `:6006` Token 鉴权（默认禁用 ComfyUI 无鉴权直连回退）；且所有最终产出素材实时回传落盘至本地 `01_brief/`、`02_frames/`、`02_takes/` 并记录 SHA-256，**远程执行面不作为资产真源**。
 
 ---
 
@@ -90,7 +88,7 @@ flowchart LR
 | 实例路径 | 存储性质 | 存放内容 | 随「保存镜像」带走？ |
 | :--- | :--- | :--- | :--- |
 | **`/root/ComfyUI` + `/root/miniconda3/envs/comfyui` + `/root/AirDirector-Agent`** | 系统盘（约 30 GB） | ComfyUI 代码、Python 3.12 环境、PyTorch、编译好的 SageAttention 2.2.0、Tela 二进制、管理 Agent | **是**（环境约 10 GB，模型严禁放此处） |
-| **`/root/autodl-fs/models`** | 文件存储（同区域持久，跨实例复用） | 全部大模型权重（MiniMax-H3、Qwen-Image 2.1、Kandinsky/RelayVSR、Qwen3-TTS 等）；`/root/ComfyUI/models` 软链指向此处，Tela 亦直读此处 | **否**（新实例需在控制台绑定同区域原文件存储） |
+| **`/root/autodl-fs/models`** | 文件存储（同区域持久，跨实例复用） | 全部大模型权重（MiniMax-H3-Image、MiniMax-H3 Ref2VA/FL2VA、Kandinsky/RelayVSR/VOVR、Qwen3-TTS 等）；`/root/ComfyUI/models` 软链指向此处，Tela 亦直读此处 | **否**（新实例需在控制台绑定同区域原文件存储） |
 | **`/root/autodl-tmp`** | 高速数据盘（任务结束可清空） | `pip`/`conda` 缓存、`TMPDIR`、`TORCH_HOME`、`TRITON_CACHE_DIR`、`HF_HOME`、ComfyUI `--output`/`--temp`/`--input-directory`、CUDA 编译工具链 | **否** |
 
 > **新实例断链自检**：用镜像开新实例时，若未绑定原文件存储会导致 `/root/ComfyUI/models` 软链悬空。控制面在调用 `/api/models` 时必须展示 `autodlFsAvailable` 诊断信息；若已挂载新空存储则自动 `mkdir -p /root/autodl-fs/models` 恢复软链可用。
@@ -124,18 +122,20 @@ flowchart LR
 
 AirDirector 在 `packages/engines/assets/comfyui-bundle/` 中内置经过 RTX 5090 32GB 实测通过的 API-format 工作流与参数清单（Manifest）：
 
-| 能力域 | 工作流 ID | 核心模型与参数（RTX 5090 32GB 实测） | 对应 AirDirector 业务场景 |
+| 能力域 | 引擎 / 工作流 ID | 核心模型与参数（RTX 5090 32GB 实测） | 对应 AirDirector 业务场景 |
 | :--- | :--- | :--- | :--- |
-| **文生图 / 参考生图** | `G01` / `G02` | Qwen-Image 2.1 (`int8_convrot` + `qwen3vl_8b`)，支持 1–6 张参考图 | 角色设定、场景参考、Tier 2 关键帧（与 Gemini 互补或离线替代） |
-| **参考生视频（主力）** | `V78` | `minimax_h3_ref2va_pruned_int8_convrot` + Ref2V Turbo 4step LoRA；480p 预览 4 步（2+2），1080p 正式 6 步（3+3）；参考图 >6 张自动降 `match` 防 15s OOM | Tier 3 草稿 / Tier 4 母版（角色/场景多参考一致视频） |
-| **首尾帧生视频** | `V80` | `minimax_h3_fl2va_pruned_int8_convrot` + DMAD 8step（4+4 两段采样：一采 1024×576、二采 1536×864 → lanczos 1080p） | 绑定 Godot Previz / Gemini 首尾帧生成运镜可控视频 |
-| **视频 4K 超分** | `A11` | `relayvsr_x2_lightx2v_int8_convrot` + `relayvsr_flash_vae_x2_fp32`（1080p → 3840×2160） | `Nature` 4K60 风光与 `Film` 4K 母版第二段放大 |
-| **图片 4K 超分** | `A01` | Kandinsky ImageSR 2.0（人物保真，creativity=1）+ 轻锐化 alpha 0.05 | 关键帧与角色/场景定妆照 4K 交付 |
-| **音色克隆** | `A21` | Qwen3-TTS 0.6B 3 秒音色克隆 | 播客/角色音色克隆 |
+| **文生图 / 参考生图（主力）** | **Tela `H3-IMAGE`** | `minimax_h3_image_pruned_int8_convrot`（6 步蒸馏、`cfg=1.0`、`sampler=euler`、`shift=3/3`；支持 1–9 张 `<Picture 1..9>`；故事素描走 4 步极速 `fastMode`） | 全部筹备资产、4K 4:3:3 三区定妆母版、分镜故事双图写实素描与镜头参考场景/首尾帧 |
+| **参考生视频（主力）** | **Tela / ComfyUI `V78`** | `minimax_h3_ref2va_pruned_int8_convrot` + Ref2V Turbo LoRA；`draft` 极速预览与 `1080p` 两段式母版；参考图 >6 张自动降 `match` 防 15s OOM | 拍摄「参考图模式」（角色/场景多参考一致视频，后台自动经 `video_h3_ingredients` 优化提示词） |
+| **首尾帧生视频（主力）** | **Tela / ComfyUI `V80` / `V81`** | `minimax_h3_fl2va_pruned_int8_convrot`（`V80` 基线 / `V81` 4+4 Hourglass + 1920×1088 Stage 2） | 拍摄「首尾帧模式」（后台自动经 `video_h3_frames` 优化帧对齐提示词） |
+| **视频 4K 超分** | **ComfyUI `A11` / `A12`** | `A11` RelayVSR x2 (`relayvsr_x2_lightx2v_int8_convrot`) / `A12` VOVR | `Nature` 4K60 风光与 `Film` 4K 母版视频超分 |
+| **图片 4K 超分** | **ComfyUI `A01`** | Kandinsky ImageSR 2.0（人物保真，creativity=1）+ 轻锐化 alpha 0.05 | 离线或历史图片 4K 放大 |
+| **音色克隆** | **ComfyUI `A21`** | Qwen3-TTS 0.6B 3 秒音色克隆 | 播客/角色音色克隆 |
+| **本地 3D 场地构建** | **本地无头 Blender (`ad_arch_kit`)** | 本地 Blender 4.x/5.x 执行 Agent CLI 生成（含自动一轮报错修复）的 `bpy` 单色建模脚本 | 筹备/素材库「场地模型」导出 `venue.glb`、`venue.blend`、`preview.png` 与多机位 `venue_meta.json` |
+| **历史兼容生图** | ComfyUI `G01` / `G02`（遗留） | Qwen-Image 2.1（现已由 Tela `H3-IMAGE` 全面替代） | 仅保留历史工作流兼容参考 |
 
 ### 4.2 Tela 引擎独立托管架构与优化机制（推荐默认模式）
 
-AirDirector 统一通过 `TelaEngineAdapter` 驱动 Tela，并以 **模式 B：独立常驻服务（`127.0.0.1:6009`，经 Agent `:6008` `/api/proxy/tela/*` 透明中转）** 作为标准落地形态（模式 A 仅保留兼容接口）：
+AirDirector 统一通过 `TelaEngineAdapter` 驱动 Tela，并以 **模式 B：独立常驻服务（`127.0.0.1:6009`，经单端口鉴权 Agent `:6006` `/api/proxy/tela/*` 透明中转）** 作为标准落地形态（模式 A 仅保留兼容接口）：
 
 1. **`libtela.so` ABI v5 桥接与零拷贝流式封装（`tela_serve_bridge.py`）**
    - 针对上游 `tela serve` v0.6.0/v0.6.1 处理多参考图时的锁升级回归（PR #576：`cannot upgrade shared ledger gate`），Agent 自动拉起 `tela_serve_bridge.py` 直接以 `ctypes` 调用官方 `/opt/tela/lib/libtela.so`（ABI v5），待上游 `v0.6.2+` 修复后自动切回原生 `tela serve`；
@@ -185,7 +185,7 @@ AirDirector 统一通过 `TelaEngineAdapter` 驱动 Tela，并以 **模式 B：�
 ```mermaid
 sequenceDiagram
     participant W as AirDirector Utility Process
-    participant C as AutoDL ComfyUI (:6006)
+    participant C as AutoDL ComfyUI (Agent :6006 → 127.0.0.1:8188)
     participant DB as project.db (WAL)
 
     W->>C: 1. POST /upload/image (最多重试 3 次, 重建 FormData)
@@ -229,12 +229,12 @@ AirDirector 桌面端关闭或网络抖动后重新打开项目时，自动扫�
 
 继承 `comfyWatchdogService.ts` 的生产防误杀设计：
 - **仅守护 `service_status === 'running'` 的实例**：用户主动停止的实例绝不自动拉起；
-- **防重负载误杀机制**：每 **40 秒**探活 `/system_stats`（超时 **20 秒**）；若超时先追加检查 `/queue`，**队列非空则判定正在重负载采样，立即清零失败计数且不重启**；连续失败达到 **2 次** 且 `agent :6008` 可达时，才下发 `POST /api/service/start` 自动拉起，并进入 **180 秒冷却期**；
+- **防重负载误杀机制**：每 **40 秒**探活 `/system_stats`（超时 **20 秒**）；若超时先追加检查 `/queue`，**队列非空则判定正在重负载采样，立即清零失败计数且不重启**；连续失败达到 **2 次** 且 `agent :6006` 可达时，才下发 `POST /api/service/start` 自动拉起，并进入 **180 秒冷却期**；
 - 与实例侧 `start_agent.sh` 守护互补，CUDA 异常退出后先探测到的一侧拉起，另一侧见端口已在线自动跳过。
 
 ### 6.3 远端资源维护与磁盘清理
 
-在 AirDirector「设置 → 远程算力节点」页提供轻量运维视图（全部走 Agent `:6008`，隐藏底层细节）：
+在 AirDirector「设置 → 算力工作站」页提供轻量运维视图（全部经单端口鉴权 Agent `:6006` 通信，隐藏底层细节）：
 - **实时遥测卡片**：展示 GPU 型号（RTX 5090）、显存占用（如 `24.8 / 32.0 GB`）、温度、利用率，以及 `/`、`/root/autodl-fs`、`/root/autodl-tmp` 三盘剩余空间；
 - **一键清理临时盘**：清理 `/root/autodl-tmp/ComfyUI/{output,temp,input}` 中已回传至本地的过期中间产物，释放数据盘空间；
 - **手动释放显存 / 重启服务 / 查看尾部日志**：直连 `/free`、`/api/service/restart`、`/api/service/logs?tail=200`。
@@ -248,18 +248,20 @@ AirDirector 桌面端关闭或网络抖动后重新打开项目时，自动扫�
 ```text
 packages/engines/
 ├── assets/
-│   ├── agent/                       # 远端 Agent 部署包（comfy_agent.py v1.4.0 / tela_serve_bridge.py / install_tela.sh / start_agent.sh / selftest.py）
+│   ├── agent/                       # 远端 Agent 部署包（comfy_agent.py :6006 统一鉴权网关 / tela_serve_bridge.py / install_tela.sh / start_agent.sh / selftest.py）
 │   └── comfyui-bundle/              # 唯一事实来源：workflows/api, workflows/ui, manifests, custom-nodes.sh, models.txt
 ├── src/
+│   ├── ad-arch-kit.ts               # 内置 Blender 仿真单色建筑/家具组件库（ad_arch_kit.py）
+│   ├── blender-venue.ts             # 本地无头 Blender 3D 场地构建与导出（GLB / blend / preview / Y-up cameras）
+│   ├── blender-stage.ts             # 多机位白模执行器
 │   ├── remote/
-│   │   ├── agent-client.ts          # 封装 :6008 管理面 HTTP + 流式 exec + Range 传输
-│   │   ├── comfy-client.ts          # 封装 :6006 数据面 + WS/history 双路等待 + /free + /view 重试
-│   │   ├── tela-adapter.ts          # Tela 引擎适配器（模式 A 节点开关 / 模式 B 独立服务）
+│   │   ├── agent-client.ts          # 封装 :6006 鉴权网关 HTTP + ComfyUI/Tela 代理 + 流式 exec + Range 传输
+│   │   ├── comfy-client.ts          # 封装经 Agent 桥接的 ComfyUI (:8188) 数据面 + WS/history 双路等待 + /free + /view 重试
+│   │   ├── tela-adapter.ts          # Tela 引擎适配器（MiniMax-H3-Image `/v1/images` + Video `/v1/videos`）
 │   │   ├── provision-service.ts     # 四维资源巡检与一键幂等对齐
-│   │   ├── watchdog-service.ts      # 40s 探活 + 队列免杀 + 2次阈值 + 180s 冷却自愈
-│   │   └── job-reconciler.ts        # 启动/断线对账与产物认领
+│   │   └── watchdog-service.ts      # 40s 探活 + 队列免杀 + 2次阈值 + 180s 冷却自愈
 │   └── scheduler/
-│       └── gpu-job-scheduler.ts     # gpu:<serverId> 互斥队列 + workflowShape 模型亲和度调度
+│       └── gpu-job-scheduler.ts     # 多节点 5090 集群互斥队列 + workflowShape 亲和度与故障转移
 ```
 
 - **MiniMax-H3-Image（Tela Bridge `1.7.0` `/v1/images`）**：与视频共享同一 `libtela.so` 实例及常驻 Qwen3-VL 32B 文本编码器，使用 `minimax_h3_image_pruned_int8_convrot.safetensors`（6-step 蒸馏、`cfg=1.0`、`sampler=euler`、`shift=3/3`、`image-vae=auto`、`audio=none`），支持最多 9 张 `<Picture 1..9>` 参考图、2K（`1920×1080` ~2.3s）与原生 4K（`3840×2160` ~5.9s）无损 PNG 直出；4:3:3 三区定妆母版采用精确 1:1 槽位分辨率（左区 `1536×2160`、中右区 `1152×2160`）并对既有三区参考图自动裁切留白防压扁。
@@ -275,4 +277,4 @@ packages/engines/
    - 任何提交至 AutoDL 5090 的任务同样受「Recipe Hash 缓存去重 → 预算/机时护栏 → 单镜连败 2 次熔断回退」三道关卡约束；
 3. **测试验收标准**：
    - 单元测试必测：`workflowShape` 模型指纹计算、二级亲和引擎聚类顺序、`gpu:<serverId>` 单卡互斥锁、网关 404/502 不误判 `missing`、Watchdog 重负载队列免杀逻辑、Tela 两档预设（`draft` / `1080p`）与 Beta `--knots`、`lora=none` 前置清空、`prompt_only` 风格图分离、SSE/预览/归档认领、以及 `tela_serve_bridge.py` 1080p 裁切缩放与增量 `tela_set` 逻辑；
-   - 真机联调验证（AutoDL RTX 5090 32GB）：Agent `:6008`（v1.4.0）+ ComfyUI `:6006` + Tela `:6009` 联通测试、四维资源巡检全绿、Tela `极速 / 1080p` 与 `V78/V80` 实机画质/耗时 AB 对比（含 15s 降载）、实时去噪预览帧及停机收割后断线认领验证。
+   - 真机联调验证（AutoDL RTX 5090 32GB）：单端口鉴权 Agent `:6006` 桥接 ComfyUI `127.0.0.1:8188` + Tela `127.0.0.1:6009` 联通测试、四维资源巡检全绿、Tela `H3-IMAGE`（2K/4K 与 4:3:3 定妆母版）、Tela `极速 / 1080p` 与 `V78/V80/V81` 实机画质/耗时 AB 对比（含 15s 降载）、实时去噪预览帧及停机收割后断线认领验证。

@@ -1,10 +1,10 @@
 # AirDirector 产品需求文档 (PRD)
 
-> **版本**：v2.5（整合每场必经 Blender 多机位 3D 白模与写实空景包、场级锚点包、H3-Image 双 Seed 首尾帧批产与 Gate 2 闪切审图台、GPU 分相合批与 FL2VA 两段式整场批拍闭环）  
+> **版本**：v2.6（同步统一提示词管理 4 阶段 23 项工作项与可拖动分栏、Tela MiniMax-H3-Image 主力生图、AI + Blender 3D 场地模型与浏览器 3D 播放器、分镜双图写实素描隔离存储及拍摄后台提示词自动优化缓存）  
 > **产品名称**：AirDirector  
 > **产品定位**：本地独立运行的极简导演工作台（Personal Director's Workbench）  
 > **目标部署**：macOS 桌面端（Electron 应用 + 本地引擎 / 远程 AutoDL 算力节点），默认工作目录 `/opt/AirDirector`  
-> **更新日期**：2026-12-28
+> **更新日期**：2027-01-02
 
 ---
 
@@ -246,8 +246,8 @@ flowchart LR
 
 4. **分镜画布（Storyboard Canvas · 右侧「故事 / 镜头」双 Tab）**
    - **右侧双标签划分（工序顺序：先故事手稿、后镜头筹备与拍摄）**：
-     - **`故事`（Scene Storyline · Agent CLI 素描线条手稿）**：位于镜头筹备之前；针对当前选中场景，调用本地 Agent CLI（`dsh` / Antigravity / Codex）结合**当前剧情、全局故事圣经与前后场景/相邻章节上下文**，直接绘制 16:9 **素描线条手稿 SVG**（不需要高清真实图片，亦不引用镜头参考图），重点推演并呈现**合理的场景外观与空间布局（`sceneLayout`）、人物合理位置与姿态（`characterBlocking`）、准确透视关系与视平线/灭点（`perspectiveSpec`）以及契合叙事的机位视角（`cameraViewpoint`）**；支持节拍文案行内编辑、单拍 Agent CLI 手稿精修重绘（调整布局/站位/透视/视角），以及从素描手稿进一步派生 **Blender 3D 白模**（生成可运行 `bpy` 白模搭建脚本 `.py`，本机有 Blender 时自动后台生成 `.blend` 与白模渲染图，无本地 Blender 时结合算力节点输出手稿锚定的 3D 白模预览）与 **4K 参考图**（以手稿及可选白模为结构参考进行 4K 派生）。故事线与派生相对路径持久化于 `project.db` 的 `chapters.storyline_json` 中。
-     - **`镜头`（Shot Cards）**：位于故事线之后，导演依据故事线与素描手稿在镜头中准备演员、参考图、场景与拍摄提示词，并承接镜头卡片网格、拖拽重排、新增/删除镜头、状态标识及「送到拍摄」入口。
+     - **`故事`（Scene Storyline · 六维空间蓝图与双图写实素描）**：位于镜头筹备之前；针对当前选中场景，调用本地 Agent CLI（`dsh` / Antigravity / Codex）结合**当前剧情、全局故事圣经与前后场景/相邻章节上下文**，为每拍规划六维空间蓝图（建筑布局 `sceneLayout`、室内陈设 `interiorFurnishings`、外部景观 `exteriorLandscape`、人物站位 `characterBlocking`、透视关系 `perspectiveSpec`、机位视角 `cameraViewpoint`）与起幅/推进双图画面描述，并自动调用 **Tela MiniMax-H3-Image（4 步极速模式）**快速绘制每拍两张 16:9 故事写实素描；支持节拍文案行内编辑、单拍蓝图精修与双图级联删除。故事素描独立落盘于 `01_brief/story_sketches/`（与项目资产库隔离），元数据持久化于 `project.db` 的 `chapters.storyline_json` 中。
+     - **`镜头`（Shot Cards & Shot Staging）**：位于故事线之后，导演依据故事线与双图素描在镜头编辑页中准备角色/场地/道具参考、编写镜头提示词，并可在「画面绘制」侧栏（`ShotStagingSidebar`）经 **Tela H3-Image** 生成当前镜头的参考场景图、首帧、尾帧或局部微调图（独立落盘于 `02_frames/` 并写入 `shot_frames` 表），随后送入拍摄队列。
    - **三视图一键切换与双屏弹出**：
      - `Grid`（缩略图墙）：适合视觉浏览与快速挑片，支持悬停预览 Proxy 动图；
      - `Table`（紧凑分镜表）：适合 100+ 镜头的长视频快速批量检视时长、状态、成本与路径；
@@ -299,12 +299,14 @@ flowchart LR
 
 #### 功能模块细化
 
-1. **八大资产与知识分类、前置概念草图（素描/白模）及标准化身份卡**
-   - **项目前置概念资产（`concept_drafts · 素描与白模`）**：
-     - 创作页与项目资产库均提供「从剧情生成场景素描与人物白模」工作台：先由 Agent CLI 从故事圣经与选定剧情章节抽离结构化场景/人物清单，再经远程 ComfyUI（Qwen-Image 2.1）批量生成**无人物纯黑白建筑透视素描图（`scene_sketch`）**与**中性灰哑光黏土人物白模（`character_clay`）**（主角默认推荐 4K 16:9 4:3:3 三视图白模 `clay_3zone_4k`，配角默认单张 9:16 全身白模，均支持按角色自选）。
-     - 所有概念资产落盘于项目相对路径 `01_brief/assets/concept_drafts/`；卡片提供一键「**生场景**」「**生定妆**」按钮，自动将素描/白模挂载为 `<image1>` 参考锚点并预填派生提示词，正式成品落入 `blank_scenes` / `makeup` 且在 `metadata_json` 中写入 `derivedFromSha256`、`derivedFromTitle`、`derivedFromRole` 保留上下游可追溯血缘。
-   - **媒体与制作资产**：`Characters`（角色设定）、`Locations`（场景与地点）、`LUTs & Grading`（调色查找表）、`Sound & BGM`（音效与配乐）、`Godot Rigs`（3D 机位与场景工程）、`B-Roll Archive`（精选空镜库，适配 4K60 风光素材回流）。
-     - **视觉一致性标准资产**：`Characters` 支持纯白背景单张三视图角色身份卡及状态变体（如 `default` / 情绪 / 换装）与人物关系图谱（Mermaid）；`Locations` 支持无人环境单机位场景图与道具卡，用于跨镜头死锁人脸与空间。
+1. **筹备资产分类、AI + Blender 3D 场地模型、4K 三区定妆母版与缺口自动绑定**
+   - **项目筹备资产（6 大现役分类，统一由 Tela MiniMax-H3-Image 与本地 Blender 驱动）**：
+     - `makeup`（**定妆照**）：支持无图/多参考图 AI 强化与一键直出 **4K 16:9 4:3:3 三区定妆母版**（左区 40% 正面胸部特写 / 中区 30% 等高全身正面·面部高斯模糊遮罩 / 右区 30% 等高全身背面）；
+     - `props_wardrobe`（**服装与道具**）与 `blank_scenes`（**空白场景**）：支持 1–9 张参考图两段式视觉反推与融合强化，经 **Tela MiniMax-H3-Image**（6 步蒸馏、`cfg=1.0`）直出 2K / 原生 4K 电影实拍资产；
+     - `camera_designs`（**3D 场地模型**，全局库对应 `godot_rigs`）：调用 Agent CLI 依据文字或参考图生成基于内置 `ad_arch_kit` 的单色高仿真 Blender `bpy` 脚本（执行报错时自动触发一轮 AI 修复），由本机无头 Blender 4.x/5.x 导出 `venue.glb`、`venue.blend`、`preview.png` 与 `venue_meta.json`，并在内置 **3D 场地播放器（`Venue3DViewer`）**中自由漫游、调整与抓取多机位参考图；
+     - `audio_inputs`（音频输入）与 `other`（其他输入）；同时对旧项目保留 `concept_drafts` 历史只读与派生兼容，不再作为新项目前置入口。
+   - **筹备缺口巡检与一键自动绑定（`ProductionPrepModal`）**：自动解析 ADSP v1.0 剧本与分镜中的角色、场地、道具清单，比对项目库与全局公共库就绪状态，支持一键引用缺失全局资产、跳转到生成侧栏补齐缺口，以及按名称自动绑定场级默认锚点与镜头参考图。
+   - **全局公共素材库（10 分类）**：`characters`（演员与角色）、`wardrobe`（服装造型）、`props`（道具物件）、`locations`（场地与场景）、`godot_rigs`（3D 场地模型）、`luts`（调色查找表）、`audio`（音效与配乐）、`broll_archive`（精选空镜库）、`palettes`（名导色卡库）、`skills`（技能与知识库）。
    - **视觉风格与色卡库（`Style Palettes`）**：按视觉流派（如霓虹黑色、动作史诗、自然纪实等）组织名导色卡，每张色卡展示 Hex 色板、光影/构图关键词与影片采样接触表（Contact Sheet）；单项目最多叠加引用 3 套色卡，且严格限定仅借用光色与构图，不引入参考片人物与剧情。
    - **可插拔导演技能与外挂知识库（`Skills & Knowledge`）**：
      - **导演技能库**：内置视听语言、摄影运镜、角色塑造、表演设计、提示词编译等模块化技能，支持用户导入自定义 `SKILL.md` / ZIP 技能包，按项目独立勾选生效，不污染全局默认设置；
@@ -396,16 +398,26 @@ flowchart LR
 └── archive/                    # refs_snapshot/ 公共素材快照、checksums.sha256
 ```
 
+### 4.5 统一提示词管理与拍摄后台自动优化（Settings → Prompts）
+
+- **按生产阶段分组排序的 23 项现役工作项**：设置中心「提示词管理」左侧按顶栏生产顺序分为 4 个阶段并顺序编号（`01 创作阶段` 9 项 → `02 筹备阶段` 8 项 → `03 分镜阶段` 4 项 → `04 拍摄阶段` 2 项），与当前实现的功能逐个 1:1 对应；支持**左右分栏拖动调宽**（双击重置并持久化宽度）、关键字搜索、右侧目标模型与输出格式徽章展示、按「视频类型 × 智能体 CLI」维度覆盖定制与一键恢复默认。
+- **三层适配架构**：除工作项模板外，提供「视频类型适配」（6 大题材分创作/筹备/拍摄三域自动注入）与「智能体 CLI 适配」（DeepSeek / Antigravity / Codex 专属读图与纯净输出约束）；所有配置持久化至全局 `settings.db`（`app_settings['prompt_templates']`），加载时自动过滤已退役 ID 保持向后兼容。
+- **拍摄后台自动优化与缓存**：拍摄提交 MiniMax-H3（Ref2VA / FL2VA）前在后台自动调用 Agent CLI 优化镜头提示词并写入 `project.db` 的 `prompt_optimization_cache` 表，原提示词与参考图未变更时零等待命中缓存。
+
+---
+
 ### 5.2 项目级 SQLite (`project.db`) 核心表结构概要
 
 所有路径字段严格禁止以 `/` 或盘符开头，统一使用相对于项目根目录的 POSIX 相对路径（如 `02_takes/ch02/shot_014_v02.mp4`）：
 
 | 数据表 | 核心职责 | 关键字段 |
 | :--- | :--- | :--- |
-| `chapters` | 章节/场景组织、图文故事线与分段缓存状态 | `id`, `code` (`ch01`/`SC01`), `title`, `continuity_note`, `source_unit_id`, `source_unit_title`, `storyline_json`, `sort_order`, `cache_status` (`cached`/`reencode`), `cache_rel_path`, `cache_hash` |
-| `project_assets` | 项目级本地资产与概念草图血缘 | `id`, `sha256`, `category` (`concept_drafts`/`makeup`/`blank_scenes`/…), `title`, `rel_path`, `metadata_json`（含 `conceptRole`/`clayLayout`/`derivedFromSha256`）, `integrity_state` |
+| `chapters` | 章节/场景组织、六维故事蓝图（双图写实素描路径）与分段缓存状态 | `id`, `code` (`ch01`/`SC01`), `title`, `continuity_note`, `source_unit_id`, `source_unit_title`, `storyline_json`, `sort_order`, `cache_status` (`cached`/`reencode`), `cache_rel_path`, `cache_hash` |
+| `project_assets` | 项目级本地资产、3D 场地模型与历史派生血缘 | `id`, `sha256`, `category` (`makeup`/`blank_scenes`/`camera_designs`/`props_wardrobe`/`audio_inputs`/`other` 及兼容只读 `concept_drafts`), `title`, `rel_path`, `metadata_json`（含 `venue_3d` 机位元数据或 `portrait_3zone_4k` 规格）, `integrity_state` |
 | `shots` | 镜头槽位与状态管理 | `id`, `chapter_id`, `shot_no`, `status`, `approved_take_id`, `asr_start_ms`, `asr_end_ms`, `fail_streak` |
+| `shot_frames` | 镜头隔离存储的参考场景图、首帧与尾帧（`02_frames/`） | `id`, `chapter_id`, `shot_id`, `slot` (`scene_ref`/`start`/`end`), `rel_path`, `sha256`, `seed`, `prompt`, `created_at` |
 | `takes` | 每次生成/导入版本及配方 | `id`, `shot_id`, `version` (`v01`/`v02`), `engine`, `tier`, `prompt`, `context_ir`, `params_json`, `recipe_hash`, `file_rel_path`, `file_sha256`, `is_pruned`, `cost_cny` |
+| `prompt_optimization_cache` | 拍摄后台 H3 提示词自动优化缓存 | `cache_key`, `shot_id`, `shoot_mode`, `source_prompt`, `optimized_prompt`, `agent_id`, `updated_at` |
 | `links` | 逻辑引用全局公共素材 | `id`, `shot_id`, `asset_sha256`, `asset_category`, `hint_rel_path`, `snapshot_rel_path` |
 | `cost_ledger` | 细粒度成本流水账 | `id`, `created_at`, `session_id`, `engine`, `shot_id`, `take_id`, `amount_cny`, `cache_hit` |
 
@@ -425,10 +437,9 @@ flowchart LR
 
 | 引擎 / 组件 | 通信方式 | 核心职责 | 离线 / 降级表现 |
 | :--- | :--- | :--- | :--- |
-| **Godot MCP** | 本地 MCP 协议 | 3D 场景搭建、机位参数读取、白模/线框预演抓帧与视频导出 | 离线时顶部标灰，不影响已导出预演文件的对比与审片 |
-| **Gemini** | HTTPS API | 角色/场景参考图、首尾关键帧生成 | 离线时禁用 Gemini 档位，提示切换本地资产或稍后重试 |
-| **MiniMax-H3 / 远程算力（ComfyUI + Tela）** | HTTPS API / AutoDL SSH 隧道 | Draft 草稿与 Master/2K 视频及图像生成；支持云端 API 或 AutoDL RTX 5090 (32GB) 远程 ComfyUI 工作流与 Tela 模型服务（详见 `docs/ENGINE_DESIGN.md`） | 离线、显存不足或预算超限时阻断提交，保留草稿配方待恢复后执行 |
-| **可插拔创作 Agent / CLI** | 本地 Headless CLI / API | 支持按需切换 `dsh Agent`、通用 LLM API、Antigravity CLI、Codex 等；负责剧本体检、提示词编译、广告 16:9 → 9:16 批量套版与元数据整理 | 异步后台队列运行，进度回传至前台状态区 |
+| **本地 Blender (`ad_arch_kit`)** | 本地无头 CLI（参数数组执行） | 执行 AI 生成与自动修复的 3D 场地 `bpy` 脚本，导出 `venue.glb`、`venue.blend`、`preview.png` 与多机位 `venue_meta.json` | 本机未安装 Blender 时提示安装路径，不影响已有 GLB 资产 3D 浏览 |
+| **MiniMax-H3 / 远程算力（Tela + ComfyUI）** | 经单端口鉴权 Agent (`:6006`) HTTPS/WS 桥接 | **Tela MiniMax-H3-Image** 负责全部图像资产、4K 三区定妆母版、4 步故事双图素描与镜头首尾帧；**Tela / ComfyUI (`V78`/`V80`/`V81`/`A01`/`A11`/`A12`/`A21`)** 负责视频生成、4K 超分与音色克隆（详见 `docs/ENGINE_DESIGN.md`） | 离线或显存不足时阻断提交，保留草稿配方待恢复后执行 |
+| **可插拔创作 Agent / CLI** | 本地 Headless CLI（`dsh` / `agy` / `codex`） | 承接创作全流程、参考图视觉反推、生图提示词强化、3D 场地 `bpy` 建模与自动修复、故事蓝图规划及拍摄后台 H3 提示词自动优化 | 异步后台队列运行，进度回传至前台任务中心 |
 | **本地 ASR** | 本地推理进程 | 对 20–40 分钟人声主轨执行语音转文字、时间戳切分与章节建议 | 完全本地运行，无外网依赖 |
 | **FFmpeg** | 本地 CLI + VideoToolbox | 720p 硬件 Proxy 生成、章节分段编码、`concat (-c copy)` 无损拼接、多规格导出 | 本地核心依赖，启动时自检版本与 VideoToolbox 硬件编码可用性 |
 

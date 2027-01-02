@@ -14,15 +14,14 @@ import {
   RefreshCw,
   Sparkles,
   Square,
-  Undo2,
   Upload,
-  Wand2,
   X,
 } from 'lucide-react';
 import {
   VENUE_3D_PRESETS,
   buildVenue3DAgentPrompt,
   buildVenue3DRepairPrompt,
+  isCharacterPortraitCategory,
   type AgentCliReferenceFile,
   type AssetAspectRatio,
   type AssetGenerationProgress,
@@ -40,21 +39,6 @@ import { SelectMenu } from '../../components/SelectMenu';
 import { toThumbUrl } from '../../utils/mediaUrl';
 import { useAppStore } from '../../stores/useAppStore';
 import type { CategoryOption } from './AssetLibraryBrowser';
-import {
-  DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT,
-  DEFAULT_PORTRAIT_NEGATIVE_PROMPT,
-  buildPortraitReferenceSynthesisInstruction,
-  buildPortraitSheetPanelPrompts,
-  buildPortraitTextOptimizeInstruction,
-  buildReferenceReversePromptInstruction,
-  buildReferenceSynthesisInstruction,
-  buildTextOptimizeInstruction,
-  isCharacterPortraitCategory,
-  mergeNegativePrompts,
-  parseOptimizeResult,
-  parseReversePromptResult,
-  type ReversePromptItem,
-} from './assetPromptOptimizer';
 
 export interface SidebarReferenceItem {
   id: string;
@@ -189,15 +173,6 @@ export function AssetGenerationSidebar({
       ? { message: progress.message, percent: progress.percent }
       : null;
 
-  // AI 2-stage prompt optimizer state (Stage 1: Reference reverse-prompt -> Stage 2: Synthesis & strengthening)
-  const [polishing, setPolishing] = useState(false);
-  const [polishStageText, setPolishStageText] = useState<string | null>(null);
-  const [polishRunId, setPolishRunId] = useState<string | null>(null);
-  const [promptBeforePolish, setPromptBeforePolish] = useState<string | null>(null);
-  const [negativeBeforePolish, setNegativeBeforePolish] = useState<string | null>(null);
-  const reversePromptCacheRef = useRef<Map<string, ReversePromptItem[]>>(new Map());
-  const polishCancelledRef = useRef(false);
-
   // Hover floating preview for reference thumbnails
   const [hoveredRef, setHoveredRef] = useState<{
     item: SidebarReferenceItem;
@@ -230,8 +205,6 @@ export function AssetGenerationSidebar({
       setAspectRatio(presetRequest.aspectRatio);
     }
     setDerivedFrom(presetRequest.derivedFrom);
-    setPromptBeforePolish(null);
-    setNegativeBeforePolish(null);
     setErrorText(null);
   }, [presetRequest?.nonce, categories]);
 
@@ -286,7 +259,7 @@ export function AssetGenerationSidebar({
 
   const handleGenerateVenue3d = async (): Promise<void> => {
     const bridge = window.airDirector;
-    if (!bridge || generating || polishing) return;
+    if (!bridge || generating) return;
 
     if (blenderStatus && !blenderStatus.blenderAvailable) {
       setErrorText(
@@ -550,212 +523,6 @@ export function AssetGenerationSidebar({
     });
   };
 
-  const handlePolishPrompt = async (): Promise<void> => {
-    const bridge = window.airDirector;
-    if (!bridge) return;
-
-    if (polishing && polishRunId) {
-      polishCancelledRef.current = true;
-      await bridge.cancelAgentCliRun(polishRunId);
-      setPolishing(false);
-      setPolishStageText(null);
-      setPolishRunId(null);
-      return;
-    }
-
-    const original = prompt.trim();
-    if (!original && !(isPortraitCategory && references.length > 0)) {
-      setErrorText(
-        isZh
-          ? '请先输入自然语言描述后再使用 AI 强化。'
-          : 'Enter a natural language prompt first before optimizing.'
-      );
-      return;
-    }
-
-    polishCancelledRef.current = false;
-    setPolishing(true);
-    setErrorText(null);
-
-    const refFiles: AgentCliReferenceFile[] = references.map((r, idx) => ({
-      label: `图${idx + 1} (${r.title || r.fileName})`,
-      scope: r.kind,
-      ...(r.relPath ? { relPath: r.relPath } : {}),
-      ...(r.absPath ? { absPath: r.absPath } : {}),
-    }));
-    const refMetas = references.map((r) => ({
-      id: r.id,
-      title: r.title,
-      fileName: r.fileName,
-    }));
-
-    const { promptSettings, defaultAgentId, activeProject } = useAppStore.getState();
-    const effectiveVideoType = activeProject?.preset ?? 'default';
-    const effectiveAgentId = defaultAgentId;
-
-    try {
-      let reverseItems: ReversePromptItem[] = [];
-
-      // Stage 1: When reference images are attached, reverse-prompt them first (cached per reference set)
-      if (references.length > 0) {
-        const cacheKey = `${isZh ? 'zh' : 'en'}:${effectiveAgentId}:${references.map((r) => r.id).join('|')}`;
-        const cached = reversePromptCacheRef.current.get(cacheKey);
-        if (cached && cached.length > 0) {
-          reverseItems = cached;
-        } else {
-          const stage1RunId = `polish-rev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-          setPolishRunId(stage1RunId);
-          setPolishStageText(isZh ? '反推参考图 (1/2)…' : 'Analyzing refs (1/2)…');
-
-          const revInstruction = buildReferenceReversePromptInstruction(refMetas, isZh, {
-            promptSettings,
-            videoType: effectiveVideoType,
-            agentId: effectiveAgentId,
-          });
-          const revRes = await bridge.runAgentCliTask({
-            runId: stage1RunId,
-            agentId: effectiveAgentId,
-            prompt: revInstruction,
-            referenceFiles: refFiles,
-            timeoutSec: 90,
-          });
-          if (revRes.cancelled || polishCancelledRef.current) return;
-          if (!revRes.ok) {
-            throw new Error(
-              revRes.error ||
-                revRes.stderr?.trim() ||
-                (isZh
-                  ? '参考图反推失败，请检查「设置 → Agent」中的默认 Agent 配置。'
-                  : 'Reference reverse-prompt failed. Check your default Agent in Settings → Agents.')
-            );
-          }
-          reverseItems = parseReversePromptResult(revRes.stdout, refMetas);
-          if (reverseItems.length > 0) {
-            reversePromptCacheRef.current.set(cacheKey, reverseItems);
-          }
-        }
-      }
-
-      if (polishCancelledRef.current) return;
-
-      // Stage 2: Demand analysis + synthesis & strengthening
-      const stage2RunId = `polish-syn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-      setPolishRunId(stage2RunId);
-      setPolishStageText(
-        references.length > 0
-          ? isZh
-            ? '综合重构提示词 (2/2)…'
-            : 'Synthesizing (2/2)…'
-          : isZh
-            ? '分析需求并强化…'
-            : 'Analyzing & enhancing…'
-      );
-
-      const synthInstruction = isPortraitCategory
-        ? references.length > 0
-          ? buildPortraitReferenceSynthesisInstruction({
-              rawPrompt: original,
-              references: refMetas,
-              reverseItems,
-              aspectRatio: '16:9',
-              isZh,
-              promptSettings,
-              videoType: effectiveVideoType,
-              agentId: effectiveAgentId,
-            })
-          : buildPortraitTextOptimizeInstruction({
-              rawPrompt: original,
-              aspectRatio: '16:9',
-              isZh,
-              promptSettings,
-              videoType: effectiveVideoType,
-              agentId: effectiveAgentId,
-            })
-        : references.length > 0
-          ? buildReferenceSynthesisInstruction({
-              rawPrompt: original,
-              references: refMetas,
-              reverseItems,
-              aspectRatio,
-              categoryId: targetCategory,
-              isZh,
-              promptSettings,
-              videoType: effectiveVideoType,
-              agentId: effectiveAgentId,
-            })
-          : buildTextOptimizeInstruction({
-              rawPrompt: original,
-              aspectRatio,
-              categoryId: targetCategory,
-              isZh,
-              promptSettings,
-              videoType: effectiveVideoType,
-              agentId: effectiveAgentId,
-            });
-
-      const res = await bridge.runAgentCliTask({
-        runId: stage2RunId,
-        agentId: effectiveAgentId,
-        prompt: synthInstruction,
-        referenceFiles: references.length > 0 ? refFiles : undefined,
-        timeoutSec: 90,
-      });
-      if (res.cancelled || polishCancelledRef.current) return;
-      if (!res.ok) {
-        throw new Error(
-          res.error ||
-            res.stderr?.trim() ||
-            (isZh
-              ? 'AI 提示词强化失败，请检查「设置 → Agent」中的默认 Agent 配置。'
-              : 'AI prompt optimization failed. Check your default Agent in Settings → Agents.')
-        );
-      }
-
-      const fallbackBreakdown = reverseItems.map((it) => ({ ref: it.ref, summary: it.summary }));
-      const parsed = parseOptimizeResult(res.stdout, fallbackBreakdown);
-      if (!parsed || !parsed.polishedPrompt) {
-        throw new Error(isZh ? 'Agent 未返回有效的强化提示词。' : 'Agent returned empty output.');
-      }
-
-      setPromptBeforePolish(prompt);
-      setNegativeBeforePolish(negativePrompt);
-      setPrompt(parsed.polishedPrompt);
-      if (!negativePrompt.trim()) {
-        if (isPortraitCategory) {
-          setNegativePrompt(
-            parsed.negativePrompt
-              ? mergeNegativePrompts(parsed.negativePrompt, DEFAULT_PORTRAIT_NEGATIVE_PROMPT)
-              : DEFAULT_PORTRAIT_NEGATIVE_PROMPT
-          );
-        } else if (targetCategory === 'wardrobe' || targetCategory === 'props_wardrobe') {
-          setNegativePrompt(
-            parsed.negativePrompt
-              ? mergeNegativePrompts(parsed.negativePrompt, DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT)
-              : DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT
-          );
-        } else if (parsed.negativePrompt) {
-          setNegativePrompt(parsed.negativePrompt);
-        }
-      }
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPolishing(false);
-      setPolishStageText(null);
-      setPolishRunId(null);
-    }
-  };
-
-  const handleUndoPolish = (): void => {
-    if (promptBeforePolish === null) return;
-    setPrompt(promptBeforePolish);
-    if (negativeBeforePolish !== null) {
-      setNegativePrompt(negativeBeforePolish);
-    }
-    setPromptBeforePolish(null);
-    setNegativeBeforePolish(null);
-  };
-
   const handleUseResultAsReference = (res: GenerateAssetImg2ImgResult): void => {
     const thumbUrl = buildResultMediaUrl(res, activeProjectId);
     onChangeReferences((prev) => {
@@ -829,7 +596,7 @@ export function AssetGenerationSidebar({
 
   const handleGenerate = async (): Promise<void> => {
     const bridge = window.airDirector;
-    if (!bridge || generating || polishing) return;
+    if (!bridge || generating) return;
 
     const canDeriveEmpty = isPortraitCategory && references.length > 0;
     if (!prompt.trim() && !canDeriveEmpty) {
@@ -853,25 +620,15 @@ export function AssetGenerationSidebar({
     setSubmittingLocal(true);
     setErrorText(null);
 
-    const { promptSettings, activeProject } = useAppStore.getState();
-
     if (isPortraitCategory) {
-      const sheetPrompts = buildPortraitSheetPanelPrompts({
-        rawPrompt: prompt.trim(),
-        referenceCount: payloadRefs.length,
-        existingNegativePrompt: negativePrompt.trim(),
-        isZh,
-        promptSettings,
-        videoType: activeProject?.preset ?? 'default',
-      });
       const baseTitle = deriveBaseActorTitle();
       setProgress({
         jobId,
-        stage: 'queued',
+        stage: 'optimizing',
         percent: 4,
         message: isZh
-          ? '正在准备 Tela H3-Image 一键生成 4K 16:9 三区定妆母版…'
-          : 'Preparing Tela H3-Image 4K 16:9 3-zone casting sheet…',
+          ? '正在后台自动优化提示词并准备生成 4K 三区定妆母版…'
+          : 'Auto-optimizing prompt for 4K 3-zone casting sheet…',
       });
       try {
         const result = await bridge.generateAssetImg2Img({
@@ -880,13 +637,14 @@ export function AssetGenerationSidebar({
           workstationId: wsId,
           engine: 'tela',
           category: targetCategory,
-          prompt: prompt.trim() || sheetPrompts.closeup.slice(0, 120),
-          negativePrompt: sheetPrompts.negative,
+          prompt: prompt.trim(),
+          negativePrompt: negativePrompt.trim(),
           references: payloadRefs,
           aspectRatio: '16:9',
           upscale4k: true,
+          autoOptimizePrompt: true,
+          isZh,
           portraitSheetMode: true,
-          portraitSheetPrompts: sheetPrompts,
           steps: 6,
           title: `${baseTitle} · ${isZh ? '4K三区定妆母版' : '4K 3-Zone Casting Sheet'}`,
           tags: ['定妆母版', '三区4k定妆卡'],
@@ -917,17 +675,12 @@ export function AssetGenerationSidebar({
 
     setProgress({
       jobId,
-      stage: 'queued',
+      stage: 'optimizing',
       percent: 4,
-      message: isZh ? '正在准备 Tela H3-Image 任务…' : 'Preparing Tela H3-Image job…',
+      message: isZh ? '正在后台自动优化提示词…' : 'Auto-optimizing prompt in background…',
     });
 
     try {
-      const effectiveNegative =
-        negativePrompt.trim() ||
-        (targetCategory === 'wardrobe' || targetCategory === 'props_wardrobe'
-          ? DEFAULT_HUMAN_ANATOMY_NEGATIVE_PROMPT
-          : '');
       const result = await bridge.generateAssetImg2Img({
         jobId,
         scope,
@@ -935,10 +688,12 @@ export function AssetGenerationSidebar({
         engine: 'tela',
         category: targetCategory,
         prompt: prompt.trim(),
-        negativePrompt: effectiveNegative,
+        negativePrompt: negativePrompt.trim(),
         references: payloadRefs,
         aspectRatio,
         upscale4k,
+        autoOptimizePrompt: true,
+        isZh,
         steps: 6,
         ...(derivedFrom
           ? {
@@ -1486,57 +1241,6 @@ export function AssetGenerationSidebar({
             <label className="text-[11px] font-medium text-slate-300">
               {isZh ? '提示词' : 'Prompt'}
             </label>
-            <div className="flex items-center gap-1.5">
-              {promptBeforePolish !== null && !polishing && (
-                <button
-                  type="button"
-                  onClick={handleUndoPolish}
-                  title={isZh ? '恢复润色前的原始提示词' : 'Restore original prompt'}
-                  className="flex items-center gap-1 rounded-md border border-white/10 bg-[#1d222e] px-2 py-0.5 text-[10px] text-slate-300 transition hover:bg-[#242a38] hover:text-slate-100"
-                >
-                  <Undo2 className="h-3 w-3" />
-                  <span>{isZh ? '撤销' : 'Undo'}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={
-                  generating ||
-                  (!polishing && !prompt.trim() && !(isPortraitCategory && references.length > 0))
-                }
-                onClick={() => void handlePolishPrompt()}
-                title={
-                  polishing
-                    ? isZh
-                      ? '点击取消 AI 强化'
-                      : 'Click to cancel AI enhancement'
-                    : references.length > 0
-                      ? isZh
-                        ? '先反推参考图提示词，再结合自然语言需求综合重构'
-                        : 'Reverse-prompt reference images first, then synthesize with your prompt'
-                      : isZh
-                        ? '使用智能体分析需求并强化为高质量生图提示词'
-                        : 'Analyze intent and enhance into a high-craft prompt'
-                }
-                className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                  polishing
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                    : 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25'
-                }`}
-              >
-                {polishing ? (
-                  <>
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>{polishStageText ?? (isZh ? '分析强化中…' : 'Enhancing…')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="h-3 w-3" />
-                    <span>{isZh ? 'AI 强化' : 'AI Enhance'}</span>
-                  </>
-                )}
-              </button>
-            </div>
           </div>
           {references.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
@@ -1792,7 +1496,7 @@ export function AssetGenerationSidebar({
         ) : isVenue3dCategory ? (
           <button
             type="button"
-            disabled={polishing || (blenderStatus !== null && !blenderStatus.blenderAvailable)}
+            disabled={blenderStatus !== null && !blenderStatus.blenderAvailable}
             onClick={() => void handleGenerateVenue3d()}
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-45"
           >
@@ -1804,23 +1508,18 @@ export function AssetGenerationSidebar({
         ) : (
           <button
             type="button"
-            disabled={polishing}
             onClick={() => void handleGenerate()}
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>
-              {polishing
+              {isPortraitCategory
                 ? isZh
-                  ? '提示词润色中…'
-                  : 'Polishing Prompt…'
-                : isPortraitCategory
-                  ? isZh
-                    ? '一键生成定妆照'
-                    : 'Generate Casting Portrait'
-                  : isZh
-                    ? '开始生成'
-                    : 'Generate'}
+                  ? '一键生成定妆照'
+                  : 'Generate Casting Portrait'
+                : isZh
+                  ? '开始生成'
+                  : 'Generate'}
             </span>
           </button>
         )}

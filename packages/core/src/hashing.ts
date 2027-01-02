@@ -78,3 +78,51 @@ export function computePromptOptimizationCacheKey(
   };
   return sha256String(canonicalStringify(normalized));
 }
+
+export interface AssetRefReverseCacheKeyInput {
+  referenceSha256s: string[];
+  isZh: boolean;
+  agentId?: string;
+}
+
+export function computeAssetRefReverseCacheKey(
+  input: AssetRefReverseCacheKeyInput
+): string {
+  return sha256String(
+    canonicalStringify({
+      v: 1,
+      kind: 'asset_ref_reverse',
+      refs: input.referenceSha256s.map((s) => s.trim()).filter(Boolean),
+      lang: input.isZh ? 'zh' : 'en',
+      agent: (input.agentId ?? 'default').trim().toLowerCase(),
+    })
+  );
+}
+
+export interface AssetPromptOptimizationCacheKeyInput {
+  sourcePrompt: string;
+  categoryId: string;
+  aspectRatio: string;
+  isPortraitCategory: boolean;
+  referenceSha256s: string[];
+  isZh: boolean;
+  agentId?: string;
+}
+
+export function computeAssetPromptOptimizationCacheKey(
+  input: AssetPromptOptimizationCacheKeyInput
+): string {
+  return sha256String(
+    canonicalStringify({
+      v: 1,
+      kind: 'asset_prompt_opt',
+      source_prompt: input.sourcePrompt.trim(),
+      category: input.categoryId.trim().toLowerCase(),
+      aspect_ratio: input.isPortraitCategory ? '16:9' : input.aspectRatio.trim(),
+      portrait: input.isPortraitCategory,
+      refs: input.referenceSha256s.map((s) => s.trim()).filter(Boolean),
+      lang: input.isZh ? 'zh' : 'en',
+      agent: (input.agentId ?? 'default').trim().toLowerCase(),
+    })
+  );
+}

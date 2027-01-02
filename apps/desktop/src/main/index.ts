@@ -63,15 +63,18 @@ import {
   WorkstationProvisionSyncInputSchema,
   WorkstationSecuritySettingsSchema,
   buildH3OptimizationInstruction,
+  buildPortraitSheetPanelPrompts,
   collectOptimizationReferenceFiles,
   extractBlenderPythonScript,
   inferWorkstationProvider,
+  isCharacterPortraitCategory,
   parseVenue3DMetadata,
   resolveShotShootMode,
   resolveWorkstationComfyTarget,
   type AgentCliAuthStatus,
   type AgentCliProfile,
   type AgentCliProvider,
+  type AgentCliReferenceFile,
   type AgentCliRunRequest,
   type AgentCliRunResult,
   type AppVersionInfo,
@@ -168,12 +171,14 @@ import {
   StructuredLogger,
   cleanupOrphanedStorylineFiles,
   computeRecipeHash,
+  createAssetPromptOptimizationMemoryCache,
   createProjectScaffold,
   deleteGlobalAsset,
   deleteProjectAsset,
   deleteShotFrameResource,
   detectMimeType,
   ensurePlatformWorkspaceScaffold,
+  resolveOptimizedAssetPrompt,
   resolveOptimizedShotPrompt,
   extractStorylineFileRelPaths,
   importGlobalAssets,
@@ -527,6 +532,7 @@ function getActiveSummary(): ProjectSummary | null {
 }
 
 const projectDbCoordinator = new ProjectDbCoordinator();
+const assetPromptOptimizationCache = createAssetPromptOptimizationMemoryCache();
 
 function notifyProjectMutated(projectId: string | null | undefined): void {
   if (projectId && activeProjectId === projectId) {
@@ -5627,7 +5633,10 @@ function registerIpcHandlers(): void {
           ? input.seed
           : crypto.randomInt(1, 2_147_483_647);
 
-      const isPortraitSheetJob = Boolean(input.portraitSheetMode && input.portraitSheetPrompts);
+      const isPortraitSheetJob = Boolean(
+        input.portraitSheetMode &&
+          (input.portraitSheetPrompts || isCharacterPortraitCategory(input.category))
+      );
       const conceptRole = input.conceptMeta?.conceptRole;
       const isClaySheetJob = Boolean(isPortraitSheetJob && conceptRole === 'character_clay');
       const imageEngine = 'tela' as const;
@@ -5658,81 +5667,223 @@ function registerIpcHandlers(): void {
           '当前算力工作站未配置 Agent (:6006) 或 Tela 地址，无法调用 Tela H3-Image 引擎。'
         );
       }
-      let probe = await telaImgAdapter.probeStandalone();
-      if (!probe.reachable && agentForTelaImg) {
-        const startRes = await agentForTelaImg.startTela().catch(() => null);
-        if (startRes?.ok) {
-          probe = await telaImgAdapter.probeStandalone();
-        }
-      }
-      if (!probe.reachable) {
-        throw new Error(
-          `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中部署并启动 Tela。`
-        );
-      }
-      const installedCards = await telaImgAdapter.listModels().catch(() => []);
-      const telaImgModels = installedCards.map((c) => c.id);
-      let builtTelaImage = buildTelaImageRequest({
-        prompt: isPortraitSheetJob ? input.portraitSheetPrompts!.closeup : input.prompt,
-        seed,
-        aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
-        upscale4k: isPortraitSheetJob ? false : input.upscale4k,
-        fastMode: isPortraitSheetJob ? false : input.fastMode,
-        ...(isPortraitSheetJob
-          ? {
-              size: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${Math.ceil(PORTRAIT_SHEET_4K_SPEC.zones.left.height / 32) * 32}`,
-              outputSize: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${PORTRAIT_SHEET_4K_SPEC.zones.left.height}`,
-            }
-          : {}),
-        refImages: refBuffers,
-        availableModels: telaImgModels,
-        steps: effectiveSteps,
-        negativePrompt: isPortraitSheetJob
-          ? (input.portraitSheetPrompts!.negativeCloseup ?? input.portraitSheetPrompts!.negative)
-          : input.negativePrompt,
-      });
-      const schedulerWorkflowShape = builtTelaImage.workflowShape;
 
       const controller = new AbortController();
       activeAssetGenJobs.set(jobId, controller);
 
-      const promptPreview = (input.title?.trim() || input.prompt.trim()).slice(0, 22);
+      const rawPromptLabel = input.prompt.trim();
+      const promptPreview = (input.title?.trim() || rawPromptLabel || '定妆照').slice(0, 22);
       const taskLabel = isClaySheetJob
         ? `Tela 4K 三视图白模 · ${promptPreview}`
         : isPortraitSheetJob
-          ? `Tela 4K 三区定妆母版 · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`
+          ? `Tela 4K 三区定妆母版 · ${promptPreview}${rawPromptLabel.length > 22 && !input.title ? '…' : ''}`
           : conceptRole === 'scene_sketch'
             ? `${input.fastMode ? 'Tela 快速写实素描' : 'Tela 场景素描'} · ${promptPreview}`
             : conceptRole === 'character_clay'
               ? `Tela 人物白模 · ${promptPreview}`
-              : `Tela H3-Image${input.upscale4k ? ' 4K' : ''} · ${promptPreview}${input.prompt.trim().length > 22 && !input.title ? '…' : ''}`;
+              : `Tela H3-Image${input.upscale4k ? ' 4K' : ''} · ${promptPreview}${rawPromptLabel.length > 22 && !input.title ? '…' : ''}`;
       globalTaskRegistry.register(
         {
           taskId: jobId,
           kind: 'asset_image',
-          projectId: input.scope === 'project' ? activeProjectId : null,
+          projectId: jobProjectId,
           scope: input.scope,
           workstationId: targetWs.id,
           priority: 'interactive',
           label: taskLabel,
-          percent: 5,
-          status: 'queued',
-          message: `等待算力节点「${targetWs.name}」空闲…`,
+          percent: 3,
+          status: 'running',
+          message: input.autoOptimizePrompt
+            ? '正在后台准备自动优化提示词…'
+            : `等待算力节点「${targetWs.name}」空闲…`,
         },
         () => {
           controller.abort();
         }
       );
 
-      emitAssetGenProgress({
-        jobId,
-        stage: 'queued',
-        percent: 5,
-        message: `等待算力节点「${targetWs.name}」空闲…`,
-      });
-
       let result: GenerateAssetImg2ImgResult | null = null;
       try {
+        const jobVideoType = (() => {
+          if (!jobProjectRoot) return 'default' as const;
+          try {
+            return readProjectJson(jobProjectRoot).preset ?? ('default' as const);
+          } catch {
+            return 'default' as const;
+          }
+        })();
+
+        let effectivePrompt = input.prompt.trim();
+        let effectiveNegativePrompt = input.negativePrompt.trim();
+        let promptOptMeta: Record<string, unknown> | undefined;
+
+        if (input.autoOptimizePrompt) {
+          const promptSettings = getSettingsDb().getPromptSettings();
+          const defaultAgentId = getSettingsDb().getAgentCliSettings().defaultAgentId;
+          const optimizerRefFiles: AgentCliReferenceFile[] = input.references.map((r, idx) => {
+            const rf = refBuffers[idx];
+            const labelName = rf?.fileName || r.fileName || `ref_${idx + 1}`;
+            return {
+              label: `图${idx + 1} (${labelName})`,
+              scope: r.kind,
+              ...(r.kind !== 'local_file' ? { relPath: r.relPath } : { absPath: r.absPath }),
+            };
+          });
+          const optimizerRefMetas = input.references.map((r, idx) => {
+            const rf = refBuffers[idx];
+            const fileName = rf?.fileName || r.fileName || `ref_${idx + 1}`;
+            return {
+              id: r.kind === 'local_file' ? `local:${r.absPath}` : `${r.kind}:${r.relPath}`,
+              title: fileName.replace(/\.[^.]+$/, ''),
+              fileName,
+            };
+          });
+
+          const optRes = await resolveOptimizedAssetPrompt({
+            cache: assetPromptOptimizationCache,
+            rawPrompt: effectivePrompt,
+            existingNegativePrompt: effectiveNegativePrompt,
+            categoryId: input.category,
+            aspectRatio: input.aspectRatio,
+            references: optimizerRefMetas,
+            referenceSha256s: refBuffers.map((r) => r.sha256),
+            isZh: input.isZh,
+            promptSettings,
+            videoType: jobVideoType,
+            agentId: defaultAgentId,
+            isAborted: () => controller.signal.aborted,
+            onProgress: (stage, message) => {
+              emitAssetGenProgress({
+                jobId,
+                stage: 'optimizing',
+                percent: stage === 'reverse' ? 4 : stage === 'synthesize' ? 7 : 8,
+                message,
+              });
+            },
+            runAgent: async ({ stage, instruction, attachReferences }) => {
+              const agentRes = await executeAgentCliTask(
+                {
+                  runId: `asset-opt-${stage}-${jobId}`,
+                  agentId: defaultAgentId,
+                  prompt: instruction,
+                  timeoutSec: 90,
+                  ...(attachReferences && optimizerRefFiles.length > 0
+                    ? { referenceFiles: optimizerRefFiles }
+                    : {}),
+                },
+                {
+                  registerGlobalTask: false,
+                  signal: controller.signal,
+                  projectRootOverride: jobProjectRoot,
+                }
+              );
+              return {
+                ok: agentRes.ok,
+                cancelled: agentRes.cancelled,
+                stdout: agentRes.stdout,
+                stderr: agentRes.stderr,
+                error: agentRes.error,
+                agentId: agentRes.agentId,
+                durationMs: agentRes.durationMs,
+              };
+            },
+          });
+
+          structuredLogger.info('asset.prompt_optimization', {
+            taskId: jobId,
+            projectId: jobProjectId ?? undefined,
+            engine: optRes.agentId ?? defaultAgentId,
+            elapsedMs: optRes.durationMs,
+            cacheHit: optRes.cacheHit,
+            ...(optRes.warning ? { message: optRes.warning } : {}),
+            meta: {
+              scope: input.scope,
+              category: input.category,
+              status: optRes.status,
+              reverseCacheHit: optRes.reverseCacheHit,
+              cacheKey: optRes.cacheKey.slice(0, 16),
+            },
+          });
+
+          if (optRes.status === 'fallback') {
+            emitAssetGenProgress({
+              jobId,
+              stage: 'optimizing',
+              percent: 8,
+              message: '后台提示词优化未完成，已使用原始提示词继续生成…',
+            });
+          }
+
+          effectivePrompt = optRes.prompt;
+          effectiveNegativePrompt = optRes.negativePrompt;
+          promptOptMeta = {
+            status: optRes.status,
+            cacheHit: optRes.cacheHit,
+            reverseCacheHit: optRes.reverseCacheHit,
+            cacheKey: optRes.cacheKey,
+            sourcePromptSha256: optRes.sourcePromptSha256,
+            ...(optRes.agentId ? { agentId: optRes.agentId } : {}),
+            durationMs: optRes.durationMs,
+            ...(optRes.warning ? { warning: optRes.warning } : {}),
+          };
+        }
+
+        const effectivePortraitSheetPrompts = isPortraitSheetJob
+          ? input.portraitSheetPrompts && !input.autoOptimizePrompt
+            ? input.portraitSheetPrompts
+            : buildPortraitSheetPanelPrompts({
+                rawPrompt: effectivePrompt,
+                referenceCount: refBuffers.length,
+                existingNegativePrompt: effectiveNegativePrompt,
+                isZh: input.isZh,
+                promptSettings: getSettingsDb().getPromptSettings(),
+                videoType: jobVideoType,
+              })
+          : undefined;
+
+        let probe = await telaImgAdapter.probeStandalone();
+        if (!probe.reachable && agentForTelaImg) {
+          const startRes = await agentForTelaImg.startTela().catch(() => null);
+          if (startRes?.ok) {
+            probe = await telaImgAdapter.probeStandalone();
+          }
+        }
+        if (!probe.reachable) {
+          throw new Error(
+            `Tela 推理引擎未就绪（${probe.message}）。请先在「设置 → 算力工作站 → 巡检/对齐」中部署并启动 Tela。`
+          );
+        }
+        const installedCards = await telaImgAdapter.listModels().catch(() => []);
+        const telaImgModels = installedCards.map((c) => c.id);
+        let builtTelaImage = buildTelaImageRequest({
+          prompt: isPortraitSheetJob ? effectivePortraitSheetPrompts!.closeup : effectivePrompt,
+          seed,
+          aspectRatio: isPortraitSheetJob ? '3:4' : input.aspectRatio,
+          upscale4k: isPortraitSheetJob ? false : input.upscale4k,
+          fastMode: isPortraitSheetJob ? false : input.fastMode,
+          ...(isPortraitSheetJob
+            ? {
+                size: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${Math.ceil(PORTRAIT_SHEET_4K_SPEC.zones.left.height / 32) * 32}`,
+                outputSize: `${PORTRAIT_SHEET_4K_SPEC.zones.left.width}x${PORTRAIT_SHEET_4K_SPEC.zones.left.height}`,
+              }
+            : {}),
+          refImages: refBuffers,
+          availableModels: telaImgModels,
+          steps: effectiveSteps,
+          negativePrompt: isPortraitSheetJob
+            ? (effectivePortraitSheetPrompts!.negativeCloseup ??
+              effectivePortraitSheetPrompts!.negative)
+            : effectiveNegativePrompt,
+        });
+        const schedulerWorkflowShape = builtTelaImage.workflowShape;
+
+        emitAssetGenProgress({
+          jobId,
+          stage: 'queued',
+          percent: 10,
+          message: `等待算力节点「${targetWs.name}」空闲…`,
+        });
+
         await gpuJobScheduler.enqueue({
           jobId,
           serverId: targetWs.id,
@@ -5753,7 +5904,7 @@ function registerIpcHandlers(): void {
             let finalHeight: number;
             let upscaled4k = false;
             const effectiveWorkflowId = 'H3-IMAGE' as const;
-            let normalizedPromptForMeta = input.prompt;
+            let normalizedPromptForMeta = effectivePrompt;
             let sheetType: 'portrait_3zone_4k' | 'clay_3zone_4k' | undefined;
             let telaImageModelName: string | undefined;
             let telaImageMetrics: unknown;
@@ -5804,8 +5955,8 @@ function registerIpcHandlers(): void {
                 muxing: '无损 PNG 封装',
               };
 
-              if (isPortraitSheetJob && input.portraitSheetPrompts) {
-                const sheetPrompts = input.portraitSheetPrompts;
+              if (isPortraitSheetJob && effectivePortraitSheetPrompts) {
+                const sheetPrompts = effectivePortraitSheetPrompts;
                 const panelMetrics: Array<Record<string, unknown>> = [];
 
                 const uploadTelaAnchor = async (
@@ -6026,7 +6177,7 @@ function registerIpcHandlers(): void {
               } else {
                 if (refBuffers.length > 0) {
                   builtTelaImage = buildTelaImageRequest({
-                    prompt: input.prompt,
+                    prompt: effectivePrompt,
                     seed,
                     aspectRatio: input.aspectRatio,
                     upscale4k: input.upscale4k,
@@ -6034,7 +6185,7 @@ function registerIpcHandlers(): void {
                     refImages: refBuffers,
                     availableModels: telaImgModels,
                     steps: effectiveSteps,
-                    negativePrompt: input.negativePrompt,
+                    negativePrompt: effectiveNegativePrompt,
                   });
                 }
 
@@ -6199,11 +6350,17 @@ function registerIpcHandlers(): void {
               upscaled4k,
               workstationId: targetWs.id,
               workstationName: targetWs.name,
-              prompt: input.prompt,
+              prompt: effectivePrompt || rawPromptLabel,
+              ...(promptOptMeta
+                ? {
+                    originalPrompt: rawPromptLabel,
+                    promptOptimization: promptOptMeta,
+                  }
+                : {}),
               normalizedPrompt: normalizedPromptForMeta,
               negativePrompt: isPortraitSheetJob
-                ? input.portraitSheetPrompts!.negative
-                : input.negativePrompt,
+                ? effectivePortraitSheetPrompts!.negative
+                : effectiveNegativePrompt,
               aspectRatio: sheetType ? '16:9' : input.aspectRatio,
               width: finalWidth,
               height: finalHeight,

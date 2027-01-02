@@ -142,8 +142,8 @@ export interface GenreWorkflowLabels {
 export const GENRE_WORKFLOW_LABELS: Record<PresetId, GenreWorkflowLabels> = {
   film: {
     nav: {
-      script: { zh: '剧本创作', en: 'Script' },
-      projectAssets: { zh: '美术筹备', en: 'Art Prep' },
+      script: { zh: '创作', en: 'Create' },
+      projectAssets: { zh: '筹备', en: 'Prep' },
       storyboard: { zh: '分镜', en: 'Storyboard' },
       shoot: { zh: '拍摄', en: 'Shoot' },
       edit: { zh: '剪辑', en: 'Edit' },

@@ -1,10 +1,14 @@
 import { GENRE_PRESETS, type PresetId } from './presets.js';
 import {
   ChapterStorylineDocSchema,
+  DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
   type ChapterStorylineBeat,
   type ChapterStorylineDoc,
+  type ShotFrameSlot,
 } from './project.js';
 import {
+  getEffectiveAgentAdapter,
+  getEffectiveVideoTypeGuidance,
   renderPromptTemplate,
   type PromptAgentScope,
   type PromptTemplateSettings,
@@ -534,21 +538,37 @@ export function buildBeatBlenderClayScriptPrompt(params: {
     ? safeSvg.slice(0, 9000)
     : '（无 SVG 源码，请严格按上方场景布局、人物站位、透视关系与视角参数构建 3D 白模）';
 
-  return renderPromptTemplate(
-    'storyboard_beat_blender_clay',
-    {
-      projectTitle: params.projectTitle.trim() || '未命名项目',
-      chapterHeader: `${params.chapterCode} · ${params.chapterTitle}`,
-      storyContextBlock: storyParts.join('\n'),
-      beatBlueprintBlock,
-      sketchSvgExcerpt,
-    },
-    {
-      settings: params.options?.promptSettings,
-      videoType: params.options?.videoType ?? params.preset,
-      agentId: params.options?.agentId,
-    }
-  );
+  const vt = params.options?.videoType ?? params.preset;
+  const guidanceText =
+    vt !== 'default'
+      ? getEffectiveVideoTypeGuidance(params.options?.promptSettings, vt).scriptGuidance.trim()
+      : '';
+  const agentId = params.options?.agentId;
+  const adapterText =
+    agentId && agentId !== 'default'
+      ? getEffectiveAgentAdapter(params.options?.promptSettings, agentId).trim()
+      : '';
+
+  const base = [
+    '你是资深影视 Previz 技术美术与 Blender Python (`bpy`) 3D 场景白模搭建专家。',
+    '请根据下方故事上下文与本节拍的空间布局、室内陈设、外部景观、人物站位、透视关系与机位视角，编写一份完整、零外部资产依赖、可在 Blender 3.6+/4.x 中直接运行的 Python (`bpy`) 白模搭建脚本。',
+    '',
+    `项目名称：${params.projectTitle.trim() || '未命名项目'} · 当前场景：${params.chapterCode} · ${params.chapterTitle}`,
+    storyParts.join('\n'),
+    guidanceText ? `视频类型适配：${guidanceText}` : '',
+    '',
+    '【本节拍空间、陈设、外景、人物、透视与视角蓝本】',
+    beatBlueprintBlock,
+    '',
+    '【参考线索】',
+    sketchSvgExcerpt,
+    '',
+    '要求：纯 `bpy` + `mathutils` + 标准库（严禁 `os`/`subprocess`/`socket`/`urllib`/`requests`），创建主摄像机 `Story_Camera` 与统一中性灰哑光黏土白模材质，内置 `--blend-out` 与 `--render-out` 命令行参数支持，直接输出完整 Python 源码。',
+  ]
+    .filter((line) => line !== '')
+    .join('\n');
+
+  return adapterText ? `${base}\n\n${adapterText}` : base;
 }
 
 export const DEFAULT_BEAT_SKETCH_NEGATIVE_PROMPT =
@@ -559,7 +579,8 @@ export const DEFAULT_BEAT_CLAY_NEGATIVE_PROMPT =
 
 /**
  * Builds a realistic cinematic storyboard concept sketch prompt strictly grounded in the beat's
- * story-derived 6-dimension spatial blueprint. Supports dual-frame storytelling per beat:
+ * story-derived 6-dimension spatial blueprint via `storyboard_beat_sketch_render`.
+ * Supports dual-frame storytelling per beat:
  * - `frameIndex = 1`: opening / establishing realistic sketch
  * - `frameIndex = 2`: progression / payoff realistic sketch (optionally anchored on Frame 1 as 图1)
  */
@@ -569,6 +590,7 @@ export function buildBeatSketchRenderPrompt(params: {
   beat: ChapterStorylineBeat;
   frameIndex?: 1 | 2;
   hasFrame1Reference?: boolean;
+  options?: StorylinePromptRenderOptions;
 }): { prompt: string; negativePrompt: string } {
   const { beat, storyline } = params;
   const frameIndex = params.frameIndex ?? 1;
@@ -583,28 +605,138 @@ export function buildBeatSketchRenderPrompt(params: {
 
   const continuityPrefix =
     isFrame2 && params.hasFrame1Reference
-      ? '【连贯第二画面 · 严格延续图1相同的空间建筑格局、室内陈设材质、窗外景观、人物外貌服饰以及电影写实素描手绘质感，在此基础上推进镜头构图与剧情动作】'
+      ? '严格延续图1的建筑空间格局、室内陈设、窗外景观、人物外貌服饰与手绘素描质感，在此基础上推进构图与剧情动作：'
       : '';
 
-  const parts = [
-    '【电影级故事写实素描分镜（16:9 宽银幕画幅 · 细腻写实铅笔/炭笔手绘概念素描，淡雅克制明暗层次与真实透视体积）】',
-    continuityPrefix,
-    isFrame2 ? `本拍第二画面（落幅/推进与细节揭示）：${frame2Overview}` : `本拍第一画面（起幅/情境建立）：${frame1Overview}`,
+  const frameDirective = isFrame2
+    ? `本拍推进落幅画面：${frame2Overview}`
+    : `本拍起幅建立画面：${frame1Overview}`;
+
+  const cameraAndPerspective = [
     beat.cameraViewpoint ? `视角与机位：${beat.cameraViewpoint}` : '',
-    beat.perspectiveSpec ? `透视关系与空间纵深：${beat.perspectiveSpec}` : '',
-    beat.sceneLayout ? `建筑外观与空间格局：${beat.sceneLayout}` : '',
+    beat.perspectiveSpec ? `透视纵深：${beat.perspectiveSpec}` : '',
+  ]
+    .filter(Boolean)
+    .join('；');
+
+  const spatialEnvironment = [
+    beat.sceneLayout ? `建筑格局：${beat.sceneLayout}` : '',
     beat.interiorFurnishings ? `室内陈设与剧情道具：${beat.interiorFurnishings}` : '',
-    beat.exteriorLandscape ? `外部景观与窗外视野：${beat.exteriorLandscape}` : '',
-    beat.characterBlocking ? `人物站位、写实人体比例与姿态动作：${beat.characterBlocking}` : '',
-    beat.visualDirection ? `光影方向与氛围层次：${beat.visualDirection}` : '',
-    storyline.visualTone ? `本场空间与光影基调：${storyline.visualTone}` : '',
-    '写实素描质感与铁律：资深影视概念美术指导级写实铅笔与炭笔概念素描（Realistic Cinematic Storyboard & Architectural Concept Sketch, fine graphite and charcoal shading on clean warm off-white drafting paper with restrained tonal washes and realistic key-light atmosphere）；建筑结构、家具材质纹理、剧情道具与窗外远景透视严密精准、真实可信；人物严格遵循写实电影人体解剖比例、自然神态与衣褶垂坠（严禁火柴人、简笔画、卡通漫画或抽象几何人偶）；清晰交代主光方向、地面倒影与前中后景空气纵深；画面纯净完整，严禁出现任何中英文文字标注、HL/VP字母、尺寸线、箭头符号或漫画分格边框。',
-  ].filter(Boolean);
+    beat.exteriorLandscape ? `外部景观视野：${beat.exteriorLandscape}` : '',
+  ]
+    .filter(Boolean)
+    .join('；');
+
+  const characterBlockingLine = beat.characterBlocking
+    ? `人物站位与姿态：${beat.characterBlocking}。`
+    : '';
+
+  const lightingAndTone = [
+    beat.visualDirection ? `光影与氛围：${beat.visualDirection}` : '',
+    storyline.visualTone ? `本场基调：${storyline.visualTone}` : '',
+  ]
+    .filter(Boolean)
+    .join('；');
+
+  const prompt = renderPromptTemplate(
+    'storyboard_beat_sketch_render',
+    {
+      continuityPrefix,
+      frameDirective,
+      cameraAndPerspective: cameraAndPerspective ? `${cameraAndPerspective}。` : '',
+      spatialEnvironment: spatialEnvironment ? `${spatialEnvironment}。` : '',
+      characterBlockingLine,
+      lightingAndTone: lightingAndTone ? `${lightingAndTone}。` : '',
+    },
+    {
+      settings: params.options?.promptSettings,
+      videoType: params.options?.videoType ?? 'default',
+      agentId: 'default',
+    }
+  );
 
   return {
-    prompt: parts.join('。'),
+    prompt,
     negativePrompt: DEFAULT_BEAT_SKETCH_NEGATIVE_PROMPT,
   };
+}
+
+export type ShotStagingDraftIntent = 'create' | 'edit' | 'derive_end';
+
+/**
+ * Builds a structured 16:9 shot staging prompt via `storyboard_shot_frame_draft` for
+ * `ShotStagingSidebar` (Tela MiniMax-H3-Image: reference scene, start frame, end frame, or local edit).
+ */
+export function buildShotStagingDraftPrompt(params: {
+  slot: ShotFrameSlot;
+  intent: ShotStagingDraftIntent;
+  shotSummary: string;
+  framingHint?: string;
+  opticalStyleSuffix?: string;
+  isZh?: boolean;
+  options?: StorylinePromptRenderOptions;
+}): string {
+  const isZh = params.isZh ?? true;
+  const { slot, intent } = params;
+
+  if (intent === 'edit') {
+    const slotRule = isZh
+      ? '严格保持图1的场景空间布局、光影色温、焦段透视与人物五官服装完全一致，仅按以下要求精准局部微调：'
+      : 'Strictly preserve the exact scene architecture, lighting, focal perspective, and character identity from <Picture 1>, modifying only:';
+    return renderPromptTemplate(
+      'storyboard_shot_frame_draft',
+      {
+        slotRule,
+        framingHint: '',
+        shotSummary: params.shotSummary.trim(),
+        opticalStyleSuffix: '',
+      },
+      {
+        settings: params.options?.promptSettings,
+        videoType: params.options?.videoType ?? 'default',
+        agentId: 'default',
+      }
+    );
+  }
+
+  const slotRule =
+    slot === 'end'
+      ? isZh
+        ? '16:9 电影实拍尾帧定格画面：严格承接图1（本镜首帧）的场景空间、背景陈设、机位透视、色温布光与人物外貌服装，自然推进至本镜动作收尾后的最终姿态、道具落位与神态：'
+        : '16:9 cinematic closing end-frame still: strictly preserve the room, background props, lighting, camera perspective, and character identity from <Picture 1> (start frame), advancing naturally to the closing pose and prop state:'
+      : slot === 'scene_ref'
+        ? isZh
+          ? '16:9 电影实拍镜头布景参考单帧：严格复用参考图中的场地建筑结构、光影色温与人物造型特征，清晰呈现本镜统一焦段构图、空间纵深与真实光影融合。'
+          : '16:9 cinematic live-action scene reference still: preserve architectural layout, lighting palette, and character identity from bound references with unified focal perspective and authentic light integration.'
+        : isZh
+          ? '16:9 电影实拍首帧定格单帧：严格继承参考图中的场地光影色温与人物外貌服装，精准落位本镜起始时刻的人物站姿、视线方向与道具状态。'
+          : '16:9 cinematic live-action opening start-frame still: preserve bound scene lighting and character wardrobe/identity while staging exact opening blocking, gaze, and prop placement.';
+
+  const cleanFraming = params.framingHint?.trim() ?? '';
+  const framingHint = cleanFraming
+    ? isZh
+      ? `景别与机位：${cleanFraming}。`
+      : `Framing & Lens: ${cleanFraming}. `
+    : '';
+
+  const opticalStyleSuffix = (
+    params.opticalStyleSuffix?.trim() || DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX
+  ).trim();
+
+  return renderPromptTemplate(
+    'storyboard_shot_frame_draft',
+    {
+      slotRule,
+      framingHint,
+      shotSummary: params.shotSummary.trim(),
+      opticalStyleSuffix,
+    },
+    {
+      settings: params.options?.promptSettings,
+      videoType: params.options?.videoType ?? 'default',
+      agentId: 'default',
+    }
+  );
 }
 
 /**

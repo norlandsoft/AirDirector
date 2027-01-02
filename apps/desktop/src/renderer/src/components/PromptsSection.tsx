@@ -5,18 +5,19 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Clapperboard,
   Copy,
+  Cpu,
   Eye,
+  Feather,
   Film,
-  Image as ImageIcon,
+  FolderKanban,
   Layers,
   Pencil,
   RotateCcw,
   Save,
-  ScrollText,
   Search,
   Sparkles,
-  Video,
   X,
 } from 'lucide-react';
 import {
@@ -28,6 +29,7 @@ import {
   PROMPT_AGENT_SCOPES,
   PROMPT_VIDEO_TYPE_SCOPES,
   PROMPT_WORK_ITEM_CATALOG,
+  PROMPT_WORK_ITEM_GROUPS,
   PROMPT_WORK_ITEM_IDS,
   countPromptCustomizations,
   findMissingTemplateVariables,
@@ -38,6 +40,7 @@ import {
   type AgentCliProvider,
   type PresetId,
   type PromptAgentScope,
+  type PromptOutputFormat,
   type PromptSettingsAction,
   type PromptTemplateSettings,
   type PromptVideoTypeScope,
@@ -47,6 +50,7 @@ import {
 } from '@airdirector/shared';
 import { useAppStore } from '../stores/useAppStore';
 import { FloatingToast } from './FloatingToast';
+import { PanelSplitter } from './PanelSplitter';
 import { SelectMenu } from './SelectMenu';
 
 type PromptTab = 'work_items' | 'video_types' | 'agents';
@@ -54,21 +58,47 @@ type DetailsDrawerPanel = 'adaptations' | 'variables' | null;
 
 const PRESET_IDS: readonly PresetId[] = ['film', 'nature', 'podcast', 'vlog', 'tutorial', 'ad'];
 
+const LEFT_PANE_STORAGE_KEY = 'airdirector.prompts.leftPaneWidth';
+const DEFAULT_LEFT_WIDTH = 268;
+const MIN_LEFT_WIDTH = 180;
+const MAX_LEFT_WIDTH = 520;
+const MIN_RIGHT_WIDTH = 340;
+
 const GROUP_META: Record<
   PromptWorkItemGroup,
-  { zh: string; en: string; icon: typeof ImageIcon }
+  {
+    stepNo: string;
+    zh: string;
+    en: string;
+    icon: typeof Feather;
+  }
 > = {
-  asset: { zh: '资产与参考图', en: 'Assets & References', icon: ImageIcon },
-  video: { zh: '视频生成提示词', en: 'Video Generation', icon: Video },
-  script: { zh: '剧本与分镜', en: 'Script & Storyboard', icon: ScrollText },
+  script: { stepNo: '01', zh: '创作阶段', en: 'Create / Script', icon: Feather },
+  asset: { stepNo: '02', zh: '筹备阶段', en: 'Prep / Assets', icon: FolderKanban },
+  storyboard: { stepNo: '03', zh: '分镜阶段', en: 'Storyboard', icon: Layers },
+  video: { stepNo: '04', zh: '拍摄阶段', en: 'Shoot / Video', icon: Clapperboard },
 };
 
-const FORMAT_BADGE: Record<string, { zh: string; en: string }> = {
+const FORMAT_BADGE: Record<PromptOutputFormat, { zh: string; en: string }> = {
   json: { zh: 'JSON 输出', en: 'JSON' },
   h3_sections: { zh: 'H3 结构化分段', en: 'H3 Sections' },
   markdown: { zh: 'Markdown 正文', en: 'Markdown' },
+  python: { zh: 'Python (bpy)', en: 'Python (bpy)' },
   plain: { zh: '纯文本', en: 'Plain Text' },
 };
+
+function readInitialLeftWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(LEFT_PANE_STORAGE_KEY);
+    const parsed = raw ? Number(raw) : NaN;
+    if (Number.isFinite(parsed) && parsed >= MIN_LEFT_WIDTH && parsed <= MAX_LEFT_WIDTH) {
+      return Math.round(parsed);
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return DEFAULT_LEFT_WIDTH;
+}
 
 function renderHighlightedTemplate(text: string): React.JSX.Element {
   const parts = text.split(/(\{\{[a-zA-Z0-9_]+\}\})/g);
@@ -105,10 +135,16 @@ export function PromptsSection(): React.JSX.Element {
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
 
+  // Tab 1: Resizable split-pane state
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const [leftPaneWidth, setLeftPaneWidth] = useState<number>(readInitialLeftWidth);
+  const [resizingLeft, setResizingLeft] = useState(false);
+
   // Tab 1: Work items state
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedWorkItemId, setSelectedWorkItemId] =
-    useState<PromptWorkItemId>('asset_portrait_direct');
+  const [selectedWorkItemId, setSelectedWorkItemId] = useState<PromptWorkItemId>(
+    PROMPT_WORK_ITEM_IDS[0]
+  );
   const [selectedVideoType, setSelectedVideoType] = useState<PromptVideoTypeScope>(
     activeProject?.preset ?? 'default'
   );
@@ -131,6 +167,66 @@ export function PromptsSection(): React.JSX.Element {
   // Tab 3: Agent CLI adapters state
   const [editingAgentId, setEditingAgentId] = useState<AgentCliProvider | null>(null);
   const [agentAdapterDraft, setAgentAdapterDraft] = useState('');
+
+  // Clamp split pane width against available container width on resize
+  const clampLeftWidth = useCallback((candidate: number): number => {
+    const containerWidth = splitContainerRef.current?.clientWidth ?? 0;
+    const dynamicMax =
+      containerWidth > MIN_LEFT_WIDTH + MIN_RIGHT_WIDTH
+        ? Math.min(MAX_LEFT_WIDTH, containerWidth - MIN_RIGHT_WIDTH)
+        : MAX_LEFT_WIDTH;
+    return Math.round(Math.max(MIN_LEFT_WIDTH, Math.min(dynamicMax, candidate)));
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LEFT_PANE_STORAGE_KEY, String(leftPaneWidth));
+    } catch {
+      // ignore storage errors
+    }
+  }, [leftPaneWidth]);
+
+  useEffect(() => {
+    const handleResize = (): void => {
+      setLeftPaneWidth((prev) => clampLeftWidth(prev));
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [clampLeftWidth]);
+
+  const handleStartResize = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>): void => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = leftPaneWidth;
+      setResizingLeft(true);
+      const prevCursor = document.body.style.cursor;
+      const prevSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const handleMouseMove = (ev: MouseEvent): void => {
+        const delta = ev.clientX - startX;
+        setLeftPaneWidth(clampLeftWidth(startWidth + delta));
+      };
+
+      const handleMouseUp = (): void => {
+        setResizingLeft(false);
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevSelect;
+        window.removeEventListener('mousemove', handleMouseMove);
+        window.removeEventListener('mouseup', handleMouseUp);
+      };
+
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+    },
+    [clampLeftWidth, leftPaneWidth]
+  );
+
+  const handleResetLeftWidth = useCallback((): void => {
+    setLeftPaneWidth(clampLeftWidth(DEFAULT_LEFT_WIDTH));
+  }, [clampLeftWidth]);
 
   useEffect(() => {
     let active = true;
@@ -205,32 +301,47 @@ export function PromptsSection(): React.JSX.Element {
 
   const filteredGroupedItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const groups: Array<{ group: PromptWorkItemGroup; items: PromptWorkItemId[] }> = [
-      { group: 'asset', items: [] },
-      { group: 'video', items: [] },
-      { group: 'script', items: [] },
-    ];
+    const groups: Array<{
+      group: PromptWorkItemGroup;
+      items: Array<{ id: PromptWorkItemId; orderInGroup: number }>;
+    }> = PROMPT_WORK_ITEM_GROUPS.map((group) => ({ group, items: [] }));
+
+    const orderByGroup: Record<PromptWorkItemGroup, number> = {
+      script: 0,
+      asset: 0,
+      storyboard: 0,
+      video: 0,
+    };
+
     for (const id of PROMPT_WORK_ITEM_IDS) {
       const def = PROMPT_WORK_ITEM_CATALOG[id];
+      orderByGroup[def.group] += 1;
+      const orderInGroup = orderByGroup[def.group];
       if (q) {
-        const haystack = `${def.titleZh} ${def.titleEn} ${def.descZh} ${def.descEn} ${def.id}`.toLowerCase();
+        const meta = GROUP_META[def.group];
+        const haystack =
+          `${meta.zh} ${meta.en} ${def.titleZh} ${def.titleEn} ${def.descZh} ${def.descEn} ${def.targetModelZh} ${def.targetModelEn} ${def.id}`.toLowerCase();
         if (!haystack.includes(q)) continue;
       }
       const bucket = groups.find((g) => g.group === def.group);
-      bucket?.items.push(id);
+      bucket?.items.push({ id, orderInGroup });
     }
     return groups.filter((g) => g.items.length > 0);
   }, [searchQuery]);
 
   const currentDef = PROMPT_WORK_ITEM_CATALOG[selectedWorkItemId];
+  const currentGroupMeta = GROUP_META[currentDef.group];
+  const effectiveAgentScope: PromptAgentScope = currentDef.skipAgentAdapter
+    ? 'default'
+    : selectedAgent;
   const resolved = useMemo(
     () =>
       resolvePromptTemplate(selectedWorkItemId, {
         settings,
         videoType: selectedVideoType,
-        agentId: selectedAgent,
+        agentId: effectiveAgentScope,
       }),
-    [selectedWorkItemId, settings, selectedVideoType, selectedAgent]
+    [selectedWorkItemId, settings, selectedVideoType, effectiveAgentScope]
   );
 
   const missingVars = useMemo(
@@ -294,7 +405,7 @@ export function PromptsSection(): React.JSX.Element {
         action: 'set_override',
         workItemId: selectedWorkItemId,
         videoType: selectedVideoType,
-        agentId: selectedAgent,
+        agentId: effectiveAgentScope,
         template: trimmed,
       },
       zh ? '提示词调整已保存并立即生效。' : 'Prompt adjustment saved.'
@@ -310,7 +421,7 @@ export function PromptsSection(): React.JSX.Element {
         action: 'delete_override',
         workItemId: selectedWorkItemId,
         videoType: selectedVideoType,
-        agentId: selectedAgent,
+        agentId: effectiveAgentScope,
       },
       zh ? '已恢复该维度为默认提示词。' : 'Reset this scope to default.'
     );
@@ -558,19 +669,29 @@ export function PromptsSection(): React.JSX.Element {
             )
           ) : (
             <span className="text-[11px] text-slate-500">
-              {zh ? '当前全部使用内置默认提示词' : 'All prompts using built-in defaults'}
+              {zh
+                ? `共 ${PROMPT_WORK_ITEM_IDS.length} 项 · 全部使用内置默认提示词`
+                : `${PROMPT_WORK_ITEM_IDS.length} items · All using built-in defaults`}
             </span>
           )}
         </div>
       </div>
 
-      {/* TAB 1: WORK ITEM PROMPTS (Full-Height Master-Detail, Flush Scrollbars, Maximum Reading Area) */}
+      {/* TAB 1: WORK ITEM PROMPTS (Stage-Grouped Master-Detail with Draggable Split Pane) */}
       {tab === 'work_items' && (
-        <div className="grid flex-1 min-h-0 grid-cols-1 gap-3 lg:grid-cols-[228px_minmax(0,1fr)]">
-          {/* Left: Work Item Directory (scrollbar flush to card right edge) */}
+        <div
+          ref={splitContainerRef}
+          className="flex flex-1 min-h-0 overflow-hidden rounded-lg border"
+          style={{
+            background: 'var(--bg-card)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          {/* Left: Stage-Grouped Ordered Work Item Directory */}
           <div
-            className="flex min-h-0 flex-col overflow-hidden rounded-lg border"
+            className="flex shrink-0 min-h-0 flex-col border-r"
             style={{
+              width: `${leftPaneWidth}px`,
               background: 'var(--bg-card)',
               borderColor: 'var(--border-subtle)',
             }}
@@ -582,7 +703,7 @@ export function PromptsSection(): React.JSX.Element {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={zh ? '搜索工作项...' : 'Filter work items...'}
+                  placeholder={zh ? '搜索工作项、阶段或模型...' : 'Filter by item, stage, or model...'}
                   className="w-full rounded-lg border border-white/10 bg-[#11141b] py-1.5 pl-8 pr-2.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-blue-500"
                 />
               </div>
@@ -594,30 +715,50 @@ export function PromptsSection(): React.JSX.Element {
                 const GroupIcon = meta.icon;
                 return (
                   <div key={group}>
-                    <div className="mb-1.5 flex items-center gap-1.5 px-2 pt-1 text-sm font-semibold text-slate-100">
-                      <GroupIcon className="h-4 w-4 shrink-0 text-blue-400" />
-                      <span>{zh ? meta.zh : meta.en}</span>
+                    <div className="mb-1 flex items-center justify-between gap-1.5 px-2 pt-1">
+                      <div className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-slate-100">
+                        <GroupIcon className="h-3.5 w-3.5 shrink-0 text-blue-400" />
+                        <span className="truncate">{zh ? meta.zh : meta.en}</span>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-0.2 font-mono text-[10px] text-slate-400">
+                        {items.length}
+                      </span>
                     </div>
                     <div className="space-y-0.5">
-                      {items.map((id) => {
+                      {items.map(({ id, orderInGroup }) => {
                         const def = PROMPT_WORK_ITEM_CATALOG[id];
                         const active = selectedWorkItemId === id;
                         const customCount = workItemOverrideCounts[id] ?? 0;
+                        const titleText = zh ? def.titleZh : def.titleEn;
                         return (
                           <button
                             key={id}
                             type="button"
+                            title={`${titleText}\n${zh ? def.descZh : def.descEn}`}
                             onClick={() => handleSelectWorkItem(id)}
-                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-xs transition ${
                               active
                                 ? 'border-blue-500/40 bg-blue-500/15 font-medium text-blue-200'
                                 : 'border-transparent text-slate-300 hover:bg-white/5'
                             }`}
                           >
-                            <span className="truncate">{zh ? def.titleZh : def.titleEn}</span>
+                            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                              <span
+                                className={`shrink-0 font-mono text-[10px] ${
+                                  active ? 'text-blue-400' : 'text-slate-500'
+                                }`}
+                              >
+                                {String(orderInGroup).padStart(2, '0')}
+                              </span>
+                              <span className="truncate">{titleText}</span>
+                            </div>
                             {customCount > 0 && (
                               <span
-                                title={zh ? `有 ${customCount} 个维度已调整` : `${customCount} custom scope(s)`}
+                                title={
+                                  zh
+                                    ? `有 ${customCount} 个维度已调整`
+                                    : `${customCount} custom scope(s)`
+                                }
                                 className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
                               />
                             )}
@@ -636,10 +777,20 @@ export function PromptsSection(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Right: Maximized Prompt Viewer & Simple Editor (scrollbar flush to card right edge) */}
+          {/* Draggable Vertical Splitter */}
+          <PanelSplitter
+            orientation="vertical"
+            active={resizingLeft}
+            ariaLabel={zh ? '拖动调整左侧目录与右侧提示词宽度' : 'Resize prompt directory and viewer'}
+            title={zh ? '左右拖动调整宽度（双击重置）' : 'Drag to resize (double-click to reset)'}
+            onMouseDown={handleStartResize}
+            onDoubleClick={handleResetLeftWidth}
+          />
+
+          {/* Right: Maximized Prompt Viewer & Simple Editor */}
           <div
-            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border"
-            style={{ background: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+            className="flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden"
+            style={{ background: 'var(--bg-card)' }}
           >
             {/* Compact Header + Scope Bar */}
             <div
@@ -648,22 +799,24 @@ export function PromptsSection(): React.JSX.Element {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <span className="rounded-md border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-300">
+                    {zh ? currentGroupMeta.zh : currentGroupMeta.en}
+                  </span>
                   <h3 className="text-sm font-semibold text-slate-100">
                     {zh ? currentDef.titleZh : currentDef.titleEn}
                   </h3>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] text-indigo-300">
+                    <Cpu className="h-2.5 w-2.5" />
+                    {zh ? currentDef.targetModelZh : currentDef.targetModelEn}
+                  </span>
                   <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
                     {zh
                       ? FORMAT_BADGE[currentDef.outputFormat].zh
                       : FORMAT_BADGE[currentDef.outputFormat].en}
                   </span>
-                  {currentDef.skipAgentAdapter && (
-                    <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] text-indigo-300">
-                      {zh ? '直出自动补全（不经智能体）' : 'Direct Completion (No Agent)'}
-                    </span>
-                  )}
                   {currentDef.usesReferenceImages && (
                     <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
-                      {zh ? '支持参考图视觉读取' : 'Vision / Refs'}
+                      {zh ? '支持参考图' : 'Vision / Refs'}
                     </span>
                   )}
                 </div>
@@ -754,7 +907,7 @@ export function PromptsSection(): React.JSX.Element {
                     options={PROMPT_VIDEO_TYPE_SCOPES.map((vt) => {
                       const hasOv = Boolean(
                         settings.overrides[
-                          makePromptOverrideKey(selectedWorkItemId, vt, selectedAgent)
+                          makePromptOverrideKey(selectedWorkItemId, vt, effectiveAgentScope)
                         ]
                       );
                       const isProjectPreset = activeProject?.preset === vt;
@@ -775,40 +928,42 @@ export function PromptsSection(): React.JSX.Element {
                   />
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-slate-400">
-                    {zh ? '智能体 CLI：' : 'Agent CLI:'}
-                  </span>
-                  <SelectMenu
-                    value={selectedAgent}
-                    onChange={(val) =>
-                      handleScopeChange(selectedVideoType, val as PromptAgentScope)
-                    }
-                    ariaLabel={zh ? '智能体 CLI' : 'Agent CLI'}
-                    minMenuWidth={180}
-                    options={PROMPT_AGENT_SCOPES.map((ag) => {
-                      const hasOv = Boolean(
-                        settings.overrides[
-                          makePromptOverrideKey(selectedWorkItemId, selectedVideoType, ag)
+                {!currentDef.skipAgentAdapter && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">
+                      {zh ? '智能体 CLI：' : 'Agent CLI:'}
+                    </span>
+                    <SelectMenu
+                      value={selectedAgent}
+                      onChange={(val) =>
+                        handleScopeChange(selectedVideoType, val as PromptAgentScope)
+                      }
+                      ariaLabel={zh ? '智能体 CLI' : 'Agent CLI'}
+                      minMenuWidth={180}
+                      options={PROMPT_AGENT_SCOPES.map((ag) => {
+                        const hasOv = Boolean(
+                          settings.overrides[
+                            makePromptOverrideKey(selectedWorkItemId, selectedVideoType, ag)
+                          ]
+                        );
+                        const isDefAgent = ag !== 'default' && ag === defaultAgentId;
+                        const suffix = [
+                          isDefAgent ? (zh ? '默认' : 'Default') : '',
+                          hasOv ? '●' : '',
                         ]
-                      );
-                      const isDefAgent = ag !== 'default' && ag === defaultAgentId;
-                      const suffix = [
-                        isDefAgent ? (zh ? '默认' : 'Default') : '',
-                        hasOv ? '●' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ');
-                      return {
-                        value: ag,
-                        label: suffix
-                          ? `${getAgentLabel(ag)} (${suffix})`
-                          : getAgentLabel(ag),
-                      };
-                    })}
-                    triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1 text-[11px] text-slate-100 hover:border-white/20"
-                  />
-                </div>
+                          .filter(Boolean)
+                          .join(' ');
+                        return {
+                          value: ag,
+                          label: suffix
+                            ? `${getAgentLabel(ag)} (${suffix})`
+                            : getAgentLabel(ag),
+                        };
+                      })}
+                      triggerClassName="rounded-lg border border-white/10 bg-[#11141b] px-2.5 py-1 text-[11px] text-slate-100 hover:border-white/20"
+                    />
+                  </div>
+                )}
 
                 <div className="ml-auto flex items-center gap-2">
                   <span className="font-mono text-[10px] text-slate-500">
@@ -837,7 +992,7 @@ export function PromptsSection(): React.JSX.Element {
               </div>
             </div>
 
-            {/* Maximized Prompt Text Area (edge-to-edge, scrollbar flush right) */}
+            {/* Maximized Prompt Text Area */}
             {!editingTemplate ? (
               <div className="flex flex-1 min-h-0 flex-col">
                 <pre
@@ -995,19 +1150,24 @@ export function PromptsSection(): React.JSX.Element {
                 </div>
               </div>
             ) : (
-              /* Full-Height Simple Edit Mode (edge-to-edge textarea, flush scrollbar) */
+              /* Full-Height Simple Edit Mode */
               <div className="flex flex-1 min-h-0 flex-col">
                 <div
                   className="shrink-0 border-b bg-blue-500/10 px-4 py-1.5 text-[11px] text-blue-200"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
-                  {selectedVideoType === 'default' && selectedAgent === 'default'
+                  {selectedVideoType === 'default' &&
+                  (currentDef.skipAgentAdapter || selectedAgent === 'default')
                     ? zh
                       ? '正在调整「通用默认」基线模板（特定视频类型/智能体若无独立覆盖将继承此版本）。'
                       : 'Editing the global default template for this work item.'
-                    : zh
-                      ? `正在编辑「${getVideoTypeLabel(selectedVideoType)} · ${getAgentLabel(selectedAgent)}」专属版本，仅在该组合下生效。`
-                      : `Editing scope override for ${getVideoTypeLabel(selectedVideoType)} · ${getAgentLabel(selectedAgent)}.`}
+                    : currentDef.skipAgentAdapter
+                      ? zh
+                        ? `正在编辑「${getVideoTypeLabel(selectedVideoType)}」专属版本，仅在该视频类型下生效。`
+                        : `Editing override for ${getVideoTypeLabel(selectedVideoType)}.`
+                      : zh
+                        ? `正在编辑「${getVideoTypeLabel(selectedVideoType)} · ${getAgentLabel(selectedAgent)}」专属版本，仅在该组合下生效。`
+                        : `Editing scope override for ${getVideoTypeLabel(selectedVideoType)} · ${getAgentLabel(selectedAgent)}.`}
                 </div>
 
                 {missingVars.length > 0 && (
@@ -1116,8 +1276,8 @@ export function PromptsSection(): React.JSX.Element {
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-400">
                   {zh
-                    ? '以下适配规则会在对应视频类型的项目中自动注入资产/参考图生成、视频生成与剧本分镜提示词。'
-                    : 'Automatically injected into asset, video, and script prompts for projects using this video type.'}
+                    ? '以下适配规则会在对应视频类型的项目中自动注入创作、筹备、分镜与拍摄提示词。'
+                    : 'Automatically injected into create, prep, storyboard, and shoot prompts for projects using this video type.'}
                 </p>
               </div>
 
@@ -1178,22 +1338,22 @@ export function PromptsSection(): React.JSX.Element {
               {(
                 [
                   {
+                    key: 'scriptGuidance' as const,
+                    titleZh: '创作与分镜规划适配',
+                    titleEn: 'Script & Storyboard Planning Guidance',
+                    icon: Feather,
+                  },
+                  {
                     key: 'assetGuidance' as const,
-                    titleZh: '人物参考图与资产生成风格适配',
-                    titleEn: 'Character Reference & Asset Visual Guidance',
-                    icon: ImageIcon,
+                    titleZh: '筹备资产与镜头出图视觉适配（Tela H3-Image）',
+                    titleEn: 'Asset & Frame Visual Guidance (Tela H3-Image)',
+                    icon: FolderKanban,
                   },
                   {
                     key: 'videoGuidance' as const,
-                    titleZh: '视频生成（MiniMax-H3）运镜与声景适配',
-                    titleEn: 'Video Generation (MiniMax-H3) Cinematography & Audio Guidance',
-                    icon: Video,
-                  },
-                  {
-                    key: 'scriptGuidance' as const,
-                    titleZh: '剧本创作与分镜拆解适配',
-                    titleEn: 'Script & Storyboard Adaptation Guidance',
-                    icon: ScrollText,
+                    titleZh: '拍摄视频生成运镜与声景适配（MiniMax-H3）',
+                    titleEn: 'Video Generation Cinematography & Audio Guidance (MiniMax-H3)',
+                    icon: Clapperboard,
                   },
                 ] as const
               ).map(({ key, titleZh, titleEn, icon: Icon }) => (
@@ -1238,8 +1398,8 @@ export function PromptsSection(): React.JSX.Element {
             style={{ background: 'var(--bg-strip)', borderColor: 'var(--border-subtle)' }}
           >
             {zh
-              ? '不同智能体 CLI（DeepSeek / Antigravity / Codex）在读图方式、输出格式严格度与代码块习惯上存在差异。以下适配指令会在对应智能体执行任务时自动附加到提示词末尾，也可以按需微调。'
-              : 'Each Agent CLI has different vision/file-reading and output formatting habits. These adaptation instructions are automatically appended when that CLI executes any prompt work item.'}
+              ? '不同智能体 CLI（DeepSeek / Antigravity / Codex）在读图方式、工具调用行为与输出格式严格度上存在差异。以下适配指令会在对应智能体执行任务时自动附加到提示词末尾，也可以按需微调。'
+              : 'Each Agent CLI differs in vision reading, tool invocation, and formatting habits. These adaptation rules are automatically appended when that CLI executes any prompt work item.'}
           </div>
 
           {AGENT_CLI_PROVIDERS.map((agentId) => {

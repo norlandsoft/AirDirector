@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_SCENE_OPTICAL_STYLE_SUFFIX,
+  buildShotStagingDraftPrompt,
   sanitizeStorylineSvg,
   type AssetGenerationProgress,
   type ChapterRecord,
@@ -329,10 +330,18 @@ export function ShotStagingSidebar({
 
   const buildPromptForSlot = useCallback(
     (slot: ShotFrameSlot, intent: ShotStagingIntent): string => {
+      const { promptSettings, activeProject } = useAppStore.getState();
       if (intent === 'edit') {
-        return isZh
-          ? '保持图1的场景布局、光影色温与人物面部特征完全一致，仅按以下要求局部微调：'
-          : 'Keep the exact scene, lighting, and character identity from <Picture 1>, modifying only: ';
+        return buildShotStagingDraftPrompt({
+          slot,
+          intent: 'edit',
+          shotSummary: '',
+          isZh,
+          options: {
+            promptSettings,
+            videoType: activeProject?.preset ?? 'default',
+          },
+        });
       }
       if (slot === 'scene_ref' && shot.brief?.sceneRefPrompt?.trim()) {
         return shot.brief.sceneRefPrompt.trim();
@@ -349,32 +358,20 @@ export function ShotStagingSidebar({
         .filter(Boolean)
         .join(' · ');
 
-      if (slot === 'end') {
-        return `${
-          isZh
-            ? '保持图1（本镜首帧）的场景空间、背景物体、机位透视、色温布光与人物外貌服装完全一致，仅推进至本镜动作收尾后的最终姿态与神态：'
-            : 'Keep the exact room, lighting, camera, and character identity from <Picture 1>, rendering the closing end-frame state: '
-        }${summary}`;
-      }
-
-      const prefix =
-        slot === 'scene_ref'
-          ? isZh
-            ? '16:9 电影实拍镜头布景参考画面（用于参考图生视频，构图、光影氛围与空间布局清晰准确，严禁拼图分栏或水印）。'
-            : '16:9 cinematic live-action scene reference frame for video generation.'
-          : isZh
-            ? '16:9 电影实拍首帧定格画面（严格继承参考图中的场地光影与人物外貌服装，按本镜调度摆好人物起势站位与道具，严禁拼图分栏或水印）。'
-            : '16:9 cinematic live-action opening start frame.';
-
-      return [
-        prefix,
-        framingHint ? (isZh ? `景别与机位：${framingHint}。` : `Framing: ${framingHint}.`) : '',
-        summary,
-      ]
-        .filter(Boolean)
-        .join(' ');
+      return buildShotStagingDraftPrompt({
+        slot,
+        intent,
+        shotSummary: summary,
+        framingHint,
+        opticalStyleSuffix: opticalSuffix,
+        isZh,
+        options: {
+          promptSettings,
+          videoType: activeProject?.preset ?? 'default',
+        },
+      });
     },
-    [isZh, shot]
+    [isZh, opticalSuffix, shot]
   );
 
   // Sync slot/refs/prompt when shot or external trigger changes
@@ -595,11 +592,7 @@ export function ShotStagingSidebar({
       thumbUrl: buildShotFrameMediaUrl(projectId, frame.relPath, frame.sha256),
     };
     setRefs((prev) => [primary, ...prev.filter((r) => r.id !== primary.id).slice(0, MAX_REFS - 1)]);
-    setPromptDraft(
-      isZh
-        ? '保持图1的场景布局、光影色温与人物外貌服装完全一致，仅按以下要求局部微调：'
-        : 'Keep the exact scene, lighting, and character identity from <Picture 1>, refining only: '
-    );
+    setPromptDraft(buildPromptForSlot(frame.slot, 'edit'));
     requestAnimationFrame(() => promptInputRef.current?.focus());
   };
 
@@ -642,9 +635,11 @@ export function ShotStagingSidebar({
         ? { kind: 'local_file', absPath: r.absPath!, fileName: r.fileName }
         : { kind: r.kind, relPath: r.relPath!, fileName: r.fileName }
     );
-    const fullPrompt = opticalSuffix.trim()
-      ? `${cleanPrompt} ${opticalSuffix.trim()}`
-      : cleanPrompt;
+    const trimmedSuffix = opticalSuffix.trim();
+    const fullPrompt =
+      trimmedSuffix && !cleanPrompt.includes(trimmedSuffix)
+        ? `${cleanPrompt}\n${trimmedSuffix}`
+        : cleanPrompt;
 
     let lastResult: GenerateShotFrameResult | undefined;
     try {

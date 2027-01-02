@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  renderPromptTemplate,
+  type PromptAgentScope,
+  type PromptTemplateSettings,
+  type PromptVideoTypeScope,
+} from './prompts.js';
 
 export const GLOBAL_ASSET_CATEGORIES = [
   'characters',
@@ -717,6 +723,12 @@ export const VENUE_3D_PRESETS: readonly Venue3DPresetDescriptor[] = [
   },
 ] as const;
 
+export interface Venue3DPromptRenderOptions {
+  promptSettings?: PromptTemplateSettings;
+  videoType?: PromptVideoTypeScope;
+  agentId?: PromptAgentScope;
+}
+
 export function buildVenue3DAgentPrompt(options: {
   preset: Venue3DPresetType;
   styleMode: Venue3DStyleMode;
@@ -725,6 +737,7 @@ export function buildVenue3DAgentPrompt(options: {
   cameraCount: number;
   hasReferenceImages?: boolean;
   isZh?: boolean;
+  promptOptions?: Venue3DPromptRenderOptions;
 }): string {
   const presetInfo = VENUE_3D_PRESETS.find((p) => p.id === options.preset) ?? VENUE_3D_PRESETS[5];
   const hasRef = Boolean(options.hasReferenceImages);
@@ -757,55 +770,46 @@ export function buildVenue3DAgentPrompt(options: {
       ].join('\n')
     : '1. 【严格按需求范围建模，不增建多余房间】：仅构建用户明确描述的空间与功能区，禁止擅自脑补并添加用户未提及的多余房间（例如用户只要客厅就只建客厅，不要额外拼出厨房或卧室）；在所要求的该空间内部保持合理舒适的通道尺度，给 24mm–85mm 机位留出自然拍摄退距。';
 
-  return [
-    headerLine,
-    '',
-    `【空间形态】${styleDesc}`,
-    `【用户场地需求】${userDesc}`,
-    '',
-    '【空间边界、纯单色材质与仿真造型铁律】',
-    scopeRule,
-    '2. 【纯单色高级材质（不要纹理贴图），靠仿真造型与粗糙度/金属度实现写实感】：严格使用纯净的建筑级单色 PBR 材质（禁止生成任何杂乱的噪点/木纹/砖纹/花纹图片贴图！仅通过干净克制的低饱和单色配色 + 真实 Roughness/Metallic 质感区分哑光墙面、温润木器、绒布沙发、亮面陶瓷、拉丝金属与半透明玻璃；墙面明度不超过 0.87 以保留柔和的阴影和体块层次）。',
-    '3. 【仿真家具与建筑造型：按需调用内置 `ad_arch_kit` 曲面仿真组件（仅调用当前空间真实需要的组件，禁止画蛇添足）】：运行环境已内置 `ad_arch_kit.py`，脚本开头必须写：',
-    '   `import bpy, math`',
-    '   `from ad_arch_kit import *`',
-    '   `reset_scene("' + options.styleMode + '")`',
-    '   可选内置仿真组件清单（仅挑选参考图/需求中实际存在的家具调用，绝不把所有函数都用一遍）：',
-    '   - 纯单色材质：`mat_solid(rgba, roughness=0.72, metallic=0.0)`, `mat_plaster(rgba=(0.86,0.85,0.83,1.0))`, `mat_wood_oak(tint=(0.82,0.71,0.57))`, `mat_wood_walnut()`, `mat_fabric(rgba)`, `mat_leather(rgba)`, `mat_marble()`, `mat_tile()`, `mat_ceramic()`, `mat_concrete()`, `mat_metal(rgba, roughness)`, `mat_brass()`, `mat_chrome()`, `mat_glass()`, `mat_emissive(rgba, strength)`',
-    '   - 建筑与曲面仿真组件（全部带 Subdivision 平滑曲面 / 外撇细圆锥腿 / 波浪褶皱窗帘 / 仿真阔叶植物）：',
-    '     * `add_plank_floor(name, loc, size, base_mat, accent_mat, accent_count=10)`（`size` 传 `(宽, 深, 0.10)`）',
-    '     * `add_wall_with_baseboard(name, p1, p2, height=2.85, thickness=0.22, wall_mat, baseboard_mat)`',
-    '     * `add_window_frame(prefix, loc, size, frame_mat, glass_mat, curtain_mat)`',
-    '     * `add_door_frame(prefix, loc, width=0.92, height=2.15, depth=0.22, rot_z_deg=0, open_angle_deg=32, wood_mat)`',
-    '     * `add_sofa(...)`、`add_armchair(...)`、`add_chair(...)`、`add_coffee_table(...)`、`add_tv_console(...)`、`add_dining_set(...)`、`add_bed(...)`、`add_wardrobe(...)`、`add_kitchen_run(...)`、`add_desk_setup(...)`、`add_rug(...)`、`add_plant(...)`、`add_floor_lamp(...)`、`add_pendant_lamp(...)`、`add_bookshelf(...)`、`add_wall_art(...)`',
-    '   - 自行扩展参考图中的特定家具/造型时，请使用 `add_cushion(...)`、`add_tapered_leg(...)`、`add_tube_path(...)`、`add_cone(...)`、`add_cyl(...)`、`add_slab(..., bevel=0.01)` 保持统一高仿真工艺，避免无倒角死板方盒。',
-    `4. 【机位布置规范】：使用 \`add_cinema_camera(cam_id, name, role, loc, target, lens_mm, note)\` 在当前场地范围内布置 ${camCount} 台机位（第 1 台必须为 \`CAM_01_OVERVIEW\`，放在高处 3/4 位置完整收纳整个场地；其余机位布置在场地内不同拍摄角度，高度 \`1.45–1.60m\`，确保视线完全无墙体遮挡）。\`role\` 仅限 \`overview / wide / medium / closeup / ots / reverse / custom\`。`,
-    '5. 【标准收尾导出】：脚本末尾只需调用 `finalize_venue(dimensions_meters=(宽, 深, 高))`，它会自动保存 `venue.blend`、导出无过曝灯光的 `venue.glb`、渲染 `preview.png` 并写入 glTF Y-up 坐标的 `venue_meta.json`。切勿再手动调用 `export_scene.gltf(..., export_lights=True)`！',
-    '',
-    '【执行安全与输出格式（仅输出一个 ```python ... ``` 代码块，不要任何解释文字）】',
-    '- 【直接输出代码，禁止调用终端或自行执行 Blender】：除读取用户附带的参考图外，不要搜索/读取工作区代码、不要创建或写入任何本地文件、不要自行运行 Blender 命令；AirDirector 会在收到代码后自动调用本机 Blender 执行。',
-    '- 严禁使用 `subprocess`、`os.system`、`os.remove`、`shutil.rmtree`、`urllib`、`requests`、`socket`、`eval`、`exec`。',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  return renderPromptTemplate(
+    'asset_venue3d_generate',
+    {
+      headerLine,
+      styleDesc,
+      userDesc,
+      scopeRule,
+      styleMode: options.styleMode,
+      cameraCount: String(camCount),
+    },
+    {
+      settings: options.promptOptions?.promptSettings,
+      videoType: options.promptOptions?.videoType ?? 'default',
+      agentId: options.promptOptions?.agentId ?? 'default',
+    }
+  );
 }
 
 export function buildVenue3DRepairPrompt(options: {
   previousCode: string;
   blenderError: string;
   isZh?: boolean;
+  promptOptions?: Venue3DPromptRenderOptions;
 }): string {
-  return [
+  const repairDirective =
     options.isZh !== false
-      ? '你刚才编写的 Blender Python (bpy) 3D 场地脚本在无头 Blender 4.x/5.x 中运行报错，请直接修复并输出完整可运行的 ```python ... ``` 代码块（保留全部建模细节与 venue.glb / venue.blend / preview.png / venue_meta.json 输出契约；不要调用终端/文件工具或自行运行 Blender，不要解释废话）。'
-      : 'Your previous Blender Python (bpy) venue script failed in headless Blender. Fix it and output the complete runnable ```python ... ``` block preserving venue.glb / venue.blend / preview.png / venue_meta.json exports (do not run shell/file tools or execute Blender yourself).',
-    '',
-    '【Blender 报错信息】',
-    options.blenderError.slice(0, 1800),
-    '',
-    '【原脚本】',
-    '```python',
-    options.previousCode.slice(0, 18000),
-    '```',
-  ].join('\n');
+      ? '你刚才编写的 Blender Python (bpy) 3D 场地脚本在无头 Blender 4.x/5.x 中运行报错，请直接修复并输出完整可运行的 ```python ... ``` 代码块。'
+      : 'Your previous Blender Python (bpy) venue script failed in headless Blender 4.x/5.x. Fix it and output the complete runnable ```python ... ``` block preserving all geometry and export contracts.';
+
+  return renderPromptTemplate(
+    'asset_venue3d_repair',
+    {
+      repairDirective,
+      blenderError: options.blenderError.slice(0, 1800),
+      previousCode: options.previousCode.slice(0, 18000),
+    },
+    {
+      settings: options.promptOptions?.promptSettings,
+      videoType: 'default',
+      agentId: options.promptOptions?.agentId ?? 'default',
+    }
+  );
 }

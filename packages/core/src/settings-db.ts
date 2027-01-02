@@ -17,6 +17,7 @@ import {
   createDefaultPromptSettings,
   inferWorkstationProvider,
   makePromptOverrideKey,
+  parsePromptTemplateSettings,
   type AgentCliSettings,
   type AgentCliSettingsPatch,
   type DisplaySettings,
@@ -321,7 +322,7 @@ export class SettingsDB {
       return defaults;
     }
     try {
-      return PromptTemplateSettingsSchema.parse(JSON.parse(row.value_json));
+      return parsePromptTemplateSettings(JSON.parse(row.value_json));
     } catch {
       return defaults;
     }

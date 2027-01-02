@@ -12,11 +12,18 @@ import {
   PORTRAIT_VIEW_PRESETS,
   PORTRAIT_VIEW_PRESET_IDS,
   PROMPT_WORK_ITEM_CATALOG,
+  PROMPT_WORK_ITEM_GROUPS,
   PROMPT_WORK_ITEM_IDS,
+  buildBeatSketchRenderPrompt,
+  buildShotStagingDraftPrompt,
+  buildVenue3DAgentPrompt,
+  buildVenue3DRepairPrompt,
   countPromptCustomizations,
   findMissingTemplateVariables,
   isCharacterPortraitCategory,
   makePromptOverrideKey,
+  parseChapterStorylineOutput,
+  parsePromptTemplateSettings,
   renderPromptTemplate,
   resolvePromptTemplate,
 } from '@airdirector/shared';
@@ -49,14 +56,187 @@ afterEach(() => {
 });
 
 describe('Unified Prompt Management registry, resolution & persistence', () => {
-  it('registers all 24 work items with valid default templates and required variables', () => {
-    expect(PROMPT_WORK_ITEM_IDS.length).toBe(24);
+  it('registers all 23 active work items grouped by workflow stage in exact production order', () => {
+    expect(PROMPT_WORK_ITEM_GROUPS).toEqual(['script', 'asset', 'storyboard', 'video']);
+    expect(PROMPT_WORK_ITEM_IDS.length).toBe(23);
+
+    // Verify contiguous stage grouping order (script -> asset -> storyboard -> video)
+    const stageIndices = PROMPT_WORK_ITEM_IDS.map((id) =>
+      PROMPT_WORK_ITEM_GROUPS.indexOf(PROMPT_WORK_ITEM_CATALOG[id].group)
+    );
+    for (let i = 1; i < stageIndices.length; i += 1) {
+      expect(stageIndices[i]).toBeGreaterThanOrEqual(stageIndices[i - 1]!);
+    }
+
+    // Verify exact per-stage counts & retired items are cleaned up
+    const countsByGroup = Object.fromEntries(
+      PROMPT_WORK_ITEM_GROUPS.map((g) => [
+        g,
+        PROMPT_WORK_ITEM_IDS.filter((id) => PROMPT_WORK_ITEM_CATALOG[id].group === g).length,
+      ])
+    );
+    expect(countsByGroup).toEqual({
+      script: 9,
+      asset: 8,
+      storyboard: 4,
+      video: 2,
+    });
+    expect(PROMPT_WORK_ITEM_IDS as readonly string[]).not.toContain('script_extract_visual_plan');
+    expect(PROMPT_WORK_ITEM_IDS as readonly string[]).not.toContain('asset_scene_sketch');
+    expect(PROMPT_WORK_ITEM_IDS as readonly string[]).not.toContain('asset_character_clay');
+    expect(PROMPT_WORK_ITEM_IDS as readonly string[]).not.toContain('asset_concept_derive');
+    expect(PROMPT_WORK_ITEM_IDS as readonly string[]).not.toContain('storyboard_beat_blender_clay');
+
+    // Verify newly registered active features are present
+    expect(PROMPT_WORK_ITEM_IDS).toContain('asset_venue3d_generate');
+    expect(PROMPT_WORK_ITEM_IDS).toContain('asset_venue3d_repair');
+    expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_beat_sketch_render');
+    expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_shot_frame_draft');
+
     for (const id of PROMPT_WORK_ITEM_IDS) {
       const def = PROMPT_WORK_ITEM_CATALOG[id];
       expect(def.id).toBe(id);
+      expect(def.titleZh.trim().length).toBeGreaterThan(2);
+      expect(def.descZh.trim().length).toBeGreaterThan(10);
+      expect(def.targetModelZh.trim().length).toBeGreaterThan(2);
       expect(def.defaultTemplate.trim().length).toBeGreaterThan(20);
       expect(findMissingTemplateVariables(id, def.defaultTemplate)).toEqual([]);
     }
+
+    // Ensure general asset prompts target Tela MiniMax-H3-Image rather than legacy Qwen-Image 2.1
+    expect(PROMPT_WORK_ITEM_CATALOG.asset_text_optimize.defaultTemplate).toContain('MiniMax-H3-Image');
+    expect(PROMPT_WORK_ITEM_CATALOG.asset_text_optimize.defaultTemplate).not.toContain('Qwen-Image');
+    expect(PROMPT_WORK_ITEM_CATALOG.asset_ref_synthesis.defaultTemplate).toContain('MiniMax-H3-Image');
+    expect(PROMPT_WORK_ITEM_CATALOG.asset_ref_synthesis.defaultTemplate).not.toContain('Qwen-Image');
+  });
+
+  it('gracefully drops retired workItemId overrides when loading persisted settings', () => {
+    const parsed = parsePromptTemplateSettings({
+      version: 1,
+      overrides: {
+        'asset_scene_sketch::film::default': {
+          workItemId: 'asset_scene_sketch',
+          videoType: 'film',
+          agentId: 'default',
+          template: 'LEGACY_REMOVED_TEMPLATE',
+          updatedAt: '2026-12-20T00:00:00.000Z',
+        },
+        'script_polish::film::default': {
+          workItemId: 'script_polish',
+          videoType: 'film',
+          agentId: 'default',
+          template: 'KEEP_ACTIVE_TEMPLATE {{unitTitle}} {{scriptText}}',
+          updatedAt: '2026-12-29T00:00:00.000Z',
+        },
+      },
+      videoTypeGuidance: {
+        film: { scriptGuidance: 'CUSTOM_FILM_SCRIPT' },
+      },
+      agentAdapters: {
+        antigravity: '[CUSTOM_AGY]',
+      },
+    });
+
+    expect(Object.keys(parsed.overrides)).toEqual(['script_polish::film::default']);
+    expect(parsed.overrides['script_polish::film::default']?.template).toContain('KEEP_ACTIVE_TEMPLATE');
+    expect(parsed.videoTypeGuidance.film?.scriptGuidance).toBe('CUSTOM_FILM_SCRIPT');
+    expect(parsed.agentAdapters.antigravity).toBe('[CUSTOM_AGY]');
+  });
+
+  it('wires newly registered 3D venue, story sketch, and shot staging prompts to SettingsDB overrides', async () => {
+    const dir = createTempDir();
+    const db = new SettingsDB(path.join(dir, 'settings.db'));
+
+    await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'asset_venue3d_generate',
+      videoType: 'default',
+      agentId: 'default',
+      template: 'CUSTOM_VENUE3D {{headerLine}} | {{cameraCount}} | {{userDesc}}',
+    });
+    await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'asset_venue3d_repair',
+      videoType: 'default',
+      agentId: 'default',
+      template: 'CUSTOM_REPAIR {{blenderError}} :: {{previousCode}}',
+    });
+    await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'storyboard_beat_sketch_render',
+      videoType: 'film',
+      agentId: 'default',
+      template: 'CUSTOM_SKETCH {{frameDirective}} {{cameraAndPerspective}}',
+    });
+    const settings = await db.updatePromptSettings({
+      action: 'set_override',
+      workItemId: 'storyboard_shot_frame_draft',
+      videoType: 'film',
+      agentId: 'default',
+      template: 'CUSTOM_FRAME {{slotRule}} || {{shotSummary}} || {{opticalStyleSuffix}}',
+    });
+
+    const venuePrompt = buildVenue3DAgentPrompt({
+      preset: 'cafe',
+      styleMode: 'cutaway',
+      title: '老街咖啡馆',
+      prompt: '木质吧台与临街窗',
+      cameraCount: 5,
+      promptOptions: { promptSettings: settings, agentId: 'antigravity' },
+    });
+    expect(venuePrompt).toContain('CUSTOM_VENUE3D');
+    expect(venuePrompt).toContain('老街咖啡馆');
+    expect(venuePrompt).toContain('| 5 |');
+    expect(venuePrompt).toContain(DEFAULT_AGENT_ADAPTERS.antigravity);
+
+    const repairPrompt = buildVenue3DRepairPrompt({
+      previousCode: 'import bpy\nbad_call()',
+      blenderError: 'NameError: bad_call',
+      promptOptions: { promptSettings: settings, agentId: 'codex' },
+    });
+    expect(repairPrompt).toContain('CUSTOM_REPAIR NameError: bad_call');
+    expect(repairPrompt).toContain(DEFAULT_AGENT_ADAPTERS.codex);
+
+    const doc = parseChapterStorylineOutput(
+      JSON.stringify({
+        headline: '雨夜重逢',
+        synopsis: '两人在雨夜站台相遇。',
+        beats: [
+          {
+            beatNo: 1,
+            title: '站台初见',
+            narrative: '列车进站，雨雾弥漫。',
+            cameraViewpoint: '35mm 视平中全景',
+            illustrationPrompt: '雨夜复古火车站台全景',
+          },
+        ],
+      })
+    );
+    const beatSketch = buildBeatSketchRenderPrompt({
+      chapterTitle: '雨夜站台',
+      storyline: doc,
+      beat: doc.beats[0]!,
+      frameIndex: 1,
+      options: { promptSettings: settings, videoType: 'film' },
+    });
+    expect(beatSketch.prompt).toContain('CUSTOM_SKETCH');
+    expect(beatSketch.prompt).toContain('雨夜复古火车站台全景');
+    // Direct render templates never append Agent CLI adapters
+    expect(beatSketch.prompt).not.toContain('[Agent CLI Adaptation');
+
+    const shotFrameDraft = buildShotStagingDraftPrompt({
+      slot: 'start',
+      intent: 'create',
+      shotSummary: '女主转身望向落地窗外',
+      framingHint: 'MS · 50mm',
+      opticalStyleSuffix: '35mm 胶片质感',
+      options: { promptSettings: settings, videoType: 'film' },
+    });
+    expect(shotFrameDraft).toContain('CUSTOM_FRAME');
+    expect(shotFrameDraft).toContain('女主转身望向落地窗外');
+    expect(shotFrameDraft).toContain('35mm 胶片质感');
+
+    await db.closeSafely();
   });
 
   it('resolves overrides with exact > videoType > agent > default > builtin precedence', async () => {

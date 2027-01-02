@@ -42,18 +42,17 @@ afterEach(() => {
 });
 
 describe('Story Concept Extraction (Scene Sketches & Character Clay Models)', () => {
-  it('registers concept_drafts category and all 4 new prompt work items in shared catalog', () => {
+  it('keeps concept_drafts category for legacy project assets while retiring obsolete concept templates from active prompt catalog', () => {
     expect(PROJECT_ASSET_CATEGORIES).toContain('concept_drafts');
     for (const id of [
       'script_extract_visual_plan',
       'asset_scene_sketch',
       'asset_character_clay',
       'asset_concept_derive',
-    ] as const) {
-      expect(PROMPT_WORK_ITEM_IDS).toContain(id);
-      expect(PROMPT_WORK_ITEM_CATALOG[id]).toBeDefined();
-      expect(PROMPT_WORK_ITEM_CATALOG[id].defaultTemplate.length).toBeGreaterThan(20);
+    ]) {
+      expect(PROMPT_WORK_ITEM_IDS as readonly string[]).not.toContain(id);
     }
+    expect(PROMPT_WORK_ITEM_CATALOG.storyboard_beat_sketch_render.defaultTemplate.length).toBeGreaterThan(20);
   });
 
   it('parses markdown-fenced JSON visual plan and infers lead vs supporting clay layouts', () => {
@@ -267,28 +266,27 @@ describe('Story Concept Extraction (Scene Sketches & Character Clay Models)', ()
     expect(fs.existsSync(path.join(scaffold.projectRoot, 'project.db-wal'))).toBe(false);
   });
 
-  it('supports persisting custom overrides for new concept prompt templates in SettingsDB', async () => {
+  it('supports persisting custom overrides for active story sketch prompt templates in SettingsDB', async () => {
     const tmp = makeTempDir('ad-concept-settings-');
     const settingsDb = new SettingsDB(path.join(tmp, 'settings.db'));
     try {
       const updated = await settingsDb.updatePromptSettings({
         action: 'set_override',
-        workItemId: 'asset_scene_sketch',
+        workItemId: 'storyboard_beat_sketch_render',
         videoType: 'film',
         agentId: 'default',
-        template: '定制黑白素描 {{aspectRatio}} :: {{sceneName}} :: {{sketchPrompt}}',
+        template: '定制黑白素描 {{frameDirective}} :: {{spatialEnvironment}}',
       });
 
       const rendered = renderPromptTemplate(
-        'asset_scene_sketch',
+        'storyboard_beat_sketch_render',
         {
-          aspectRatio: '16:9',
-          sceneName: '雨夜车站',
-          sketchPrompt: '复古站台与雨棚',
+          frameDirective: '雨夜车站全景起幅',
+          spatialEnvironment: '复古站台与雨棚',
         },
         { settings: updated, videoType: 'film' }
       );
-      expect(rendered).toBe('定制黑白素描 16:9 :: 雨夜车站 :: 复古站台与雨棚');
+      expect(rendered).toBe('定制黑白素描 雨夜车站全景起幅 :: 复古站台与雨棚');
     } finally {
       await settingsDb.closeSafely();
     }

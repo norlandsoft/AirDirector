@@ -158,7 +158,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
       },
       prompts: {
         subtitle:
-          '统一查看与微调人物参考图、视频生成、剧本分镜等各工作项提示词，并按视频类型与智能体 CLI 分别适配。',
+          '按「创作 → 筹备 → 分镜 → 拍摄」流程统一查看与微调各工作项提示词，并按视频类型与智能体 CLI 分别适配。',
       },
       modelStorage: {
         subtitle: '通过远程工作站 Agent 查看服务器端模型目录结构、磁盘余量与权重文件。',
@@ -289,7 +289,7 @@ export const UI_MESSAGES: Record<AppLanguage, UiMessages> = {
       },
       prompts: {
         subtitle:
-          'Inspect and fine-tune prompts across asset, video, and script workflows by video type and Agent CLI.',
+          'Inspect and fine-tune prompts in workflow order (Create → Prep → Storyboard → Shoot) by video type and Agent CLI.',
       },
       modelStorage: {
         subtitle: 'Inspect remote workstation model folders, disk usage, and weight files via Agent.',

@@ -460,12 +460,17 @@ export function SceneStorylinePanel({
           : null;
       const hasFrame1Reference = Boolean(anchorFrame1RelPath);
 
+      const latestPromptSettings = useAppStore.getState().promptSettings;
       const sketchSpec = buildBeatSketchRenderPrompt({
         chapterTitle: targetDisplayTitle,
         storyline: doc,
         beat,
         frameIndex,
         hasFrame1Reference,
+        options: {
+          promptSettings: latestPromptSettings,
+          videoType: preset,
+        },
       });
 
       const jobId = `sl-sketch-f${frameIndex}::${targetChapterId}::${beat.id}::${Date.now().toString(36)}`;

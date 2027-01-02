@@ -47,10 +47,10 @@ afterEach(() => {
 });
 
 describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay & 4K Derivation)', () => {
-  it('registers storyline blueprint, single-beat refine, and Blender clay work items in prompt catalog', () => {
+  it('registers storyline blueprint, single-beat refine, and dual-sketch render work items in prompt catalog', () => {
     expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_scene_storyline');
     expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_beat_sketch_refine');
-    expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_beat_blender_clay');
+    expect(PROMPT_WORK_ITEM_IDS).toContain('storyboard_beat_sketch_render');
 
     const storylineTpl = PROMPT_WORK_ITEM_CATALOG.storyboard_scene_storyline.defaultTemplate;
     expect(storylineTpl).toContain('sceneLayout');
@@ -68,7 +68,10 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
     expect(refineTpl).toContain('exteriorLandscape');
     expect(refineTpl).toContain('illustrationPrompt');
     expect(refineTpl).toContain('illustrationPrompt2');
-    expect(PROMPT_WORK_ITEM_CATALOG.storyboard_beat_blender_clay.defaultTemplate).toContain('bpy');
+
+    const renderTpl = PROMPT_WORK_ITEM_CATALOG.storyboard_beat_sketch_render.defaultTemplate;
+    expect(renderTpl).toContain('{{frameDirective}}');
+    expect(renderTpl).toContain('黑白写实铅笔炭笔分镜素描');
   });
 
   it('strictly sanitizes Agent-generated storyboard SVGs against XSS and external resources while keeping line-art geometry', () => {
@@ -316,11 +319,11 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
       beat: doc.beats[0]!,
       frameIndex: 1,
     });
-    expect(sketchPrompt.prompt).toContain('故事写实素描');
+    expect(sketchPrompt.prompt).toContain('黑白写实铅笔炭笔分镜素描');
     expect(sketchPrompt.prompt).toContain('胡桃木通顶书柜');
     expect(sketchPrompt.prompt).toContain('针叶松林');
     expect(sketchPrompt.prompt).toContain('两点透视');
-    expect(sketchPrompt.prompt).toContain('严禁火柴人');
+    expect(sketchPrompt.prompt).toContain('真实写实电影人体解剖比例');
     expect(sketchPrompt.negativePrompt).toContain('text labels');
     expect(sketchPrompt.negativePrompt).toContain('stick figure');
 
@@ -334,7 +337,7 @@ describe('Scene Illustrated Storyline (Agent CLI Line-Art Sketches, Blender Clay
       frameIndex: 2,
       hasFrame1Reference: true,
     });
-    expect(sketchPrompt2.prompt).toContain('延续图1相同的空间建筑格局');
+    expect(sketchPrompt2.prompt).toContain('严格延续图1的建筑空间格局');
     expect(sketchPrompt2.prompt).toContain('将密信拍在桌上');
 
     const bpyPrompt = buildBeatBlenderClayScriptPrompt({

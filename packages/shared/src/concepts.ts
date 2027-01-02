@@ -17,7 +17,8 @@ import {
   DEFAULT_PORTRAIT_BASE_NEGATIVE_PROMPT,
   DEFAULT_SCENE_SKETCH_NEGATIVE_PROMPT,
   PORTRAIT_VIEW_PRESETS,
-  renderPromptTemplate,
+  getEffectiveAgentAdapter,
+  getEffectiveVideoTypeGuidance,
   type PromptAgentScope,
   type PromptTemplateSettings,
   type PromptVideoTypeScope,
@@ -199,6 +200,25 @@ export function parseStoryVisualPlan(rawOutput: string): StoryVisualPlan {
   return StoryVisualPlanSchema.parse({ scenes, characters });
 }
 
+function formatLegacyGuidanceLine(
+  domain: 'asset' | 'script',
+  options?: ConceptPromptRenderOptions,
+  fallbackVideoType: PromptVideoTypeScope = 'default'
+): string {
+  const vt = options?.videoType ?? fallbackVideoType;
+  if (vt === 'default') return '';
+  const g = getEffectiveVideoTypeGuidance(options?.promptSettings, vt);
+  const text = (domain === 'asset' ? g.assetGuidance : g.scriptGuidance).trim();
+  return text ? `视频类型适配：${text}` : '';
+}
+
+function appendLegacyAgentAdapter(body: string, options?: ConceptPromptRenderOptions): string {
+  const agentId = options?.agentId;
+  if (!agentId || agentId === 'default') return body.trim();
+  const adapter = getEffectiveAgentAdapter(options?.promptSettings, agentId).trim();
+  return adapter ? `${body.trim()}\n\n${adapter}` : body.trim();
+}
+
 export function buildStoryVisualPlanExtractPrompt(params: {
   projectTitle: string;
   preset: PresetId;
@@ -212,21 +232,23 @@ export function buildStoryVisualPlanExtractPrompt(params: {
     ? `【全局故事圣经与角色设定】\n${bibleTrimmed.slice(0, 6000)}`
     : '';
   const storyClipped = params.storyText.trim().slice(0, 22000);
+  const guidanceLine = formatLegacyGuidanceLine('script', params.options, params.preset);
 
-  return renderPromptTemplate(
-    'script_extract_visual_plan',
-    {
-      projectTitle: params.projectTitle.trim() || '未命名项目',
-      videoTypeLabel: presetMeta.label,
-      bibleBlock,
-      storyText: storyClipped,
-    },
-    {
-      settings: params.options?.promptSettings,
-      videoType: params.options?.videoType ?? params.preset,
-      agentId: params.options?.agentId,
-    }
-  );
+  const body = [
+    '你是资深影视美术指导与概念设计总监。请仔细阅读以下项目剧情/剧本资料，为前期视觉资产筹备提取「核心场景素描清单」与「主要人物白模清单」。',
+    `项目名称：${params.projectTitle.trim() || '未命名项目'} · 题材：${presetMeta.label}`,
+    guidanceLine,
+    bibleBlock,
+    '',
+    '【剧情与剧本正文】',
+    storyClipped,
+    '',
+    '请严格输出一个合法 JSON 对象（包含 `scenes` 与 `characters` 数组），不要输出额外解释或 Markdown 围栏。',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return appendLegacyAgentAdapter(body, params.options);
 }
 
 export function buildSceneSketchPrompt(params: {
@@ -245,22 +267,19 @@ export function buildSceneSketchPrompt(params: {
   const lightingLine = params.lightingHint?.trim()
     ? `明暗体块与主光方向参考：${params.lightingHint.trim()}。`
     : '';
+  const guidanceLine = formatLegacyGuidanceLine('asset', params.options, 'default');
 
-  const prompt = renderPromptTemplate(
-    'asset_scene_sketch',
-    {
-      aspectRatio,
-      sceneName: params.sceneName.trim() || '未命名场景',
-      sketchPrompt: params.sketchPrompt.trim(),
-      cameraComposition: cameraLine,
-      lightingHint: lightingLine,
-    },
-    {
-      settings: params.options?.promptSettings,
-      videoType: params.options?.videoType ?? 'default',
-      agentId: 'default',
-    }
-  );
+  const prompt = [
+    `【影视美术概念设计 · 纯黑白建筑与空间透视素描图（${aspectRatio} · 绝对无人物空景）】`,
+    `场景主题：${params.sceneName.trim() || '未命名场景'}。`,
+    `空间结构与陈设布局：${params.sketchPrompt.trim()}。`,
+    cameraLine,
+    lightingLine,
+    '绘制规范：专业影视美术指导级黑白铅笔与细针管笔概念素描（Architectural Concept Sketch / Monochrome Graphite & Fine Ink Line-Art），绘制于干净浅米白/纯白素描纸面；严格准确的建筑两点/一点透视线、清晰的空间纵深前中后景层次、精准的家具/门窗/器物几何比例，仅以干净的黑白灰明暗排线与柔和铅笔素描体块交代主光方向和空间体积感；画面完全无人、无文字标注、无色彩填充。',
+    guidanceLine,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const negativePrompt = mergeUniqueTerms(
     params.extraNegative ?? '',
@@ -285,22 +304,17 @@ export function buildCharacterClayPrompt(params: {
   const viewFramingRule =
     params.viewFramingRule ??
     (isZh ? PORTRAIT_VIEW_PRESETS.full_front.framingRuleZh : PORTRAIT_VIEW_PRESETS.full_front.framingRuleEn);
+  const guidanceLine = formatLegacyGuidanceLine('asset', params.options, 'default');
 
-  const prompt = renderPromptTemplate(
-    'asset_character_clay',
-    {
-      aspectRatio,
-      viewFramingRule,
-      referencePrefix: params.referencePrefix ?? '',
-      characterName: params.characterName.trim() || '未命名角色',
-      clayPrompt: params.clayPrompt.trim(),
-    },
-    {
-      settings: params.options?.promptSettings,
-      videoType: params.options?.videoType ?? 'default',
-      agentId: 'default',
-    }
-  );
+  const prompt = [
+    `【影视角色概念雕塑 · 纯中性浅灰哑光黏土白模渲染（${aspectRatio} · Clay Render / Untextured 3D Sculpt Maquette）】`,
+    `视角与构图锁定（单人单视角，严禁单图内生成多格分栏或文字）：${viewFramingRule}`,
+    `${params.referencePrefix ?? ''}角色名称：${params.characterName.trim() || '未命名角色'}。体态、骨相与服饰廓形设定：${params.clayPrompt.trim()}。`,
+    '材质与布光铁律：全身统一覆盖纯色无纹理的中性浅灰/象牙白哑光黏土雕塑材质，置于纯色均匀浅灰无缝影棚背景，采用柔和均匀的 3D 影棚漫射白光与细腻环境光遮蔽（Ambient Occlusion），清晰立体呈现头身比例、面部骨相起伏、发型大块面层次与衣物版型轮廓。',
+    guidanceLine,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const negativePrompt = mergeUniqueTerms(
     params.extraNegative ?? '',
@@ -421,20 +435,15 @@ export function buildConceptToFinalDerivePrompt(params: {
       : `Original concept reference notes: ${cleanedHint.slice(0, 320)}`
     : '';
 
-  return renderPromptTemplate(
-    'asset_concept_derive',
-    {
-      targetTypeLabel,
-      sourceTitle: params.sourceTitle.trim() || (isSketch ? '场景素描' : '人物白模'),
-      deriveRule,
-      sourceSummary,
-    },
-    {
-      settings: params.options?.promptSettings,
-      videoType: params.options?.videoType ?? 'default',
-      agentId: 'default',
-    }
-  );
+  const guidanceLine = formatLegacyGuidanceLine('asset', params.options, 'default');
+  return [
+    `严格以图1（${params.sourceTitle.trim() || (isSketch ? '场景素描' : '人物白模')}）作为绝对构图与造型结构锚点，将其转化为电影级写实「${targetTypeLabel}」：`,
+    deriveRule,
+    sourceSummary,
+    guidanceLine,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 /**

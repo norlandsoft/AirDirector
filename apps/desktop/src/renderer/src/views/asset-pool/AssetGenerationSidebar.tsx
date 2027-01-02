@@ -327,7 +327,7 @@ export function AssetGenerationSidebar({
           : 'AI is designing the 3D architectural layout & Blender bpy script…',
       });
 
-      const { defaultAgentId } = useAppStore.getState();
+      const { defaultAgentId, promptSettings, activeProject } = useAppStore.getState();
       const refFiles: AgentCliReferenceFile[] = references.map((r, idx) => ({
         label: `场地参考图${idx + 1} (${r.title || r.fileName})`,
         scope: r.kind,
@@ -343,6 +343,11 @@ export function AssetGenerationSidebar({
         cameraCount: venueCameraCount,
         hasReferenceImages: refFiles.length > 0,
         isZh,
+        promptOptions: {
+          promptSettings,
+          videoType: activeProject?.preset ?? 'default',
+          agentId: defaultAgentId,
+        },
       });
 
       const aiRes = await bridge.runAgentCliTask({
@@ -426,6 +431,10 @@ export function AssetGenerationSidebar({
             previousCode: aiPythonCode,
             blenderError: firstErrMsg,
             isZh,
+            promptOptions: {
+              promptSettings,
+              agentId: defaultAgentId,
+            },
           }),
           timeoutSec: 600,
         });

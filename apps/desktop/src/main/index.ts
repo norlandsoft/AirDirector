@@ -6294,7 +6294,7 @@ function registerIpcHandlers(): void {
       agentUrl,
       authToken: token || undefined,
     });
-    // 所有控制台访问统一经 Agent (:6006) 鉴权反向代理（/comfyui/）进入，不再直连 :6008
+    // 所有控制台访问统一经 Agent (:6006) 鉴权反向代理（/comfyui/）进入，ComfyUI 仅本机监听 127.0.0.1:8188
     const ticketRes = token ? await agent.requestWebConsoleTicket('comfy') : null;
     const targetUrl = agent.buildComfyConsoleUrl(ticketRes?.ticket);
     const displayUrl = `${agentUrl}/comfyui/`;

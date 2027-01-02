@@ -61,7 +61,7 @@ const OptionalHttpUrlSchema = z
 
 export const WorkstationSecuritySettingsSchema = z.object({
   /**
-   * Whether direct connections to ComfyUI (:6008) are permitted when
+   * Whether legacy direct connections to ComfyUI are permitted when
    * Agent bridge is disabled on a workstation or no Agent URL is configured.
    * Turning this off enforces all traffic through the authenticated Agent (:6006) channel.
    */
@@ -209,7 +209,7 @@ export function resolveWorkstationComfyTarget(
   if (!security.allowDirectComfyFallback) {
     return {
       mode: 'blocked',
-      reason: '已关闭 ComfyUI (:6008) 直连模式，请为该节点配置 Agent (:6006) 地址。',
+      reason: '已关闭 ComfyUI 直连模式，请为该节点配置 Agent (:6006) 地址。',
     };
   }
 
@@ -231,7 +231,7 @@ export function resolveWorkstationComfyTarget(
 
   return {
     mode: 'blocked',
-    reason: '该节点未配置有效的 Agent (:6006) 或 ComfyUI (:6008) 地址。',
+    reason: '该节点未配置有效的 Agent (:6006) 地址。',
   };
 }
 

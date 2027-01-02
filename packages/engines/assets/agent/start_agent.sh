@@ -261,7 +261,7 @@ tick_comfy() {
   local comfy_dir comfy_port pid_file pid now last attempts code token
   local -a auth_args=()
   comfy_dir="$(conf_str comfy_dir /root/ComfyUI)"
-  comfy_port="$(conf_num comfy_port 6008)"
+  comfy_port="$(conf_num comfy_port 8188)"
   pid_file="$comfy_dir/.af-comfyui.pid"
   if [ ! -f "$pid_file" ]; then
     return 0

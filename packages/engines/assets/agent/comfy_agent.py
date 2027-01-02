@@ -4,19 +4,19 @@
 comfy_agent.py —— AirFactory 执行面 ComfyUI Agent（单文件 · 纯标准库）
 
 用途：
-    部署在 ComfyUI 服务端（AutoDL 实例），默认监听 0.0.0.0:6006（AutoDL 主映射端口），为 AirDirector 控制面
-    提供鉴权管理与统一代理通道；ComfyUI 默认运行在 :6008（可通过开关控制是否对外开放 0.0.0.0:6008 或仅本机 127.0.0.1:6008）：
+    部署在 ComfyUI 服务端（AutoDL 实例），默认监听 0.0.0.0:6006（AutoDL 唯一主映射端口），为 AirDirector 控制面
+    提供统一鉴权管理与代理通道；ComfyUI 恢复缺省仅本机回环监听 127.0.0.1:8188，全部 API/WS 与 Web 控制台经 Agent 桥接：
       - ComfyUI 服务启停/状态/日志/版本（与平台原 SSH 脚本语义一致，PID 文件互相兼容）；
       - 文件管理（列表/上传/下载/移动/删除），覆盖模型、输入输出文件；
       - 模型/IO 语义化视图、工作流管理、自定义节点管理；
-      - 通用命令执行（模型下载脚本、环境安装等维护动作）。
-    生成调度不经 agent：平台经 AutoDL 端口映射直连 ComfyUI :6006 的 API。
+      - 通用命令执行（模型下载脚本、环境安装等维护动作）；
+      - 统一本机服务桥接：`/api/proxy/comfy/*`（HTTP + WS）、`/comfyui/*`（Web 控制台免登反代）、`/api/proxy/tela/*` 与扩展服务注册。
 
 设计思路：
-    - 单文件 + 纯 Python 标准库（http.server / subprocess / urllib），零第三方依赖，
+    - 单文件 + 纯 Python 标准库（http.server / subprocess / urllib / selectors），零第三方依赖，
       conda 环境内置 python3 即可运行，随镜像分发开箱即用；
-    - 契约见 docs/AGENT-API.md：统一错误信封 {"error":{"code","message"}}，
-      无鉴权（6008 为 AutoDL 私有映射端口，安全边界由实例所有者掌握），
+    - 统一错误信封 {"error":{"code","message"}}，
+      支持 Header Bearer/X-Agent-Token 统一鉴权（仅 /health 免鉴权），
       路径全部限定在允许根内防穿越；
     - 允许根 = ComfyUI 实体目录 + models 软链解析后的实体目录（模型可在
       /root/autodl-fs）+ 启动重定向后的 input/output 实际目录；
@@ -57,7 +57,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-AGENT_VERSION = "airdirector-agent/2.0.1"
+AGENT_VERSION = "airdirector-agent/2.0.2"
 JSON_MAX_BODY = 8 * 1024 * 1024          # JSON 请求体上限 8MB
 PROXY_MAX_BODY = 64 * 1024 * 1024        # 非流式缓冲请求体上限 64MB
 PROXY_STREAM_MAX_BODY = 512 * 1024 * 1024  # 流式代理请求体上限 512MB
@@ -142,7 +142,7 @@ CONFIG_DEFAULTS = {
     "auth_token": "",        # 非空时启用统一 Bearer/X-Agent-Token Header 鉴权（仅 /health 免鉴权）；支持 AF_AUTH_TOKEN 覆盖
     "comfy_dir": "/root/ComfyUI",
     "comfy_listen_host": "127.0.0.1",  # 强制仅本机回环监听（所有 API 与控制台访问均经 Agent :6006 鉴权桥接）
-    "comfy_port": 6008,
+    "comfy_port": 8188,
     "python_path": "",       # 留空自动探测：conda 环境 comfyui → PATH
     "workflows_dir": "",     # 留空 = <comfy_dir>/user/default/workflows
     "upload_max_bytes": DEFAULT_UPLOAD_MAX,
@@ -153,8 +153,8 @@ CONFIG_DEFAULTS = {
     # ComfyUI 额外启动参数：显卡/驱动差异要靠它调整（如 --disable-cuda-malloc、
     # --reserve-vram 1），避免为一次实例级调参改 agent 代码重新部署。
     "comfy_extra_args": [],
-    # 本机服务中转映射（单端口入口：ComfyUI :6008 / Tela :6009 / 扩展无头服务如 Blender 均经 Agent :6006 桥接）
-    "proxy_services": {"comfy": 6008, "tela": 6009},
+    # 本机服务中转映射（单端口入口：ComfyUI 127.0.0.1:8188 / Tela 127.0.0.1:6009 / 扩展无头服务如 Blender 均经 Agent :6006 桥接）
+    "proxy_services": {"comfy": 8188, "tela": 6009},
     "proxy_allow_arbitrary_port": False,  # 默认仅允许已注册命名服务白名单，防止任意回环端口探测
     "proxy_timeout_sec": 600,
     # 扩展服务注册表（除内置 comfy/tela 外的可插拔服务，如 blender 等）
@@ -195,7 +195,7 @@ class Config:
         self.auth_token = self._persisted_auth_token
 
         self.comfy_dir = os.path.abspath(os.path.expanduser(str(data.get("comfy_dir", CONFIG_DEFAULTS["comfy_dir"]))))
-        # 取消 :6008 对外映射：ComfyUI 固定绑定本机回环 127.0.0.1，所有访问经 Agent :6006 鉴权代理
+        # ComfyUI 固定绑定本机回环 127.0.0.1（默认 8188），所有访问经 Agent :6006 鉴权代理
         self.comfy_listen_host = "127.0.0.1"
         self.comfy_port = int(data.get("comfy_port", CONFIG_DEFAULTS["comfy_port"]))
         self.python_path = str(data.get("python_path", ""))

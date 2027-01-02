@@ -427,8 +427,8 @@ export function WorkstationProvisionModal({
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>
             {zh
-              ? 'ComfyUI (:6008) 当前未响应 /object_info，节点加载状态需待 ComfyUI 启动后才能完整核验。'
-              : 'ComfyUI (:6008) /object_info is unreachable; start ComfyUI to verify loaded node types.'}
+              ? 'ComfyUI (127.0.0.1:8188) 当前未响应 /object_info，节点加载状态需待 ComfyUI 启动后才能完整核验。'
+              : 'ComfyUI (127.0.0.1:8188) /object_info is unreachable; start ComfyUI to verify loaded node types.'}
           </span>
         </div>
       )}

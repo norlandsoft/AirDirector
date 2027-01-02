@@ -143,7 +143,6 @@ describe('Workstation Agent Bridge & Security Settings', () => {
     });
     expect(blocked.mode).toBe('blocked');
     if (blocked.mode === 'blocked') {
-      expect(blocked.reason).toContain('6008');
       expect(blocked.reason).toContain('6006');
     }
   });

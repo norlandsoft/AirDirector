@@ -80,7 +80,7 @@ export function formatComfyCrashDiagnostic(
 }
 
 /**
- * Control-plane HTTP client for the remote Python Agent (:6008).
+ * Control-plane HTTP client for the remote Python Agent (:6006).
  * Replaces the legacy SSH channel for service lifecycle, telemetry,
  * model/workflow/node management, and log inspection.
  */
@@ -575,7 +575,7 @@ export class AgentClient {
         online: Boolean(raw.online),
         pid: typeof raw.pid === 'number' ? raw.pid : null,
         pidAlive: Boolean(raw.pidAlive),
-        port: typeof raw.port === 'number' ? raw.port : 6006,
+        port: typeof raw.port === 'number' ? raw.port : 8188,
         lastStartAt: typeof raw.lastStartAt === 'string' ? raw.lastStartAt : null,
         lastStartError: typeof raw.lastStartError === 'string' ? raw.lastStartError : null,
         lastExitCode: typeof raw.lastExitCode === 'number' ? raw.lastExitCode : null,

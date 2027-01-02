@@ -72,7 +72,7 @@ class H(BaseHTTPRequestHandler):
 
 p = argparse.ArgumentParser()
 p.add_argument("--listen", default="0.0.0.0")
-p.add_argument("--port", type=int, default=6008)
+p.add_argument("--port", type=int, default=8188)
 args, _ = p.parse_known_args()
 print("mock comfyui starting on port %s" % args.port, flush=True)
 HTTPServer((args.listen, args.port), H).serve_forever()

@@ -23,7 +23,7 @@ export const WATCHDOG_COOLDOWN_MS = 180_000;
  * - Only guards instances where `service_status === 'running'`.
  * - On probe timeout/failure, checks `/queue`; if non-empty, resets fail count
  *   and NEVER kills/restarts a heavy-load video generation job.
- * - Restarts via Agent :6008 only after 2 consecutive failures + 180s cooldown.
+ * - Restarts via Agent :6006 only after 2 consecutive failures + 180s cooldown.
  */
 export class ComfyWatchdogService {
   private failCount = 0;
